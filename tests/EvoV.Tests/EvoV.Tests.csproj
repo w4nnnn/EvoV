@@ -17,6 +17,8 @@
 
   <ItemGroup>
     <Compile Include="..\..\src\EvoV\Core\*.cs" Link="Core\%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\EvoV\Character\AppearanceDataValidator.cs" Link="Character\AppearanceDataValidator.cs" />
+    <Compile Include="..\..\src\EvoV\Character\CreatorPresets.cs" Link="Character\CreatorPresets.cs" />
     <Compile Include="..\..\src\EvoV\Diagnostics\*.cs" Link="Diagnostics\%(Filename)%(Extension)" />
     <Compile Include="..\..\src\EvoV\Persistence\*.cs" Link="Persistence\%(Filename)%(Extension)" />
   </ItemGroup>
