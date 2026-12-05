@@ -1,0 +1,91 @@
+using System;
+using System.IO;
+using EvoV.Core;
+using EvoV.Diagnostics;
+
+namespace EvoV.Persistence
+{
+    /// <summary>
+    /// Loads and atomically saves EvoVConfig with safe corrupt-file quarantine fallback.
+    /// </summary>
+    public sealed class ConfigStore
+    {
+        private const string ComponentName = "ConfigStore";
+
+        private readonly string _configPath;
+        private readonly EvoVLogger _logger;
+
+        public ConfigStore(string configPath, EvoVLogger logger = null)
+        {
+            if (string.IsNullOrWhiteSpace(configPath))
+            {
+                throw new ArgumentException("Config path cannot be empty.", nameof(configPath));
+            }
+
+            _configPath = configPath;
+            _logger = logger;
+        }
+
+        public EvoVConfig LoadOrCreate()
+        {
+            if (!File.Exists(_configPath))
+            {
+                EvoVConfig created = EvoVConfig.CreateDefault();
+                Save(created);
+                _logger?.Info(ComponentName, "Created default config at " + _configPath);
+                return created;
+            }
+
+            EvoVConfig loaded = AtomicFileStorage.TryLoadJson<EvoVConfig>(_configPath, _logger, ComponentName, out bool wasCorrupt);
+            if (loaded == null)
+            {
+                EvoVConfig fallback = EvoVConfig.CreateDefault();
+                Save(fallback);
+                if (wasCorrupt)
+                {
+                    _logger?.Warn(ComponentName, "Recovered config using default settings.");
+                }
+
+                return fallback;
+            }
+
+            Normalize(loaded);
+            return loaded;
+        }
+
+        public void Save(EvoVConfig config)
+        {
+            if (config == null)
+            {
+                throw new ArgumentNullException(nameof(config));
+            }
+
+            Normalize(config);
+            string json = JsonCodec.Serialize(config);
+            AtomicFileStorage.WriteFileAtomic(_configPath, json);
+        }
+
+        private static void Normalize(EvoVConfig config)
+        {
+            if (string.IsNullOrWhiteSpace(config.ToggleMenuKey))
+            {
+                config.ToggleMenuKey = "F7";
+            }
+
+            if (config.AutoSaveIntervalSeconds < 0)
+            {
+                config.AutoSaveIntervalSeconds = 30;
+            }
+
+            if (config.MaxLogFileSizeKb <= 0)
+            {
+                config.MaxLogFileSizeKb = 1024;
+            }
+
+            if (config.LastActiveProfileId == null)
+            {
+                config.LastActiveProfileId = string.Empty;
+            }
+        }
+    }
+}

@@ -1,0 +1,154 @@
+using System;
+using System.IO;
+using System.Linq;
+using EvoV.Core;
+using EvoV.Diagnostics;
+using EvoV.Persistence;
+using Xunit;
+
+namespace EvoV.Tests.Persistence
+{
+    public class PersistenceTests : IDisposable
+    {
+        private readonly string _tempDir = Path.Combine(Path.GetTempPath(), "evov-tests-" + Guid.NewGuid().ToString("N"));
+
+        public PersistenceTests() => Directory.CreateDirectory(_tempDir);
+
+        public void Dispose()
+        {
+            if (Directory.Exists(_tempDir))
+            {
+                Directory.Delete(_tempDir, true);
+            }
+        }
+
+        [Fact]
+        public void ConfigStore_RoundTripAndCorruptFallback_WorksWithoutThrowing()
+        {
+            string path = Path.Combine(_tempDir, "config.json");
+            var store = new ConfigStore(path);
+
+            EvoVConfig cfg = store.LoadOrCreate();
+            cfg.ToggleMenuKey = "F9";
+            cfg.PedDensity = 0.45f;
+            store.Save(cfg);
+
+            EvoVConfig reloaded = store.LoadOrCreate();
+            Assert.Equal("F9", reloaded.ToggleMenuKey);
+            Assert.Equal(0.45f, reloaded.PedDensity);
+
+            File.WriteAllText(path, "{ broken json !!!");
+            EvoVConfig recovered = store.LoadOrCreate();
+            Assert.Equal("F7", recovered.ToggleMenuKey);
+            Assert.NotEmpty(Directory.GetFiles(_tempDir, "config.json.corrupt.*"));
+        }
+
+        [Fact]
+        public void ProfileStore_MultiSlotCrudAndCorruptProfileQuarantine()
+        {
+            string dir = Path.Combine(_tempDir, "characters");
+            var store = new ProfileStore(dir);
+
+            CharacterProfile p1 = CharacterProfile.CreateNewHardcore("slot-alpha", "Alpha", CharacterGender.Male, SpawnPresets.Default);
+            p1.Cash = 250;
+            store.SaveProfile(p1);
+
+            CharacterProfile p2 = CharacterProfile.CreateNewHardcore("slot-beta", "Beta", CharacterGender.Female, SpawnPresets.Default);
+            store.SaveProfile(p2);
+
+            File.WriteAllText(Path.Combine(dir, "broken.json"), "not-json");
+
+            var list = store.ListProfiles();
+            Assert.Equal(2, list.Count);
+            Assert.Equal(250, store.LoadProfile("slot-alpha").Cash);
+            Assert.Null(store.LoadProfile("broken"));
+            Assert.True(store.DeleteProfile("slot-beta"));
+            Assert.False(store.DeleteProfile("slot-beta"));
+            Assert.Single(store.ListProfiles());
+        }
+
+        [Theory]
+        [InlineData("../../etc/passwd", "etc-passwd")]
+        [InlineData("   ", "character")]
+        [InlineData("John Doe!@#", "john-doe")]
+        public void SanitizeProfileId_ProducesSafeFilenameSlug(string input, string expectedPrefix)
+        {
+            string slug = ProfileStore.SanitizeProfileId(input);
+            Assert.DoesNotContain("..", slug);
+            Assert.DoesNotContain("/", slug);
+            Assert.DoesNotContain("\\", slug);
+            Assert.StartsWith(expectedPrefix, slug);
+        }
+
+        [Fact]
+        public void EvoVLogger_FiltersDebugLogsRotatesAndCapturesExceptions()
+        {
+            string logPath = Path.Combine(_tempDir, "logs", "evov.log");
+            bool debugEnabled = false;
+            var logger = new EvoVLogger(logPath, () => debugEnabled, maxFileSizeKb: 1);
+
+            logger.Debug("Test", "hidden-debug");
+            logger.Info("Test", "visible-info");
+            logger.Error("Test", "failure", new InvalidOperationException("bad state"));
+
+            string content = File.ReadAllText(logPath);
+            Assert.DoesNotContain("hidden-debug", content);
+            Assert.Contains("visible-info", content);
+            Assert.Contains("InvalidOperationException: bad state", content);
+
+            debugEnabled = true;
+            for (int i = 0; i < 60; i++)
+            {
+                logger.Debug("Stress", "entry-" + i + "-" + new string('x', 80));
+            }
+
+            Assert.True(File.Exists(Path.Combine(_tempDir, "logs", "evov.prev.log")));
+            Assert.Equal(10, logger.GetRecentEntries(10).Count);
+            var maxBuffered = logger.GetRecentEntries(100);
+            Assert.Equal(50, maxBuffered.Count);
+            Assert.Contains("entry-59-", maxBuffered[maxBuffered.Count - 1].Message);
+            Assert.Contains("EvoV", logger.FormatDiagnosticsHeader());
+        }
+
+        [Fact]
+        public void JsonCodec_RoundTripsComplexProfileAndHandlesWhitespace()
+        {
+            CharacterProfile profile = CharacterProfile.CreateNewHardcore("slot-gamma", "Gamma", CharacterGender.Female, SpawnPresets.All[1]);
+            profile.Cash = 1234;
+            profile.Weapons.Add(new WeaponLoadoutEntry
+            {
+                WeaponHash = 0x1B06D571,
+                Ammo = 48,
+                TintIndex = 2
+            });
+
+            string json = JsonCodec.Serialize(profile);
+            CharacterProfile restored = JsonCodec.Deserialize<CharacterProfile>(json);
+
+            Assert.NotNull(restored);
+            Assert.Equal("slot-gamma", restored.Id);
+            Assert.Equal(CharacterGender.Female, restored.Gender);
+            Assert.Equal(1234, restored.Cash);
+            Assert.Single(restored.Weapons);
+            Assert.Equal(0x1B06D571u, restored.Weapons[0].WeaponHash);
+            Assert.Null(JsonCodec.Deserialize<CharacterProfile>("   "));
+        }
+
+        [Fact]
+        public void ConfigStore_NullJsonLiteral_QuarantinesAndLogsWarning()
+        {
+            string logPath = Path.Combine(_tempDir, "logs", "evov.log");
+            string cfgPath = Path.Combine(_tempDir, "config.json");
+            var logger = new EvoVLogger(logPath);
+            File.WriteAllText(cfgPath, "null");
+
+            var store = new ConfigStore(cfgPath, logger);
+            EvoVConfig cfg = store.LoadOrCreate();
+
+            Assert.Equal("F7", cfg.ToggleMenuKey);
+            Assert.NotEmpty(Directory.GetFiles(_tempDir, "config.json.corrupt.*"));
+            Assert.Contains(logger.GetRecentEntries(10), e => e.Level == LogLevel.Warn);
+            Assert.Empty(Directory.GetFiles(_tempDir, "*.tmp"));
+        }
+    }
+}
