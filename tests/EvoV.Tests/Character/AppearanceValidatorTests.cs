@@ -184,6 +184,30 @@ namespace EvoV.Tests.Character
             Assert.Equal(originalHair, second.HairDrawable);
         }
 
+        [Fact]
+        public void Sanitize_SynchronizesHairSlotTwoFromAuthoritativeHairFields()
+        {
+            CharacterAppearance baldWithStaleSlot = CreatorPresets.GetPresets(CharacterGender.Male)[0].Appearance;
+            baldWithStaleSlot.Components[2] = new ComponentVariationEntry { DrawableId = 12, TextureId = 2, PaletteId = 1 };
+            baldWithStaleSlot.HairDrawable = 0;
+            baldWithStaleSlot.HairTexture = 0;
+
+            CharacterAppearance cleanBald = AppearanceDataValidator.Sanitize(baldWithStaleSlot);
+
+            Assert.Equal(0, cleanBald.HairDrawable);
+            Assert.Equal(0, cleanBald.HairTexture);
+            Assert.Equal(0, cleanBald.Components[2].DrawableId);
+            Assert.Equal(0, cleanBald.Components[2].TextureId);
+            Assert.Equal(1, cleanBald.Components[2].PaletteId);
+
+            cleanBald.HairDrawable = 14;
+            cleanBald.HairTexture = 3;
+            CharacterAppearance cleanUpdated = AppearanceDataValidator.Sanitize(cleanBald);
+
+            Assert.Equal(14, cleanUpdated.Components[2].DrawableId);
+            Assert.Equal(3, cleanUpdated.Components[2].TextureId);
+        }
+
         private static void ValidatePresetList(IReadOnlyList<CreatorPreset> presets, CharacterGender expectedGender)
         {
             foreach (CreatorPreset preset in presets)

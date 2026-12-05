@@ -13,6 +13,7 @@ namespace EvoV.Character
         public const int MaxEyeColorIndex = 31;
         public const int MaxHairTintIndex = 63;
         public const int MaxPaletteId = 3;
+        public const int HairComponentSlot = 2;
         public const int DisabledOverlayIndex = 255;
 
         public const string MaleFreemodeModel = "mp_m_freemode_01";
@@ -53,17 +54,23 @@ namespace EvoV.Character
                 return CharacterAppearance.CreateDefault();
             }
 
+            int hairDrawable = Math.Max(0, input.HairDrawable);
+            int hairTexture = Math.Max(0, input.HairTexture);
+            ComponentVariationEntry[] components = SanitizeComponents(input.Components);
+            components[HairComponentSlot].DrawableId = hairDrawable;
+            components[HairComponentSlot].TextureId = hairTexture;
+
             return new CharacterAppearance
             {
                 HeadBlend = SanitizeHeadBlend(input.HeadBlend),
                 MicroMorphs = SanitizeMicroMorphs(input.MicroMorphs),
-                HairDrawable = Math.Max(0, input.HairDrawable),
-                HairTexture = Math.Max(0, input.HairTexture),
+                HairDrawable = hairDrawable,
+                HairTexture = hairTexture,
                 HairColor = ClampInt(input.HairColor, 0, MaxHairTintIndex),
                 HairHighlightColor = ClampInt(input.HairHighlightColor, 0, MaxHairTintIndex),
                 EyeColor = ClampInt(input.EyeColor, 0, MaxEyeColorIndex),
                 Overlays = SanitizeOverlays(input.Overlays),
-                Components = SanitizeComponents(input.Components),
+                Components = components,
                 Props = SanitizeProps(input.Props)
             };
         }

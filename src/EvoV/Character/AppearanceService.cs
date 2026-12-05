@@ -12,7 +12,6 @@ namespace EvoV.Character
     public sealed class AppearanceService
     {
         private const string ComponentName = "AppearanceService";
-        private const int HairComponentSlot = 2;
         private const int ModelRequestTimeoutMs = 1000;
 
         private readonly EvoVLogger _logger;
@@ -174,7 +173,7 @@ namespace EvoV.Character
                 int textureId = comp.TextureId;
                 int paletteId = comp.PaletteId;
 
-                if (i == HairComponentSlot && (appearance.HairDrawable > 0 || appearance.HairTexture > 0))
+                if (i == AppearanceDataValidator.HairComponentSlot)
                 {
                     drawableId = appearance.HairDrawable;
                     textureId = appearance.HairTexture;
