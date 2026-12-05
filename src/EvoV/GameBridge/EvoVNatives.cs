@@ -28,6 +28,40 @@ namespace EvoV.GameBridge
         private const ulong HashGetNumPedMakeupTints = 0xD1F7CA1535D22818UL;
         private const ulong HashGetPedHeadOverlayNum = 0xCF1CE768BB43480EUL;
 
+        // Sandbox isolation, player switch, death/arrest restart, and script suppression
+        private const ulong HashDisableControlAction = 0xFE99B66D079CF6BCUL;
+        private const ulong HashIsPlayerSwitchInProgress = 0xD9D2CFFF49FAB35FUL;
+        private const ulong HashStopPlayerSwitch = 0x95C0A5BBDC189AA1UL;
+        private const ulong HashClearCodeRequestedAutosave = 0x06462A961E94B67CUL;
+        private const ulong HashPauseDeathArrestRestart = 0x2C2B3493FBF51C71UL;
+        private const ulong HashIgnoreNextRestart = 0x21FFB63D8C615361UL;
+        private const ulong HashSetFadeOutAfterDeath = 0x4A18E01DF2C87B86UL;
+        private const ulong HashSetFadeOutAfterArrest = 0x1E0B4DC0D990A4E7UL;
+        private const ulong HashSetMissionFlag = 0xC4301E5121A0ED73UL;
+        private const ulong HashSetRandomEventFlag = 0x971927086CFD2158UL;
+        private const ulong HashTerminateAllScriptsWithThisName = 0x9DC711BC69C548DFUL;
+        private const ulong HashGetNumberOfThreadsRunningScriptWithThisHash = 0x2C83A9DA6BFFC4F9UL;
+
+        // Wanted level & player ID
+        private const ulong HashSetMaxWantedLevel = 0xAA5F02DB48D704B9UL;
+        private const ulong HashPlayerId = 0x4F8644AF03D0E0D6UL;
+        private const ulong HashClearPlayerWantedLevel = 0xB302540597885499UL;
+
+        // Blip inspection & display
+        private const ulong HashGetFirstBlipInfoId = 0x1BEDE233E6CD2A1FUL;
+        private const ulong HashGetNextBlipInfoId = 0x14F96AA50D6FBEA7UL;
+        private const ulong HashDoesBlipExist = 0xA6DB27D19ECBB7DAUL;
+        private const ulong HashGetBlipSprite = 0x1FC877464A04FC4FUL;
+        private const ulong HashGetBlipInfoIdDisplay = 0x1E314167F701DC3BUL;
+        private const ulong HashSetBlipDisplay = 0x9029B2F3DA924928UL;
+
+        // Per-frame world density multipliers
+        private const ulong HashSetPedDensityMultiplierThisFrame = 0x95E3D6257B166CF2UL;
+        private const ulong HashSetScenarioPedDensityMultiplierThisFrame = 0x7A556143A1C03898UL;
+        private const ulong HashSetVehicleDensityMultiplierThisFrame = 0x245A6883D966D537UL;
+        private const ulong HashSetRandomVehicleDensityMultiplierThisFrame = 0xB3B3359379FE77D3UL;
+        private const ulong HashSetParkedVehicleDensityMultiplierThisFrame = 0xEAE6DCC7EEE3DB1DUL;
+
         public static void SetPedHeadBlendData(
             int pedHandle,
             int shapeFirstId,
@@ -236,6 +270,172 @@ namespace EvoV.GameBridge
             }
 
             return Math.Max(0, Function.Call<int>((Hash)HashGetPedHeadOverlayNum, overlayId));
+        }
+
+        public static void DisableControlAction(int padIndex, int control, bool disableRelatedActions = true)
+        {
+            Function.Call((Hash)HashDisableControlAction, padIndex, control, disableRelatedActions);
+        }
+
+        public static bool IsPlayerSwitchInProgress()
+        {
+            return Function.Call<bool>((Hash)HashIsPlayerSwitchInProgress);
+        }
+
+        public static void StopPlayerSwitch()
+        {
+            Function.Call((Hash)HashStopPlayerSwitch);
+        }
+
+        public static void ClearCodeRequestedAutosave()
+        {
+            Function.Call((Hash)HashClearCodeRequestedAutosave);
+        }
+
+        public static void PauseDeathArrestRestart(bool toggle)
+        {
+            Function.Call((Hash)HashPauseDeathArrestRestart, toggle);
+        }
+
+        public static void IgnoreNextRestart(bool toggle)
+        {
+            Function.Call((Hash)HashIgnoreNextRestart, toggle);
+        }
+
+        public static void SetFadeOutAfterDeath(bool toggle)
+        {
+            Function.Call((Hash)HashSetFadeOutAfterDeath, toggle);
+        }
+
+        public static void SetFadeOutAfterArrest(bool toggle)
+        {
+            Function.Call((Hash)HashSetFadeOutAfterArrest, toggle);
+        }
+
+        public static void SetMissionFlag(bool toggle)
+        {
+            Function.Call((Hash)HashSetMissionFlag, toggle);
+        }
+
+        public static void SetRandomEventFlag(bool toggle)
+        {
+            Function.Call((Hash)HashSetRandomEventFlag, toggle);
+        }
+
+        public static void TerminateAllScriptsWithThisName(string scriptName)
+        {
+            if (string.IsNullOrWhiteSpace(scriptName))
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashTerminateAllScriptsWithThisName, scriptName);
+        }
+
+        public static int GetNumberOfThreadsRunningScriptWithThisHash(uint scriptHash)
+        {
+            if (scriptHash == 0)
+            {
+                return 0;
+            }
+
+            return Math.Max(0, Function.Call<int>((Hash)HashGetNumberOfThreadsRunningScriptWithThisHash, scriptHash));
+        }
+
+        public static void SetMaxWantedLevel(int maxWantedLevel)
+        {
+            int clamped = maxWantedLevel < 0 ? 0 : (maxWantedLevel > 5 ? 5 : maxWantedLevel);
+            Function.Call((Hash)HashSetMaxWantedLevel, clamped);
+        }
+
+        public static int GetPlayerId()
+        {
+            return Function.Call<int>((Hash)HashPlayerId);
+        }
+
+        public static void ClearPlayerWantedLevel()
+        {
+            ClearPlayerWantedLevel(GetPlayerId());
+        }
+
+        public static void ClearPlayerWantedLevel(int playerId)
+        {
+            Function.Call((Hash)HashClearPlayerWantedLevel, playerId);
+        }
+
+        public static int GetFirstBlipInfoId(int blipSprite)
+        {
+            return Function.Call<int>((Hash)HashGetFirstBlipInfoId, blipSprite);
+        }
+
+        public static int GetNextBlipInfoId(int blipSprite)
+        {
+            return Function.Call<int>((Hash)HashGetNextBlipInfoId, blipSprite);
+        }
+
+        public static bool DoesBlipExist(int blipHandle)
+        {
+            if (blipHandle == 0)
+            {
+                return false;
+            }
+
+            return Function.Call<bool>((Hash)HashDoesBlipExist, blipHandle);
+        }
+
+        public static int GetBlipSprite(int blipHandle)
+        {
+            if (blipHandle == 0)
+            {
+                return 0;
+            }
+
+            return Function.Call<int>((Hash)HashGetBlipSprite, blipHandle);
+        }
+
+        public static int GetBlipInfoIdDisplay(int blipHandle)
+        {
+            if (blipHandle == 0)
+            {
+                return 0;
+            }
+
+            return Function.Call<int>((Hash)HashGetBlipInfoIdDisplay, blipHandle);
+        }
+
+        public static void SetBlipDisplay(int blipHandle, int displayId)
+        {
+            if (blipHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashSetBlipDisplay, blipHandle, displayId);
+        }
+
+        public static void SetPedDensityMultiplierThisFrame(float multiplier)
+        {
+            Function.Call((Hash)HashSetPedDensityMultiplierThisFrame, multiplier);
+        }
+
+        public static void SetScenarioPedDensityMultiplierThisFrame(float ambientMultiplier, float scenarioMultiplier)
+        {
+            Function.Call((Hash)HashSetScenarioPedDensityMultiplierThisFrame, ambientMultiplier, scenarioMultiplier);
+        }
+
+        public static void SetVehicleDensityMultiplierThisFrame(float multiplier)
+        {
+            Function.Call((Hash)HashSetVehicleDensityMultiplierThisFrame, multiplier);
+        }
+
+        public static void SetRandomVehicleDensityMultiplierThisFrame(float multiplier)
+        {
+            Function.Call((Hash)HashSetRandomVehicleDensityMultiplierThisFrame, multiplier);
+        }
+
+        public static void SetParkedVehicleDensityMultiplierThisFrame(float multiplier)
+        {
+            Function.Call((Hash)HashSetParkedVehicleDensityMultiplierThisFrame, multiplier);
         }
     }
 }
