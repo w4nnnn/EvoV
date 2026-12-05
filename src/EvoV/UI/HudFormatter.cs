@@ -1,0 +1,109 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using EvoV.Core;
+using EvoV.Diagnostics;
+
+namespace EvoV.UI
+{
+    /// <summary>
+    /// Pure-C# formatting helpers for the isolated Sandbox HUD and diagnostics overlay.
+    /// </summary>
+    public static class HudFormatter
+    {
+        private const int MaxOverlayLogEntries = 3;
+        private const int MaxOverlayLogMessageLength = 72;
+
+        public static string FormatCash(long cash)
+        {
+            long safeCash = cash < 0 ? 0L : cash;
+            return "$" + safeCash.ToString("N0", CultureInfo.InvariantCulture);
+        }
+
+        public static string FormatSandboxBadge(bool isSandboxActive)
+        {
+            return isSandboxActive ? "[EVOV SANDBOX]" : string.Empty;
+        }
+
+        public static IReadOnlyList<string> FormatDebugOverlayLines(
+            bool isSandboxActive,
+            CharacterProfile activeProfile,
+            int pedHandle,
+            int modelHash,
+            IReadOnlyList<ModuleDiagnostics> diagnostics,
+            IReadOnlyList<LogEntry> recentLogs)
+        {
+            string modeLabel = isSandboxActive ? "ACTIVE" : "STORY";
+            string profileLabel = activeProfile != null && !string.IsNullOrWhiteSpace(activeProfile.Name)
+                ? activeProfile.Name
+                : "(none)";
+
+            int totalModuleErrors = 0;
+            if (diagnostics != null)
+            {
+                for (int i = 0; i < diagnostics.Count; i++)
+                {
+                    ModuleDiagnostics item = diagnostics[i];
+                    if (item != null && item.ErrorCount > 0)
+                    {
+                        totalModuleErrors += item.ErrorCount;
+                    }
+                }
+            }
+
+            var lines = new List<string>(2 + MaxOverlayLogEntries)
+            {
+                $"SANDBOX: {modeLabel} | Profile: {profileLabel}",
+                string.Format(
+                    CultureInfo.InvariantCulture,
+                    "Ped: {0} (0x{1:X8}) | ModErrors: {2}",
+                    pedHandle,
+                    unchecked((uint)modelHash),
+                    totalModuleErrors)
+            };
+
+            if (recentLogs == null || recentLogs.Count == 0)
+            {
+                return lines.AsReadOnly();
+            }
+
+            var recentAlerts = new List<string>(MaxOverlayLogEntries);
+            for (int i = recentLogs.Count - 1; i >= 0 && recentAlerts.Count < MaxOverlayLogEntries; i--)
+            {
+                LogEntry entry = recentLogs[i];
+                if (entry == null || (entry.Level != LogLevel.Warn && entry.Level != LogLevel.Error))
+                {
+                    continue;
+                }
+
+                string levelTag = entry.Level == LogLevel.Error ? "ERR" : "WRN";
+                string component = string.IsNullOrWhiteSpace(entry.Component) ? "Core" : entry.Component;
+                string message = TruncateMessage(entry.Message, MaxOverlayLogMessageLength);
+                recentAlerts.Add($"[{levelTag}] {component}: {message}");
+            }
+
+            for (int i = recentAlerts.Count - 1; i >= 0; i--)
+            {
+                lines.Add(recentAlerts[i]);
+            }
+
+            return lines.AsReadOnly();
+        }
+
+        private static string TruncateMessage(string message, int maxLength)
+        {
+            if (string.IsNullOrEmpty(message))
+            {
+                return string.Empty;
+            }
+
+            string singleLine = message.Replace('\r', ' ').Replace('\n', ' ').Trim();
+            if (singleLine.Length <= maxLength)
+            {
+                return singleLine;
+            }
+
+            return singleLine.Substring(0, maxLength - 3) + "...";
+        }
+    }
+}

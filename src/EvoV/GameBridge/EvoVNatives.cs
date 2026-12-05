@@ -79,6 +79,10 @@ namespace EvoV.GameBridge
         private const ulong HashDoesWeaponTakeWeaponComponent = 0x5CEE3DF569CECAB0UL;
         private const ulong HashSetPedAmmo = 0x14E56BC5B5DB6A19UL;
 
+        // UI, HUD, and character creator preview lighting
+        private const ulong HashDrawLightWithRange = 0xF2A1B2771A01DBD4UL;
+        private const ulong HashHideHudComponentThisFrame = 0x6806C51AD12B83B8UL;
+
         public static void SetPedHeadBlendData(
             int pedHandle,
             int shapeFirstId,
@@ -618,6 +622,44 @@ namespace EvoV.GameBridge
 
             int clampedAmmo = ammo < 0 ? 0 : ammo;
             Function.Call((Hash)HashSetPedAmmo, pedHandle, weaponHash, clampedAmmo, false);
+        }
+
+        public static void DrawLightWithRange(
+            float posX,
+            float posY,
+            float posZ,
+            int colorR,
+            int colorG,
+            int colorB,
+            float range,
+            float intensity)
+        {
+            int r = colorR < 0 ? 0 : (colorR > 255 ? 255 : colorR);
+            int g = colorG < 0 ? 0 : (colorG > 255 ? 255 : colorG);
+            int b = colorB < 0 ? 0 : (colorB > 255 ? 255 : colorB);
+            float safeRange = range < 0f ? 0f : range;
+            float safeIntensity = intensity < 0f ? 0f : intensity;
+
+            Function.Call(
+                (Hash)HashDrawLightWithRange,
+                posX,
+                posY,
+                posZ,
+                r,
+                g,
+                b,
+                safeRange,
+                safeIntensity);
+        }
+
+        public static void HideHudComponentThisFrame(int componentId)
+        {
+            if (componentId < 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashHideHudComponentThisFrame, componentId);
         }
     }
 }
