@@ -176,7 +176,7 @@ namespace EvoV.Sandbox
             377, // Parachute
             379, // RaceFoot
             401, // Blimp
-            427, // Bennys
+            446, // Bennys
 
             // Story Mode protagonists, contacts, missions & Strangers and Freaks
             66,  // StrangersAndFreaks
@@ -228,8 +228,8 @@ namespace EvoV.Sandbox
             388, // Tonya
             389, // Paparazzo
             400, // Abigail
-            426, // LamarD
-            428  // Heist
+            428, // Heist
+            445  // LamarD
         };
 
         private static readonly HashSet<string> ProtectedCoreScriptSet =

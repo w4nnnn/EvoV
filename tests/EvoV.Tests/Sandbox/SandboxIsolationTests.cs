@@ -97,6 +97,15 @@ namespace EvoV.Tests.Sandbox
             }
         }
 
+        [Fact]
+        public void StoryScriptCatalog_UsesVerifiedBlipSpriteValuesForLamarDAndBennys()
+        {
+            Assert.Contains(445, StoryScriptCatalog.SuppressedBlipSprites); // LamarD
+            Assert.Contains(446, StoryScriptCatalog.SuppressedBlipSprites); // Bennys
+            Assert.DoesNotContain(426, StoryScriptCatalog.SuppressedBlipSprites); // GunCar
+            Assert.DoesNotContain(427, StoryScriptCatalog.SuppressedBlipSprites); // Speedboat
+        }
+
         [Theory]
         [InlineData(-0.5f, 0.0f)]
         [InlineData(0.65f, 0.65f)]
