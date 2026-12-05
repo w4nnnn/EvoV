@@ -230,12 +230,7 @@ namespace EvoV.UI
 
         public bool IsOpen => _isSessionOpen;
 
-        public void OpenForNewProfile(Action<CharacterProfile, SpawnPointPreset> onConfirm)
-        {
-            OpenForNewProfile(onConfirm, null);
-        }
-
-        public void OpenForNewProfile(Action<CharacterProfile, SpawnPointPreset> onConfirm, Action onCancel)
+        public void OpenForNewProfile(Action<CharacterProfile, SpawnPointPreset> onConfirm, Action onCancel = null)
         {
             _isEditMode = false;
             _editingProfile = null;
@@ -269,12 +264,7 @@ namespace EvoV.UI
             BeginCameraAndMenuSession();
         }
 
-        public void OpenForEdit(CharacterProfile existing, Action<CharacterProfile> onConfirm)
-        {
-            OpenForEdit(existing, onConfirm, null);
-        }
-
-        public void OpenForEdit(CharacterProfile existing, Action<CharacterProfile> onConfirm, Action onCancel)
+        public void OpenForEdit(CharacterProfile existing, Action<CharacterProfile> onConfirm, Action onCancel = null)
         {
             if (existing == null)
             {
@@ -327,7 +317,8 @@ namespace EvoV.UI
         }
 
         /// <summary>
-        /// Cancels an active creator session, restores original ped state/camera, and hides all creator menus without invoking parent navigation.
+        /// Cancels an active creator session, restores original ped state/camera, and hides all creator menus.
+        /// Invokes <c>onCancel</c> for new-profile sessions so the host can restore Story or active Sandbox state.
         /// </summary>
         public void Dismiss()
         {
@@ -337,7 +328,11 @@ namespace EvoV.UI
                 return;
             }
 
-            _onCancel = null;
+            if (_isEditMode)
+            {
+                _onCancel = null;
+            }
+
             CancelSession();
             HideAllCreatorMenus();
         }

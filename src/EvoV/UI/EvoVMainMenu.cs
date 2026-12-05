@@ -36,6 +36,8 @@ namespace EvoV.UI
         private readonly Action _onExitSandbox;
         private readonly Action<CharacterProfile, bool> _onActivateProfile;
         private readonly Action<CharacterProfile> _onOpenEditAppearance;
+        private readonly Action _onBeforeNewCharacter;
+        private readonly Action _onCancelNewCharacter;
 
         private readonly NativeMenu _charactersMenu;
         private readonly NativeMenu _switchProfileMenu;
@@ -54,6 +56,7 @@ namespace EvoV.UI
         private readonly NativeCheckboxItem _debugOverlayCheckboxItem;
 
         private bool _suppressEvents;
+        private bool _suppressMenuReopenOnDismiss;
         private string _pendingDeleteProfileId;
 
         public EvoVMainMenu(
@@ -70,7 +73,9 @@ namespace EvoV.UI
             Action onEnterSandbox = null,
             Action onExitSandbox = null,
             Action<CharacterProfile, bool> onActivateProfile = null,
-            Action<CharacterProfile> onOpenEditAppearance = null)
+            Action<CharacterProfile> onOpenEditAppearance = null,
+            Action onBeforeNewCharacter = null,
+            Action onCancelNewCharacter = null)
         {
             _pool = pool ?? throw new ArgumentNullException(nameof(pool));
             _config = config ?? throw new ArgumentNullException(nameof(config));
@@ -87,6 +92,8 @@ namespace EvoV.UI
             _onExitSandbox = onExitSandbox;
             _onActivateProfile = onActivateProfile;
             _onOpenEditAppearance = onOpenEditAppearance;
+            _onBeforeNewCharacter = onBeforeNewCharacter;
+            _onCancelNewCharacter = onCancelNewCharacter;
 
             RootMenu = new NativeMenu("EVOV", "SANDBOX MENU", "Single-Player Hardcore Survival Sandbox.");
             _charactersMenu = new NativeMenu("EVOV", "CHARACTERS", "Create, switch, or delete Sandbox character profiles.");
@@ -228,8 +235,17 @@ namespace EvoV.UI
         {
             if (_creatorMenu.IsOpen)
             {
-                _creatorMenu.Dismiss();
-                _pool.HideAll();
+                _suppressMenuReopenOnDismiss = true;
+                try
+                {
+                    _creatorMenu.Dismiss();
+                    _pool.HideAll();
+                }
+                finally
+                {
+                    _suppressMenuReopenOnDismiss = false;
+                }
+
                 return;
             }
 
@@ -291,6 +307,7 @@ namespace EvoV.UI
         private void OnNewCharacterActivated(object sender, EventArgs e)
         {
             _pool.HideAll();
+            _onBeforeNewCharacter?.Invoke();
 
             _creatorMenu.OpenForNewProfile(
                 (newProfile, _) =>
@@ -301,8 +318,12 @@ namespace EvoV.UI
                 },
                 () =>
                 {
-                    RefreshState();
-                    _charactersMenu.Visible = true;
+                    _onCancelNewCharacter?.Invoke();
+                    if (!_suppressMenuReopenOnDismiss)
+                    {
+                        RefreshState();
+                        _charactersMenu.Visible = true;
+                    }
                 });
         }
 
@@ -352,18 +373,27 @@ namespace EvoV.UI
                 CharacterProfile profile = profiles[i];
                 bool isActive = sandboxActive && active != null && string.Equals(active.Id, profile.Id, StringComparison.OrdinalIgnoreCase);
 
-                string cash = HudFormatter.FormatCash(profile.Cash);
+                CharacterProfile displayProfile = isActive ? active : profile;
+                string cash = HudFormatter.FormatCash(displayProfile.Cash);
                 string altTitle = isActive ? $"{cash} [ACTIVE]" : cash;
-                string desc = $"{profile.Gender} | HP {profile.Health} | Armor {profile.Armor} | Deaths {profile.Stats?.Deaths ?? 0}";
+                string desc = isActive
+                    ? $"Currently active character. {displayProfile.Gender} | HP {displayProfile.Health} | Armor {displayProfile.Armor} | Deaths {displayProfile.Stats?.Deaths ?? 0}"
+                    : $"{displayProfile.Gender} | HP {displayProfile.Health} | Armor {displayProfile.Armor} | Deaths {displayProfile.Stats?.Deaths ?? 0}";
 
-                var item = new NativeItem(profile.Name, desc, altTitle);
-                item.Activated += (_, _) =>
+                var item = new NativeItem(displayProfile.Name, desc, altTitle)
                 {
-                    _config.LastActiveProfileId = profile.Id;
-                    SaveConfigSafely();
-                    _pool.HideAll();
-                    _onActivateProfile?.Invoke(profile, false);
+                    Enabled = !isActive
                 };
+                if (!isActive)
+                {
+                    item.Activated += (_, _) =>
+                    {
+                        _config.LastActiveProfileId = profile.Id;
+                        SaveConfigSafely();
+                        _pool.HideAll();
+                        _onActivateProfile?.Invoke(profile, false);
+                    };
+                }
 
                 _switchProfileMenu.Add(item);
             }
@@ -459,11 +489,18 @@ namespace EvoV.UI
                 return;
             }
 
+            string pendingId = _pendingDeleteProfileId;
             _pendingDeleteProfileId = null;
             for (int i = 0; i < _deleteProfileMenu.Items.Count; i++)
             {
                 NativeItem item = _deleteProfileMenu.Items[i];
-                if (item.Tag is CharacterProfile profile)
+                if (!item.Enabled)
+                {
+                    continue;
+                }
+
+                if (item.Tag is CharacterProfile profile &&
+                    string.Equals(profile.Id, pendingId, StringComparison.OrdinalIgnoreCase))
                 {
                     item.AltTitle = HudFormatter.FormatCash(profile.Cash);
                     item.Description = $"Select twice to permanently delete '{profile.Name}' ({item.AltTitle}).";
