@@ -1,0 +1,11 @@
+# CodeGraph local index
+.codegraph/
+
+# .NET build & test artifacts
+bin/
+obj/
+.vs/
+*.user
+*.suo
+TestResults/
+*.log
