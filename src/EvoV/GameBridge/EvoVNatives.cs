@@ -62,6 +62,23 @@ namespace EvoV.GameBridge
         private const ulong HashSetRandomVehicleDensityMultiplierThisFrame = 0xB3B3359379FE77D3UL;
         private const ulong HashSetParkedVehicleDensityMultiplierThisFrame = 0xEAE6DCC7EEE3DB1DUL;
 
+        // Survival, resurrection, positioning, and loadout
+        private const ulong HashResurrectPed = 0x71BC8E838B9C6035UL;
+        private const ulong HashReviveInjuredPed = 0x8D8ACD8388CD99CEUL;
+        private const ulong HashNetworkResurrectLocalPlayer = 0xEA23C49EAA83ACFBUL;
+        private const ulong HashIsPedInjured = 0x84A2DD9AC37C35C1UL;
+        private const ulong HashIsPlayerDead = 0x424D4687FA1E5652UL;
+        private const ulong HashSetEntityCoordsNoOffset = 0x239A3351AC1DA385UL;
+        private const ulong HashSetEntityHeading = 0x8E2530AA8ADA980EUL;
+        private const ulong HashSetEntityHealth = 0x6B76DC1F3AE6E6A3UL;
+        private const ulong HashClearPedTasksImmediately = 0xAAA34F8A7CB32098UL;
+        private const ulong HashResetPedVisibleDamage = 0x3AC1F7B898F30C05UL;
+        private const ulong HashClearPedBloodDamage = 0x8FE22675A5A45817UL;
+        private const ulong HashRequestCollisionAtCoord = 0x07503F7948F491A7UL;
+        private const ulong HashGiveWeaponComponentToPed = 0xD966D51AA5B28BB9UL;
+        private const ulong HashDoesWeaponTakeWeaponComponent = 0x5CEE3DF569CECAB0UL;
+        private const ulong HashSetPedAmmo = 0x14E56BC5B5DB6A19UL;
+
         public static void SetPedHeadBlendData(
             int pedHandle,
             int shapeFirstId,
@@ -436,6 +453,171 @@ namespace EvoV.GameBridge
         public static void SetParkedVehicleDensityMultiplierThisFrame(float multiplier)
         {
             Function.Call((Hash)HashSetParkedVehicleDensityMultiplierThisFrame, multiplier);
+        }
+
+        public static bool IsPedInjured(int pedHandle)
+        {
+            if (pedHandle == 0)
+            {
+                return false;
+            }
+
+            return Function.Call<bool>((Hash)HashIsPedInjured, pedHandle);
+        }
+
+        public static bool IsPlayerDead()
+        {
+            return IsPlayerDead(GetPlayerId());
+        }
+
+        public static bool IsPlayerDead(int playerId)
+        {
+            return Function.Call<bool>((Hash)HashIsPlayerDead, playerId);
+        }
+
+        public static void ResurrectPed(int pedHandle)
+        {
+            if (pedHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashResurrectPed, pedHandle);
+        }
+
+        public static void ReviveInjuredPed(int pedHandle)
+        {
+            if (pedHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashReviveInjuredPed, pedHandle);
+        }
+
+        public static void NetworkResurrectLocalPlayer(
+            float x,
+            float y,
+            float z,
+            float heading,
+            bool leaveDeadPed = true,
+            bool changeTime = false)
+        {
+            Function.Call(
+                (Hash)HashNetworkResurrectLocalPlayer,
+                x,
+                y,
+                z,
+                heading,
+                leaveDeadPed,
+                changeTime,
+                false,
+                0,
+                0);
+        }
+
+        public static void SetEntityCoordsNoOffset(
+            int entityHandle,
+            float x,
+            float y,
+            float z,
+            bool xAxis = false,
+            bool yAxis = false,
+            bool zAxis = false)
+        {
+            if (entityHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashSetEntityCoordsNoOffset, entityHandle, x, y, z, xAxis, yAxis, zAxis);
+        }
+
+        public static void SetEntityHeading(int entityHandle, float heading)
+        {
+            if (entityHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashSetEntityHeading, entityHandle, heading);
+        }
+
+        public static void SetEntityHealth(int entityHandle, int health)
+        {
+            if (entityHandle == 0)
+            {
+                return;
+            }
+
+            int clamped = health < 0 ? 0 : health;
+            Function.Call((Hash)HashSetEntityHealth, entityHandle, clamped, 0, 0);
+        }
+
+        public static void ClearPedTasksImmediately(int pedHandle)
+        {
+            if (pedHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashClearPedTasksImmediately, pedHandle);
+        }
+
+        public static void ResetPedVisibleDamage(int pedHandle)
+        {
+            if (pedHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashResetPedVisibleDamage, pedHandle);
+        }
+
+        public static void ClearPedBloodDamage(int pedHandle)
+        {
+            if (pedHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashClearPedBloodDamage, pedHandle);
+        }
+
+        public static void RequestCollisionAtCoord(float x, float y, float z)
+        {
+            Function.Call((Hash)HashRequestCollisionAtCoord, x, y, z);
+        }
+
+        public static void GiveWeaponComponentToPed(int pedHandle, uint weaponHash, uint componentHash)
+        {
+            if (pedHandle == 0 || weaponHash == 0 || componentHash == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashGiveWeaponComponentToPed, pedHandle, weaponHash, componentHash);
+        }
+
+        public static bool DoesWeaponTakeWeaponComponent(uint weaponHash, uint componentHash)
+        {
+            if (weaponHash == 0 || componentHash == 0)
+            {
+                return false;
+            }
+
+            return Function.Call<bool>((Hash)HashDoesWeaponTakeWeaponComponent, weaponHash, componentHash);
+        }
+
+        public static void SetPedAmmo(int pedHandle, uint weaponHash, int ammo)
+        {
+            if (pedHandle == 0 || weaponHash == 0)
+            {
+                return;
+            }
+
+            int clampedAmmo = ammo < 0 ? 0 : ammo;
+            Function.Call((Hash)HashSetPedAmmo, pedHandle, weaponHash, clampedAmmo, false);
         }
     }
 }

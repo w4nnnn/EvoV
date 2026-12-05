@@ -23,5 +23,7 @@
     <Compile Include="..\..\src\EvoV\Persistence\*.cs" Link="Persistence\%(Filename)%(Extension)" />
     <Compile Include="..\..\src\EvoV\Sandbox\StoryScriptCatalog.cs" Link="Sandbox\StoryScriptCatalog.cs" />
     <Compile Include="..\..\src\EvoV\Sandbox\WorldDensityMath.cs" Link="Sandbox\WorldDensityMath.cs" />
+    <Compile Include="..\..\src\EvoV\Survival\HospitalLocations.cs" Link="Survival\HospitalLocations.cs" />
+    <Compile Include="..\..\src\EvoV\Survival\DeathPenaltyCalculator.cs" Link="Survival\DeathPenaltyCalculator.cs" />
   </ItemGroup>
 </Project>
