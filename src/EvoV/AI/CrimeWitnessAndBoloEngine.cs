@@ -50,6 +50,11 @@ namespace EvoV.AI
             return enableWanted && CurrentBoloPhase == BoloPhase.HotPursuit;
         }
 
+        public void NotifyCreatorOpenTick(long nowMs)
+        {
+            _lastUpdateMs = nowMs;
+        }
+
         public void ReportCrime(
             long nowMs,
             CrimeEventKind kind,

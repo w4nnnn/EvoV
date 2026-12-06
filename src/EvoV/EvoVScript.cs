@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Windows.Forms;
+using EvoV.AI;
 using EvoV.Character;
 using EvoV.Core;
 using EvoV.Diagnostics;
@@ -38,6 +39,7 @@ namespace EvoV
         private readonly AppearanceService _appearanceService;
         private readonly WalletIsolationService _walletService;
         private readonly SurvivalStateService _survivalState;
+        private readonly NpcBrainModule _npcBrainModule;
         private readonly ObjectPool _pool;
         private readonly CreatorCameraController _cameraController;
         private readonly CharacterCreatorMenu _creatorMenu;
@@ -81,17 +83,29 @@ namespace EvoV
 
             _appearanceService = new AppearanceService(_logger);
             _walletService = new WalletIsolationService(new StoryCashBackupStore(cashBackupPath, _logger), _logger);
-            var storyIsolation = new StoryIsolationModule(_config, _logger);
+            var storyIsolation = new StoryIsolationModule(
+                _config,
+                _logger,
+                allowNaturalWanted: () => _npcBrainModule != null && _npcBrainModule.ShouldAllowNaturalWanted(),
+                isProtectedBlipHandle: blipHandle => _npcBrainModule != null && _npcBrainModule.IsProtectedBlipHandle(blipHandle));
             var worldDensity = new WorldDensityModule(_config, _logger);
             _survivalState = new SurvivalStateService(_profileStore, _config, _logger, _walletService);
             var respawnManager = new RespawnManager(_survivalState, _appearanceService, _logger);
             var cashPickupModule = new PedCashPickupModule(_survivalState, _walletService, _logger);
+            _npcBrainModule = new NpcBrainModule(
+                _config,
+                _survivalState,
+                cashPickupModule,
+                isCreatorOpen: () => _creatorMenu != null && _creatorMenu.IsOpen,
+                isMenuOpen: () => _mainMenu != null && _mainMenu.IsOpen,
+                _logger);
 
             _scheduler.Register(storyIsolation);
             _scheduler.Register(worldDensity);
             _scheduler.Register(respawnManager);
             _scheduler.Register(_survivalState);
             _scheduler.Register(cashPickupModule);
+            _scheduler.Register(_npcBrainModule);
 
             _pool = new ObjectPool();
             _cameraController = new CreatorCameraController(_logger);
@@ -158,9 +172,17 @@ namespace EvoV
                 }
 
                 // Pause sandbox module scheduling while creator preview ped is active so auto-save/respawn never touch it.
-                if (_isSandboxActive && !_creatorMenu.IsOpen)
+                if (_isSandboxActive)
                 {
-                    _scheduler.Tick(_sessionStopwatch.ElapsedMilliseconds);
+                    long nowMs = _sessionStopwatch.ElapsedMilliseconds;
+                    if (_creatorMenu.IsOpen)
+                    {
+                        _npcBrainModule.NotifyCreatorPauseTick(nowMs);
+                    }
+                    else
+                    {
+                        _scheduler.Tick(nowMs);
+                    }
                 }
 
                 _survivalHud.Draw(
@@ -168,7 +190,9 @@ namespace EvoV
                     _survivalState.ActiveProfile,
                     _config,
                     _scheduler.GetDiagnostics(),
-                    _logger.GetRecentEntries(RecentOverlayLogCount));
+                    _logger.GetRecentEntries(RecentOverlayLogCount),
+                    _isSandboxActive ? _npcBrainModule.CurrentStatusSnapshot : null,
+                    _isSandboxActive && !_creatorMenu.IsOpen && !_mainMenu.IsOpen ? _npcBrainModule.CurrentContextPrompt : null);
             }
             catch (Exception ex)
             {
@@ -221,6 +245,15 @@ namespace EvoV
             catch (Exception ex)
             {
                 _logger.Error(ComponentName, "Error closing CreatorCameraController during abort.", ex);
+            }
+
+            try
+            {
+                _npcBrainModule?.OnSandboxExit();
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ComponentName, "Error cleaning up NpcBrainModule during abort.", ex);
             }
 
             try

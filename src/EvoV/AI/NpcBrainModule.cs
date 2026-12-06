@@ -1,0 +1,942 @@
+using System;
+using System.Collections.Generic;
+using EvoV.Core;
+using EvoV.Diagnostics;
+using EvoV.GameBridge;
+using EvoV.Survival;
+using GTA;
+using GTA.Math;
+using GTA.UI;
+
+namespace EvoV.AI
+{
+    /// <summary>
+    /// Centralized runtime AI module executing a single 200ms NPC scan feeding NpcRegistry,
+    /// socio-tiered extortion, witness reporting, and GTA 6-style BOLO police investigation.
+    /// </summary>
+    public sealed class NpcBrainModule : IEvoVModule
+    {
+        private const string ModuleName = "NpcBrain";
+        private const long ScanIntervalMs = 200;
+        private const float NpcScanRadiusMeters = 45f;
+        private const float FirearmExtortionRangeMeters = 14f;
+        private const float UnarmedExtortionRangeMeters = 3.5f;
+        private const float SurrenderDropDelayMs = 1000f;
+        private const int MaxSpawnedPatrolCops = 2;
+        private const float CopSpawnDistanceMeters = 78f;
+
+        private static readonly string[] CopGroupNames = { "COP", "ARMY" };
+        private static readonly string[] GangOrSecurityGroupNames =
+        {
+            "AMBIENT_GANG_BALLAS",
+            "AMBIENT_GANG_FAMILY",
+            "AMBIENT_GANG_MEXICAN",
+            "AMBIENT_GANG_LOST",
+            "AMBIENT_GANG_SALVA",
+            "AMBIENT_GANG_WEICHENG",
+            "AMBIENT_GANG_CULT",
+            "GANG_1",
+            "GANG_2",
+            "GANG_9",
+            "GANG_10",
+            "SECURITY_GUARD",
+            "PRIVATE_SECURITY"
+        };
+
+        private readonly EvoVConfig _config;
+        private readonly SurvivalStateService _survivalState;
+        private readonly PedCashPickupModule _cashPickupModule;
+        private readonly Func<bool> _isCreatorOpen;
+        private readonly Func<bool> _isMenuOpen;
+        private readonly EvoVLogger _logger;
+
+        private readonly NpcRegistry _registry = new NpcRegistry();
+        private readonly CrimeWitnessAndBoloEngine _crimeEngine = new CrimeWitnessAndBoloEngine();
+
+        private readonly List<NpcObservation> _scanBuffer = new List<NpcObservation>(48);
+        private readonly Dictionary<int, Ped> _pedByHandleBuffer = new Dictionary<int, Ped>(48);
+        private readonly List<WitnessCandidate> _witnessBuffer = new List<WitnessCandidate>(48);
+        private readonly List<CopLosObservation> _copLosBuffer = new List<CopLosObservation>(16);
+        private readonly List<int> _spawnedPatrolCopHandles = new List<int>(4);
+        private readonly Dictionary<int, int> _spawnedCopBlips = new Dictionary<int, int>(4);
+        private readonly HashSet<int> _protectedBlipHandles = new HashSet<int>();
+        private readonly Dictionary<int, long> _extortionCooldowns = new Dictionary<int, long>(16);
+
+        private HashSet<uint> _copRelHashes;
+        private HashSet<uint> _gangRelHashes;
+        private uint _copModelHash;
+        private bool _hasInitializedHashes;
+
+        private long _lastScanMs;
+        private bool _contextIntimidateQueued;
+        private bool _pendingCopSpawnModel;
+        private int _activeWitnessBlipHandle;
+        private int _activeWitnessPedBlipTarget;
+        private int _boloRadiusBlipHandle;
+        private int _prevPlayerHealth;
+        private long _lastGunfireCrimeMs;
+        private long _lastAssaultCrimeMs;
+        private long _lastJackCrimeMs;
+
+        public NpcBrainModule(
+            EvoVConfig config,
+            SurvivalStateService survivalState,
+            PedCashPickupModule cashPickupModule,
+            Func<bool> isCreatorOpen = null,
+            Func<bool> isMenuOpen = null,
+            EvoVLogger logger = null)
+        {
+            _config = config ?? throw new ArgumentNullException(nameof(config));
+            _survivalState = survivalState ?? throw new ArgumentNullException(nameof(survivalState));
+            _cashPickupModule = cashPickupModule ?? throw new ArgumentNullException(nameof(cashPickupModule));
+            _isCreatorOpen = isCreatorOpen;
+            _isMenuOpen = isMenuOpen;
+            _logger = logger;
+        }
+
+        public string Name => ModuleName;
+
+        public int IntervalMs => 0;
+
+        public WitnessStatusSnapshot CurrentStatusSnapshot { get; private set; } = WitnessStatusSnapshot.Empty;
+
+        public string CurrentContextPrompt { get; private set; } = string.Empty;
+
+        public bool ShouldAllowNaturalWanted()
+        {
+            return _crimeEngine.ShouldAllowVanillaWanted(_config.EnableWanted);
+        }
+
+        public bool IsProtectedBlipHandle(int blipHandle)
+        {
+            return blipHandle != 0 && _protectedBlipHandles.Contains(blipHandle);
+        }
+
+        public void NotifyCreatorPauseTick(long nowMs)
+        {
+            _crimeEngine.NotifyCreatorOpenTick(nowMs);
+            _lastScanMs = nowMs;
+            CurrentContextPrompt = string.Empty;
+        }
+
+        public void OnSandboxEnter()
+        {
+            EnsureHashesInitialized();
+            ResetRuntimeState();
+            _prevPlayerHealth = Game.Player?.Character != null && Game.Player.Character.Exists()
+                ? Game.Player.Character.Health
+                : 200;
+            _logger?.Debug(ModuleName, "NpcBrainModule initialized for Sandbox session.");
+        }
+
+        public void OnSandboxExit()
+        {
+            ResetRuntimeState();
+            _logger?.Debug(ModuleName, "NpcBrainModule cleaned up on Sandbox exit.");
+        }
+
+        public void Update(long nowMs)
+        {
+            EnsureHashesInitialized();
+
+            bool creatorOpen = _isCreatorOpen != null && _isCreatorOpen();
+            bool menuOpen = _isMenuOpen != null && _isMenuOpen();
+            if (creatorOpen)
+            {
+                NotifyCreatorPauseTick(nowMs);
+                return;
+            }
+
+            Ped playerPed = Game.Player?.Character;
+            if (playerPed == null || !playerPed.Exists())
+            {
+                return;
+            }
+
+            if (playerPed.IsDead || Game.Player.IsDead)
+            {
+                if (_crimeEngine.CurrentBoloPhase != BoloPhase.Idle || _crimeEngine.ActiveWitnessPedHandle != 0)
+                {
+                    ResetRuntimeState();
+                }
+
+                CurrentContextPrompt = string.Empty;
+                CurrentStatusSnapshot = WitnessStatusSnapshot.Empty;
+                return;
+            }
+
+            if (!menuOpen && Game.IsControlJustPressed(Control.Context))
+            {
+                _contextIntimidateQueued = true;
+            }
+
+            if (_lastScanMs > 0 && nowMs >= _lastScanMs && (nowMs - _lastScanMs) < ScanIntervalMs)
+            {
+                return;
+            }
+
+            _lastScanMs = nowMs;
+            RunNpcTick(nowMs, playerPed, menuOpen);
+            _contextIntimidateQueued = false;
+        }
+
+        private void RunNpcTick(long nowMs, Ped playerPed, bool menuOpen)
+        {
+            Vector3 playerPos = playerPed.Position;
+            bool playerHoldingFirearm = IsHoldingFirearm(playerPed);
+            int playerId = Game.Player.Handle;
+
+            ScanNearbyPeds(nowMs, playerPed, playerPos);
+
+            if (!menuOpen)
+            {
+                ProcessSurrenderedDropTimers(nowMs, playerPed, playerPos);
+                HandleExtortionAndPrompt(nowMs, playerPed, playerId, playerPos, playerHoldingFirearm);
+                DetectDirectPlayerCrimes(nowMs, playerPed, playerId, playerPos);
+            }
+            else
+            {
+                CurrentContextPrompt = string.Empty;
+            }
+
+            DispatchPendingNpcTasks(nowMs, playerPed);
+
+            SuspectAppearanceSnapshot playerAppearance = CapturePlayerSnapshot(playerPed);
+            WitnessCandidate activeWitnessState = BuildActiveWitnessObservation(playerPos);
+            int vanillaWanted = EvoVNatives.GetPlayerWantedLevel(playerId);
+
+            BoloTickResult boloResult = _crimeEngine.Update(
+                nowMs,
+                isCreatorOpen: false,
+                enableWanted: _config.EnableWanted,
+                vanillaWantedLevel: vanillaWanted,
+                playerX: playerPos.X,
+                playerY: playerPos.Y,
+                playerZ: playerPos.Z,
+                playerHoldingFirearm: playerHoldingFirearm,
+                currentAppearance: playerAppearance,
+                currentWitnessState: activeWitnessState,
+                nearbyCops: _copLosBuffer);
+
+            CurrentStatusSnapshot = boloResult.Status;
+
+            if (boloResult.TriggerHotPursuitThisTick && _config.EnableWanted)
+            {
+                EvoVNatives.SetMaxWantedLevel(5);
+                int targetStars = Math.Max(boloResult.DesiredInitialWantedLevel, EvoVNatives.GetPlayerWantedLevel(playerId));
+                EvoVNatives.SetPlayerWantedLevel(playerId, targetStars, disableNoMission: false);
+                EvoVNatives.SetPlayerWantedLevelNow(playerId);
+                Notification.PostTicker("~r~EvoV: Police identified you! Wanted active.", false);
+            }
+            else if (boloResult.PoliceDidNotRecognizeThisTick)
+            {
+                Notification.PostTicker("~b~EvoV: Patrol passed without recognizing you.", false);
+            }
+
+            if (boloResult.ShouldClearEvoVSearchUnits)
+            {
+                ReleaseSpawnedPatrolUnits();
+            }
+            else if (_crimeEngine.CurrentBoloPhase == BoloPhase.Investigating)
+            {
+                MaintainBoloPatrolUnits(playerPos);
+            }
+
+            SyncWitnessAndBoloBlips();
+        }
+
+        private void ScanNearbyPeds(long nowMs, Ped playerPed, Vector3 playerPos)
+        {
+            _scanBuffer.Clear();
+            _pedByHandleBuffer.Clear();
+            _witnessBuffer.Clear();
+            _copLosBuffer.Clear();
+
+            Ped[] nearby = World.GetNearbyPeds(playerPed, NpcScanRadiusMeters);
+            if (nearby != null)
+            {
+                for (int i = 0; i < nearby.Length; i++)
+                {
+                    Ped p = nearby[i];
+                    if (p == null || !p.Exists() || p.IsPlayer || !p.IsHuman)
+                    {
+                        continue;
+                    }
+
+                    int handle = p.Handle;
+                    Vector3 pos = p.Position;
+                    int pedType = EvoVNatives.GetPedType(handle);
+                    uint relHash = EvoVNatives.GetPedRelationshipGroupHash(handle);
+                    bool isCop = pedType == 6 || pedType == 27 || _copRelHashes.Contains(relHash);
+                    bool isGang = !isCop && (pedType == 20 || pedType == 29 || _gangRelHashes.Contains(relHash));
+                    bool isDeadOrInjured = p.IsDead || p.IsInjured;
+                    Weapon curWep = p.Weapons?.Current;
+                    bool hasWeapon = curWep != null && curWep.Hash != WeaponHash.Unarmed;
+                    int money = Math.Max(0, p.Money);
+                    string zone = EvoVNatives.GetNameOfZone(pos.X, pos.Y, pos.Z);
+
+                    _pedByHandleBuffer[handle] = p;
+                    _scanBuffer.Add(new NpcObservation(
+                        handle,
+                        pos.X,
+                        pos.Y,
+                        pos.Z,
+                        isDeadOrInjured,
+                        isCop,
+                        isGang,
+                        hasWeapon,
+                        pedType,
+                        money,
+                        zone));
+
+                    float dist = Vector3.Distance(playerPos, pos);
+                    bool hasLos = !isDeadOrInjured && dist <= NpcScanRadiusMeters &&
+                                  EvoVNatives.HasEntityClearLosToEntityInFront(handle, playerPed.Handle);
+
+                    if (isCop && !isDeadOrInjured)
+                    {
+                        _copLosBuffer.Add(new CopLosObservation(handle, dist, hasLos));
+                    }
+                }
+            }
+
+            _registry.BeginScanFrame(nowMs, _scanBuffer, playerPos.X, playerPos.Y, playerPos.Z);
+
+            for (int i = 0; i < _scanBuffer.Count; i++)
+            {
+                NpcObservation obs = _scanBuffer[i];
+                if (!_registry.TryGetState(obs.PedHandle, out NpcTrackedState state))
+                {
+                    continue;
+                }
+
+                if (state.CurrentState == NpcBehaviorState.Surrendered)
+                {
+                    continue;
+                }
+
+                if (obs.IsGangOrSecurity && state.CurrentState == NpcBehaviorState.Combat)
+                {
+                    continue;
+                }
+
+                float dist = Vector3.Distance(playerPos, new Vector3(obs.X, obs.Y, obs.Z));
+                bool hasLos = !obs.IsDeadOrInjured &&
+                              EvoVNatives.HasEntityClearLosToEntityInFront(obs.PedHandle, playerPed.Handle);
+                bool broken = state.CurrentState == NpcBehaviorState.Surrendered ||
+                              state.CurrentState == NpcBehaviorState.Fleeing ||
+                              state.IsDeadOrInjured;
+
+                _witnessBuffer.Add(new WitnessCandidate(
+                    obs.PedHandle,
+                    obs.X,
+                    obs.Y,
+                    obs.Z,
+                    !obs.IsDeadOrInjured,
+                    obs.IsCop,
+                    hasLos,
+                    dist,
+                    broken));
+            }
+        }
+
+        private void HandleExtortionAndPrompt(
+            long nowMs,
+            Ped playerPed,
+            int playerId,
+            Vector3 playerPos,
+            bool playerHoldingFirearm)
+        {
+            if (playerPed.IsInVehicle())
+            {
+                CurrentContextPrompt = string.Empty;
+                return;
+            }
+
+            int aimedHandle = 0;
+            bool isAimThreat = false;
+            if (playerHoldingFirearm && EvoVNatives.IsPlayerFreeAiming(playerId) &&
+                EvoVNatives.TryGetEntityPlayerIsFreeAimingAt(playerId, out int freeAimHandle))
+            {
+                aimedHandle = freeAimHandle;
+                isAimThreat = true;
+            }
+            else if (Game.Player.TargetedEntity is Ped targetedPed && targetedPed.Exists() && !targetedPed.IsPlayer)
+            {
+                aimedHandle = targetedPed.Handle;
+                isAimThreat = playerHoldingFirearm || EvoVNatives.IsPlayerFreeAiming(playerId);
+            }
+
+            // Check close-range prompt candidate if not already aiming with firearm
+            int closeCandidateHandle = FindClosestEligibleExtortionTarget(playerPed, playerPos);
+            CurrentContextPrompt = !playerHoldingFirearm && closeCandidateHandle != 0
+                ? "[E] Intimidate Target"
+                : string.Empty;
+
+            int triggerHandle = 0;
+            if (isAimThreat && aimedHandle != 0)
+            {
+                triggerHandle = aimedHandle;
+            }
+            else if (_contextIntimidateQueued && (aimedHandle != 0 || closeCandidateHandle != 0))
+            {
+                triggerHandle = aimedHandle != 0 ? aimedHandle : closeCandidateHandle;
+            }
+
+            if (triggerHandle == 0 ||
+                !_registry.TryGetState(triggerHandle, out NpcTrackedState target) ||
+                !_pedByHandleBuffer.TryGetValue(triggerHandle, out Ped targetPed) ||
+                !targetPed.Exists())
+            {
+                return;
+            }
+
+            float maxRange = isAimThreat && playerHoldingFirearm
+                ? FirearmExtortionRangeMeters
+                : UnarmedExtortionRangeMeters;
+            float dist = Vector3.Distance(playerPos, targetPed.Position);
+            if (dist > maxRange)
+            {
+                return;
+            }
+
+            // Active intimidation toward a reporting witness stops the witness report immediately.
+            if (target.PedHandle == _crimeEngine.ActiveWitnessPedHandle && dist <= 10.0f)
+            {
+                _registry.RequestStateTransition(target.PedHandle, NpcBehaviorState.Fleeing, nowMs, 7000, forceOverride: true);
+                target.HasBeenExtorted = true;
+                Notification.PostTicker("~g~EvoV: Witness intimidated!", false);
+                return;
+            }
+
+            if (target.HasBeenExtorted || target.CurrentState != NpcBehaviorState.Idle)
+            {
+                return;
+            }
+
+            if (_extortionCooldowns.TryGetValue(target.PedHandle, out long cooldownUntil) && nowMs < cooldownUntil)
+            {
+                return;
+            }
+
+            if (!EvoVNatives.HasEntityClearLosToEntityInFront(playerPed.Handle, targetPed.Handle))
+            {
+                return;
+            }
+
+            _extortionCooldowns[target.PedHandle] = nowMs + 1500;
+
+            bool alliesOrCopsNear = HasNearbyAlliesOrCops(target, distLimit: 15f);
+            ExtortionResolution resolution = NpcExtortionEvaluator.EvaluateExtortion(
+                target,
+                target.SocioTier,
+                playerHoldingFirearm,
+                alliesOrCopsNear,
+                seed: (int)(nowMs / 250));
+
+            if (!resolution.IsEligible)
+            {
+                return;
+            }
+
+            switch (resolution.Reaction)
+            {
+                case ExtortionReaction.Surrender:
+                    target.HasBeenExtorted = true;
+                    target.CashDroppedForExtortion = false;
+                    target.PendingExtortionDropAmount = resolution.DropAmount;
+                    _registry.RequestStateTransition(target.PedHandle, NpcBehaviorState.Surrendered, nowMs, 9000);
+                    break;
+                case ExtortionReaction.Retaliate:
+                    target.HasBeenExtorted = true;
+                    _registry.RequestStateTransition(target.PedHandle, NpcBehaviorState.Combat, nowMs, 15000);
+                    break;
+                case ExtortionReaction.Flee:
+                default:
+                    target.HasBeenExtorted = true;
+                    _registry.RequestStateTransition(target.PedHandle, NpcBehaviorState.Fleeing, nowMs, 9000);
+                    break;
+            }
+
+            TriggerCrimeReport(nowMs, CrimeEventKind.Extortion, playerPed, targetPed.Position);
+        }
+
+        private void ProcessSurrenderedDropTimers(long nowMs, Ped playerPed, Vector3 playerPos)
+        {
+            foreach (KeyValuePair<int, NpcTrackedState> pair in _registry.States)
+            {
+                NpcTrackedState st = pair.Value;
+                if (st.CurrentState != NpcBehaviorState.Surrendered ||
+                    st.CashDroppedForExtortion ||
+                    st.PendingExtortionDropAmount <= 0 ||
+                    st.IsDeadOrInjured)
+                {
+                    continue;
+                }
+
+                float dist = Vector3.Distance(playerPos, new Vector3(st.X, st.Y, st.Z));
+                bool readyByTime = (nowMs - st.SurrenderedAtMs) >= SurrenderDropDelayMs;
+                if (!readyByTime && dist > UnarmedExtortionRangeMeters && !_contextIntimidateQueued)
+                {
+                    continue;
+                }
+
+                st.CashDroppedForExtortion = true;
+                int amount = st.PendingExtortionDropAmount;
+                EvoVNatives.SetPedMoney(st.PedHandle, 0);
+                EvoVNatives.CreateMoneyPickups(st.X, st.Y, st.Z, amount, amount: 1, modelHash: 0);
+                _cashPickupModule.RegisterExternalCashDrop(nowMs, st.X, st.Y, st.Z, amount, sourcePedHandle: st.PedHandle);
+                Notification.PostTicker($"~g~EvoV: Target dropped ${amount}.", false);
+            }
+        }
+
+        private void DetectDirectPlayerCrimes(long nowMs, Ped playerPed, int playerId, Vector3 playerPos)
+        {
+            if (EvoVNatives.IsPedShooting(playerPed.Handle) && (nowMs - _lastGunfireCrimeMs) >= 1500)
+            {
+                _lastGunfireCrimeMs = nowMs;
+                TriggerCrimeReport(nowMs, CrimeEventKind.Gunfire, playerPed, playerPos);
+                return;
+            }
+
+            if (EvoVNatives.IsPedJacking(playerPed.Handle) && (nowMs - _lastJackCrimeMs) >= 2500)
+            {
+                _lastJackCrimeMs = nowMs;
+                TriggerCrimeReport(nowMs, CrimeEventKind.VehicleTheft, playerPed, playerPos);
+                return;
+            }
+
+            if ((playerPed.IsInMeleeCombat || playerPed.IsPerformingMeleeAction) && (nowMs - _lastAssaultCrimeMs) >= 2000)
+            {
+                _lastAssaultCrimeMs = nowMs;
+                TriggerCrimeReport(nowMs, CrimeEventKind.Assault, playerPed, playerPos);
+            }
+        }
+
+        private void TriggerCrimeReport(long nowMs, CrimeEventKind kind, Ped playerPed, Vector3 crimePos)
+        {
+            SuspectAppearanceSnapshot snapshot = CapturePlayerSnapshot(playerPed);
+            _crimeEngine.ReportCrime(
+                nowMs,
+                kind,
+                crimePos.X,
+                crimePos.Y,
+                crimePos.Z,
+                snapshot,
+                _witnessBuffer,
+                _config.EnableWanted);
+
+            if (_crimeEngine.ActiveWitnessPedHandle != 0)
+            {
+                _registry.RequestStateTransition(
+                    _crimeEngine.ActiveWitnessPedHandle,
+                    NpcBehaviorState.ReportingCrime,
+                    nowMs,
+                    8000,
+                    forceOverride: true);
+            }
+        }
+
+        private void DispatchPendingNpcTasks(long nowMs, Ped playerPed)
+        {
+            int playerHandle = playerPed.Handle;
+            foreach (KeyValuePair<int, NpcTrackedState> pair in _registry.States)
+            {
+                int handle = pair.Key;
+                if (!_registry.NeedsTaskDispatch(handle, out NpcBehaviorState state))
+                {
+                    continue;
+                }
+
+                if (!_pedByHandleBuffer.TryGetValue(handle, out Ped ped) || !ped.Exists() || ped.IsDead)
+                {
+                    continue;
+                }
+
+                switch (state)
+                {
+                    case NpcBehaviorState.Surrendered:
+                        EvoVNatives.TaskHandsUp(handle, 9000, playerHandle, 9000);
+                        break;
+                    case NpcBehaviorState.ReportingCrime:
+                        EvoVNatives.TaskReactAndFleePed(handle, playerHandle);
+                        EvoVNatives.TaskUseMobilePhoneTimed(handle, 7500);
+                        break;
+                    case NpcBehaviorState.Fleeing:
+                        EvoVNatives.TaskReactAndFleePed(handle, playerHandle);
+                        break;
+                    case NpcBehaviorState.Combat:
+                        EvoVNatives.TaskCombatPed(handle, playerHandle);
+                        break;
+                }
+
+                _registry.MarkTaskDispatched(handle, nowMs);
+            }
+        }
+
+        private void MaintainBoloPatrolUnits(Vector3 playerPos)
+        {
+            // Direct any already-spawned EvoV patrol cops toward LKP and prune dead/far ones.
+            for (int i = _spawnedPatrolCopHandles.Count - 1; i >= 0; i--)
+            {
+                int handle = _spawnedPatrolCopHandles[i];
+                if (!IsPedHandleAlive(handle))
+                {
+                    RemoveCopBlip(handle);
+                    EvoVNatives.SetPedAsNoLongerNeeded(handle);
+                    _spawnedPatrolCopHandles.RemoveAt(i);
+                }
+            }
+
+            if (_spawnedPatrolCopHandles.Count >= MaxSpawnedPatrolCops || _copLosBuffer.Count >= MaxSpawnedPatrolCops)
+            {
+                return;
+            }
+
+            int copModel = unchecked((int)_copModelHash);
+            if (!_pendingCopSpawnModel)
+            {
+                EvoVNatives.RequestModel(copModel);
+                _pendingCopSpawnModel = true;
+            }
+
+            if (!EvoVNatives.HasModelLoaded(copModel))
+            {
+                return;
+            }
+
+            float angle = _spawnedPatrolCopHandles.Count == 0 ? 0.5f : 3.6f;
+            float targetX = _crimeEngine.LkpX + (float)Math.Cos(angle) * CopSpawnDistanceMeters;
+            float targetY = _crimeEngine.LkpY + (float)Math.Sin(angle) * CopSpawnDistanceMeters;
+            float targetZ = _crimeEngine.LkpZ;
+
+            Vector3 spawnPos;
+            if (!EvoVNatives.TryGetClosestVehicleNode(targetX, targetY, targetZ, out spawnPos) &&
+                !EvoVNatives.TryGetSafeCoordForPed(targetX, targetY, targetZ, out spawnPos))
+            {
+                return;
+            }
+
+            if (Vector3.Distance(spawnPos, playerPos) < 35f)
+            {
+                return;
+            }
+
+            int copHandle = EvoVNatives.CreatePed(6, _copModelHash, spawnPos.X, spawnPos.Y, spawnPos.Z, 0f);
+            if (copHandle != 0)
+            {
+                _spawnedPatrolCopHandles.Add(copHandle);
+                EvoVNatives.TaskGoToCoordAnyMeans(copHandle, _crimeEngine.LkpX, _crimeEngine.LkpY, _crimeEngine.LkpZ, 2.0f);
+
+                int copBlip = EvoVNatives.AddBlipForEntity(copHandle);
+                if (copBlip != 0)
+                {
+                    EvoVNatives.SetBlipSprite(copBlip, 60);
+                    EvoVNatives.SetBlipColour(copBlip, 3);
+                    _spawnedCopBlips[copHandle] = copBlip;
+                    _protectedBlipHandles.Add(copBlip);
+                }
+            }
+
+            EvoVNatives.SetModelAsNoLongerNeeded(copModel);
+            _pendingCopSpawnModel = false;
+        }
+
+        private void SyncWitnessAndBoloBlips()
+        {
+            int targetWitness = _crimeEngine.ActiveWitnessPedHandle;
+            if (targetWitness != _activeWitnessPedBlipTarget)
+            {
+                if (_activeWitnessBlipHandle != 0)
+                {
+                    EvoVNatives.RemoveBlip(_activeWitnessBlipHandle);
+                    _protectedBlipHandles.Remove(_activeWitnessBlipHandle);
+                    _activeWitnessBlipHandle = 0;
+                }
+
+                _activeWitnessPedBlipTarget = targetWitness;
+                if (targetWitness != 0)
+                {
+                    int blip = EvoVNatives.AddBlipForEntity(targetWitness);
+                    if (blip != 0)
+                    {
+                        EvoVNatives.SetBlipSprite(blip, 280);
+                        EvoVNatives.SetBlipColour(blip, 5);
+                        _activeWitnessBlipHandle = blip;
+                        _protectedBlipHandles.Add(blip);
+                    }
+                }
+            }
+
+            bool wantSearchBlip = _crimeEngine.CurrentBoloPhase == BoloPhase.Investigating;
+            if (wantSearchBlip && _boloRadiusBlipHandle == 0)
+            {
+                int searchBlip = EvoVNatives.AddBlipForRadius(_crimeEngine.LkpX, _crimeEngine.LkpY, _crimeEngine.LkpZ, 45f);
+                if (searchBlip != 0)
+                {
+                    EvoVNatives.SetBlipColour(searchBlip, 3);
+                    EvoVNatives.SetBlipAlpha(searchBlip, 95);
+                    _boloRadiusBlipHandle = searchBlip;
+                    _protectedBlipHandles.Add(searchBlip);
+                }
+            }
+            else if (!wantSearchBlip && _boloRadiusBlipHandle != 0)
+            {
+                EvoVNatives.RemoveBlip(_boloRadiusBlipHandle);
+                _protectedBlipHandles.Remove(_boloRadiusBlipHandle);
+                _boloRadiusBlipHandle = 0;
+            }
+        }
+
+        private void ReleaseSpawnedPatrolUnits()
+        {
+            for (int i = 0; i < _spawnedPatrolCopHandles.Count; i++)
+            {
+                int handle = _spawnedPatrolCopHandles[i];
+                RemoveCopBlip(handle);
+                EvoVNatives.SetPedAsNoLongerNeeded(handle);
+            }
+
+            _spawnedPatrolCopHandles.Clear();
+            if (_pendingCopSpawnModel && _copModelHash != 0)
+            {
+                EvoVNatives.SetModelAsNoLongerNeeded(unchecked((int)_copModelHash));
+                _pendingCopSpawnModel = false;
+            }
+        }
+
+        private void RemoveCopBlip(int copHandle)
+        {
+            if (_spawnedCopBlips.TryGetValue(copHandle, out int blip))
+            {
+                EvoVNatives.RemoveBlip(blip);
+                _protectedBlipHandles.Remove(blip);
+                _spawnedCopBlips.Remove(copHandle);
+            }
+        }
+
+        private void ResetRuntimeState()
+        {
+            if (_activeWitnessBlipHandle != 0)
+            {
+                EvoVNatives.RemoveBlip(_activeWitnessBlipHandle);
+                _protectedBlipHandles.Remove(_activeWitnessBlipHandle);
+                _activeWitnessBlipHandle = 0;
+            }
+
+            _activeWitnessPedBlipTarget = 0;
+
+            if (_boloRadiusBlipHandle != 0)
+            {
+                EvoVNatives.RemoveBlip(_boloRadiusBlipHandle);
+                _protectedBlipHandles.Remove(_boloRadiusBlipHandle);
+                _boloRadiusBlipHandle = 0;
+            }
+
+            ReleaseSpawnedPatrolUnits();
+            _protectedBlipHandles.Clear();
+            _extortionCooldowns.Clear();
+            _registry.Reset();
+            _crimeEngine.Reset();
+            CurrentStatusSnapshot = WitnessStatusSnapshot.Empty;
+            CurrentContextPrompt = string.Empty;
+            _contextIntimidateQueued = false;
+            _lastScanMs = 0;
+        }
+
+        private SuspectAppearanceSnapshot CapturePlayerSnapshot(Ped playerPed)
+        {
+            int handle = playerPed.Handle;
+            uint modelHash = unchecked((uint)playerPed.Model.Hash);
+            int maskDrawable = EvoVNatives.GetPedDrawableVariation(handle, 1);
+            int topDrawable = EvoVNatives.GetPedDrawableVariation(handle, 11);
+            int topTexture = EvoVNatives.GetPedTextureVariation(handle, 11);
+            int pantsDrawable = EvoVNatives.GetPedDrawableVariation(handle, 4);
+            int pantsTexture = EvoVNatives.GetPedTextureVariation(handle, 4);
+            int hatProp = EvoVNatives.GetPedPropIndex(handle, 0);
+            int glassesProp = EvoVNatives.GetPedPropIndex(handle, 1);
+
+            bool inVeh = playerPed.IsInVehicle();
+            int vehHandle = 0;
+            uint vehModel = 0;
+            int vehColor = 0;
+            string vehPlate = string.Empty;
+            if (inVeh && playerPed.CurrentVehicle != null && playerPed.CurrentVehicle.Exists())
+            {
+                Vehicle veh = playerPed.CurrentVehicle;
+                vehHandle = veh.Handle;
+                vehModel = unchecked((uint)veh.Model.Hash);
+                EvoVNatives.GetVehicleColours(vehHandle, out vehColor, out _);
+                vehPlate = EvoVNatives.GetVehicleNumberPlateText(vehHandle);
+            }
+
+            return new SuspectAppearanceSnapshot(
+                modelHash,
+                maskDrawable,
+                topDrawable,
+                topTexture,
+                pantsDrawable,
+                pantsTexture,
+                hatProp,
+                glassesProp,
+                inVeh,
+                vehHandle,
+                vehModel,
+                vehColor,
+                vehPlate);
+        }
+
+        private WitnessCandidate BuildActiveWitnessObservation(Vector3 playerPos)
+        {
+            int wHandle = _crimeEngine.ActiveWitnessPedHandle;
+            if (wHandle == 0)
+            {
+                return default;
+            }
+
+            if (_pedByHandleBuffer.TryGetValue(wHandle, out Ped wPed) && wPed.Exists())
+            {
+                Vector3 pos = wPed.Position;
+                bool broken = wPed.IsDead || wPed.IsInjured;
+                if (_registry.TryGetState(wHandle, out NpcTrackedState st))
+                {
+                    broken |= st.CurrentState == NpcBehaviorState.Surrendered || st.HasBeenExtorted;
+                }
+
+                return new WitnessCandidate(
+                    wHandle,
+                    pos.X,
+                    pos.Y,
+                    pos.Z,
+                    !wPed.IsDead,
+                    false,
+                    true,
+                    Vector3.Distance(playerPos, pos),
+                    broken);
+            }
+
+            if (_registry.TryGetState(wHandle, out NpcTrackedState cached))
+            {
+                return new WitnessCandidate(
+                    wHandle,
+                    cached.X,
+                    cached.Y,
+                    cached.Z,
+                    !cached.IsDeadOrInjured,
+                    cached.IsCop,
+                    false,
+                    Vector3.Distance(playerPos, new Vector3(cached.X, cached.Y, cached.Z)),
+                    cached.HasBeenExtorted || cached.CurrentState == NpcBehaviorState.Surrendered);
+            }
+
+            return new WitnessCandidate(wHandle, 0f, 0f, 0f, isAlive: false, false, false, 999f, isIntimidatedOrBroken: true);
+        }
+
+        private int FindClosestEligibleExtortionTarget(Ped playerPed, Vector3 playerPos)
+        {
+            int bestHandle = 0;
+            float bestDist = UnarmedExtortionRangeMeters;
+
+            for (int i = 0; i < _scanBuffer.Count; i++)
+            {
+                NpcObservation obs = _scanBuffer[i];
+                if (obs.IsDeadOrInjured || obs.IsCop)
+                {
+                    continue;
+                }
+
+                if (!_registry.TryGetState(obs.PedHandle, out NpcTrackedState st) ||
+                    st.HasBeenExtorted ||
+                    st.CurrentState != NpcBehaviorState.Idle)
+                {
+                    continue;
+                }
+
+                float dist = Vector3.Distance(playerPos, new Vector3(obs.X, obs.Y, obs.Z));
+                if (dist <= bestDist && EvoVNatives.HasEntityClearLosToEntityInFront(playerPed.Handle, obs.PedHandle))
+                {
+                    bestDist = dist;
+                    bestHandle = obs.PedHandle;
+                }
+            }
+
+            return bestHandle;
+        }
+
+        private bool HasNearbyAlliesOrCops(NpcTrackedState target, float distLimit)
+        {
+            float limitSq = distLimit * distLimit;
+            for (int i = 0; i < _scanBuffer.Count; i++)
+            {
+                NpcObservation obs = _scanBuffer[i];
+                if (obs.PedHandle == target.PedHandle || obs.IsDeadOrInjured)
+                {
+                    continue;
+                }
+
+                if (!obs.IsCop && !(target.IsGangOrSecurity && obs.IsGangOrSecurity))
+                {
+                    continue;
+                }
+
+                float dx = obs.X - target.X;
+                float dy = obs.Y - target.Y;
+                float dz = obs.Z - target.Z;
+                if ((dx * dx + dy * dy + dz * dz) <= limitSq)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsHoldingFirearm(Ped ped)
+        {
+            Weapon current = ped.Weapons?.Current;
+            if (current == null || current.Hash == WeaponHash.Unarmed)
+            {
+                return false;
+            }
+
+            WeaponGroup group = current.Group;
+            return group != WeaponGroup.Unarmed &&
+                   group != WeaponGroup.Melee &&
+                   group != WeaponGroup.Thrown;
+        }
+
+        private static bool IsPedHandleAlive(int pedHandle)
+        {
+            if (pedHandle == 0)
+            {
+                return false;
+            }
+
+            var ped = Entity.FromHandle(pedHandle) as Ped;
+            return ped != null && ped.Exists() && !ped.IsDead;
+        }
+
+        private void EnsureHashesInitialized()
+        {
+            if (_hasInitializedHashes)
+            {
+                return;
+            }
+
+            _hasInitializedHashes = true;
+            _copModelHash = EvoVNatives.GetHashKey("s_m_y_cop_01");
+
+            _copRelHashes = new HashSet<uint>();
+            for (int i = 0; i < CopGroupNames.Length; i++)
+            {
+                _copRelHashes.Add(EvoVNatives.GetHashKey(CopGroupNames[i]));
+            }
+
+            _gangRelHashes = new HashSet<uint>();
+            for (int i = 0; i < GangOrSecurityGroupNames.Length; i++)
+            {
+                _gangRelHashes.Add(EvoVNatives.GetHashKey(GangOrSecurityGroupNames[i]));
+            }
+        }
+    }
+}
