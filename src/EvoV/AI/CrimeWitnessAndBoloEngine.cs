@@ -823,6 +823,26 @@ namespace EvoV.AI
             return nowMs >= lastProgressMs && (nowMs - lastProgressMs) >= ApproachStallMs;
         }
 
+        public static PatrolCarPhase ResolveRelocatePhase(PatrolCarPhase currentPhase, bool driverInCar, bool passengerInCar)
+        {
+            if (currentPhase == PatrolCarPhase.Departing)
+            {
+                return PatrolCarPhase.Departing;
+            }
+
+            if (currentPhase == PatrolCarPhase.Approaching || driverInCar)
+            {
+                return PatrolCarPhase.Approaching;
+            }
+
+            if (passengerInCar)
+            {
+                return PatrolCarPhase.Exiting;
+            }
+
+            return currentPhase;
+        }
+
         public static bool IsWithinArrivalRadius(float carX, float carY, float parkX, float parkY)
         {
             float dx = carX - parkX;

@@ -357,6 +357,23 @@ namespace EvoV.Tests.AI
         }
 
         [Fact]
+        public void BoloPatrolPlanner_ResolveRelocatePhase_ReApproachesWhenDriverInCar()
+        {
+            // Pursuit-boarded unit (phase was Exiting or SweepingOnFoot, driver is back in car) -> re-approach.
+            Assert.Equal(PatrolCarPhase.Approaching, BoloPatrolPlanner.ResolveRelocatePhase(PatrolCarPhase.SweepingOnFoot, driverInCar: true, passengerInCar: true));
+            Assert.Equal(PatrolCarPhase.Approaching, BoloPatrolPlanner.ResolveRelocatePhase(PatrolCarPhase.Exiting, driverInCar: true, passengerInCar: false));
+
+            // Only passenger seated while driver on foot -> finish exiting.
+            Assert.Equal(PatrolCarPhase.Exiting, BoloPatrolPlanner.ResolveRelocatePhase(PatrolCarPhase.SweepingOnFoot, driverInCar: false, passengerInCar: true));
+
+            // Both on foot -> stay on foot.
+            Assert.Equal(PatrolCarPhase.SweepingOnFoot, BoloPatrolPlanner.ResolveRelocatePhase(PatrolCarPhase.SweepingOnFoot, driverInCar: false, passengerInCar: false));
+
+            // Departing stays departing.
+            Assert.Equal(PatrolCarPhase.Departing, BoloPatrolPlanner.ResolveRelocatePhase(PatrolCarPhase.Departing, driverInCar: true, passengerInCar: true));
+        }
+
+        [Fact]
         public void BoloPatrolPlanner_IsWithinArrivalRadius_IgnoresStall()
         {
             // Inside radius -> true regardless of time

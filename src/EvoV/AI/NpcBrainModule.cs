@@ -153,6 +153,8 @@ namespace EvoV.AI
         private float _pursuitSampleDistSq = -1f;
         private int _dpoPatrolWaypointIndex;
         private long _dpoPatrolLastDispatchedMs;
+        private float _dpoPatrolTargetX;
+        private float _dpoPatrolTargetY;
 
         public NpcBrainModule(
             EvoVConfig config,
@@ -337,6 +339,8 @@ namespace EvoV.AI
             {
                 _dpoPatrolWaypointIndex = 0;
                 _dpoPatrolLastDispatchedMs = 0;
+                _dpoPatrolTargetX = 0f;
+                _dpoPatrolTargetY = 0f;
                 _patrolUnitLostThisInvestigation = false;
             }
 
@@ -370,21 +374,23 @@ namespace EvoV.AI
             }
             else if (_crimeEngine.CurrentBoloPhase == BoloPhase.Investigating)
             {
-                if (_preTickBoloPhase != BoloPhase.Investigating)
+                bool phaseChanged = _preTickBoloPhase != BoloPhase.Investigating;
+                if (phaseChanged)
                 {
                     _patrolUnitLostThisInvestigation = false;
                 }
 
-                MaintainBoloPatrolUnits(nowMs, playerPos);
+                MaintainBoloPatrolUnits(nowMs, playerPos, phaseChanged);
             }
             else if (_crimeEngine.CurrentBoloPhase == BoloPhase.Searching)
             {
-                if (_preTickBoloPhase != BoloPhase.Searching)
+                bool phaseChanged = _preTickBoloPhase != BoloPhase.Searching;
+                if (phaseChanged)
                 {
                     _patrolUnitLostThisInvestigation = false;
                 }
 
-                MaintainBoloPatrolUnits(nowMs, playerPos);
+                MaintainBoloPatrolUnits(nowMs, playerPos, phaseChanged);
             }
             else if (_crimeEngine.CurrentBoloPhase == BoloPhase.HotPursuit)
             {
@@ -558,6 +564,8 @@ namespace EvoV.AI
                 ReleasePatrolCarUnit();
                 _patrolUnitLostThisInvestigation = false;
                 _dpoPatrolLastDispatchedMs = 0;
+                _dpoPatrolTargetX = 0f;
+                _dpoPatrolTargetY = 0f;
             }
 
             if (!dpo.IsActive)
@@ -595,14 +603,14 @@ namespace EvoV.AI
             EvoVNatives.SetVehicleSirenOn(unit.CarHandle, true);
 
             Vector3 carPos = car.Position;
-            PatrolWaypoint currentWp = BoloPatrolPlanner.ComputeRadiusPatrolWaypoint(
-                dpo.LastSeenX, dpo.LastSeenY, dpo.LastSeenZ, DpoPatrolRadiusMeters, _dpoPatrolWaypointIndex);
+            float checkX = _dpoPatrolLastDispatchedMs > 0 ? _dpoPatrolTargetX : dpo.LastSeenX;
+            float checkY = _dpoPatrolLastDispatchedMs > 0 ? _dpoPatrolTargetY : dpo.LastSeenY;
 
             if (!BoloPatrolPlanner.ShouldAdvanceDpoCarWaypoint(
                     carPos.X,
                     carPos.Y,
-                    currentWp.X,
-                    currentWp.Y,
+                    checkX,
+                    checkY,
                     _dpoPatrolLastDispatchedMs,
                     nowMs))
             {
@@ -623,6 +631,8 @@ namespace EvoV.AI
                 destZ = safePos.Z;
             }
 
+            _dpoPatrolTargetX = destX;
+            _dpoPatrolTargetY = destY;
             _dpoPatrolLastDispatchedMs = nowMs;
             EvoVNatives.TaskVehicleDriveToCoordLongrange(
                 unit.DriverHandle,
@@ -1076,7 +1086,7 @@ namespace EvoV.AI
             }
         }
 
-        private void MaintainBoloPatrolUnits(long nowMs, Vector3 playerPos)
+        private void MaintainBoloPatrolUnits(long nowMs, Vector3 playerPos, bool forceRelocate = false)
         {
             if (_patrolCarUnit != null && !IsPatrolCarUnitAlive(_patrolCarUnit))
             {
@@ -1112,7 +1122,7 @@ namespace EvoV.AI
                             Math.Abs(_syncedBoloLkpY - _crimeEngine.LkpY) > 1.0f ||
                             Math.Abs(_syncedBoloLkpZ - _crimeEngine.LkpZ) > 1.0f;
 
-            if (lkpMoved)
+            if (lkpMoved || forceRelocate)
             {
                 foreach (PatrolUnitTracker tracker in _patrolUnitTrackers.Values)
                 {
@@ -1122,7 +1132,7 @@ namespace EvoV.AI
 
                 if (_patrolCarUnit != null)
                 {
-                    ReParkPatrolCarUnit();
+                    ReParkPatrolCarUnit(nowMs);
                 }
             }
 
@@ -1382,7 +1392,7 @@ namespace EvoV.AI
             _patrolUnitTrackers[unit.PassengerHandle] = new PatrolUnitTracker { UnitIndex = 1 };
         }
 
-        private void ReParkPatrolCarUnit()
+        private void ReParkPatrolCarUnit(long nowMs)
         {
             PatrolCarUnit unit = _patrolCarUnit;
             float parkX = _crimeEngine.LkpX;
@@ -1399,8 +1409,20 @@ namespace EvoV.AI
             unit.ParkY = parkY;
             unit.ParkZ = parkZ;
 
-            if (unit.Phase == PatrolCarPhase.Approaching)
+            bool driverInCar = EvoVNatives.IsPedInVehicle(unit.DriverHandle, unit.CarHandle, true);
+            bool passengerInCar = EvoVNatives.IsPedInVehicle(unit.PassengerHandle, unit.CarHandle, true);
+            PatrolCarPhase resolvedPhase = BoloPatrolPlanner.ResolveRelocatePhase(unit.Phase, driverInCar, passengerInCar);
+            unit.Phase = resolvedPhase;
+
+            if (resolvedPhase == PatrolCarPhase.Approaching)
             {
+                if (!passengerInCar)
+                {
+                    EvoVNatives.TaskEnterVehicle(unit.PassengerHandle, unit.CarHandle, 8000, 0, 2.0f, 1);
+                }
+
+                EvoVNatives.SetVehicleSirenOn(unit.CarHandle, true);
+                _patrolUnitTrackers.Clear();
                 unit.LastTickMs = 0;
                 unit.StartedMs = 0;
                 unit.BestDistSq = -1f;
@@ -1414,6 +1436,12 @@ namespace EvoV.AI
                     PatrolCarApproachSpeed,
                     PatrolCarDrivingStyle,
                     PatrolCarParkRadius);
+            }
+            else if (resolvedPhase == PatrolCarPhase.Exiting && passengerInCar)
+            {
+                EvoVNatives.TaskLeaveVehicle(unit.PassengerHandle, unit.CarHandle, 0);
+                unit.ExitStartedMs = nowMs;
+                _patrolUnitTrackers.Clear();
             }
         }
 
@@ -1677,6 +1705,8 @@ namespace EvoV.AI
             _syncedBoloBlipRadius = 0f;
             _dpoPatrolWaypointIndex = 0;
             _dpoPatrolLastDispatchedMs = 0;
+            _dpoPatrolTargetX = 0f;
+            _dpoPatrolTargetY = 0f;
             _lastScanMs = 0;
         }
 
