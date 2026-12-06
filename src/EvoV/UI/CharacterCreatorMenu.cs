@@ -872,7 +872,13 @@ namespace EvoV.UI
 
             CharacterProfile edited = _editingProfile;
             Action<CharacterProfile> confirmEdit = _onConfirmEdit;
+            bool restoreLivePed = CreatorStudioMath.RequiresLivePedAppearanceRestoreOnConfirm(_isEditMode, _isUndressPreviewActive);
             FinishSessionAndCloseCamera();
+            if (restoreLivePed)
+            {
+                ApplyWorkingAppearanceToPed();
+            }
+
             confirmEdit?.Invoke(edited);
         }
 

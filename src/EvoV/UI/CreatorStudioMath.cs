@@ -210,6 +210,14 @@ namespace EvoV.UI
             return UpperBodyUndressOverrides;
         }
 
+        /// <summary>
+        /// Returns true when confirming an Edit Appearance session must re-apply full clothing/props onto the live ped.
+        /// </summary>
+        public static bool RequiresLivePedAppearanceRestoreOnConfirm(bool isEditMode, bool wasUndressPreviewActive)
+        {
+            return isEditMode && wasUndressPreviewActive;
+        }
+
         private static float QuantizeStep(float value, int steps)
         {
             return (float)Math.Round(value * steps, MidpointRounding.AwayFromZero) / steps;

@@ -251,5 +251,20 @@ namespace EvoV.Tests.UI
             Assert.Equal(origTop, original.Components[11].DrawableId);
             Assert.Equal(origUndershirt, original.Components[8].DrawableId);
         }
+
+        [Theory]
+        [InlineData(true, true, true)]
+        [InlineData(true, false, false)]
+        [InlineData(false, true, false)]
+        [InlineData(false, false, false)]
+        public void RequiresLivePedAppearanceRestoreOnConfirm_ReturnsTrueWhenUndressPreviewActiveInEditMode(
+            bool isEditMode,
+            bool wasUndressPreviewActive,
+            bool expectedRestore)
+        {
+            Assert.Equal(
+                expectedRestore,
+                CreatorStudioMath.RequiresLivePedAppearanceRestoreOnConfirm(isEditMode, wasUndressPreviewActive));
+        }
     }
 }
