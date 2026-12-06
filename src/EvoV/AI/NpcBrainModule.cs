@@ -36,6 +36,8 @@ namespace EvoV.AI
         private const long PatrolCarPursuitGraceMs = 2500;
         private const long PatrolCarEnterReissueMs = 1500;
         private const long PatrolCarPursuitSampleMs = 2000;
+        private const float DpoPatrolRadiusMeters = 45f;
+        private const float DpoPatrolSpeed = 18f;
         private const float PatrolCarPursuitSpeed = 30f;
         private const int CombatAttrCanUseVehicles = 1;
         private const int CombatAttrCanDoDrivebys = 2;
@@ -141,6 +143,8 @@ namespace EvoV.AI
         private long _pursuitBoardingStartMs;
         private long _pursuitSampleMs;
         private float _pursuitSampleDistSq = -1f;
+        private int _dpoPatrolWaypointIndex;
+        private long _dpoPatrolLastDispatchedMs;
 
         public NpcBrainModule(
             EvoVConfig config,
@@ -307,6 +311,13 @@ namespace EvoV.AI
 
             CurrentStatusSnapshot = boloResult.Status;
 
+            if (boloResult.DpoActivatedThisTick)
+            {
+                _dpoPatrolWaypointIndex = 0;
+                _dpoPatrolLastDispatchedMs = 0;
+                _patrolUnitLostThisInvestigation = false;
+            }
+
             if (boloResult.TriggerHotPursuitThisTick && _config.EnableWanted)
             {
                 EvoVNatives.SetMaxWantedLevel(5);
@@ -343,9 +354,22 @@ namespace EvoV.AI
 
                 MaintainBoloPatrolUnits(nowMs, playerPos);
             }
+            else if (_crimeEngine.CurrentBoloPhase == BoloPhase.Searching)
+            {
+                if (_preTickBoloPhase != BoloPhase.Searching)
+                {
+                    _patrolUnitLostThisInvestigation = false;
+                }
+
+                MaintainBoloPatrolUnits(nowMs, playerPos);
+            }
             else if (_crimeEngine.CurrentBoloPhase == BoloPhase.HotPursuit)
             {
                 MaintainBoloPursuitUnits(nowMs, playerPed);
+            }
+            else if (_crimeEngine.ActiveDpo != null)
+            {
+                MaintainDpoPatrol(nowMs, playerPos);
             }
 
             if (_patrolCarUnit != null && _patrolCarUnit.Phase == PatrolCarPhase.Departing)
@@ -489,6 +513,89 @@ namespace EvoV.AI
             }
         }
 
+        private void MaintainDpoPatrol(long nowMs, Vector3 playerPos)
+        {
+            DpoBulletin dpo = _crimeEngine.ActiveDpo;
+            if (dpo == null)
+            {
+                return;
+            }
+
+            if (!dpo.IsActive)
+            {
+                if (_patrolCarUnit != null && _patrolCarUnit.Phase != PatrolCarPhase.Departing)
+                {
+                    BeginPatrolCarDeparture(nowMs, playerPos);
+                }
+
+                return;
+            }
+
+            if (_patrolCarUnit == null)
+            {
+                if (!_patrolUnitLostThisInvestigation)
+                {
+                    TryCreatePatrolCarUnit(playerPos);
+                }
+
+                return;
+            }
+
+            PatrolCarUnit unit = _patrolCarUnit;
+            if (unit.Phase == PatrolCarPhase.Departing)
+            {
+                return;
+            }
+
+            var car = Entity.FromHandle(unit.CarHandle) as Vehicle;
+            if (car == null || !car.Exists())
+            {
+                return;
+            }
+
+            EvoVNatives.SetVehicleSirenOn(unit.CarHandle, true);
+
+            Vector3 carPos = car.Position;
+            PatrolWaypoint currentWp = BoloPatrolPlanner.ComputeRadiusPatrolWaypoint(
+                dpo.LastSeenX, dpo.LastSeenY, dpo.LastSeenZ, DpoPatrolRadiusMeters, _dpoPatrolWaypointIndex);
+
+            if (!BoloPatrolPlanner.ShouldAdvanceWaypoint(
+                    carPos.X,
+                    carPos.Y,
+                    currentWp.X,
+                    currentWp.Y,
+                    _dpoPatrolLastDispatchedMs,
+                    nowMs))
+            {
+                return;
+            }
+
+            _dpoPatrolWaypointIndex = (_dpoPatrolWaypointIndex + 1) % 8;
+            PatrolWaypoint next = BoloPatrolPlanner.ComputeRadiusPatrolWaypoint(
+                dpo.LastSeenX, dpo.LastSeenY, dpo.LastSeenZ, DpoPatrolRadiusMeters, _dpoPatrolWaypointIndex);
+
+            float destX = next.X;
+            float destY = next.Y;
+            float destZ = next.Z;
+            if (EvoVNatives.TryGetClosestVehicleNode(next.X, next.Y, next.Z, out Vector3 safePos))
+            {
+                destX = safePos.X;
+                destY = safePos.Y;
+                destZ = safePos.Z;
+            }
+
+            _dpoPatrolLastDispatchedMs = nowMs;
+            EvoVNatives.TaskVehicleDriveToCoordLongrange(
+                unit.DriverHandle,
+                unit.CarHandle,
+                destX,
+                destY,
+                destZ,
+                DpoPatrolSpeed,
+                PatrolCarDrivingStyle,
+                PatrolCarParkRadius);
+        }
+
         private void BeginPatrolCarDeparture(long nowMs, Vector3 playerPos)
         {
             PatrolCarUnit unit = _patrolCarUnit;
@@ -563,7 +670,12 @@ namespace EvoV.AI
             _pedByHandleBuffer.Clear();
             _copLosBuffer.Clear();
 
-            bool evaluateCopLos = _crimeEngine.CurrentBoloPhase == BoloPhase.Investigating;
+            bool evaluateCopLos = _crimeEngine.CurrentBoloPhase == BoloPhase.Investigating ||
+                                  _crimeEngine.CurrentBoloPhase == BoloPhase.Searching ||
+                                  _crimeEngine.ActiveDpo != null;
+            float copLosAdmitMeters = _crimeEngine.ActiveDpo != null
+                ? CrimeWitnessAndBoloEngine.FastEscalationDistanceMeters
+                : CrimeWitnessAndBoloEngine.GeneralBoloLosMeters;
 
             Ped[] nearby = World.GetNearbyPeds(playerPed, NpcScanRadiusMeters);
             if (nearby != null)
@@ -605,7 +717,7 @@ namespace EvoV.AI
                     if (isCop && !isDeadOrInjured && evaluateCopLos)
                     {
                         float dist = Vector3.Distance(playerPos, pos);
-                        if (dist <= CrimeWitnessAndBoloEngine.GeneralBoloLosMeters)
+                        if (dist <= copLosAdmitMeters)
                         {
                             bool hasLos = EvoVNatives.HasEntityClearLosToEntityInFront(handle, playerPed.Handle);
                             _copLosBuffer.Add(new CopLosObservation(handle, dist, hasLos));
@@ -1306,13 +1418,22 @@ namespace EvoV.AI
                 }
             }
 
-            bool wantSearchBlip = _crimeEngine.CurrentBoloPhase == BoloPhase.Investigating;
-            bool lkpMoved = _hasSyncedBoloLkp &&
-                            (Math.Abs(_syncedBoloLkpX - _crimeEngine.LkpX) > 1.0f ||
-                             Math.Abs(_syncedBoloLkpY - _crimeEngine.LkpY) > 1.0f ||
-                             Math.Abs(_syncedBoloLkpZ - _crimeEngine.LkpZ) > 1.0f);
+            bool wantSearchBlip = _crimeEngine.CurrentBoloPhase == BoloPhase.Investigating ||
+                                  _crimeEngine.CurrentBoloPhase == BoloPhase.Searching;
+            DpoBulletin activeDpo = _crimeEngine.ActiveDpo;
+            bool wantDpoBlip = activeDpo != null && activeDpo.IsActive;
+            bool wantRadiusBlip = wantSearchBlip || wantDpoBlip;
 
-            if (wantSearchBlip && (_boloRadiusBlipHandle == 0 || lkpMoved))
+            float blipX = wantDpoBlip ? activeDpo.LastSeenX : _crimeEngine.LkpX;
+            float blipY = wantDpoBlip ? activeDpo.LastSeenY : _crimeEngine.LkpY;
+            float blipZ = wantDpoBlip ? activeDpo.LastSeenZ : _crimeEngine.LkpZ;
+
+            bool lkpMoved = _hasSyncedBoloLkp &&
+                            (Math.Abs(_syncedBoloLkpX - blipX) > 1.0f ||
+                             Math.Abs(_syncedBoloLkpY - blipY) > 1.0f ||
+                             Math.Abs(_syncedBoloLkpZ - blipZ) > 1.0f);
+
+            if (wantRadiusBlip && (_boloRadiusBlipHandle == 0 || lkpMoved))
             {
                 if (_boloRadiusBlipHandle != 0)
                 {
@@ -1321,20 +1442,20 @@ namespace EvoV.AI
                     _boloRadiusBlipHandle = 0;
                 }
 
-                int searchBlip = EvoVNatives.AddBlipForRadius(_crimeEngine.LkpX, _crimeEngine.LkpY, _crimeEngine.LkpZ, 45f);
+                int searchBlip = EvoVNatives.AddBlipForRadius(blipX, blipY, blipZ, 45f);
                 if (searchBlip != 0)
                 {
-                    EvoVNatives.SetBlipColour(searchBlip, 3);
+                    EvoVNatives.SetBlipColour(searchBlip, wantDpoBlip ? 1 : 3);
                     EvoVNatives.SetBlipAlpha(searchBlip, 95);
                     _boloRadiusBlipHandle = searchBlip;
                     _protectedBlipHandles.Add(searchBlip);
-                    _syncedBoloLkpX = _crimeEngine.LkpX;
-                    _syncedBoloLkpY = _crimeEngine.LkpY;
-                    _syncedBoloLkpZ = _crimeEngine.LkpZ;
+                    _syncedBoloLkpX = blipX;
+                    _syncedBoloLkpY = blipY;
+                    _syncedBoloLkpZ = blipZ;
                     _hasSyncedBoloLkp = true;
                 }
             }
-            else if (!wantSearchBlip && _boloRadiusBlipHandle != 0)
+            else if (!wantRadiusBlip && _boloRadiusBlipHandle != 0)
             {
                 EvoVNatives.RemoveBlip(_boloRadiusBlipHandle);
                 _protectedBlipHandles.Remove(_boloRadiusBlipHandle);
