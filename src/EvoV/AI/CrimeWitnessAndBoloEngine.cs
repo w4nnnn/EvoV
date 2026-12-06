@@ -27,6 +27,7 @@ namespace EvoV.AI
         private const long MaxTickDeltaMs = 120000;
 
         private readonly HashSet<int> _notifiedMissedCopHandles = new HashSet<int>();
+        private readonly Random _rng = new Random();
 
         private long _lastUpdateMs;
         private long _witnessRemainingMs;
@@ -53,6 +54,10 @@ namespace EvoV.AI
         public float InvestigationRemainingSeconds => Math.Max(0f, _investigationRemainingMs / 1000f);
         public SuspectAppearanceSnapshot ActiveBolo { get; private set; }
         public DpoBulletin ActiveDpo { get; private set; }
+        public bool FastEscalationActive { get; private set; }
+
+        /// <summary>Test hook: overrides the NPC-report probability roll when non-null.</summary>
+        public Func<double> RollOverride { get; set; }
         public float LkpX { get; private set; }
         public float LkpY { get; private set; }
         public float LkpZ { get; private set; }
@@ -212,6 +217,7 @@ namespace EvoV.AI
                 ActiveBolo = null;
                 _investigationRemainingMs = 0;
                 _pendingImmediateHotPursuitTrigger = false;
+                FastEscalationActive = false;
                 clearUnits = true;
             }
 
@@ -231,19 +237,21 @@ namespace EvoV.AI
 
                 if (nearbyCops != null && ActiveBolo != null && !isCreatorOpen)
                 {
+                    float admitMeters = FastEscalationActive ? FastEscalationDistanceMeters : GeneralBoloLosMeters;
                     for (int i = 0; i < nearbyCops.Count; i++)
                     {
                         CopLosObservation cop = nearbyCops[i];
-                        if (!cop.HasClearLosToPlayer || cop.DistanceToPlayerMeters > GeneralBoloLosMeters)
+                        if (!cop.HasClearLosToPlayer || cop.DistanceToPlayerMeters > admitMeters)
                         {
                             continue;
                         }
 
-                        if (EvaluateAppearanceMatch(ActiveBolo, currentAppearance, cop.DistanceToPlayerMeters, playerHoldingFirearm))
+                        if (EvaluateAppearanceMatch(ActiveBolo, currentAppearance, cop.DistanceToPlayerMeters, playerHoldingFirearm, FastEscalationActive))
                         {
                             CurrentBoloPhase = BoloPhase.HotPursuit;
                             _hotPursuitStartedMs = nowMs;
                             _sawPositiveVanillaWanted = false;
+                            FastEscalationActive = false;
                             triggerHotPursuit = true;
                             desiredWanted = _pendingCrimeKind == CrimeEventKind.Gunfire ? 2 : 1;
                             break;
@@ -260,6 +268,7 @@ namespace EvoV.AI
                 {
                     CurrentBoloPhase = BoloPhase.Idle;
                     ActiveBolo = null;
+                    FastEscalationActive = false;
                     clearUnits = true;
                     investigationExpired = true;
                 }
@@ -279,19 +288,21 @@ namespace EvoV.AI
 
                 if (nearbyCops != null && ActiveBolo != null && !isCreatorOpen)
                 {
+                    float admitMeters = FastEscalationActive ? FastEscalationDistanceMeters : GeneralBoloLosMeters;
                     for (int i = 0; i < nearbyCops.Count; i++)
                     {
                         CopLosObservation cop = nearbyCops[i];
-                        if (!cop.HasClearLosToPlayer || cop.DistanceToPlayerMeters > GeneralBoloLosMeters)
+                        if (!cop.HasClearLosToPlayer || cop.DistanceToPlayerMeters > admitMeters)
                         {
                             continue;
                         }
 
-                        if (EvaluateAppearanceMatch(ActiveBolo, currentAppearance, cop.DistanceToPlayerMeters, playerHoldingFirearm))
+                        if (EvaluateAppearanceMatch(ActiveBolo, currentAppearance, cop.DistanceToPlayerMeters, playerHoldingFirearm, FastEscalationActive))
                         {
                             CurrentBoloPhase = BoloPhase.HotPursuit;
                             _hotPursuitStartedMs = nowMs;
                             _sawPositiveVanillaWanted = false;
+                            FastEscalationActive = false;
                             triggerHotPursuit = true;
                             desiredWanted = _pendingCrimeKind == CrimeEventKind.Gunfire ? 2 : 1;
                             break;
@@ -305,6 +316,7 @@ namespace EvoV.AI
                     SuspectAppearanceSnapshot dpoSnapshot = ActiveBolo ?? currentAppearance;
                     CurrentBoloPhase = BoloPhase.Idle;
                     ActiveBolo = null;
+                    FastEscalationActive = false;
                     clearUnits = true;
                     ActiveDpo = new DpoBulletin(dpoSnapshot, _lastSeenX, _lastSeenY, _lastSeenZ, nowMs, isActive: true);
                     _dpoPatrolUntilMs = nowMs + DpoPatrolDurationMs;
@@ -363,6 +375,7 @@ namespace EvoV.AI
                             CurrentBoloPhase = BoloPhase.HotPursuit;
                             _hotPursuitStartedMs = nowMs;
                             _sawPositiveVanillaWanted = false;
+                            FastEscalationActive = false;
                             triggerHotPursuit = true;
                             desiredWanted = playerHoldingFirearm ? 2 : 1;
                             break;
@@ -464,6 +477,7 @@ namespace EvoV.AI
             CurrentBoloPhase = BoloPhase.Idle;
             ActiveBolo = null;
             ActiveDpo = null;
+            FastEscalationActive = false;
             _notifiedMissedCopHandles.Clear();
             LkpX = 0f;
             LkpY = 0f;
@@ -492,6 +506,20 @@ namespace EvoV.AI
             LkpX = _pendingCrimeX;
             LkpY = _pendingCrimeY;
             LkpZ = _pendingCrimeZ;
+
+            // If a persistent DPO/DPK exists and this new report matches it, a rare NPC tip
+            // escalates the investigation (cops have prior info): wider recognition distance
+            // and a looser change threshold.
+            FastEscalationActive = false;
+            if (ActiveDpo != null && ActiveDpo.TryMatch(_pendingWitnessBolo, GeneralBoloLosMeters, playerHoldingFirearm: false))
+            {
+                double roll = RollOverride != null ? RollOverride() : _rng.NextDouble();
+                if (roll < DpoNpcReportChance)
+                {
+                    FastEscalationActive = true;
+                }
+            }
+
             _pendingWitnessBolo = null;
             _notifiedMissedCopHandles.Clear();
             _investigationRemainingMs = InvestigationDurationMs;
