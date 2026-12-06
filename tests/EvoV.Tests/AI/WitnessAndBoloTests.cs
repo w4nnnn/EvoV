@@ -374,6 +374,56 @@ namespace EvoV.Tests.AI
         }
 
         [Fact]
+        public void BoloPatrolPlanner_VisionCone_RejectsBehindAndWideSide_AllowsFrontAndClose()
+        {
+            // Facing +Y (0, 1): target directly ahead -> true
+            Assert.True(BoloPatrolPlanner.IsWithinVisionCone(0f, 1f, 0f, 15f, 15f));
+            // Facing +Y: target at 45 deg -> true (dot ~ 0.707 >= 0.50)
+            Assert.True(BoloPatrolPlanner.IsWithinVisionCone(0f, 1f, 10f, 10f, 14.14f));
+            // Facing +Y: target directly to the side (90 deg, 10m away) -> false
+            Assert.False(BoloPatrolPlanner.IsWithinVisionCone(0f, 1f, 10f, 0f, 10f));
+            // Facing +Y: target behind -> false
+            Assert.False(BoloPatrolPlanner.IsWithinVisionCone(0f, 1f, 0f, -10f, 10f));
+            // Very close (<= 3.5m) even behind -> true (proximity awareness)
+            Assert.True(BoloPatrolPlanner.IsWithinVisionCone(0f, 1f, 0f, -3f, 3f));
+        }
+
+        [Fact]
+        public void BoloPatrolPlanner_CopSightingStreak_RequiresSustainedLosAtRange_ImmediateUpClose()
+        {
+            long firstSeenMs = 0;
+
+            // At 20m (far, unarmed): first tick starts timer, not confirmed yet
+            Assert.False(BoloPatrolPlanner.UpdateCopSightingStreak(hasClearLos: true, distanceMeters: 20f, holdingFirearm: false, fastEscalation: false, ref firstSeenMs, nowMs: 1000));
+            // 600ms later (< 900ms required at 20m) -> still false
+            Assert.False(BoloPatrolPlanner.UpdateCopSightingStreak(hasClearLos: true, distanceMeters: 20f, holdingFirearm: false, fastEscalation: false, ref firstSeenMs, nowMs: 1600));
+            // 900ms later -> confirmed!
+            Assert.True(BoloPatrolPlanner.UpdateCopSightingStreak(hasClearLos: true, distanceMeters: 20f, holdingFirearm: false, fastEscalation: false, ref firstSeenMs, nowMs: 1900));
+
+            // LOS breaks -> resets streak
+            Assert.False(BoloPatrolPlanner.UpdateCopSightingStreak(hasClearLos: false, distanceMeters: 20f, holdingFirearm: false, fastEscalation: false, ref firstSeenMs, nowMs: 2100));
+            Assert.Equal(0L, firstSeenMs);
+
+            // Medium distance (12m): requires 600ms
+            Assert.False(BoloPatrolPlanner.UpdateCopSightingStreak(hasClearLos: true, distanceMeters: 12f, holdingFirearm: false, fastEscalation: false, ref firstSeenMs, nowMs: 3000));
+            Assert.True(BoloPatrolPlanner.UpdateCopSightingStreak(hasClearLos: true, distanceMeters: 12f, holdingFirearm: false, fastEscalation: false, ref firstSeenMs, nowMs: 3600));
+
+            // Very close (<= 6m) or firearm <= 18m: immediate confirmation on first tick
+            long closeSeenMs = 0;
+            Assert.True(BoloPatrolPlanner.UpdateCopSightingStreak(hasClearLos: true, distanceMeters: 5.5f, holdingFirearm: false, fastEscalation: false, ref closeSeenMs, nowMs: 4000));
+            long gunSeenMs = 0;
+            Assert.True(BoloPatrolPlanner.UpdateCopSightingStreak(hasClearLos: true, distanceMeters: 15f, holdingFirearm: true, fastEscalation: false, ref gunSeenMs, nowMs: 5000));
+        }
+
+        [Fact]
+        public void BoloPatrolPlanner_ShouldUseLivePursuitTracking_FalseWhenStarsGreyedOrZero()
+        {
+            Assert.True(BoloPatrolPlanner.ShouldUseLivePursuitTracking(vanillaWantedLevel: 1, starsGreyedOut: false));
+            Assert.False(BoloPatrolPlanner.ShouldUseLivePursuitTracking(vanillaWantedLevel: 1, starsGreyedOut: true));
+            Assert.False(BoloPatrolPlanner.ShouldUseLivePursuitTracking(vanillaWantedLevel: 0, starsGreyedOut: false));
+        }
+
+        [Fact]
         public void BoloPatrolPlanner_IsWithinArrivalRadius_IgnoresStall()
         {
             // Inside radius -> true regardless of time

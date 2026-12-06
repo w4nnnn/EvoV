@@ -48,6 +48,12 @@ namespace EvoV.AI
         private const int CombatMovementAdvance = 2;
         private const int CombatRangeMedium = 1;
         private const uint FiringPatternBurstFire = 0xD6FF6D61u;
+        private const int LosFlagsOnFoot = 275;
+        private const int LosFlagsInVehicle = 273;
+        private const float CopSeeingRangeMeters = 45f;
+        private const float CopHearingRangeMeters = 35f;
+        private const float CopVisualFieldHalfAngleDeg = 55f;
+        private const long EvasionSearchReissueMs = 4000;
 
         private static readonly string[] CopGroupNames = { "COP", "ARMY" };
         private static readonly string[] GangOrSecurityGroupNames =
@@ -116,6 +122,9 @@ namespace EvoV.AI
         private readonly Dictionary<int, int> _spawnedCopBlips = new Dictionary<int, int>(4);
         private readonly HashSet<int> _protectedBlipHandles = new HashSet<int>();
         private readonly Dictionary<int, long> _extortionCooldowns = new Dictionary<int, long>(16);
+        private readonly Dictionary<int, long> _copSightingStartedMs = new Dictionary<int, long>(16);
+        private readonly HashSet<int> _seenCopHandlesBuffer = new HashSet<int>();
+        private readonly List<int> _staleCopSightingBuffer = new List<int>(16);
         private PatrolCarUnit _patrolCarUnit;
         private uint _copCarModelHash;
         private bool _pendingCopCarModel;
@@ -155,6 +164,8 @@ namespace EvoV.AI
         private long _dpoPatrolLastDispatchedMs;
         private float _dpoPatrolTargetX;
         private float _dpoPatrolTargetY;
+        private bool _pursuitEvasionSearchActive;
+        private long _pursuitEvasionSearchDispatchedMs;
 
         public NpcBrainModule(
             EvoVConfig config,
@@ -287,7 +298,7 @@ namespace EvoV.AI
             int playerId = Game.Player.Handle;
             _preTickBoloPhase = _crimeEngine.CurrentBoloPhase;
 
-            ScanNearbyPeds(nowMs, playerPed, playerPos);
+            ScanNearbyPeds(nowMs, playerPed, playerPos, playerHoldingFirearm);
 
             if (!menuOpen)
             {
@@ -305,15 +316,14 @@ namespace EvoV.AI
             SuspectAppearanceSnapshot playerAppearance = CapturePlayerSnapshot(playerPed);
             WitnessCandidate activeWitnessState = BuildActiveWitnessObservation(playerPos);
             int vanillaWanted = EvoVNatives.GetPlayerWantedLevel(playerId);
+            bool starsGreyed = false;
             bool policeSeePlayer = false;
             Vector3 wantedCentre = Vector3.Zero;
             if (vanillaWanted > 0)
             {
-                policeSeePlayer = !EvoVNatives.ArePlayerStarsGreyedOut(playerId);
-                if (policeSeePlayer)
-                {
-                    wantedCentre = EvoVNatives.GetPlayerWantedCentrePosition(playerId);
-                }
+                starsGreyed = EvoVNatives.ArePlayerStarsGreyedOut(playerId);
+                policeSeePlayer = !starsGreyed;
+                wantedCentre = EvoVNatives.GetPlayerWantedCentrePosition(playerId);
             }
 
             BoloTickResult boloResult = _crimeEngine.Update(
@@ -394,7 +404,7 @@ namespace EvoV.AI
             }
             else if (_crimeEngine.CurrentBoloPhase == BoloPhase.HotPursuit)
             {
-                MaintainBoloPursuitUnits(nowMs, playerPed);
+                MaintainBoloPursuitUnits(nowMs, playerPed, vanillaWanted, starsGreyed, wantedCentre);
             }
             else if (_crimeEngine.ActiveDpo != null)
             {
@@ -415,7 +425,7 @@ namespace EvoV.AI
             SyncWitnessAndBoloBlips();
         }
 
-        private void MaintainBoloPursuitUnits(long nowMs, Ped playerPed)
+        private void MaintainBoloPursuitUnits(long nowMs, Ped playerPed, int vanillaWanted, bool starsGreyed, Vector3 wantedCentre)
         {
             if (_patrolCarUnit == null ||
                 (_patrolCarUnit.Phase != PatrolCarPhase.SweepingOnFoot &&
@@ -432,6 +442,20 @@ namespace EvoV.AI
                 return;
             }
 
+            bool livePursuit = BoloPatrolPlanner.ShouldUseLivePursuitTracking(vanillaWanted, starsGreyed);
+            if (!livePursuit)
+            {
+                _pursuitFallbackActive = false;
+                _pursuitBoardedMs = 0;
+                _pursuitSampleMs = 0;
+                _pursuitSampleDistSq = -1f;
+            }
+            else
+            {
+                _pursuitEvasionSearchActive = false;
+                _pursuitEvasionSearchDispatchedMs = 0;
+            }
+
             if (!playerPed.IsInVehicle())
             {
                 _pursuitFallbackActive = false;
@@ -441,15 +465,7 @@ namespace EvoV.AI
                 _pursuitSampleMs = 0;
                 _pursuitSampleDistSq = -1f;
 
-                foreach (int handle in new[] { unit.DriverHandle, unit.PassengerHandle })
-                {
-                    var cop = Entity.FromHandle(handle) as Ped;
-                    if (cop != null && cop.Exists() && !cop.IsDead && !cop.IsInCombat)
-                    {
-                        EvoVNatives.TaskCombatPed(handle, playerPed.Handle);
-                    }
-                }
-
+                EngageFootPursuitOrEvasion(nowMs, unit, playerPed, livePursuit, wantedCentre);
                 return;
             }
 
@@ -466,15 +482,7 @@ namespace EvoV.AI
                 if (nowMs >= _pursuitBoardingStartMs &&
                     (nowMs - _pursuitBoardingStartMs) >= PatrolCarBoardTimeoutMs)
                 {
-                    foreach (int handle in new[] { unit.DriverHandle, unit.PassengerHandle })
-                    {
-                        var cop = Entity.FromHandle(handle) as Ped;
-                        if (cop != null && cop.Exists() && !cop.IsDead && !cop.IsInCombat)
-                        {
-                            EvoVNatives.TaskCombatPed(handle, playerPed.Handle);
-                        }
-                    }
-
+                    EngageFootPursuitOrEvasion(nowMs, unit, playerPed, livePursuit, wantedCentre);
                     return;
                 }
 
@@ -499,6 +507,29 @@ namespace EvoV.AI
 
             _pursuitEnterDispatchedMs = 0;
             _pursuitBoardingStartMs = 0;
+
+            if (!livePursuit)
+            {
+                bool shouldIssueSearch = !_pursuitEvasionSearchActive ||
+                                         (nowMs >= _pursuitEvasionSearchDispatchedMs &&
+                                          (nowMs - _pursuitEvasionSearchDispatchedMs) >= EvasionSearchReissueMs);
+                if (shouldIssueSearch && wantedCentre != Vector3.Zero)
+                {
+                    EvoVNatives.TaskVehicleDriveToCoordLongrange(
+                        unit.DriverHandle,
+                        unit.CarHandle,
+                        wantedCentre.X,
+                        wantedCentre.Y,
+                        wantedCentre.Z,
+                        DpoPatrolSpeed,
+                        PatrolCarDrivingStyle,
+                        PatrolCarParkRadius);
+                    _pursuitEvasionSearchActive = true;
+                    _pursuitEvasionSearchDispatchedMs = nowMs;
+                }
+
+                return;
+            }
 
             if (_pursuitBoardedMs <= 0)
             {
@@ -546,6 +577,64 @@ namespace EvoV.AI
                     PatrolCarPursuitSpeed,
                     PatrolCarDrivingStyle,
                     PatrolCarParkRadius);
+            }
+        }
+
+        private void EngageFootPursuitOrEvasion(long nowMs, PatrolCarUnit unit, Ped playerPed, bool livePursuit, Vector3 wantedCentre)
+        {
+            if (livePursuit)
+            {
+                foreach (int handle in new[] { unit.DriverHandle, unit.PassengerHandle })
+                {
+                    var cop = Entity.FromHandle(handle) as Ped;
+                    if (cop != null && cop.Exists() && !cop.IsDead && !cop.IsInCombat)
+                    {
+                        EvoVNatives.TaskCombatPed(handle, playerPed.Handle);
+                    }
+                }
+            }
+            else
+            {
+                DispatchFootEvasionSearch(nowMs, unit, playerPed, wantedCentre);
+            }
+        }
+
+        private void DispatchFootEvasionSearch(long nowMs, PatrolCarUnit unit, Ped playerPed, Vector3 wantedCentre)
+        {
+            bool shouldIssueSearch = !_pursuitEvasionSearchActive ||
+                                     (nowMs >= _pursuitEvasionSearchDispatchedMs &&
+                                      (nowMs - _pursuitEvasionSearchDispatchedMs) >= EvasionSearchReissueMs);
+
+            foreach (int handle in new[] { unit.DriverHandle, unit.PassengerHandle })
+            {
+                var cop = Entity.FromHandle(handle) as Ped;
+                if (cop == null || !cop.Exists() || cop.IsDead)
+                {
+                    continue;
+                }
+
+                if (HasPedClearSightToPlayer(cop, playerPed))
+                {
+                    if (!cop.IsInCombat)
+                    {
+                        EvoVNatives.TaskCombatPed(handle, playerPed.Handle);
+                    }
+                }
+                else if (shouldIssueSearch && wantedCentre != Vector3.Zero)
+                {
+                    if (cop.IsInCombat)
+                    {
+                        EvoVNatives.ClearPedTasks(handle);
+                    }
+
+                    EvoVNatives.TaskFollowNavMeshToCoord(handle, wantedCentre.X, wantedCentre.Y, wantedCentre.Z, 1.85f);
+                }
+            }
+
+            if (shouldIssueSearch && wantedCentre != Vector3.Zero)
+            {
+                _pursuitEvasionSearchActive = true;
+                _pursuitEvasionSearchDispatchedMs = nowMs;
             }
         }
 
@@ -713,15 +802,21 @@ namespace EvoV.AI
             }
         }
 
-        private void ScanNearbyPeds(long nowMs, Ped playerPed, Vector3 playerPos)
+        private void ScanNearbyPeds(long nowMs, Ped playerPed, Vector3 playerPos, bool playerHoldingFirearm)
         {
             _scanBuffer.Clear();
             _pedByHandleBuffer.Clear();
             _copLosBuffer.Clear();
+            _seenCopHandlesBuffer.Clear();
 
             bool evaluateCopLos = _crimeEngine.CurrentBoloPhase == BoloPhase.Investigating ||
                                   _crimeEngine.CurrentBoloPhase == BoloPhase.Searching ||
                                   _crimeEngine.ActiveDpo != null;
+            if (!evaluateCopLos && _copSightingStartedMs.Count > 0)
+            {
+                _copSightingStartedMs.Clear();
+            }
+
             float copLosAdmitMeters = _crimeEngine.FastEscalationActive
                 ? CrimeWitnessAndBoloEngine.FastEscalationDistanceMeters
                 : CrimeWitnessAndBoloEngine.GeneralBoloLosMeters;
@@ -768,14 +863,71 @@ namespace EvoV.AI
                         float dist = Vector3.Distance(playerPos, pos);
                         if (dist <= copLosAdmitMeters)
                         {
-                            bool hasLos = EvoVNatives.HasEntityClearLosToEntityInFront(handle, playerPed.Handle);
-                            _copLosBuffer.Add(new CopLosObservation(handle, dist, hasLos));
+                            _seenCopHandlesBuffer.Add(handle);
+                            bool hasRawLos = HasPedClearSightToPlayer(p, playerPed, dist);
+                            long firstSeenMs = _copSightingStartedMs.TryGetValue(handle, out long prevSeenMs) ? prevSeenMs : 0;
+                            bool confirmedLos = BoloPatrolPlanner.UpdateCopSightingStreak(
+                                hasRawLos,
+                                dist,
+                                playerHoldingFirearm,
+                                _crimeEngine.FastEscalationActive,
+                                ref firstSeenMs,
+                                nowMs);
+                            if (firstSeenMs > 0)
+                            {
+                                _copSightingStartedMs[handle] = firstSeenMs;
+                            }
+                            else
+                            {
+                                _copSightingStartedMs.Remove(handle);
+                            }
+
+                            _copLosBuffer.Add(new CopLosObservation(handle, dist, confirmedLos));
                         }
                     }
                 }
             }
 
+            if (evaluateCopLos && _copSightingStartedMs.Count > 0)
+            {
+                _staleCopSightingBuffer.Clear();
+                foreach (int trackedHandle in _copSightingStartedMs.Keys)
+                {
+                    if (!_seenCopHandlesBuffer.Contains(trackedHandle))
+                    {
+                        _staleCopSightingBuffer.Add(trackedHandle);
+                    }
+                }
+
+                for (int i = 0; i < _staleCopSightingBuffer.Count; i++)
+                {
+                    _copSightingStartedMs.Remove(_staleCopSightingBuffer[i]);
+                }
+            }
+
             _registry.BeginScanFrame(nowMs, _scanBuffer, playerPos.X, playerPos.Y, playerPos.Z);
+        }
+
+        private static bool HasPedClearSightToPlayer(Ped observerPed, Ped playerPed, float precomputedDist = -1f)
+        {
+            if (observerPed == null || !observerPed.Exists() || playerPed == null || !playerPed.Exists())
+            {
+                return false;
+            }
+
+            Vector3 obsPos = observerPed.Position;
+            Vector3 plyPos = playerPed.Position;
+            float dist = precomputedDist >= 0f ? precomputedDist : Vector3.Distance(obsPos, plyPos);
+            Vector3 fwd = observerPed.ForwardVector;
+            if (!BoloPatrolPlanner.IsWithinVisionCone(fwd.X, fwd.Y, plyPos.X - obsPos.X, plyPos.Y - obsPos.Y, dist))
+            {
+                return false;
+            }
+
+            int traceType = (observerPed.IsInVehicle() || playerPed.IsInVehicle())
+                ? LosFlagsInVehicle
+                : LosFlagsOnFoot;
+            return EvoVNatives.HasEntityClearLosToEntityAdjustForCover(observerPed.Handle, playerPed.Handle, traceType);
         }
 
         private void HandleExtortionAndPrompt(
@@ -1035,7 +1187,9 @@ namespace EvoV.AI
                     continue;
                 }
 
-                bool hasLos = EvoVNatives.HasEntityClearLosToEntityInFront(obs.PedHandle, playerPed.Handle);
+                bool hasLos = _pedByHandleBuffer.TryGetValue(obs.PedHandle, out Ped obsPed)
+                    ? HasPedClearSightToPlayer(obsPed, playerPed, dist)
+                    : EvoVNatives.HasEntityClearLosToEntityAdjustForCover(obs.PedHandle, playerPed.Handle, LosFlagsOnFoot);
                 _witnessBuffer.Add(new WitnessCandidate(
                     obs.PedHandle,
                     obs.X,
@@ -1323,6 +1477,9 @@ namespace EvoV.AI
             EvoVNatives.SetPedCombatRange(copHandle, CombatRangeMedium);
             EvoVNatives.SetPedAccuracy(copHandle, 50);
             EvoVNatives.SetPedFiringPattern(copHandle, FiringPatternBurstFire);
+            EvoVNatives.SetPedSeeingRange(copHandle, CopSeeingRangeMeters);
+            EvoVNatives.SetPedHearingRange(copHandle, CopHearingRangeMeters);
+            EvoVNatives.SetPedVisualFieldAngles(copHandle, -CopVisualFieldHalfAngleDeg, CopVisualFieldHalfAngleDeg);
 
             if (isDriver)
             {
@@ -1607,6 +1764,8 @@ namespace EvoV.AI
             _pursuitBoardingStartMs = 0;
             _pursuitSampleMs = 0;
             _pursuitSampleDistSq = -1f;
+            _pursuitEvasionSearchActive = false;
+            _pursuitEvasionSearchDispatchedMs = 0;
         }
 
         private void ReleaseSpawnedPatrolUnits()
@@ -1692,6 +1851,9 @@ namespace EvoV.AI
             ReleaseSpawnedPatrolUnits();
             _protectedBlipHandles.Clear();
             _extortionCooldowns.Clear();
+            _copSightingStartedMs.Clear();
+            _seenCopHandlesBuffer.Clear();
+            _staleCopSightingBuffer.Clear();
             _registry.Reset();
             _crimeEngine.Reset();
             CurrentStatusSnapshot = WitnessStatusSnapshot.Empty;

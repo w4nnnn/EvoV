@@ -868,6 +868,79 @@ namespace EvoV.AI
             return (dx * dx + dy * dy) <= (SceneArrivalRadiusMeters * SceneArrivalRadiusMeters);
         }
 
+        public const float CloseProximityBypassMeters = 3.5f;
+        public const float MinVisionConeDot = 0.50f;
+        public const float ImmediateSightDistanceMeters = 6.0f;
+        public const float MediumSightDistanceMeters = 16.0f;
+        public const long MediumSightConfirmationMs = 600;
+        public const long FarSightConfirmationMs = 900;
+
+        public static bool IsWithinVisionCone(
+            float forwardX,
+            float forwardY,
+            float toTargetX,
+            float toTargetY,
+            float distanceMeters)
+        {
+            if (distanceMeters <= CloseProximityBypassMeters)
+            {
+                return true;
+            }
+
+            float fwdLenSq = (forwardX * forwardX) + (forwardY * forwardY);
+            float tgtLenSq = (toTargetX * toTargetX) + (toTargetY * toTargetY);
+            if (fwdLenSq <= 1e-6f || tgtLenSq <= 1e-6f)
+            {
+                return false;
+            }
+
+            float invProd = 1.0f / (float)Math.Sqrt(fwdLenSq * tgtLenSq);
+            float dot = ((forwardX * toTargetX) + (forwardY * toTargetY)) * invProd;
+            return dot >= MinVisionConeDot;
+        }
+
+        public static bool UpdateCopSightingStreak(
+            bool hasClearLos,
+            float distanceMeters,
+            bool holdingFirearm,
+            bool fastEscalation,
+            ref long firstSeenMs,
+            long nowMs)
+        {
+            if (!hasClearLos)
+            {
+                firstSeenMs = 0;
+                return false;
+            }
+
+            long requiredMs;
+            if (distanceMeters <= ImmediateSightDistanceMeters ||
+                (holdingFirearm && distanceMeters <= CrimeWitnessAndBoloEngine.OpenWeaponImmediateIdMeters))
+            {
+                requiredMs = 0;
+            }
+            else if (distanceMeters <= MediumSightDistanceMeters || fastEscalation)
+            {
+                requiredMs = MediumSightConfirmationMs;
+            }
+            else
+            {
+                requiredMs = FarSightConfirmationMs;
+            }
+
+            if (firstSeenMs <= 0)
+            {
+                firstSeenMs = nowMs;
+            }
+
+            return nowMs >= firstSeenMs && (nowMs - firstSeenMs) >= requiredMs;
+        }
+
+        public static bool ShouldUseLivePursuitTracking(int vanillaWantedLevel, bool starsGreyedOut)
+        {
+            return vanillaWantedLevel > 0 && !starsGreyedOut;
+        }
+
         public static bool ShouldDespawnAfterDepart(
             float carX,
             float carY,

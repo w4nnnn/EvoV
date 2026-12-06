@@ -79,6 +79,7 @@ namespace EvoV.GameBridge
         private const ulong HashSetEntityHeading = 0x8E2530AA8ADA980EUL;
         private const ulong HashSetEntityHealth = 0x6B76DC1F3AE6E6A3UL;
         private const ulong HashClearPedTasksImmediately = 0xAAA34F8A7CB32098UL;
+        private const ulong HashClearPedTasks = 0xE1EF3C1216AFF2CDUL;
         private const ulong HashResetPedVisibleDamage = 0x3AC1F7B898F30C05UL;
         private const ulong HashClearPedBloodDamage = 0x8FE22675A5A45817UL;
         private const ulong HashRequestCollisionAtCoord = 0x07503F7948F491A7UL;
@@ -133,6 +134,7 @@ namespace EvoV.GameBridge
         private const ulong HashIsPedShooting = 0x34616828CD07F1A1UL;
         private const ulong HashIsPedJacking = 0x4AE4FF911DFB61DAUL;
         private const ulong HashHasEntityClearLosToEntityInFront = 0x0267D00AF114F17AUL;
+        private const ulong HashHasEntityClearLosToEntityAdjustForCover = 0x394BDE2A7BBA031EUL;
         private const ulong HashTaskHandsUp = 0xF2EAB31979A7F910UL;
         private const ulong HashTaskReactAndFleePed = 0x72C896464915D1B1UL;
         private const ulong HashTaskUseMobilePhoneTimed = 0x5EE02954A14C69DBUL;
@@ -696,6 +698,16 @@ namespace EvoV.GameBridge
             Function.Call((Hash)HashClearPedTasksImmediately, pedHandle);
         }
 
+        public static void ClearPedTasks(int pedHandle)
+        {
+            if (pedHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashClearPedTasks, pedHandle);
+        }
+
         public static void ResetPedVisibleDamage(int pedHandle)
         {
             if (pedHandle == 0)
@@ -1031,6 +1043,12 @@ namespace EvoV.GameBridge
                    Function.Call<bool>((Hash)HashHasEntityClearLosToEntityInFront, observerHandle, targetHandle);
         }
 
+        public static bool HasEntityClearLosToEntityAdjustForCover(int observerHandle, int targetHandle, int traceType = 275)
+        {
+            return observerHandle != 0 && targetHandle != 0 &&
+                   Function.Call<bool>((Hash)HashHasEntityClearLosToEntityAdjustForCover, observerHandle, targetHandle, traceType);
+        }
+
         public static void TaskHandsUp(int pedHandle, int durationMs, int facingPedHandle = 0, int timeToFacePedMs = -1)
         {
             if (pedHandle == 0)
@@ -1339,6 +1357,10 @@ namespace EvoV.GameBridge
         private const ulong HashSetPedCombatRange = 0x3C606747B23E497BUL;
         private const ulong HashSetPedAccuracy = 0x7AEFB85C1D49DEB6UL;
         private const ulong HashSetPedFiringPattern = 0x9AC577F5A12AD8A9UL;
+        private const ulong HashSetPedSeeingRange = 0xF29CF591C4BF6CEEUL;
+        private const ulong HashSetPedHearingRange = 0x33A8F7F7D5F7F33CUL;
+        private const ulong HashSetPedVisualFieldMinAngle = 0x2DB492222FB21E26UL;
+        private const ulong HashSetPedVisualFieldMaxAngle = 0x70793BDCA1E854D4UL;
 
         public static void SetPedRelationshipGroupHash(int pedHandle, uint groupHash)
         {
@@ -1413,6 +1435,31 @@ namespace EvoV.GameBridge
             if (pedHandle != 0)
             {
                 Function.Call((Hash)HashSetPedFiringPattern, pedHandle, unchecked((int)patternHash));
+            }
+        }
+
+        public static void SetPedSeeingRange(int pedHandle, float range)
+        {
+            if (pedHandle != 0)
+            {
+                Function.Call((Hash)HashSetPedSeeingRange, pedHandle, range);
+            }
+        }
+
+        public static void SetPedHearingRange(int pedHandle, float range)
+        {
+            if (pedHandle != 0)
+            {
+                Function.Call((Hash)HashSetPedHearingRange, pedHandle, range);
+            }
+        }
+
+        public static void SetPedVisualFieldAngles(int pedHandle, float minAngle, float maxAngle)
+        {
+            if (pedHandle != 0)
+            {
+                Function.Call((Hash)HashSetPedVisualFieldMinAngle, pedHandle, minAngle);
+                Function.Call((Hash)HashSetPedVisualFieldMaxAngle, pedHandle, maxAngle);
             }
         }
     }
