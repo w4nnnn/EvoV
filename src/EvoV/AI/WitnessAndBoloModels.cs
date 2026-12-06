@@ -15,6 +15,13 @@ namespace EvoV.AI
         HotPursuit = 2
     }
 
+    public enum PatrolCarPhase
+    {
+        Approaching = 0,
+        SweepingOnFoot = 1,
+        Departing = 2
+    }
+
     public sealed class SuspectAppearanceSnapshot
     {
         public SuspectAppearanceSnapshot(
