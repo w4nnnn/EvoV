@@ -1587,6 +1587,8 @@ namespace EvoV.AI
             _jackCrimeQueued = false;
             _assaultCrimeQueued = false;
             _hasSyncedBoloLkp = false;
+            _dpoPatrolWaypointIndex = 0;
+            _dpoPatrolLastDispatchedMs = 0;
             _lastScanMs = 0;
         }
 
