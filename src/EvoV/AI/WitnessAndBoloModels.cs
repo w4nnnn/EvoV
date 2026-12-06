@@ -157,6 +157,8 @@ namespace EvoV.AI
             bool shouldClearEvoVSearchUnits,
             bool policeDidNotRecognizeThisTick,
             bool investigationExpired,
+            bool dpoActivatedThisTick,
+            bool dpoClearedThisTick,
             WitnessStatusSnapshot status)
         {
             TriggerHotPursuitThisTick = triggerHotPursuitThisTick;
@@ -164,6 +166,8 @@ namespace EvoV.AI
             ShouldClearEvoVSearchUnits = shouldClearEvoVSearchUnits;
             PoliceDidNotRecognizeThisTick = policeDidNotRecognizeThisTick;
             InvestigationExpired = investigationExpired;
+            DpoActivatedThisTick = dpoActivatedThisTick;
+            DpoClearedThisTick = dpoClearedThisTick;
             Status = status;
         }
 
@@ -172,6 +176,8 @@ namespace EvoV.AI
         public bool ShouldClearEvoVSearchUnits { get; }
         public bool PoliceDidNotRecognizeThisTick { get; }
         public bool InvestigationExpired { get; }
+        public bool DpoActivatedThisTick { get; }
+        public bool DpoClearedThisTick { get; }
         public WitnessStatusSnapshot Status { get; }
     }
 

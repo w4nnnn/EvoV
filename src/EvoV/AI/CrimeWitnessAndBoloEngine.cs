@@ -16,10 +16,14 @@ namespace EvoV.AI
         public const float MaxWitnessCancelEscapeMeters = 55.0f;
         public const float MaxWitnessSightMeters = 32.0f;
         public const float MaxGunfireAudibleMeters = 18.0f;
+        public const float SearchingDurationSeconds = 25.0f;
+        public const long DpoPatrolDurationMs = 300000;
+        public const double DpoNpcReportChance = 0.08;
 
         private const long WitnessTimerMs = 7000;
         private const long InvestigationDurationMs = 45000;
         private const long HotPursuitStarGraceMs = 2000;
+        private const long SearchingDurationMs = 25000;
         private const long MaxTickDeltaMs = 120000;
 
         private readonly HashSet<int> _notifiedMissedCopHandles = new HashSet<int>();
@@ -28,6 +32,11 @@ namespace EvoV.AI
         private long _witnessRemainingMs;
         private long _investigationRemainingMs;
         private long _hotPursuitStartedMs;
+        private long _searchingRemainingMs;
+        private long _dpoPatrolUntilMs;
+        private float _lastSeenX;
+        private float _lastSeenY;
+        private float _lastSeenZ;
         private bool _sawPositiveVanillaWanted;
         private bool _pendingImmediateHotPursuitTrigger;
         private int _pendingWantedLevel = 1;
@@ -43,6 +52,7 @@ namespace EvoV.AI
         public float WitnessRemainingSeconds => Math.Max(0f, _witnessRemainingMs / 1000f);
         public float InvestigationRemainingSeconds => Math.Max(0f, _investigationRemainingMs / 1000f);
         public SuspectAppearanceSnapshot ActiveBolo { get; private set; }
+        public DpoBulletin ActiveDpo { get; private set; }
         public float LkpX { get; private set; }
         public float LkpY { get; private set; }
         public float LkpZ { get; private set; }
@@ -169,6 +179,8 @@ namespace EvoV.AI
             bool clearUnits = false;
             bool copMissed = false;
             bool investigationExpired = false;
+            bool dpoActivated = false;
+            bool dpoCleared = false;
             bool startedOrRefreshedInvestigationThisTick = false;
 
             if (ActiveWitnessPedHandle != 0)
@@ -252,6 +264,53 @@ namespace EvoV.AI
                     investigationExpired = true;
                 }
             }
+            else if (CurrentBoloPhase == BoloPhase.Searching)
+            {
+                if (!isCreatorOpen)
+                {
+                    _searchingRemainingMs = Math.Max(0L, _searchingRemainingMs - deltaMs);
+                }
+
+                currentMatchesForHud = ActiveBolo != null && EvaluateAppearanceMatch(
+                    ActiveBolo,
+                    currentAppearance,
+                    GeneralBoloLosMeters,
+                    playerHoldingFirearm);
+
+                if (nearbyCops != null && ActiveBolo != null && !isCreatorOpen)
+                {
+                    for (int i = 0; i < nearbyCops.Count; i++)
+                    {
+                        CopLosObservation cop = nearbyCops[i];
+                        if (!cop.HasClearLosToPlayer || cop.DistanceToPlayerMeters > GeneralBoloLosMeters)
+                        {
+                            continue;
+                        }
+
+                        if (EvaluateAppearanceMatch(ActiveBolo, currentAppearance, cop.DistanceToPlayerMeters, playerHoldingFirearm))
+                        {
+                            CurrentBoloPhase = BoloPhase.HotPursuit;
+                            _hotPursuitStartedMs = nowMs;
+                            _sawPositiveVanillaWanted = false;
+                            triggerHotPursuit = true;
+                            desiredWanted = _pendingCrimeKind == CrimeEventKind.Gunfire ? 2 : 1;
+                            break;
+                        }
+                    }
+                }
+
+                if (CurrentBoloPhase == BoloPhase.Searching && _searchingRemainingMs <= 0 && !isCreatorOpen)
+                {
+                    // Search failed: open a persistent DPO/DPK record at the last-seen position.
+                    SuspectAppearanceSnapshot dpoSnapshot = ActiveBolo ?? currentAppearance;
+                    CurrentBoloPhase = BoloPhase.Idle;
+                    ActiveBolo = null;
+                    clearUnits = true;
+                    ActiveDpo = new DpoBulletin(dpoSnapshot, _lastSeenX, _lastSeenY, _lastSeenZ, nowMs, isActive: true);
+                    _dpoPatrolUntilMs = nowMs + DpoPatrolDurationMs;
+                    dpoActivated = true;
+                }
+            }
             else if (CurrentBoloPhase == BoloPhase.HotPursuit)
             {
                 if (_pendingImmediateHotPursuitTrigger)
@@ -260,15 +319,65 @@ namespace EvoV.AI
                     _pendingImmediateHotPursuitTrigger = false;
                 }
 
+                _lastSeenX = playerX;
+                _lastSeenY = playerY;
+                _lastSeenZ = playerZ;
+
                 if (vanillaWantedLevel > 0)
                 {
                     _sawPositiveVanillaWanted = true;
                 }
                 else if ((_sawPositiveVanillaWanted || (nowMs - _hotPursuitStartedMs) >= HotPursuitStarGraceMs) && !isCreatorOpen)
                 {
-                    CurrentBoloPhase = BoloPhase.Idle;
-                    ActiveBolo = null;
-                    clearUnits = true;
+                    // Pursuit lost: sweep the last-seen position before falling back to a DPO.
+                    _searchingRemainingMs = SearchingDurationMs;
+                    LkpX = _lastSeenX;
+                    LkpY = _lastSeenY;
+                    LkpZ = _lastSeenZ;
+                    CurrentBoloPhase = BoloPhase.Searching;
+                }
+            }
+
+            if (ActiveDpo != null)
+            {
+                if (ActiveDpo.IsActive && _dpoPatrolUntilMs > 0 && nowMs >= _dpoPatrolUntilMs)
+                {
+                    ActiveDpo.Deactivate();
+                }
+
+                if (nearbyCops != null && ActiveBolo == null && !isCreatorOpen)
+                {
+                    for (int i = 0; i < nearbyCops.Count; i++)
+                    {
+                        CopLosObservation cop = nearbyCops[i];
+                        if (!cop.HasClearLosToPlayer || cop.DistanceToPlayerMeters > GeneralBoloLosMeters)
+                        {
+                            continue;
+                        }
+
+                        if (CurrentBoloPhase == BoloPhase.Idle &&
+                            ActiveDpo.TryMatch(currentAppearance, cop.DistanceToPlayerMeters, playerHoldingFirearm))
+                        {
+                            // Cop sighting matches the standing record: re-trigger pursuit.
+                            ActiveBolo = ActiveDpo.Snapshot;
+                            CurrentBoloPhase = BoloPhase.HotPursuit;
+                            _hotPursuitStartedMs = nowMs;
+                            _sawPositiveVanillaWanted = false;
+                            triggerHotPursuit = true;
+                            desiredWanted = playerHoldingFirearm ? 2 : 1;
+                            break;
+                        }
+
+                        if (CurrentBoloPhase == BoloPhase.Idle &&
+                            ActiveDpo.ShouldClear(currentAppearance, cop.DistanceToPlayerMeters, playerHoldingFirearm))
+                        {
+                            // That's not them after all: drop the record.
+                            ActiveDpo = null;
+                            _dpoPatrolUntilMs = 0;
+                            dpoCleared = true;
+                            break;
+                        }
+                    }
                 }
             }
 
@@ -279,7 +388,7 @@ namespace EvoV.AI
                 InvestigationRemainingSeconds,
                 currentMatchesForHud);
 
-            return new BoloTickResult(triggerHotPursuit, desiredWanted, clearUnits, copMissed, investigationExpired, status);
+            return new BoloTickResult(triggerHotPursuit, desiredWanted, clearUnits, copMissed, investigationExpired, dpoActivated, dpoCleared, status);
         }
 
         public static bool EvaluateAppearanceMatch(
@@ -327,6 +436,11 @@ namespace EvoV.AI
             _witnessRemainingMs = 0;
             _investigationRemainingMs = 0;
             _hotPursuitStartedMs = 0;
+            _searchingRemainingMs = 0;
+            _dpoPatrolUntilMs = 0;
+            _lastSeenX = 0f;
+            _lastSeenY = 0f;
+            _lastSeenZ = 0f;
             _sawPositiveVanillaWanted = false;
             _pendingImmediateHotPursuitTrigger = false;
             _pendingWantedLevel = 1;
@@ -334,6 +448,7 @@ namespace EvoV.AI
             ActiveWitnessPedHandle = 0;
             CurrentBoloPhase = BoloPhase.Idle;
             ActiveBolo = null;
+            ActiveDpo = null;
             _notifiedMissedCopHandles.Clear();
             LkpX = 0f;
             LkpY = 0f;
