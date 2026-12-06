@@ -16,6 +16,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\src\EvoV\AI\NpcBehaviorModels.cs" Link="AI\NpcBehaviorModels.cs" />
+    <Compile Include="..\..\src\EvoV\AI\NpcExtortionEvaluator.cs" Link="AI\NpcExtortionEvaluator.cs" />
     <Compile Include="..\..\src\EvoV\Core\*.cs" Link="Core\%(Filename)%(Extension)" />
     <Compile Include="..\..\src\EvoV\Character\AppearanceDataValidator.cs" Link="Character\AppearanceDataValidator.cs" />
     <Compile Include="..\..\src\EvoV\Character\CreatorPresets.cs" Link="Character\CreatorPresets.cs" />
