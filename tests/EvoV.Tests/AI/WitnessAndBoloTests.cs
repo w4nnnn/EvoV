@@ -324,6 +324,24 @@ namespace EvoV.Tests.AI
             Assert.False(BoloPatrolPlanner.IsWithinArrivalRadius(0f, 0f, 9f, 0f));
         }
 
+        [Fact]
+        public void DpoBulletin_RollNpcReport_RespectsChance()
+        {
+            Assert.True(DpoBulletin.RollNpcReport(new Random(1234), 1.0));
+            Assert.False(DpoBulletin.RollNpcReport(new Random(1234), 0.0));
+        }
+
+        [Fact]
+        public void DpoBulletin_ShouldClear_WhenAppearanceChangesEnough()
+        {
+            SuspectAppearanceSnapshot bolo = MakeFootAppearance(mask: 12, top: 15);
+            var dpo = new DpoBulletin(bolo, 10f, 20f, 30f, activatedMs: 1000, isActive: true);
+
+            Assert.False(dpo.ShouldClear(MakeFootAppearance(mask: 12, top: 15), 15f, false));
+            Assert.True(dpo.ShouldClear(MakeFootAppearance(mask: 0, top: 88, hat: 9), 15f, false));
+            Assert.Equal(10f, dpo.LastSeenX, 1);
+        }
+
         private static float Distance2D(float ax, float ay, float bx, float by)
         {
             float dx = ax - bx;

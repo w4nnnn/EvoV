@@ -12,7 +12,8 @@ namespace EvoV.AI
     {
         Idle = 0,
         Investigating = 1,
-        HotPursuit = 2
+        HotPursuit = 2,
+        Searching = 3
     }
 
     public enum PatrolCarPhase
@@ -172,5 +173,65 @@ namespace EvoV.AI
         public bool PoliceDidNotRecognizeThisTick { get; }
         public bool InvestigationExpired { get; }
         public WitnessStatusSnapshot Status { get; }
+    }
+
+    /// <summary>
+    /// Persistent DPO (Daftar Pencarian Orang) / DPKendaraan record. Survives while
+    /// <see cref="BoloPhase"/> returns to Idle; matched/cleared via the appearance matcher.
+    /// </summary>
+    public sealed class DpoBulletin
+    {
+        public DpoBulletin(
+            SuspectAppearanceSnapshot snapshot,
+            float lastSeenX,
+            float lastSeenY,
+            float lastSeenZ,
+            long activatedMs,
+            bool isActive)
+        {
+            Snapshot = snapshot;
+            LastSeenX = lastSeenX;
+            LastSeenY = lastSeenY;
+            LastSeenZ = lastSeenZ;
+            ActivatedMs = activatedMs;
+            IsActive = isActive;
+        }
+
+        public SuspectAppearanceSnapshot Snapshot { get; }
+        public float LastSeenX { get; }
+        public float LastSeenY { get; }
+        public float LastSeenZ { get; }
+        public long ActivatedMs { get; }
+        public bool IsActive { get; private set; }
+
+        internal void Deactivate()
+        {
+            IsActive = false;
+        }
+
+        public static bool RollNpcReport(System.Random random, double chance)
+        {
+            return random != null && chance > 0.0 && random.NextDouble() < chance;
+        }
+
+        public bool TryMatch(
+            SuspectAppearanceSnapshot currentAppearance,
+            float distanceToCopMeters,
+            bool playerHoldingFirearm)
+        {
+            return CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(
+                Snapshot,
+                currentAppearance,
+                distanceToCopMeters,
+                playerHoldingFirearm);
+        }
+
+        public bool ShouldClear(
+            SuspectAppearanceSnapshot currentAppearance,
+            float distanceToCopMeters,
+            bool playerHoldingFirearm)
+        {
+            return !TryMatch(currentAppearance, distanceToCopMeters, playerHoldingFirearm);
+        }
     }
 }
