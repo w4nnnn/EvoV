@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using EvoV.Character;
 using EvoV.Core;
 using EvoV.Diagnostics;
 using EvoV.UI;
@@ -130,6 +132,124 @@ namespace EvoV.Tests.UI
             Assert.NotEmpty(lines);
             Assert.Contains("SANDBOX: STORY", lines[0]);
             Assert.Contains("Tick: 0ms", lines[1]);
+        }
+
+        [Theory]
+        [InlineData(0.0f, -1.0f)]
+        [InlineData(0.5f, 0.0f)]
+        [InlineData(1.0f, 1.0f)]
+        [InlineData(-2.0f, -1.0f)]
+        [InlineData(2.5f, 1.0f)]
+        [InlineData(float.NaN, 0.0f)]
+        [InlineData(float.PositiveInfinity, 0.0f)]
+        public void MapNormalizedToMorph_ClampsQuantizesAndSanitizesNonFinite(float inputNorm, float expectedMorph)
+        {
+            float morph = CreatorStudioMath.MapNormalizedToMorph(inputNorm);
+            Assert.Equal(expectedMorph, morph, 3);
+
+            float back = CreatorStudioMath.MapMorphToNormalized(morph);
+            Assert.InRange(back, 0.0f, 1.0f);
+            if (!float.IsNaN(inputNorm) && !float.IsInfinity(inputNorm) && inputNorm >= 0f && inputNorm <= 1f)
+            {
+                Assert.Equal(inputNorm, back, 2);
+            }
+        }
+
+        [Fact]
+        public void FaceGridZones_And_FineSliderMorphIndices_CoverAllTwentyMorphsWithoutDuplicates()
+        {
+            var seen = new HashSet<int>();
+            foreach (FaceGridZone zone in CreatorStudioMath.FaceGridZones)
+            {
+                Assert.InRange(zone.XMorphIndex, 0, CharacterAppearance.MicroMorphCount - 1);
+                Assert.InRange(zone.YMorphIndex, 0, CharacterAppearance.MicroMorphCount - 1);
+                Assert.NotEqual(zone.XMorphIndex, zone.YMorphIndex);
+                Assert.True(seen.Add(zone.XMorphIndex), $"Duplicate morph index {zone.XMorphIndex}");
+                Assert.True(seen.Add(zone.YMorphIndex), $"Duplicate morph index {zone.YMorphIndex}");
+            }
+
+            foreach (int fineIdx in CreatorStudioMath.FineSliderMorphIndices)
+            {
+                Assert.InRange(fineIdx, 0, CharacterAppearance.MicroMorphCount - 1);
+                Assert.True(seen.Add(fineIdx), $"Duplicate morph index {fineIdx}");
+            }
+
+            Assert.Equal(CharacterAppearance.MicroMorphCount, seen.Count);
+        }
+
+        [Theory]
+        [InlineData(CharacterGender.Male)]
+        [InlineData(CharacterGender.Female)]
+        public void GenerateRandomAppearance_RespectsGenderOverlaysBoundsAndValidOutfit(CharacterGender gender)
+        {
+            var rng = new Random(42 + (int)gender);
+            IReadOnlyList<CreatorPreset> presets = CreatorPresets.GetPresets(gender);
+
+            for (int iter = 0; iter < 15; iter++)
+            {
+                CharacterAppearance app = CreatorStudioMath.GenerateRandomAppearance(
+                    gender,
+                    maxHairDrawables: 20,
+                    maxHairTextures: 4,
+                    maxHairTints: 32,
+                    maxMakeupTints: 16,
+                    rng: rng);
+
+                Assert.InRange(app.HeadBlend.ShapeFirstId, 0, AppearanceDataValidator.MaxHeadBlendId);
+                Assert.InRange(app.HeadBlend.ShapeSecondId, 0, AppearanceDataValidator.MaxHeadBlendId);
+                Assert.InRange(app.HeadBlend.SkinFirstId, 0, AppearanceDataValidator.MaxHeadBlendId);
+                Assert.InRange(app.HeadBlend.SkinSecondId, 0, AppearanceDataValidator.MaxHeadBlendId);
+                Assert.InRange(app.HairDrawable, 0, 19);
+                Assert.InRange(app.HairTexture, 0, 3);
+                Assert.InRange(app.HairColor, 0, 31);
+                Assert.InRange(app.HairHighlightColor, 0, 31);
+                Assert.InRange(app.EyeColor, 0, AppearanceDataValidator.MaxEyeColorIndex);
+
+                for (int m = 0; m < CharacterAppearance.MicroMorphCount; m++)
+                {
+                    Assert.InRange(app.MicroMorphs[m], -0.75f, 0.75f);
+                }
+
+                if (gender == CharacterGender.Male)
+                {
+                    Assert.Equal(AppearanceDataValidator.DisabledOverlayIndex, app.Overlays[4].Index);
+                    Assert.Equal(AppearanceDataValidator.DisabledOverlayIndex, app.Overlays[5].Index);
+                    Assert.Equal(AppearanceDataValidator.DisabledOverlayIndex, app.Overlays[8].Index);
+                }
+                else
+                {
+                    Assert.Equal(AppearanceDataValidator.DisabledOverlayIndex, app.Overlays[1].Index);
+                    Assert.Equal(AppearanceDataValidator.DisabledOverlayIndex, app.Overlays[10].Index);
+                }
+
+                bool matchesCuratedOutfit = presets.Any(p =>
+                    p.Appearance.Components[11].DrawableId == app.Components[11].DrawableId &&
+                    p.Appearance.Components[8].DrawableId == app.Components[8].DrawableId &&
+                    p.Appearance.Components[3].DrawableId == app.Components[3].DrawableId &&
+                    p.Appearance.Components[4].DrawableId == app.Components[4].DrawableId &&
+                    p.Appearance.Components[6].DrawableId == app.Components[6].DrawableId);
+                Assert.True(matchesCuratedOutfit);
+            }
+        }
+
+        [Theory]
+        [InlineData(CharacterGender.Male)]
+        [InlineData(CharacterGender.Female)]
+        public void GetUndressUpperBodyOverrides_CoversUpperBodySlotsWithoutMutatingProfile(CharacterGender gender)
+        {
+            CharacterAppearance original = CreatorPresets.GetPresets(gender)[0].Appearance;
+            int origTop = original.Components[11].DrawableId;
+            int origUndershirt = original.Components[8].DrawableId;
+
+            IReadOnlyDictionary<int, (int DrawableId, int TextureId)> overrides =
+                CreatorStudioMath.GetUndressUpperBodyOverrides(gender);
+
+            Assert.True(overrides.ContainsKey(11));
+            Assert.True(overrides.ContainsKey(8));
+            Assert.True(overrides.ContainsKey(3));
+            Assert.True(overrides.ContainsKey(7));
+            Assert.Equal(origTop, original.Components[11].DrawableId);
+            Assert.Equal(origUndershirt, original.Components[8].DrawableId);
         }
     }
 }
