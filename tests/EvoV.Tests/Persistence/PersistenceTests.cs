@@ -176,5 +176,24 @@ namespace EvoV.Tests.Persistence
             Assert.Contains(logger.GetRecentEntries(10), e => e.Level == LogLevel.Warn);
             Assert.Empty(Directory.GetFiles(_tempDir, "*.tmp"));
         }
+
+        [Fact]
+        public void StoragePathResolver_PrefersBaseDirectoryScriptsFolderOverShadowCopyAssemblyLocation()
+        {
+            string scriptsDir = @"S:\steamapps\common\Grand Theft Auto V Enhanced\scripts\";
+            string shadowLocation = @"C:\users\steamuser\AppData\Local\assembly\dl3\ABC\EvoV.DLL";
+
+            string resolved = StoragePathResolver.ResolveStorageRoot(scriptsDir, shadowLocation);
+
+            Assert.Equal(Path.Combine(scriptsDir, "EvoV"), resolved);
+        }
+
+        [Fact]
+        public void StoragePathResolver_FallsBackToAssemblyDirectoryWhenBaseDirectoryEmpty()
+        {
+            string assemblyLocation = "/tmp/custom/scripts/EvoV.dll";
+            string resolved = StoragePathResolver.ResolveStorageRoot(string.Empty, assemblyLocation);
+            Assert.Equal(Path.Combine("/tmp/custom/scripts", "EvoV"), resolved);
+        }
     }
 }

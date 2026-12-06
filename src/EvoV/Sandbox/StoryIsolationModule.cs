@@ -159,35 +159,68 @@ namespace EvoV.Sandbox
 
         private void HideStoryBlips()
         {
-            IReadOnlyList<int> sprites = StoryScriptCatalog.SuppressedBlipSprites;
-            for (int i = 0; i < sprites.Count; i++)
+            PruneStaleHiddenBlips();
+
+            Blip[] blips = World.GetAllBlips();
+            if (blips == null || blips.Length == 0)
             {
-                int sprite = sprites[i];
+                return;
+            }
+
+            for (int i = 0; i < blips.Length; i++)
+            {
+                Blip blip = blips[i];
+                if (blip == null || !blip.Exists())
+                {
+                    continue;
+                }
+
+                int handle = blip.Handle;
+                int sprite = EvoVNatives.GetBlipSprite(handle);
                 if (StoryScriptCatalog.IsProtectedBlipSprite(sprite))
                 {
                     continue;
                 }
 
-                int blip = EvoVNatives.GetFirstBlipInfoId(sprite);
-                int iterations = 0;
-                while (EvoVNatives.DoesBlipExist(blip) && iterations++ < MaxBlipsPerSpriteSweep)
+                int currentDisplay = EvoVNatives.GetBlipInfoIdDisplay(handle);
+                if (currentDisplay != 0)
                 {
-                    int actualSprite = EvoVNatives.GetBlipSprite(blip);
-                    if (!StoryScriptCatalog.IsProtectedBlipSprite(actualSprite))
+                    if (!_hiddenBlipDisplays.ContainsKey(handle))
                     {
-                        int currentDisplay = EvoVNatives.GetBlipInfoIdDisplay(blip);
-                        if (currentDisplay != 0)
-                        {
-                            if (!_hiddenBlipDisplays.ContainsKey(blip))
-                            {
-                                _hiddenBlipDisplays[blip] = currentDisplay;
-                            }
-
-                            EvoVNatives.SetBlipDisplay(blip, 0);
-                        }
+                        _hiddenBlipDisplays[handle] = currentDisplay;
                     }
 
-                    blip = EvoVNatives.GetNextBlipInfoId(sprite);
+                    EvoVNatives.SetBlipDisplay(handle, 0);
+                }
+            }
+        }
+
+        private void PruneStaleHiddenBlips()
+        {
+            if (_hiddenBlipDisplays.Count == 0)
+            {
+                return;
+            }
+
+            List<int> staleHandles = null;
+            foreach (int handle in _hiddenBlipDisplays.Keys)
+            {
+                if (!EvoVNatives.DoesBlipExist(handle))
+                {
+                    if (staleHandles == null)
+                    {
+                        staleHandles = new List<int>();
+                    }
+
+                    staleHandles.Add(handle);
+                }
+            }
+
+            if (staleHandles != null)
+            {
+                for (int i = 0; i < staleHandles.Count; i++)
+                {
+                    _hiddenBlipDisplays.Remove(staleHandles[i]);
                 }
             }
         }

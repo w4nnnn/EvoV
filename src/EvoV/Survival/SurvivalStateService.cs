@@ -15,7 +15,7 @@ namespace EvoV.Survival
     public sealed class SurvivalStateService : IEvoVModule
     {
         private const string ComponentName = "SurvivalState";
-        private const int AutoSavePollIntervalMs = 5000;
+        private const int PollIntervalMs = 250;
         private const int MinimumAliveHealth = 100;
         private const int DefaultMaxHealth = 200;
 
@@ -23,6 +23,7 @@ namespace EvoV.Survival
 
         private readonly ProfileStore _profileStore;
         private readonly EvoVConfig _config;
+        private readonly WalletIsolationService _walletService;
         private readonly EvoVLogger _logger;
 
         private CharacterProfile _activeProfile;
@@ -33,16 +34,21 @@ namespace EvoV.Survival
         private long _lastPlayTimeTickMs;
         private long _pendingPlayTimeMs;
 
-        public SurvivalStateService(ProfileStore profileStore, EvoVConfig config, EvoVLogger logger = null)
+        public SurvivalStateService(
+            ProfileStore profileStore,
+            EvoVConfig config,
+            EvoVLogger logger = null,
+            WalletIsolationService walletService = null)
         {
             _profileStore = profileStore ?? throw new ArgumentNullException(nameof(profileStore));
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _logger = logger;
+            _walletService = walletService;
         }
 
         public string Name => ComponentName;
 
-        public int IntervalMs => AutoSavePollIntervalMs;
+        public int IntervalMs => PollIntervalMs;
 
         public CharacterProfile ActiveProfile => _activeProfile;
 
@@ -71,6 +77,7 @@ namespace EvoV.Survival
                 return;
             }
 
+            _walletService?.SyncObservedCashDelta(_activeProfile);
             AccumulatePlayTime(nowMs);
 
             if (!_hasAutoSaveBaseline || _resetAutoSaveBaseline || nowMs < _lastAutoSaveMs)
@@ -193,6 +200,7 @@ namespace EvoV.Survival
                 }
 
                 ped.Armor = targetArmor;
+                _walletService?.PushProfileCash(_activeProfile.Cash);
             }
             catch (Exception ex)
             {
@@ -214,6 +222,7 @@ namespace EvoV.Survival
 
             try
             {
+                _walletService?.SyncObservedCashDelta(_activeProfile);
                 SyncFromPed();
                 _profileStore.SaveProfile(_activeProfile);
                 _resetAutoSaveBaseline = true;

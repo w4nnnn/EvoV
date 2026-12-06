@@ -25,6 +25,9 @@ namespace EvoV
     {
         private const string ComponentName = "EvoVScript";
         private const int RecentOverlayLogCount = 5;
+        private const float DistantTeleportFadeThreshold = 100f;
+        private const int TransitionFadeMs = 350;
+        private const int MaxCollisionWaitMs = 600;
 
         private readonly EvoVLogger _logger;
         private readonly ConfigStore _configStore;
@@ -33,6 +36,7 @@ namespace EvoV
         private readonly StorySnapshot _storySnapshot;
         private readonly TickScheduler _scheduler;
         private readonly AppearanceService _appearanceService;
+        private readonly WalletIsolationService _walletService;
         private readonly SurvivalStateService _survivalState;
         private readonly ObjectPool _pool;
         private readonly CreatorCameraController _cameraController;
@@ -43,15 +47,20 @@ namespace EvoV
 
         private bool _isSandboxActive;
         private bool _isAborting;
+        private bool _recoveredStartupCashBackup;
+        private Action _pendingPostMenuAction;
         private string _cachedToggleKeyRaw;
         private Keys _cachedToggleKey = Keys.F7;
 
         public EvoVScript()
         {
-            string storageRoot = ResolveStorageRoot();
+            string storageRoot = StoragePathResolver.ResolveStorageRoot(
+                AppDomain.CurrentDomain.BaseDirectory,
+                typeof(EvoVScript).Assembly.Location);
             string logPath = Path.Combine(storageRoot, "logs", "evov.log");
             string configPath = Path.Combine(storageRoot, "config.json");
             string profilesDir = Path.Combine(storageRoot, "characters");
+            string cashBackupPath = Path.Combine(storageRoot, "story_cash_backup.json");
 
             _logger = new EvoVLogger(
                 logPath,
@@ -71,9 +80,10 @@ namespace EvoV
                 _logger.Error("Scheduler:" + name, $"Module tick failed ({BuildDiagnosticContext()}).", ex));
 
             _appearanceService = new AppearanceService(_logger);
+            _walletService = new WalletIsolationService(new StoryCashBackupStore(cashBackupPath, _logger), _logger);
             var storyIsolation = new StoryIsolationModule(_config, _logger);
             var worldDensity = new WorldDensityModule(_config, _logger);
-            _survivalState = new SurvivalStateService(_profileStore, _config, _logger);
+            _survivalState = new SurvivalStateService(_profileStore, _config, _logger, _walletService);
             var respawnManager = new RespawnManager(_survivalState, _appearanceService, _logger);
 
             _scheduler.Register(storyIsolation);
@@ -96,9 +106,9 @@ namespace EvoV
                 _logger,
                 isSandboxActive: () => _isSandboxActive,
                 getActiveProfile: () => _survivalState.ActiveProfile,
-                onEnterSandbox: HandleEnterSandboxRequest,
-                onExitSandbox: () => ExitSandbox(skipAutoSave: false),
-                onActivateProfile: EnterSandbox,
+                onEnterSandbox: () => QueuePostMenuAction(HandleEnterSandboxRequest),
+                onExitSandbox: () => QueuePostMenuAction(() => ExitSandbox(skipAutoSave: false)),
+                onActivateProfile: (profile, isNew) => QueuePostMenuAction(() => EnterSandbox(profile, isNew)),
                 onOpenEditAppearance: HandleOpenEditAppearance,
                 onBeforeNewCharacter: HandleBeforeNewCharacter,
                 onCancelNewCharacter: HandleCancelNewCharacter);
@@ -120,8 +130,21 @@ namespace EvoV
         {
             try
             {
+                if (!_recoveredStartupCashBackup && Game.Player?.Character != null && Game.Player.Character.Exists())
+                {
+                    _recoveredStartupCashBackup = true;
+                    _walletService.RecoverPendingBackupIfPresent();
+                }
+
                 _pool.Process();
                 _creatorMenu.Update();
+
+                if (_pendingPostMenuAction != null)
+                {
+                    Action pending = _pendingPostMenuAction;
+                    _pendingPostMenuAction = null;
+                    pending();
+                }
 
                 // Pause sandbox module scheduling while creator preview ped is active so auto-save/respawn never touch it.
                 if (_isSandboxActive && !_creatorMenu.IsOpen)
@@ -382,8 +405,28 @@ namespace EvoV
                     return;
                 }
 
+                bool didFadeOut = false;
+                Ped currentPed = Game.Player?.Character;
+                if (!_isAborting && IsRunning && currentPed != null && currentPed.Exists())
+                {
+                    float distSq = Vector3.DistanceSquared(
+                        currentPed.Position,
+                        new Vector3(profile.SpawnX, profile.SpawnY, profile.SpawnZ));
+                    if (distSq > DistantTeleportFadeThreshold * DistantTeleportFadeThreshold)
+                    {
+                        GTA.UI.Screen.FadeOut(TransitionFadeMs);
+                        Wait(TransitionFadeMs + 50);
+                        didFadeOut = true;
+                    }
+                }
+
                 if (!_appearanceService.SwitchToFreemodeAndApply(profile))
                 {
+                    if (didFadeOut && !GTA.UI.Screen.IsFadedIn)
+                    {
+                        GTA.UI.Screen.FadeIn(TransitionFadeMs);
+                    }
+
                     _logger.Error(ComponentName, $"Failed to switch to freemode model for profile '{profile.Id}'.");
                     Notification.PostTicker("~r~EvoV: Failed to load freemode character model.", false);
 
@@ -396,6 +439,20 @@ namespace EvoV
                 }
 
                 TeleportPedToProfileSpawn(profile);
+                if (didFadeOut)
+                {
+                    WaitForCollisionLoad(Game.Player?.Character, MaxCollisionWaitMs);
+                    GTA.UI.Screen.FadeIn(TransitionFadeMs);
+                }
+
+                if (!wasSandboxActive)
+                {
+                    _walletService.EnterSandboxWallet(profile.Cash);
+                }
+                else
+                {
+                    _walletService.PushProfileCash(profile.Cash);
+                }
 
                 _survivalState.BindProfile(profile);
                 _survivalState.ApplyLoadoutToPed();
@@ -477,9 +534,47 @@ namespace EvoV
                 _logger.Error(ComponentName, "Error clearing wanted level on Sandbox exit.", ex);
             }
 
+            try
+            {
+                _walletService.ExitSandboxWallet();
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ComponentName, "Error restoring Story Mode cash on Sandbox exit.", ex);
+            }
+
             RestoreStorySnapshot();
+            if (!GTA.UI.Screen.IsFadedIn && !GTA.UI.Screen.IsFadingIn)
+            {
+                GTA.UI.Screen.FadeIn(250);
+            }
+
             _logger.Info(ComponentName, "Exited Sandbox Mode and restored Story Mode.");
             Notification.PostTicker("~b~EvoV: Returned to Story Mode.", false);
+        }
+
+        private void QueuePostMenuAction(Action action)
+        {
+            _pendingPostMenuAction = action;
+        }
+
+        private void WaitForCollisionLoad(Ped ped, int timeoutMs)
+        {
+            if (ped == null || !ped.Exists() || !IsRunning || _isAborting)
+            {
+                return;
+            }
+
+            long start = _sessionStopwatch.ElapsedMilliseconds;
+            while (IsRunning && !_isAborting && ped.Exists() && !EvoVNatives.HasCollisionLoadedAroundEntity(ped.Handle))
+            {
+                if (_sessionStopwatch.ElapsedMilliseconds - start >= timeoutMs)
+                {
+                    break;
+                }
+
+                Wait(50);
+            }
         }
 
         private bool CaptureStorySnapshot()
@@ -707,20 +802,6 @@ namespace EvoV
             }
 
             return $"Sandbox={_isSandboxActive}, Profile={profileId}, Snapshot={snapshotCaptured}, Creator={creatorOpen}, Camera={cameraOpen}, {pedInfo}";
-        }
-
-        private static string ResolveStorageRoot()
-        {
-            string assemblyLocation = typeof(EvoVScript).Assembly.Location;
-            string assemblyDir = !string.IsNullOrEmpty(assemblyLocation)
-                ? Path.GetDirectoryName(assemblyLocation)
-                : null;
-
-            string scriptsRoot = !string.IsNullOrEmpty(assemblyDir)
-                ? assemblyDir
-                : Path.Combine(AppDomain.CurrentDomain.BaseDirectory ?? string.Empty, "scripts");
-
-            return Path.Combine(scriptsRoot, "EvoV");
         }
     }
 }

@@ -99,5 +99,65 @@ namespace EvoV.Tests.Survival
 
             Assert.Throws<ArgumentNullException>(() => DeathPenaltyCalculator.ApplyHardcorePenalty(null, HospitalLocations.Default));
         }
+
+        [Fact]
+        public void WalletIsolationMath_CapturesNpcPickupDeltaFromActiveStoryStat()
+        {
+            var result = WalletIsolationMath.ApplyObservedStatDelta(
+                profileCash: 0,
+                lastSyncedStatCash: 0,
+                observedMichaelCash: 0,
+                observedFranklinCash: 18,
+                observedTrevorCash: 0);
+
+            Assert.True(result.Changed);
+            Assert.Equal(18, result.NewProfileCash);
+            Assert.Equal(18, result.NewSyncedStatCash);
+
+            var unchanged = WalletIsolationMath.ApplyObservedStatDelta(18, 18, 18, 18, 18);
+            Assert.False(unchanged.Changed);
+            Assert.Equal(18, unchanged.NewProfileCash);
+
+            var clampedZero = WalletIsolationMath.ApplyObservedStatDelta(10, 10, 10, -20, 10);
+            Assert.True(clampedZero.Changed);
+            Assert.Equal(0, clampedZero.NewProfileCash);
+            Assert.Equal(0, clampedZero.NewSyncedStatCash);
+        }
+
+        [Fact]
+        public void StoryCashBackupStore_RoundTripsAndDeletesBackup()
+        {
+            string tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "evov-cash-test-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                string backupPath = System.IO.Path.Combine(tempDir, "story_cash_backup.json");
+                var store = new EvoV.Persistence.StoryCashBackupStore(backupPath);
+                var backup = new StoryCashBackup
+                {
+                    MichaelCash = 500000,
+                    FranklinCash = 123456,
+                    TrevorCash = 98765,
+                    IsActive = true
+                };
+
+                store.Save(backup);
+                StoryCashBackup loaded = store.Load();
+                Assert.NotNull(loaded);
+                Assert.Equal(500000, loaded.MichaelCash);
+                Assert.Equal(123456, loaded.FranklinCash);
+                Assert.Equal(98765, loaded.TrevorCash);
+                Assert.True(loaded.IsActive);
+
+                store.Delete();
+                Assert.Null(store.Load());
+            }
+            finally
+            {
+                if (System.IO.Directory.Exists(tempDir))
+                {
+                    System.IO.Directory.Delete(tempDir, true);
+                }
+            }
+        }
     }
 }

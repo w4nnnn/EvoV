@@ -107,6 +107,17 @@ namespace EvoV.Tests.Sandbox
         }
 
         [Theory]
+        [InlineData(36)]  // CableCar
+        [InlineData(225)] // PersonalVehicleCar
+        [InlineData(226)] // PersonalVehicleBike
+        [InlineData(314)] // RaceAir
+        [InlineData(435)] // StuntRace
+        public void StoryScriptCatalog_DoesNotProtectWorldActivityOrVehicleBlips(int spriteId)
+        {
+            Assert.False(StoryScriptCatalog.IsProtectedBlipSprite(spriteId));
+        }
+
+        [Theory]
         [InlineData(-0.5f, 0.0f)]
         [InlineData(0.65f, 0.65f)]
         [InlineData(2.5f, 1.0f)]

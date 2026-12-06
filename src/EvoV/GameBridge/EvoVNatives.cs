@@ -89,6 +89,15 @@ namespace EvoV.GameBridge
         private const ulong HashSetPlayerModel = 0x00A1CADD00108836UL;
         private const ulong HashSetModelAsNoLongerNeeded = 0xE532F5D78798DAABUL;
 
+        // Respawn game-state / pause menu recovery, streaming, and isolated wallet stats
+        private const ulong HashForceGameStatePlaying = 0xC0AA53F866B3134DUL;
+        private const ulong HashSetPauseMenuActive = 0xDF47FC56C71569CFUL;
+        private const ulong HashDisplayHud = 0xA6294919E56FF02AUL;
+        private const ulong HashDisplayRadar = 0xA0EBB943C300E693UL;
+        private const ulong HashHasCollisionLoadedAroundEntity = 0xE9676F61BC0B3321UL;
+        private const ulong HashStatGetInt = 0x767FBC2AC802EF3DUL;
+        private const ulong HashStatSetInt = 0xB3271D7AB655B441UL;
+
         public static void SetPedHeadBlendData(
             int pedHandle,
             int shapeFirstId,
@@ -706,6 +715,51 @@ namespace EvoV.GameBridge
             }
 
             Function.Call((Hash)HashSetModelAsNoLongerNeeded, modelHash);
+        }
+
+        public static void ForceGameStatePlaying()
+        {
+            Function.Call((Hash)HashForceGameStatePlaying);
+        }
+
+        public static void SetPauseMenuActive(bool toggle)
+        {
+            Function.Call((Hash)HashSetPauseMenuActive, toggle);
+        }
+
+        public static void DisplayHud(bool toggle)
+        {
+            Function.Call((Hash)HashDisplayHud, toggle);
+        }
+
+        public static void DisplayRadar(bool toggle)
+        {
+            Function.Call((Hash)HashDisplayRadar, toggle);
+        }
+
+        public static bool HasCollisionLoadedAroundEntity(int entityHandle)
+        {
+            if (entityHandle == 0)
+            {
+                return false;
+            }
+
+            return Function.Call<bool>((Hash)HashHasCollisionLoadedAroundEntity, entityHandle);
+        }
+
+        public static bool TryStatGetInt(uint statHash, out int value)
+        {
+            using (var outArg = new OutputArgument())
+            {
+                bool ok = Function.Call<bool>((Hash)HashStatGetInt, statHash, outArg, -1);
+                value = outArg.GetResult<int>();
+                return ok;
+            }
+        }
+
+        public static void StatSetInt(uint statHash, int value, bool save = true)
+        {
+            Function.Call((Hash)HashStatSetInt, statHash, value, save);
         }
     }
 }

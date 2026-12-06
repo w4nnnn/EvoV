@@ -165,6 +165,10 @@ namespace EvoV.Survival
             ped = Game.Player?.Character;
             if (ped != null && ped.Exists())
             {
+                EvoVNatives.ForceGameStatePlaying();
+                EvoVNatives.SetPauseMenuActive(false);
+                EvoVNatives.DisplayHud(true);
+                EvoVNatives.DisplayRadar(true);
                 EvoVNatives.ClearPlayerWantedLevel();
                 Game.Player.SetControlState(true);
 

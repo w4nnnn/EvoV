@@ -32,9 +32,17 @@ namespace EvoV.Character
             }
 
             string modelName = AppearanceDataValidator.GetModelName(profile.Gender);
+            uint targetHash = StringHash.AtStringHashUtf8(modelName);
 
             try
             {
+                Ped currentPed = Game.Player?.Character;
+                if (currentPed != null && currentPed.Exists() && currentPed.IsHuman && (uint)currentPed.Model.Hash == targetHash)
+                {
+                    ApplyAppearance(currentPed, profile);
+                    return true;
+                }
+
                 var model = new Model(modelName);
                 if (!model.IsInCdImage || !model.IsPed)
                 {
