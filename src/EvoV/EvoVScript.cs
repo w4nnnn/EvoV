@@ -85,11 +85,13 @@ namespace EvoV
             var worldDensity = new WorldDensityModule(_config, _logger);
             _survivalState = new SurvivalStateService(_profileStore, _config, _logger, _walletService);
             var respawnManager = new RespawnManager(_survivalState, _appearanceService, _logger);
+            var cashPickupModule = new PedCashPickupModule(_survivalState, _walletService, _logger);
 
             _scheduler.Register(storyIsolation);
             _scheduler.Register(worldDensity);
             _scheduler.Register(respawnManager);
             _scheduler.Register(_survivalState);
+            _scheduler.Register(cashPickupModule);
 
             _pool = new ObjectPool();
             _cameraController = new CreatorCameraController(_logger);

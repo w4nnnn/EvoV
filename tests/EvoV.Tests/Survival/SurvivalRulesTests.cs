@@ -310,5 +310,87 @@ namespace EvoV.Tests.Survival
             Assert.True(SandboxDriftGuardMath.ShouldReapplyFreemodeModel(true, false, true, expected, franklin, 10000, -1, 5000));
             Assert.True(SandboxDriftGuardMath.ShouldReapplyFreemodeModel(true, false, true, expected, franklin, 15000, 10000, 5000));
         }
+
+        [Fact]
+        public void PedCashPickupTracker_CreditsDroppedMoneyPropWhenCollectedNearPlayer()
+        {
+            var tracker = new PedCashPickupTracker();
+            uint walletHash = PedCashPickupTracker.JoaatHash("prop_ld_wallet_01");
+
+            // Tick 1: Baseline with pre-existing world prop (999) and alive NPC (101) carrying $24 at (10, 0, 0)
+            CashPickupTickResult t1 = tracker.Update(
+                1000, 0f, 0f, 0f, true,
+                new[] { new PedCashObservation(101, 24, false, false, 10f, 0f, 0f) },
+                new[] { new PickupPropObservation(999, walletHash, 0f, 0f, 0f) });
+            Assert.Equal(0, t1.CollectedCash);
+
+            // Tick 2: NPC defeated (dead) and drops new cash prop (501) at (10.5, 0, 0)
+            CashPickupTickResult t2 = tracker.Update(
+                1200, 5f, 0f, 0f, true,
+                new[] { new PedCashObservation(101, 0, true, false, 10.5f, 0f, 0f) },
+                new[]
+                {
+                    new PickupPropObservation(999, walletHash, 0f, 0f, 0f),
+                    new PickupPropObservation(501, walletHash, 10.5f, 0f, 0f)
+                });
+            Assert.Equal(0, t2.CollectedCash);
+
+            // Tick 3: Player walks onto (10.5, 0, 0) and GTA removes the pickup prop (501)
+            CashPickupTickResult t3 = tracker.Update(
+                1400, 10.2f, 0f, 0f, true,
+                Array.Empty<PedCashObservation>(),
+                new[] { new PickupPropObservation(999, walletHash, 0f, 0f, 0f) });
+            Assert.Equal(24, t3.CollectedCash);
+
+            // Tick 4: Pre-existing prop (999) vanishing later is ignored (not credited)
+            CashPickupTickResult t4 = tracker.Update(
+                1600, 0f, 0f, 0f, true,
+                Array.Empty<PedCashObservation>(),
+                Array.Empty<PickupPropObservation>());
+            Assert.Equal(0, t4.CollectedCash);
+        }
+
+        [Fact]
+        public void PedCashPickupTracker_ForceCollectsStuckGroundPickupAndSupportsCloseRangeFallback()
+        {
+            var tracker = new PedCashPickupTracker();
+            uint cashPileHash = PedCashPickupTracker.JoaatHash("prop_cash_pile_01");
+
+            // Setup stuck prop dropped by NPC 201 carrying $17
+            tracker.Update(1000, 0f, 0f, 0f, true,
+                new[] { new PedCashObservation(201, 17, false, true, 8f, 0f, 0f) },
+                Array.Empty<PickupPropObservation>());
+
+            tracker.Update(1200, 0f, 0f, 0f, true,
+                new[] { new PedCashObservation(201, 0, true, true, 8f, 0f, 0f) },
+                new[] { new PickupPropObservation(601, cashPileHash, 8f, 0f, 0f) });
+
+            // Player stands directly over stuck pickup (601) at t=1400, still present at t=1700 -> force collect!
+            CashPickupTickResult waitTick = tracker.Update(1400, 8f, 0.2f, 0f, true,
+                Array.Empty<PedCashObservation>(),
+                new[] { new PickupPropObservation(601, cashPileHash, 8f, 0f, 0f) });
+            Assert.Equal(0, waitTick.CollectedCash);
+
+            CashPickupTickResult forceTick = tracker.Update(1700, 8f, 0.2f, 0f, true,
+                Array.Empty<PedCashObservation>(),
+                new[] { new PickupPropObservation(601, cashPileHash, 8f, 0f, 0f) });
+            Assert.Equal(17, forceTick.CollectedCash);
+            Assert.Contains(601, forceTick.ForceDeletePropHandles);
+
+            // Close-range melee knockout where cash vanishes before next tick (money goes 32 -> 0 within 3m)
+            tracker.Update(2000, 20f, 0f, 0f, true,
+                new[] { new PedCashObservation(202, 32, false, false, 21f, 0f, 0f) },
+                Array.Empty<PickupPropObservation>());
+
+            CashPickupTickResult waitSpawn = tracker.Update(2150, 21f, 0f, 0f, true,
+                new[] { new PedCashObservation(202, 0, true, false, 21f, 0f, 0f) },
+                Array.Empty<PickupPropObservation>());
+            Assert.Equal(0, waitSpawn.CollectedCash);
+
+            CashPickupTickResult closeRangeCredit = tracker.Update(2600, 21f, 0f, 0f, true,
+                new[] { new PedCashObservation(202, 0, true, false, 21f, 0f, 0f) },
+                Array.Empty<PickupPropObservation>());
+            Assert.Equal(32, closeRangeCredit.CollectedCash);
+        }
     }
 }

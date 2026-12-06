@@ -33,6 +33,10 @@ namespace EvoV.Survival
         private bool _isIsolated;
         private StoryCashBackup _activeBackup;
         private bool _loggedSuspiciousAlert;
+        private long _lastStatCreditMs;
+        private int _lastStatCreditAmount;
+        private long _lastDirectCreditMs;
+        private int _lastDirectCreditAmount;
 
         public WalletIsolationService(
             StoryCashBackupStore backupStore,
@@ -93,6 +97,10 @@ namespace EvoV.Survival
 
                 Array.Clear(_loggedMismatchSlots, 0, _loggedMismatchSlots.Length);
                 _loggedSuspiciousAlert = false;
+                _lastStatCreditMs = 0;
+                _lastStatCreditAmount = 0;
+                _lastDirectCreditMs = 0;
+                _lastDirectCreditAmount = 0;
                 _isIsolated = true;
             }
 
@@ -187,6 +195,22 @@ namespace EvoV.Survival
 
             if (result.Changed)
             {
+                long nowMs = GetUtcNowMs();
+                if (result.AcceptedDelta > 0 &&
+                    _lastDirectCreditAmount == result.AcceptedDelta &&
+                    (nowMs - _lastDirectCreditMs) <= 1200)
+                {
+                    _lastDirectCreditAmount = 0;
+                    PushProfileCash(profile.Cash);
+                    return false;
+                }
+
+                if (result.AcceptedDelta > 0)
+                {
+                    _lastStatCreditMs = nowMs;
+                    _lastStatCreditAmount = result.AcceptedDelta;
+                }
+
                 string source = "pickup:" + WalletIsolationMath.FormatSlotNames(result.ChangedSlotMask);
                 _economy.ApplyGameplayDelta(profile, result.AcceptedDelta, source);
                 PushProfileCash(profile.Cash);
@@ -202,6 +226,28 @@ namespace EvoV.Survival
             }
 
             return false;
+        }
+
+        public bool CreditPickupCash(CharacterProfile profile, int amount, string source = "npc-pickup")
+        {
+            if (!_isIsolated || profile == null || amount <= 0)
+            {
+                return false;
+            }
+
+            long nowMs = GetUtcNowMs();
+            if (_lastStatCreditAmount == amount && (nowMs - _lastStatCreditMs) <= 1200)
+            {
+                _lastStatCreditAmount = 0;
+                return false;
+            }
+
+            _economy.AddCash(profile, amount, source);
+            PushProfileCash(profile.Cash);
+            _lastDirectCreditMs = nowMs;
+            _lastDirectCreditAmount = amount;
+            _logger?.Info(ComponentName, $"Credited NPC pickup +${amount} ({source}) -> ${profile.Cash}.");
+            return true;
         }
 
         public void ExitSandboxWallet()
@@ -221,7 +267,16 @@ namespace EvoV.Survival
             Array.Clear(_available, 0, _available.Length);
             Array.Clear(_loggedMismatchSlots, 0, _loggedMismatchSlots.Length);
             _loggedSuspiciousAlert = false;
+            _lastStatCreditMs = 0;
+            _lastStatCreditAmount = 0;
+            _lastDirectCreditMs = 0;
+            _lastDirectCreditAmount = 0;
             _backupStore.Delete();
+        }
+
+        private static long GetUtcNowMs()
+        {
+            return DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
         }
 
         private static StoryCashBackup CaptureCurrentStoryCash(int activeSlotIndex)
