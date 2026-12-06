@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Globalization;
 using EvoV.Core;
 using GTA;
 using LemonUI.Tools;
@@ -63,6 +62,7 @@ namespace EvoV.UI
         private const float ProfileCardGap = 14f;
 
         private static readonly string[] TabLabels = { "Characters", "World Settings", "Debug & Diagnostics" };
+        private static readonly string[] DensityLabels = { "0.0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1.0" };
         private static readonly Color ConfirmButtonText = Color.FromArgb(255, 10, 20, 18);
 
         private readonly IMainMenuHubHost _host;
@@ -148,9 +148,13 @@ namespace EvoV.UI
                         bannerProfile = display;
                     }
 
+                    string displayName = string.IsNullOrWhiteSpace(display.Name)
+                        ? "Unnamed"
+                        : MainMenuHubMath.TruncateLabel(display.Name, 20);
+
                     _cachedProfiles.Add(new CachedProfileCard(
                         display,
-                        string.IsNullOrWhiteSpace(display.Name) ? "Unnamed" : display.Name,
+                        displayName,
                         HudFormatter.FormatCash(display.Cash),
                         MainMenuHubMath.FormatProfileMetaLine(display),
                         isActiveInSandbox,
@@ -168,12 +172,18 @@ namespace EvoV.UI
 
             if (sandboxActive && bannerProfile != null)
             {
-                _bannerTitle = $"ACTIVE SANDBOX: {bannerProfile.Name} ({bannerProfile.Gender})";
+                string bannerName = string.IsNullOrWhiteSpace(bannerProfile.Name)
+                    ? "Unnamed"
+                    : MainMenuHubMath.TruncateLabel(bannerProfile.Name, 18);
+                _bannerTitle = $"ACTIVE SANDBOX: {bannerName} ({bannerProfile.Gender})";
                 _bannerSubtitle = $"{HudFormatter.FormatCash(bannerProfile.Cash)}  |  {MainMenuHubMath.FormatProfileMetaLine(bannerProfile)}";
             }
             else if (bannerProfile != null)
             {
-                _bannerTitle = $"LAST PROFILE: {bannerProfile.Name} ({bannerProfile.Gender})";
+                string bannerName = string.IsNullOrWhiteSpace(bannerProfile.Name)
+                    ? "Unnamed"
+                    : MainMenuHubMath.TruncateLabel(bannerProfile.Name, 18);
+                _bannerTitle = $"LAST PROFILE: {bannerName} ({bannerProfile.Gender})";
                 _bannerSubtitle = $"{HudFormatter.FormatCash(bannerProfile.Cash)}  |  {MainMenuHubMath.FormatProfileMetaLine(bannerProfile)}";
             }
             else
@@ -521,7 +531,7 @@ namespace EvoV.UI
                         {
                             RefreshProfiles();
                         }
-                        return;
+                        break;
                     }
                 }
             }
@@ -537,15 +547,15 @@ namespace EvoV.UI
 
         private void DrawWorldSettingsTab(float x, float y, float w)
         {
-            float pedVal = _host.PedDensity;
-            string pedText = pedVal.ToString("0.0", CultureInfo.InvariantCulture);
+            float pedVal = MainMenuHubMath.QuantizeDensity(_host.PedDensity);
+            string pedText = DensityLabels[(int)Math.Round(pedVal * 10f, MidpointRounding.AwayFromZero)];
             if (_ui.DrawSliderRow("hub_ped_density", "Pedestrian Density", pedVal, 0f, 1f, false, 10, pedText, x, y, w, out float nextPed))
             {
                 _host.SetPedDensity(MainMenuHubMath.QuantizeDensity(nextPed));
             }
 
-            float vehVal = _host.VehicleDensity;
-            string vehText = vehVal.ToString("0.0", CultureInfo.InvariantCulture);
+            float vehVal = MainMenuHubMath.QuantizeDensity(_host.VehicleDensity);
+            string vehText = DensityLabels[(int)Math.Round(vehVal * 10f, MidpointRounding.AwayFromZero)];
             if (_ui.DrawSliderRow("hub_veh_density", "Vehicle Density", vehVal, 0f, 1f, false, 10, vehText, x, y + 76f, w, out float nextVeh))
             {
                 _host.SetVehicleDensity(MainMenuHubMath.QuantizeDensity(nextVeh));
@@ -592,11 +602,11 @@ namespace EvoV.UI
             bool hover = _ui.Hit(x, rowY, w, rowH);
             _ui.DrawRect(x, rowY, w, rowH, hover ? EvoVUiTheme.BgCardHover : EvoVUiTheme.BgCard);
             _ui.DrawText("State Diagnostics Snapshot", x + 16f, rowY + 11f, 0.30f, EvoVUiTheme.TextPrimary, Alignment.Left, Font.ChaletLondon);
-            _ui.DrawText("Write scheduler timings, StorySnapshot, config, and ped state to evov.log.", x + 16f, rowY + 37f, 0.24f, EvoVUiTheme.TextMuted, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawText("Write scheduler, StorySnapshot, config, and ped state to evov.log.", x + 16f, rowY + 37f, 0.24f, EvoVUiTheme.TextMuted, Alignment.Left, Font.ChaletLondon);
 
-            const float btnW = 240f;
+            const float btnW = 190f;
             const float btnH = 38f;
-            if (_ui.DrawActionButton("Dump State Snapshot to Log", x + w - 16f - btnW, rowY + (rowH - btnH) * 0.5f, btnW, btnH, EvoVUiTheme.AccentTealDim, EvoVUiTheme.AccentTeal, EvoVUiTheme.TextPrimary))
+            if (_ui.DrawActionButton("Dump Snapshot", x + w - 16f - btnW, rowY + (rowH - btnH) * 0.5f, btnW, btnH, EvoVUiTheme.AccentTealDim, EvoVUiTheme.AccentTeal, EvoVUiTheme.TextPrimary))
             {
                 _host.DumpStateSnapshotToLog();
             }

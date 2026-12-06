@@ -297,7 +297,7 @@ namespace EvoV
                 if (profile == null)
                 {
                     Notification.PostTicker("~y~EvoV: No saved character profile found. Create a new character first.", false);
-                    _mainMenu.Open(openCharactersTab: true);
+                    _mainMenu.Open();
                     return;
                 }
 
@@ -346,7 +346,7 @@ namespace EvoV
                         _survivalState.ApplyLoadoutToPed();
                         if (!_mainMenu.IsMenuReopenSuppressed)
                         {
-                            _mainMenu.Open(openCharactersTab: false);
+                            _mainMenu.Open();
                         }
                     });
             }

@@ -5,7 +5,7 @@ Panduan desain UI/UX resmi untuk **EvoV** (GTA V Enhanced / SHVDNE `v1.1.0.6` / 
 ---
 
 ## 1. Filosofi & Prinsip Desain
-- **World-First Framing:** Layar UI utama diletakkan di sisi kiri (`PanelW = 456px`) atau bar ringkas di bawah-tengah, menyisakan **70%+ area layar** di tengah/kanan tetap bebas untuk melihat karakter dan dunia game.
+- **World-First Framing:** Layar UI live-preview diletakkan di sisi kiri (`PanelW = 456px`) atau bar ringkas di bawah-tengah agar **70%+ area layar** tetap bebas melihat karakter/dunia, sedangkan menu utama `F7` memakai modal terpusat (`MainMenuHubUi`, `820 x 620 px`) dengan backdrop gelap semi-transparan agar konteks lokasi tetap terlihat.
 - **Obsidian Glass + Teal Accent:** Permukaan gelap semi-transparan dengan hirarki kedalaman bertingkat (*Panel -> Header/Footer -> Card -> Control -> Inset Track*) dan satu warna aksen utama (`Teal`) untuk fokus aktif.
 - **Zero-Allocation Frame Loop:** Semua komponen 2D memakai ulang (*reuse*) instance `ScaledRectangle` dan `ScaledText` tanpa alokasi objek per-frame; hanya perbarui `.Text` jika string berubah, dan cache data palet/daftar native saat UI dibuka (`Open()`).
 - **Direct Manipulation:** Kontrol visual yang sering diatur (slider, 2D face grid, palet warna, orbit kamera 360°) harus bisa di-klik dan digeser langsung dengan mouse, bukan sekadar daftar angka.
@@ -102,5 +102,5 @@ Panduan desain UI/UX resmi untuk **EvoV** (GTA V Enhanced / SHVDNE `v1.1.0.6` / 
 ---
 
 ## 7. Kapan Memakai Custom 2D UI vs `NativeMenu` LemonUI
-- **Custom 2D UI (`CreatorStudioUi`-style):** Gunakan untuk layar interaktif penuh yang membutuhkan tab kategori, drag slider / 2D grid, palet warna visual, dan kontrol kamera 360° (seperti *Character Studio*, *Clothing/Barber Shop*, *Inventory/Trunk Stash*).
-- **LemonUI `NativeMenu` (`EvoVMainMenu`-style):** Gunakan untuk menu utilitas dan konfigurasi ringkas (`F7` Sandbox Menu, *World Settings*, *Debug & Diagnostics*).
+- **Custom 2D UI (`CreatorStudioUi` & `MainMenuHubUi`):** Gunakan untuk seluruh layar interaktif dan hub dashboard utama yang memakai sistem desain *Obsidian Glass + Teal Accent* (`EvoVUiPrimitives`): *Character Studio* (panel kiri + kontrol kamera 360°), *Centered F7 Sandbox Hub* (manajemen karakter, slider kepadatan dunia, dan diagnostik), *Clothing/Barber Shop*, serta *Inventory/Trunk Stash*.
+- **LemonUI `NativeMenu` (Fallback Ringkas):** Gunakan hanya untuk daftar utilitas cepat satu-tingkat atau debug menu sementara yang tidak membutuhkan kartu, slider mouse, atau tata letak dashboard khusus.

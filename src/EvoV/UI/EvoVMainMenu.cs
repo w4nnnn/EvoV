@@ -127,13 +127,13 @@ namespace EvoV.UI
             }
 
             _pool.HideAll();
-            Open(openCharactersTab: false);
+            Open();
         }
 
-        public void Open(bool openCharactersTab = false)
+        public void Open()
         {
             _pool.HideAll();
-            _hubUi.Open(openCharactersTab ? HubTab.Characters : HubTab.Characters);
+            _hubUi.Open(HubTab.Characters);
         }
 
         public void Close()
@@ -167,7 +167,7 @@ namespace EvoV.UI
                     _onCancelNewCharacter?.Invoke();
                     if (!_suppressMenuReopenOnDismiss)
                     {
-                        Open(openCharactersTab: true);
+                        Open();
                     }
                 });
         }
@@ -209,7 +209,7 @@ namespace EvoV.UI
                 {
                     if (!_suppressMenuReopenOnDismiss)
                     {
-                        Open(openCharactersTab: false);
+                        Open();
                     }
                 });
         }

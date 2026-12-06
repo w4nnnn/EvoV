@@ -81,5 +81,26 @@ namespace EvoV.UI
                 profile.Armor,
                 deaths);
         }
+
+        public static string TruncateLabel(string text, int maxChars)
+        {
+            if (string.IsNullOrWhiteSpace(text) || maxChars <= 0)
+            {
+                return string.Empty;
+            }
+
+            string trimmed = text.Trim();
+            if (trimmed.Length <= maxChars)
+            {
+                return trimmed;
+            }
+
+            if (maxChars <= 3)
+            {
+                return trimmed.Substring(0, maxChars);
+            }
+
+            return trimmed.Substring(0, maxChars - 3) + "...";
+        }
     }
 }

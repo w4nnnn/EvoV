@@ -329,5 +329,21 @@ namespace EvoV.Tests.UI
             Assert.Equal("Male | HP 200 | Armor 50 | Deaths 2", MainMenuHubMath.FormatProfileMetaLine(profile));
             Assert.Equal(string.Empty, MainMenuHubMath.FormatProfileMetaLine(null));
         }
+
+        [Theory]
+        [InlineData("Nomad", 18, "Nomad")]
+        [InlineData("  Alex Vance  ", 18, "Alex Vance")]
+        [InlineData("Alexander Bartholomew Vance", 18, "Alexander Barth...")]
+        [InlineData("ABCDEF", 3, "ABC")]
+        [InlineData("", 18, "")]
+        [InlineData(null, 18, "")]
+        [InlineData("Test", 0, "")]
+        public void TruncateLabel_BoundsLongNamesWithAsciiEllipsisAndTrimsWhitespace(
+            string input,
+            int maxChars,
+            string expected)
+        {
+            Assert.Equal(expected, MainMenuHubMath.TruncateLabel(input, maxChars));
+        }
     }
 }
