@@ -57,7 +57,7 @@ namespace EvoV.AI
         public bool FastEscalationActive { get; private set; }
 
         /// <summary>Test hook: overrides the NPC-report probability roll when non-null.</summary>
-        public Func<double> RollOverride { get; set; }
+        internal Func<double> RollOverride { get; set; }
         public float LkpX { get; private set; }
         public float LkpY { get; private set; }
         public float LkpZ { get; private set; }
