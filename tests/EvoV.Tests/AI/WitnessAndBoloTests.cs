@@ -268,6 +268,26 @@ namespace EvoV.Tests.AI
             Assert.True(BoloPatrolPlanner.ShouldAdvanceWaypoint(wp1Unit0.X + 20f, wp1Unit0.Y, wp1Unit0.X, wp1Unit0.Y, lastDispatchedMs: 1000, nowMs: 9200));
         }
 
+        [Fact]
+        public void BoloPatrolPlanner_ArrivesAtScene_OnArrivalOrStall_AndDespawnsAfterDepart()
+        {
+            // Arrived: within radius -> true
+            Assert.True(BoloPatrolPlanner.ShouldArriveAtScene(0f, 0f, 5f, 0f, lastDispatchedMs: 1000, nowMs: 2000));
+            // Far + not stalled -> false
+            Assert.False(BoloPatrolPlanner.ShouldArriveAtScene(0f, 0f, 50f, 0f, lastDispatchedMs: 1000, nowMs: 2000));
+            // Far + stalled (>= ApproachStallMs) -> true
+            Assert.True(BoloPatrolPlanner.ShouldArriveAtScene(0f, 0f, 50f, 0f, lastDispatchedMs: 1000, nowMs: 11001));
+            // lastDispatchedMs <= 0 -> true (dispatch immediately)
+            Assert.True(BoloPatrolPlanner.ShouldArriveAtScene(0f, 0f, 50f, 0f, lastDispatchedMs: 0, nowMs: 500));
+
+            // Despawn: reached despawn -> true
+            Assert.True(BoloPatrolPlanner.ShouldDespawnAfterDepart(0f, 0f, 5f, 0f, departedMs: 1000, nowMs: 2000));
+            // Far + not stalled -> false
+            Assert.False(BoloPatrolPlanner.ShouldDespawnAfterDepart(0f, 0f, 200f, 0f, departedMs: 1000, nowMs: 5000));
+            // Far + stalled (>= DepartStallMs) -> true
+            Assert.True(BoloPatrolPlanner.ShouldDespawnAfterDepart(0f, 0f, 200f, 0f, departedMs: 1000, nowMs: 13001));
+        }
+
         private static float Distance2D(float ax, float ay, float bx, float by)
         {
             float dx = ax - bx;

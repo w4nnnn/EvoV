@@ -497,5 +497,47 @@ namespace EvoV.AI
             float dy = copY - targetY;
             return (dx * dx + dy * dy) <= (ArrivalRadiusMeters * ArrivalRadiusMeters);
         }
+
+        public const float SceneArrivalRadiusMeters = 8.0f;
+        public const long ApproachStallMs = 10000;
+
+        public const float DepartDespawnRadiusMeters = 8.0f;
+        public const long DepartStallMs = 12000;
+
+        public static bool ShouldArriveAtScene(
+            float carX,
+            float carY,
+            float parkX,
+            float parkY,
+            long lastDispatchedMs,
+            long nowMs)
+        {
+            if (lastDispatchedMs <= 0 || (nowMs >= lastDispatchedMs && (nowMs - lastDispatchedMs) >= ApproachStallMs))
+            {
+                return true;
+            }
+
+            float dx = carX - parkX;
+            float dy = carY - parkY;
+            return (dx * dx + dy * dy) <= (SceneArrivalRadiusMeters * SceneArrivalRadiusMeters);
+        }
+
+        public static bool ShouldDespawnAfterDepart(
+            float carX,
+            float carY,
+            float despawnX,
+            float despawnY,
+            long departedMs,
+            long nowMs)
+        {
+            if (departedMs <= 0 || (nowMs >= departedMs && (nowMs - departedMs) >= DepartStallMs))
+            {
+                return true;
+            }
+
+            float dx = carX - despawnX;
+            float dy = carY - despawnY;
+            return (dx * dx + dy * dy) <= (DepartDespawnRadiusMeters * DepartDespawnRadiusMeters);
+        }
     }
 }
