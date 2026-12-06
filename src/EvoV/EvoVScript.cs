@@ -53,7 +53,10 @@ namespace EvoV
             string configPath = Path.Combine(storageRoot, "config.json");
             string profilesDir = Path.Combine(storageRoot, "characters");
 
-            _logger = new EvoVLogger(logPath, () => _config != null && _config.EnableDebugLog);
+            _logger = new EvoVLogger(
+                logPath,
+                () => _config != null && _config.EnableDebugLog,
+                maxFileSizeKbProvider: () => _config?.MaxLogFileSizeKb ?? 1024);
             AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
 
             _configStore = new ConfigStore(configPath, _logger);
@@ -259,11 +262,31 @@ namespace EvoV
 
                 _creatorMenu.OpenForEdit(
                     active,
-                    _ => Notification.PostTicker("~g~EvoV: Character appearance updated.", false),
+                    updatedProfile =>
+                    {
+                        CharacterProfile target = updatedProfile ?? active;
+                        if (!ReferenceEquals(_survivalState.ActiveProfile, target))
+                        {
+                            _survivalState.BindProfile(target);
+                        }
+
+                        _survivalState.ApplyLoadoutToPed();
+                        _survivalState.ForceAutoSave("edit-appearance");
+                        Notification.PostTicker("~g~EvoV: Character appearance updated.", false);
+                    },
                     () =>
                     {
-                        _mainMenu.RefreshState();
-                        _mainMenu.RootMenu.Visible = true;
+                        if (_isAborting)
+                        {
+                            return;
+                        }
+
+                        _survivalState.ApplyLoadoutToPed();
+                        if (!_mainMenu.IsMenuReopenSuppressed)
+                        {
+                            _mainMenu.RefreshState();
+                            _mainMenu.RootMenu.Visible = true;
+                        }
                     });
             }
             catch (Exception ex)

@@ -53,6 +53,7 @@ GTA5_ENHANCED_SCRIPTS_DIR="/path/to/Grand Theft Auto V Enhanced/scripts" ./tools
 Manual `dotnet` commands:
 
 ```bash
+dotnet restore EvoV.sln
 dotnet test tests/EvoV.Tests/EvoV.Tests.csproj --no-restore --verbosity normal
 dotnet build src/EvoV/EvoV.csproj -c Release --no-restore
 ```

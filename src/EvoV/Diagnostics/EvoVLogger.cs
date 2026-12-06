@@ -43,11 +43,16 @@ namespace EvoV.Diagnostics
         private readonly string _logFilePath;
         private readonly string _prevLogFilePath;
         private readonly Func<bool> _debugEnabledProvider;
-        private readonly long _maxFileSizeBytes;
+        private readonly long _defaultMaxFileSizeBytes;
+        private readonly Func<int> _maxFileSizeKbProvider;
         private readonly object _syncRoot = new object();
         private readonly Queue<LogEntry> _recentEntries = new Queue<LogEntry>(MaxRingBufferEntries);
 
-        public EvoVLogger(string logFilePath, Func<bool> debugEnabledProvider = null, int maxFileSizeKb = 1024)
+        public EvoVLogger(
+            string logFilePath,
+            Func<bool> debugEnabledProvider = null,
+            int maxFileSizeKb = 1024,
+            Func<int> maxFileSizeKbProvider = null)
         {
             if (string.IsNullOrWhiteSpace(logFilePath))
             {
@@ -61,7 +66,8 @@ namespace EvoV.Diagnostics
             _prevLogFilePath = Path.Combine(directory, fileNameWithoutExt + ".prev" + extension);
 
             _debugEnabledProvider = debugEnabledProvider;
-            _maxFileSizeBytes = Math.Max(1, maxFileSizeKb) * 1024L;
+            _defaultMaxFileSizeBytes = Math.Max(1, maxFileSizeKb) * 1024L;
+            _maxFileSizeKbProvider = maxFileSizeKbProvider;
         }
 
         public void Debug(string component, string message)
@@ -197,6 +203,23 @@ namespace EvoV.Diagnostics
             }
         }
 
+        private long GetMaxFileSizeBytes()
+        {
+            if (_maxFileSizeKbProvider == null)
+            {
+                return _defaultMaxFileSizeBytes;
+            }
+
+            try
+            {
+                return Math.Max(1, _maxFileSizeKbProvider()) * 1024L;
+            }
+            catch
+            {
+                return _defaultMaxFileSizeBytes;
+            }
+        }
+
         private void RotateIfNeeded()
         {
             if (!File.Exists(_logFilePath))
@@ -205,7 +228,7 @@ namespace EvoV.Diagnostics
             }
 
             var fileInfo = new FileInfo(_logFilePath);
-            if (fileInfo.Length < _maxFileSizeBytes)
+            if (fileInfo.Length < GetMaxFileSizeBytes())
             {
                 return;
             }

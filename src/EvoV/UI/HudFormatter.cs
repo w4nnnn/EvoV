@@ -39,14 +39,25 @@ namespace EvoV.UI
                 : "(none)";
 
             int totalModuleErrors = 0;
+            long totalTickMs = 0;
             if (diagnostics != null)
             {
                 for (int i = 0; i < diagnostics.Count; i++)
                 {
                     ModuleDiagnostics item = diagnostics[i];
-                    if (item != null && item.ErrorCount > 0)
+                    if (item == null)
+                    {
+                        continue;
+                    }
+
+                    if (item.ErrorCount > 0)
                     {
                         totalModuleErrors += item.ErrorCount;
+                    }
+
+                    if (item.LastDurationMs > 0)
+                    {
+                        totalTickMs += item.LastDurationMs;
                     }
                 }
             }
@@ -56,9 +67,10 @@ namespace EvoV.UI
                 $"SANDBOX: {modeLabel} | Profile: {profileLabel}",
                 string.Format(
                     CultureInfo.InvariantCulture,
-                    "Ped: {0} (0x{1:X8}) | ModErrors: {2}",
+                    "Ped: {0} (0x{1:X8}) | Tick: {2}ms | ModErrors: {3}",
                     pedHandle,
                     unchecked((uint)modelHash),
+                    totalTickMs,
                     totalModuleErrors)
             };
 

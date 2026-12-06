@@ -106,6 +106,7 @@ namespace EvoV.Tests.UI
             Assert.Contains("Nomad", joined);
             Assert.Contains("1234", joined);
             Assert.Contains("0x705E61F2", joined);
+            Assert.Contains("Tick: 6ms", joined);
             Assert.Contains("ModErrors: 3", joined);
             Assert.DoesNotContain("Should be ignored", joined);
             Assert.DoesNotContain("Debug ignored", joined);
@@ -128,6 +129,7 @@ namespace EvoV.Tests.UI
 
             Assert.NotEmpty(lines);
             Assert.Contains("SANDBOX: STORY", lines[0]);
+            Assert.Contains("Tick: 0ms", lines[1]);
         }
     }
 }

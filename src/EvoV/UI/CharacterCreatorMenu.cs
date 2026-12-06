@@ -318,7 +318,7 @@ namespace EvoV.UI
 
         /// <summary>
         /// Cancels an active creator session, restores original ped state/camera, and hides all creator menus.
-        /// Invokes <c>onCancel</c> for new-profile sessions so the host can restore Story or active Sandbox state.
+        /// Invokes <c>onCancel</c> so the host can restore loadout, Story, or active Sandbox state.
         /// </summary>
         public void Dismiss()
         {
@@ -326,11 +326,6 @@ namespace EvoV.UI
             {
                 HideAllCreatorMenus();
                 return;
-            }
-
-            if (_isEditMode)
-            {
-                _onCancel = null;
             }
 
             CancelSession();

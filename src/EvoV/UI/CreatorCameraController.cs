@@ -22,7 +22,12 @@ namespace EvoV.UI
             Control.Attack,
             Control.Attack2,
             Control.Aim,
-            Control.LookBehind
+            Control.LookBehind,
+            Control.CharacterWheel,
+            Control.SelectCharacterMichael,
+            Control.SelectCharacterFranklin,
+            Control.SelectCharacterTrevor,
+            Control.SelectCharacterMultiplayer
         };
 
         private readonly EvoVLogger _logger;

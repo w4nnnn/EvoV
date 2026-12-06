@@ -2,10 +2,20 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SLN_FILE="$REPO_ROOT/EvoV.sln"
 TEST_PROJECT="$REPO_ROOT/tests/EvoV.Tests/EvoV.Tests.csproj"
 MAIN_PROJECT="$REPO_ROOT/src/EvoV/EvoV.csproj"
+MAIN_ASSETS="$REPO_ROOT/src/EvoV/obj/project.assets.json"
+TEST_ASSETS="$REPO_ROOT/tests/EvoV.Tests/obj/project.assets.json"
 OUTPUT_DLL="$REPO_ROOT/src/EvoV/bin/Release/EvoV.dll"
 TARGET_SCRIPTS_DIR="${1:-${GTA5_ENHANCED_SCRIPTS_DIR:-}}"
+
+if [[ -f "$MAIN_ASSETS" && -f "$TEST_ASSETS" ]]; then
+  echo "[EvoV] Using existing NuGet restore assets (--no-restore)."
+else
+  echo "[EvoV] Restoring NuGet packages for EvoV.sln..."
+  dotnet restore "$SLN_FILE"
+fi
 
 echo "[EvoV] Running unit tests..."
 dotnet test "$TEST_PROJECT" --no-restore --verbosity normal

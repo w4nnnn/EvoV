@@ -231,6 +231,8 @@ namespace EvoV.UI
 
         public NativeMenu RootMenu { get; }
 
+        public bool IsMenuReopenSuppressed => _suppressMenuReopenOnDismiss;
+
         public void ToggleVisible()
         {
             if (_creatorMenu.IsOpen)
@@ -349,8 +351,11 @@ namespace EvoV.UI
                 _ => Notification.PostTicker("~g~EvoV: Character appearance updated.", false),
                 () =>
                 {
-                    RefreshState();
-                    RootMenu.Visible = true;
+                    if (!_suppressMenuReopenOnDismiss)
+                    {
+                        RefreshState();
+                        RootMenu.Visible = true;
+                    }
                 });
         }
 

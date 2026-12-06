@@ -111,6 +111,32 @@ namespace EvoV.Tests.Persistence
         }
 
         [Fact]
+        public void EvoVLogger_DynamicMaxFileSizeKbProvider_ControlsRotation()
+        {
+            string logPath = Path.Combine(_tempDir, "logs", "dynamic.log");
+            string prevPath = Path.Combine(_tempDir, "logs", "dynamic.prev.log");
+            int configuredMaxKb = 100;
+            var logger = new EvoVLogger(
+                logPath,
+                debugEnabledProvider: null,
+                maxFileSizeKb: 1,
+                maxFileSizeKbProvider: () => configuredMaxKb);
+
+            for (int i = 0; i < 20; i++)
+            {
+                logger.Info("Test", "payload-" + i + "-" + new string('a', 100));
+            }
+
+            Assert.True(new FileInfo(logPath).Length > 1024);
+            Assert.False(File.Exists(prevPath));
+
+            configuredMaxKb = 1;
+            logger.Info("Test", "trigger-rotation");
+
+            Assert.True(File.Exists(prevPath));
+        }
+
+        [Fact]
         public void JsonCodec_RoundTripsComplexProfileAndHandlesWhitespace()
         {
             CharacterProfile profile = CharacterProfile.CreateNewHardcore("slot-gamma", "Gamma", CharacterGender.Female, SpawnPresets.All[1]);
