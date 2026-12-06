@@ -1,0 +1,101 @@
+# DESIGN.md — EvoV UI/UX Design System
+
+Panduan desain UI/UX resmi untuk **EvoV** (GTA V Enhanced / SHVDNE `v1.1.0.6` / LemonUI `v2.2`). Semua layar UI baru—baik HUD, menu pengaturan, maupun studio interaktif 2D—wajib mengikuti standar di dokumen ini agar tampilan dan interaksi di seluruh modul tetap konsisten, terbaca jelas, dan ringan pada target hardware (`GTX 1650 4GB`, `i3-12100F`).
+
+---
+
+## 1. Filosofi & Prinsip Desain
+- **World-First Framing:** Layar UI utama diletakkan di sisi kiri (`PanelW = 456px`) atau bar ringkas di bawah-tengah, menyisakan **70%+ area layar** di tengah/kanan tetap bebas untuk melihat karakter dan dunia game.
+- **Obsidian Glass + Teal Accent:** Permukaan gelap semi-transparan dengan hirarki kedalaman bertingkat (*Panel -> Header/Footer -> Card -> Control -> Inset Track*) dan satu warna aksen utama (`Teal`) untuk fokus aktif.
+- **Zero-Allocation Frame Loop:** Semua komponen 2D memakai ulang (*reuse*) instance `ScaledRectangle` dan `ScaledText` tanpa alokasi objek per-frame; hanya perbarui `.Text` jika string berubah, dan cache data palet/daftar native saat UI dibuka (`Open()`).
+- **Direct Manipulation:** Kontrol visual yang sering diatur (slider, 2D face grid, palet warna, orbit kamera 360°) harus bisa di-klik dan digeser langsung dengan mouse, bukan sekadar daftar angka.
+
+---
+
+## 2. Color Tokens
+
+### 2.1 Surface & Border (Obsidian Glass)
+| Token | ARGB (`Color.FromArgb`) | Hex | Kegunaan |
+|---|---|---|---|
+| `BgPanel` | `(232, 13, 17, 24)` | `#0D1118` | Latar belakang utama panel & bar mengambang |
+| `BgHeader` | `(240, 17, 23, 33)` | `#111721` | Header panel, footer aksi, dan mini-card sekunder |
+| `BgCard` | `(215, 22, 29, 41)` | `#161D29` | Kartu item normal (`Stepper`, `Slider`, `Outfit`) |
+| `BgCardHover` | `(235, 31, 41, 57)` | `#1F2939` | Kartu item saat cursor hover atau slider aktif |
+| `BgControl` | `(230, 34, 44, 62)` | `#222C3E` | Tombol sekunder, pill non-aktif, tombol `<` / `>` |
+| `BgControlHover` | `(245, 48, 63, 88)` | `#303F58` | Tombol kontrol saat cursor hover |
+| `BgInset` | `(240, 11, 15, 22)` | `#0B0F16` | Track slider dan area kotak 2D Grid |
+| `BorderSubtle` | `(140, 56, 70, 92)` | `#38465C` | Garis pemisah tipis (`1px`) antar-zona |
+| `GridGuide` | `(120, 75, 92, 118)` | `#4B5C76` | Garis bantu crosshair 2D Grid |
+
+### 2.2 Accent, Status & Text
+| Token | ARGB (`Color.FromArgb`) | Hex | Kegunaan |
+|---|---|---|---|
+| `AccentTeal` | `(255, 45, 212, 191)` | `#2DD4BF` | Aksen utama, garis atas `4px`, pill aktif, nilai fokus, dot grid |
+| `AccentTealDim` | `(70, 45, 212, 191)` | `#2DD4BF` | Latar badge mode (`NEW CHARACTER` / `EDIT APPEARANCE`) |
+| `AccentConfirm` / `Hover` | `(235, 16, 185, 129)` / `(255, 34, 211, 153)` | `#10B981` | Tombol konfirmasi / simpan utama |
+| `AccentCancel` / `Hover` | `(215, 127, 29, 39)` / `(245, 185, 45, 58)` | `#7F1D27` | Tombol batal / keluar |
+| `TextPrimary` | `(255, 244, 247, 251)` | `#F4F7FB` | Label utama dan teks tombol aktif |
+| `TextMuted` | `(255, 148, 163, 184)` | `#94A3B8` | Sub-judul, petunjuk kontrol, label tab non-aktif |
+| `TextDisabled` | `(140, 100, 116, 139)` | `#64748B` | Tombol/opsi yang tidak tersedia |
+
+### 2.3 Gameplay HUD Tokens (`SurvivalHud`)
+- **Cash Counter:** `Font.Pricedown`, scale `0.65f`, warna `(255, 114, 204, 114)` (`#72CC72`), `Outline = true`, `Shadow = true`.
+- **Sandbox Badge:** `Font.ChaletComprimeCologne`, scale `0.36f`, warna `(235, 240, 210, 120)` (`#F0D278`), `Outline = true`, `Shadow = true`.
+- **Telemetry Overlay:** backdrop `(140, 10, 14, 20)`, teks normal `(245, 235, 240, 245)`, `[WRN]` `(255, 255, 220, 120)`, `[ERR]` `(255, 255, 115, 115)`.
+
+---
+
+## 3. Tipografi & Aturan Glyph (Wajib GTA V)
+- **Skala & Font Standar (`1080p` scaled):**
+  - **Judul Panel Utama:** `Font.ChaletComprimeCologne`, scale `0.56f`.
+  - **Micro Label / Badge / Axis Hint:** `Font.ChaletLondon`, scale `0.22f` – `0.26f`.
+  - **Body / Tab / Tombol / Nilai:** `Font.ChaletLondon`, scale `0.27f` – `0.31f`.
+  - **Nilai Menonjol (mis. Nama Karakter):** `Font.ChaletLondon`, scale `0.38f`.
+- **Aturan Karakter Bebas Tofu (`[]`):**
+  - Font bawaan GTA V (`ChaletLondon`) hanya mendukung karakter ASCII/Latin dasar serta simbol seperti `°`, `+`, `-`, `<`, `>`, `•`.
+  - **DILARANG** memakai simbol panah/ikon Unicode non-Latin seperti `▲`, `▼`, `⟲`, `⟳`, `✓`, `✕`, atau emoji di teks `ScaledText` karena akan tampil sebagai kotak kosong (`[]`).
+  - Gunakan label ASCII yang jelas: `Up` / `Dn`, `<` / `>`, `<< -30°` / `+30° >>`.
+
+---
+
+## 4. Grid Koordinat, Layout & Spacing
+- **Sistem Koordinat 2D:** Seluruh elemen `ScaledRectangle` dan `ScaledText` memakai koordinat skala tinggi `1080f` dan lebar dinamis `1080f * Math.Max(1.0f, GameScreen.AspectRatio)` (`1920f` pada 16:9).
+- **Panel Samping Standar (`CreatorStudioUi`):**
+  - Posisi & ukuran: `X = 42f`, `Y = 36f`, `W = 456f`, `H = 1004f`.
+  - Padding dalam: `Pad = 20f` (`InnerX = 62f`, `InnerW = 416f`).
+  - Garis aksen atas: tinggi `4px` penuh selebar panel (`AccentTeal`).
+  - Header: tinggi `132px`; Strip Tab: tinggi `44px` dengan indikator aktif `3px` di bawah; Footer aksi: tinggi `86px` dengan pemisah `1px`.
+- **Bar Kontrol Mengambang (Bawah):**
+  - Diletakkan di tengah ruang terbuka sebelah kanan panel (`[PanelX + PanelW + 24 .. screenW]`), `Y = 986f`, `H = 50f`, dengan garis aksen atas `2px`.
+- **HUD Pojok (Non-Modal):** Wajib memakai `SafeZone.TopLeft` / `SafeZone.TopRight` dengan margin `24px`.
+
+---
+
+## 5. Pola Komponen & Anti-Overflow
+
+| Komponen | Tinggi | Kapan Dipakai | Aturan Penting |
+|---|---|---|---|
+| **Single-Row Stepper** (`DrawStepperRow`) | `58px` | Nilai singkat: angka/indeks (`ID 12`, `#4`, `Preset 3`, `Style 0`, `Off`) | Area teks nilai di antara `<` dan `>` hanya ~`100px`; jangan dipakai untuk kalimat panjang |
+| **Wide 2-Row Stepper Card** (`DrawWideStepperCard`) | `82px` | Nilai teks panjang: nama spawn (`Los Santos International Airport`), nama lokasi, item panjang | Judul di baris atas (`0.25f`), `<`, nilai terpusat (~`320px` bebas), dan `>` di baris bawah |
+| **Action / Info Card** | `74px` | Field klik-untuk-edit seperti `CHARACTER NAME` | Garis aksen kiri `3px` (`AccentTeal`) + petunjuk aksi di sisi kanan |
+| **Slider Row** (`DrawSliderRow`) | `60px` | Nilai kontinu `0..1` atau bipolar `-1..+1` | Track `8px` (`BgInset`), kuantisasi `0.05`, tangani `-0.00` agar selalu tampil `0.00`, support drag lewat `_activeSliderId` |
+| **2D Face Grid Pad** (`DrawFaceGridPad`) | `206px` | Pasangan morph X/Y wajah | Kotak `180x180`, crosshair tengah, drag dot `14px`, readout X/Y di sisi kanan + tombol reset `Center 0.0` |
+| **Color Swatch Grid** | `92px` | Palet warna rambut/makeup dari native | Pastikan `N * swatchSize + (N - 1) * gap <= InnerW - 24` (12 swatch: `27px`, gap `5.8px`) |
+| **Scrollable Card List** | Dinamis | Daftar panjang (`Fine Sliders`, `Outfit`) | Tampilkan rentang `a-b / total`, tombol `Up`/`Dn`, scrollbar `4px` di kanan, dan dukungan mouse wheel |
+
+---
+
+## 6. Aturan Interaksi, Input & Transisi
+1. **Isolasi Input Mouse 2D:**
+   - **Jangan** memanggil `DisableAllControlActions(0)` saat memakai `GameScreen.Cursor` / `ShowCursorThisFrame()`, karena mematikan `Control.CursorX` & `Control.CursorY` akan membekukan pembacaan posisi mouse.
+   - Nonaktifkan seluruh kontrol lain secara selektif (gameplay, kamera `Look*`, senjata, pause, `CursorAccept`, `CursorScroll*`) kecuali `Control.CursorX` dan `Control.CursorY`.
+   - Terapkan guard *release-on-open* (`_waitAcceptRelease`) selama tombol klik/accept dari menu sebelumnya masih ditahan.
+2. **Transisi Model & Interior Aman:**
+   - Aksi yang memicu `Model.Request`, `Script.Yield()`, `ChangeModel`, atau `PinInteriorInMemory` **wajib** dijalankan di luar `ObjectPool.Process()` (via `QueuePostMenuAction`) dan dibungkus `Screen.FadeOut` / `Screen.FadeIn`.
+   - Setiap resource sementara (`DisplayRadar(false)`, interior pin, mode preview `Lepas Baju`) wajib dikembalikan ke kondisi normal pada seluruh jalur keluar: *Confirm*, *Cancel*, `F7` dismiss, dan `OnAborted`.
+
+---
+
+## 7. Kapan Memakai Custom 2D UI vs `NativeMenu` LemonUI
+- **Custom 2D UI (`CreatorStudioUi`-style):** Gunakan untuk layar interaktif penuh yang membutuhkan tab kategori, drag slider / 2D grid, palet warna visual, dan kontrol kamera 360° (seperti *Character Studio*, *Clothing/Barber Shop*, *Inventory/Trunk Stash*).
+- **LemonUI `NativeMenu` (`EvoVMainMenu`-style):** Gunakan untuk menu utilitas dan konfigurasi ringkas (`F7` Sandbox Menu, *World Settings*, *Debug & Diagnostics*).
