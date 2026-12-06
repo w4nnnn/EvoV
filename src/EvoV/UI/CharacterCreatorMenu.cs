@@ -17,7 +17,7 @@ namespace EvoV.UI
     /// <summary>
     /// LemonUI Character Creator handling new freemode profile creation and existing appearance editing.
     /// </summary>
-    public sealed class CharacterCreatorMenu
+    public sealed class CharacterCreatorMenu : ICreatorStudioHost
     {
         private const string ComponentName = "CharacterCreatorMenu";
         private const float QuickRotateStepDeg = 30f;
@@ -85,6 +85,8 @@ namespace EvoV.UI
         private readonly ProfileStore _profileStore;
         private readonly CreatorCameraController _cameraController;
         private readonly EvoVLogger _logger;
+        private readonly CreatorStudioEnvironment _studioEnvironment;
+        private readonly CreatorStudioPrototypeUi _studioUi;
 
         private readonly NativeMenu _heritageMenu;
         private readonly NativeMenu _morphMenu;
@@ -224,6 +226,8 @@ namespace EvoV.UI
             _pool.Add(_clothingMenu);
 
             RebuildRootItems(includeNewCharacterItems: true);
+            _studioEnvironment = new CreatorStudioEnvironment(_logger);
+            _studioUi = new CreatorStudioPrototypeUi(this, _cameraController);
         }
 
         public NativeMenu RootMenu { get; }
@@ -259,6 +263,7 @@ namespace EvoV.UI
                 _suppressEvents = false;
             }
 
+            _studioEnvironment.EnterMugshotRoom(captureRestorePosition: true);
             ApplyModelAndAppearancePreview();
             RefreshDynamicLimitsAndSyncUi(Game.Player?.Character);
             BeginCameraAndMenuSession();
@@ -320,15 +325,16 @@ namespace EvoV.UI
         /// Cancels an active creator session, restores original ped state/camera, and hides all creator menus.
         /// Invokes <c>onCancel</c> so the host can restore loadout, Story, or active Sandbox state.
         /// </summary>
-        public void Dismiss()
+        public void Dismiss(bool allowWait = true)
         {
             if (!_isSessionOpen)
             {
+                _studioEnvironment.ExitStudio(restorePosition: false, allowWait: allowWait);
                 HideAllCreatorMenus();
                 return;
             }
 
-            CancelSession();
+            CancelSession(allowWait);
             HideAllCreatorMenus();
         }
 
@@ -339,6 +345,13 @@ namespace EvoV.UI
         {
             if (!_isSessionOpen)
             {
+                return;
+            }
+
+            if (_studioUi.IsOpen)
+            {
+                _studioUi.UpdateAndDraw();
+                _cameraController.UpdateTick();
                 return;
             }
 
@@ -364,22 +377,32 @@ namespace EvoV.UI
         {
             _isSessionOpen = true;
             HideAllCreatorMenus();
-            RootMenu.Visible = true;
+            _studioUi.Open();
 
             Ped ped = Game.Player?.Character;
             _cameraController.Open(ped);
             _cameraController.SetFocusMode(CreatorCameraFocus.FullBody);
         }
 
-        private void CancelSession()
+        private void CancelSession(bool allowWait = true)
         {
             if (!_isSessionOpen)
             {
                 return;
             }
 
+            bool fadedOut = false;
+            if (allowWait && _studioEnvironment.IsInMugshotRoom && !GTA.UI.Screen.IsFadedOut && !GTA.UI.Screen.IsFadingOut)
+            {
+                GTA.UI.Screen.FadeOut(250);
+                Script.Wait(280);
+                fadedOut = true;
+            }
+
             _isSessionOpen = false;
+            _studioUi.Close();
             _cameraController.Close();
+            _studioEnvironment.ExitStudio(restorePosition: !_isEditMode, allowWait: allowWait);
 
             if (_isEditMode && _editingProfile != null)
             {
@@ -401,6 +424,11 @@ namespace EvoV.UI
             Action cancelCallback = _onCancel;
             ClearSessionCallbacks();
             cancelCallback?.Invoke();
+
+            if (fadedOut && !GTA.UI.Screen.IsFadedIn && !GTA.UI.Screen.IsFadingIn)
+            {
+                GTA.UI.Screen.FadeIn(250);
+            }
         }
 
         private void RebuildRootItems(bool includeNewCharacterItems)
@@ -804,6 +832,12 @@ namespace EvoV.UI
                     return;
                 }
 
+                if (_studioEnvironment.IsInMugshotRoom && !GTA.UI.Screen.IsFadedOut && !GTA.UI.Screen.IsFadingOut)
+                {
+                    GTA.UI.Screen.FadeOut(250);
+                    Script.Wait(280);
+                }
+
                 Action<CharacterProfile, SpawnPointPreset> confirmNew = _onConfirmNew;
                 FinishSessionAndCloseCamera();
                 confirmNew?.Invoke(profile, selectedSpawn);
@@ -840,7 +874,9 @@ namespace EvoV.UI
         private void FinishSessionAndCloseCamera()
         {
             _isSessionOpen = false;
+            _studioUi.Close();
             _cameraController.Close();
+            _studioEnvironment.ExitStudio(restorePosition: false, allowWait: false);
             HideAllCreatorMenus();
             ClearSessionCallbacks();
         }
@@ -861,6 +897,7 @@ namespace EvoV.UI
             };
 
             _appearanceService.SwitchToFreemodeAndApply(preview);
+            _studioEnvironment.EnsurePedAtStudioAnchor(Game.Player?.Character);
             _cameraController.SetTarget(Game.Player?.Character);
         }
 
@@ -1148,6 +1185,223 @@ namespace EvoV.UI
             }
 
             return result;
+        }
+
+        bool ICreatorStudioHost.IsEditMode => _isEditMode;
+        string ICreatorStudioHost.WorkingName => _workingName;
+        CharacterGender ICreatorStudioHost.WorkingGender => _workingGender;
+        CharacterAppearance ICreatorStudioHost.WorkingAppearance => _workingAppearance;
+
+        int ICreatorStudioHost.SelectedSpawnIndex
+        {
+            get => _spawnItem.SelectedIndex;
+            set => _spawnItem.SelectedIndex = value;
+        }
+
+        int ICreatorStudioHost.SelectedPresetIndex => _presetItem.SelectedIndex;
+        int ICreatorStudioHost.SpawnCount => _spawnItem.Items.Count;
+        int ICreatorStudioHost.PresetCount => _presetItem.Items.Count;
+        int ICreatorStudioHost.MaxHairDrawables => _maxHairDrawables;
+        int ICreatorStudioHost.MaxHairTextures => _maxHairTextures;
+        int ICreatorStudioHost.MaxHairTints => _maxHairTints;
+        int ICreatorStudioHost.MaxMakeupTints => _maxMakeupTints;
+        int ICreatorStudioHost.MaxActiveOverlayStyles => _maxActiveOverlayStyles;
+
+        int ICreatorStudioHost.SelectedOverlaySlotIndex
+        {
+            get => _overlaySlotItem.SelectedIndex;
+            set
+            {
+                if (value >= 0 && value < _overlaySlotItem.Items.Count)
+                {
+                    _overlaySlotItem.SelectedIndex = value;
+                    SyncActiveOverlayControls();
+                }
+            }
+        }
+
+        string ICreatorStudioHost.GetSpawnLabel(int index)
+        {
+            return index >= 0 && index < _spawnItem.Items.Count ? _spawnItem.Items[index].ToString() : "Default";
+        }
+
+        string ICreatorStudioHost.GetPresetLabel(int index)
+        {
+            return index >= 0 && index < _presetItem.Items.Count ? _presetItem.Items[index].ToString() : "Default";
+        }
+
+        int ICreatorStudioHost.GetClothingMaxDrawables(int componentId)
+        {
+            return _clothingControls.TryGetValue(componentId, out var state) ? state.MaxDrawables : 1;
+        }
+
+        int ICreatorStudioHost.GetClothingMaxTextures(int componentId)
+        {
+            return _clothingControls.TryGetValue(componentId, out var state) ? state.MaxTextures : 1;
+        }
+
+        int ICreatorStudioHost.GetPropMaxDrawables(int propId)
+        {
+            return _propControls.TryGetValue(propId, out var state) ? state.MaxDrawables : 0;
+        }
+
+        int ICreatorStudioHost.GetPropMaxTextures(int propId)
+        {
+            return _propControls.TryGetValue(propId, out var state) ? state.MaxTextures : 1;
+        }
+
+        void ICreatorStudioHost.PromptCharacterName()
+        {
+            OnNameItemActivated(this, EventArgs.Empty);
+        }
+
+        void ICreatorStudioHost.SetGender(CharacterGender gender)
+        {
+            if (gender == _workingGender)
+            {
+                return;
+            }
+
+            _workingGender = gender;
+            _suppressEvents = true;
+            try
+            {
+                _genderItem.SelectedItem = gender;
+                RefreshPresetOptions(gender, selectFirst: true);
+            }
+            finally
+            {
+                _suppressEvents = false;
+            }
+
+            IReadOnlyList<CreatorPreset> presets = CreatorPresets.GetPresets(gender);
+            _workingAppearance = presets.Count > 0 ? presets[0].Appearance : CharacterAppearance.CreateDefault();
+            ApplyModelAndAppearancePreview();
+            RefreshDynamicLimitsAndSyncUi(Game.Player?.Character);
+        }
+
+        void ICreatorStudioHost.SelectPreset(int index)
+        {
+            if (index < 0 || index >= _presetItem.Items.Count)
+            {
+                return;
+            }
+
+            _suppressEvents = true;
+            try
+            {
+                _presetItem.SelectedIndex = index;
+            }
+            finally
+            {
+                _suppressEvents = false;
+            }
+
+            PresetOption opt = _presetItem.Items[index];
+            if (opt?.Preset != null)
+            {
+                _workingAppearance = opt.Preset.Appearance;
+                ApplyWorkingAppearanceToPed();
+                RefreshDynamicLimitsAndSyncUi(Game.Player?.Character);
+            }
+        }
+
+        void ICreatorStudioHost.SetHairDrawable(int drawable)
+        {
+            _workingAppearance.HairDrawable = drawable;
+            _workingAppearance.Components[AppearanceDataValidator.HairComponentSlot].DrawableId = drawable;
+
+            Ped ped = Game.Player?.Character;
+            int pedHandle = ped != null && ped.Exists() ? ped.Handle : 0;
+            _maxHairTextures = Math.Max(1, EvoVNatives.GetNumTextureVariations(pedHandle, AppearanceDataValidator.HairComponentSlot, drawable));
+            if (_workingAppearance.HairTexture >= _maxHairTextures)
+            {
+                _workingAppearance.HairTexture = 0;
+                _workingAppearance.Components[AppearanceDataValidator.HairComponentSlot].TextureId = 0;
+            }
+
+            ApplyWorkingAppearanceToPed();
+        }
+
+        void ICreatorStudioHost.SetHairTexture(int texture)
+        {
+            _workingAppearance.HairTexture = texture;
+            _workingAppearance.Components[AppearanceDataValidator.HairComponentSlot].TextureId = texture;
+            ApplyWorkingAppearanceToPed();
+        }
+
+        void ICreatorStudioHost.SetClothingDrawable(int componentId, int drawable)
+        {
+            ComponentVariationEntry entry = _workingAppearance.Components[componentId];
+            entry.DrawableId = drawable;
+
+            Ped ped = Game.Player?.Character;
+            int pedHandle = ped != null && ped.Exists() ? ped.Handle : 0;
+            int maxTex = Math.Max(1, EvoVNatives.GetNumTextureVariations(pedHandle, componentId, drawable));
+            if (entry.TextureId >= maxTex)
+            {
+                entry.TextureId = 0;
+            }
+
+            if (_clothingControls.TryGetValue(componentId, out var current))
+            {
+                _clothingControls[componentId] = (current.Drawable, current.Texture, current.MaxDrawables, maxTex);
+            }
+
+            ApplyWorkingAppearanceToPed();
+        }
+
+        void ICreatorStudioHost.SetClothingTexture(int componentId, int texture)
+        {
+            _workingAppearance.Components[componentId].TextureId = texture;
+            ApplyWorkingAppearanceToPed();
+        }
+
+        void ICreatorStudioHost.SetPropDrawable(int propId, int drawableId)
+        {
+            PropEntry prop = _workingAppearance.Props[propId];
+            prop.DrawableId = drawableId;
+
+            int maxTex = 1;
+            if (drawableId >= 0)
+            {
+                Ped ped = Game.Player?.Character;
+                int pedHandle = ped != null && ped.Exists() ? ped.Handle : 0;
+                maxTex = Math.Max(1, EvoVNatives.GetNumPropTextureVariations(pedHandle, propId, drawableId));
+            }
+
+            if (prop.DrawableId < 0 || prop.TextureId >= maxTex)
+            {
+                prop.TextureId = 0;
+            }
+
+            if (_propControls.TryGetValue(propId, out var current))
+            {
+                _propControls[propId] = (current.Drawable, current.Texture, current.MaxDrawables, maxTex);
+            }
+
+            ApplyWorkingAppearanceToPed();
+        }
+
+        void ICreatorStudioHost.SetPropTexture(int propId, int texture)
+        {
+            _workingAppearance.Props[propId].TextureId = texture;
+            ApplyWorkingAppearanceToPed();
+        }
+
+        void ICreatorStudioHost.ApplyWorkingAppearance()
+        {
+            ApplyWorkingAppearanceToPed();
+        }
+
+        void ICreatorStudioHost.ConfirmCreator()
+        {
+            OnConfirmActivated(this, EventArgs.Empty);
+        }
+
+        void ICreatorStudioHost.CancelCreator()
+        {
+            Dismiss();
         }
 
         private sealed class SpawnPresetOption

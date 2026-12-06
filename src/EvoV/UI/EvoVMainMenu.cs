@@ -38,6 +38,7 @@ namespace EvoV.UI
         private readonly Action<CharacterProfile> _onOpenEditAppearance;
         private readonly Action _onBeforeNewCharacter;
         private readonly Action _onCancelNewCharacter;
+        private readonly Action _onRequestNewCharacter;
 
         private readonly NativeMenu _charactersMenu;
         private readonly NativeMenu _switchProfileMenu;
@@ -75,7 +76,8 @@ namespace EvoV.UI
             Action<CharacterProfile, bool> onActivateProfile = null,
             Action<CharacterProfile> onOpenEditAppearance = null,
             Action onBeforeNewCharacter = null,
-            Action onCancelNewCharacter = null)
+            Action onCancelNewCharacter = null,
+            Action onRequestNewCharacter = null)
         {
             _pool = pool ?? throw new ArgumentNullException(nameof(pool));
             _config = config ?? throw new ArgumentNullException(nameof(config));
@@ -94,6 +96,7 @@ namespace EvoV.UI
             _onOpenEditAppearance = onOpenEditAppearance;
             _onBeforeNewCharacter = onBeforeNewCharacter;
             _onCancelNewCharacter = onCancelNewCharacter;
+            _onRequestNewCharacter = onRequestNewCharacter;
 
             RootMenu = new NativeMenu("EVOV", "SANDBOX MENU", "Single-Player Hardcore Survival Sandbox.");
             _charactersMenu = new NativeMenu("EVOV", "CHARACTERS", "Create, switch, or delete Sandbox character profiles.");
@@ -309,6 +312,18 @@ namespace EvoV.UI
         private void OnNewCharacterActivated(object sender, EventArgs e)
         {
             _pool.HideAll();
+
+            if (_onRequestNewCharacter != null)
+            {
+                _onRequestNewCharacter();
+                return;
+            }
+
+            BeginNewCharacterCreator();
+        }
+
+        public void BeginNewCharacterCreator()
+        {
             _onBeforeNewCharacter?.Invoke();
 
             _creatorMenu.OpenForNewProfile(

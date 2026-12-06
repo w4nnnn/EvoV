@@ -120,7 +120,8 @@ namespace EvoV
                 onActivateProfile: (profile, isNew) => QueuePostMenuAction(() => EnterSandbox(profile, isNew)),
                 onOpenEditAppearance: HandleOpenEditAppearance,
                 onBeforeNewCharacter: HandleBeforeNewCharacter,
-                onCancelNewCharacter: HandleCancelNewCharacter);
+                onCancelNewCharacter: HandleCancelNewCharacter,
+                onRequestNewCharacter: () => QueuePostMenuAction(HandleNewCharacterRequest));
 
             _sessionStopwatch = Stopwatch.StartNew();
 
@@ -205,7 +206,7 @@ namespace EvoV
 
             try
             {
-                _creatorMenu.Dismiss();
+                _creatorMenu.Dismiss(allowWait: false);
             }
             catch (Exception ex)
             {
@@ -256,6 +257,34 @@ namespace EvoV
             }
 
             _logger.Info(ComponentName, "EvoV script aborted cleanly.");
+        }
+
+        private void HandleNewCharacterRequest()
+        {
+            bool fadedOut = false;
+            try
+            {
+                if (!_isAborting && IsRunning)
+                {
+                    GTA.UI.Screen.FadeOut(TransitionFadeMs);
+                    Wait(TransitionFadeMs + 50);
+                    fadedOut = true;
+                }
+
+                _mainMenu.BeginNewCharacterCreator();
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ComponentName, $"HandleNewCharacterRequest failed ({BuildDiagnosticContext()}).", ex);
+                Notification.PostTicker("~r~EvoV: Failed to open Character Creator.", false);
+            }
+            finally
+            {
+                if (fadedOut && !GTA.UI.Screen.IsFadedIn && !GTA.UI.Screen.IsFadingIn)
+                {
+                    GTA.UI.Screen.FadeIn(TransitionFadeMs);
+                }
+            }
         }
 
         private void HandleEnterSandboxRequest()
@@ -414,14 +443,14 @@ namespace EvoV
                     return;
                 }
 
-                bool didFadeOut = false;
+                bool didFadeOut = GTA.UI.Screen.IsFadedOut || GTA.UI.Screen.IsFadingOut;
                 Ped currentPed = Game.Player?.Character;
-                if (!_isAborting && IsRunning && currentPed != null && currentPed.Exists())
+                if (!didFadeOut && !_isAborting && IsRunning && currentPed != null && currentPed.Exists())
                 {
                     float distSq = Vector3.DistanceSquared(
                         currentPed.Position,
                         new Vector3(profile.SpawnX, profile.SpawnY, profile.SpawnZ));
-                    if (distSq > DistantTeleportFadeThreshold * DistantTeleportFadeThreshold)
+                    if (isNewCharacter || distSq > DistantTeleportFadeThreshold * DistantTeleportFadeThreshold)
                     {
                         GTA.UI.Screen.FadeOut(TransitionFadeMs);
                         Wait(TransitionFadeMs + 50);
