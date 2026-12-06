@@ -86,7 +86,8 @@ namespace EvoV.UI
         private readonly CreatorCameraController _cameraController;
         private readonly EvoVLogger _logger;
         private readonly CreatorStudioEnvironment _studioEnvironment;
-        private readonly CreatorStudioPrototypeUi _studioUi;
+        private readonly CreatorStudioUi _studioUi;
+        private readonly Random _rng = new Random();
 
         private readonly NativeMenu _heritageMenu;
         private readonly NativeMenu _morphMenu;
@@ -145,6 +146,7 @@ namespace EvoV.UI
         // Session state
         private bool _isSessionOpen;
         private bool _isEditMode;
+        private bool _isUndressPreviewActive;
         private bool _suppressEvents;
         private string _workingName = "Nomad";
         private CharacterGender _workingGender = CharacterGender.Male;
@@ -227,7 +229,7 @@ namespace EvoV.UI
 
             RebuildRootItems(includeNewCharacterItems: true);
             _studioEnvironment = new CreatorStudioEnvironment(_logger);
-            _studioUi = new CreatorStudioPrototypeUi(this, _cameraController);
+            _studioUi = new CreatorStudioUi(this, _cameraController);
         }
 
         public NativeMenu RootMenu { get; }
@@ -237,6 +239,7 @@ namespace EvoV.UI
         public void OpenForNewProfile(Action<CharacterProfile, SpawnPointPreset> onConfirm, Action onCancel = null)
         {
             _isEditMode = false;
+            _isUndressPreviewActive = false;
             _editingProfile = null;
             _onConfirmNew = onConfirm;
             _onConfirmEdit = null;
@@ -277,6 +280,7 @@ namespace EvoV.UI
             }
 
             _isEditMode = true;
+            _isUndressPreviewActive = false;
             _editingProfile = existing;
             _originalGenderBackup = existing.Gender;
             _originalAppearanceBackup = AppearanceDataValidator.Sanitize(existing.Appearance);
@@ -400,6 +404,7 @@ namespace EvoV.UI
             }
 
             _isSessionOpen = false;
+            _isUndressPreviewActive = false;
             _studioUi.Close();
             _cameraController.Close();
             _studioEnvironment.ExitStudio(restorePosition: !_isEditMode, allowWait: allowWait);
@@ -874,6 +879,7 @@ namespace EvoV.UI
         private void FinishSessionAndCloseCamera()
         {
             _isSessionOpen = false;
+            _isUndressPreviewActive = false;
             _studioUi.Close();
             _cameraController.Close();
             _studioEnvironment.ExitStudio(restorePosition: false, allowWait: false);
@@ -916,6 +922,19 @@ namespace EvoV.UI
             };
 
             _appearanceService.ApplyAppearance(ped, preview);
+
+            if (_isUndressPreviewActive)
+            {
+                IReadOnlyDictionary<int, (int DrawableId, int TextureId)> overrides =
+                    CreatorStudioMath.GetUndressUpperBodyOverrides(_workingGender);
+                foreach (KeyValuePair<int, (int DrawableId, int TextureId)> entry in overrides)
+                {
+                    EvoVNatives.SetPedComponentVariation(ped.Handle, entry.Key, entry.Value.DrawableId, entry.Value.TextureId, 0);
+                }
+
+                EvoVNatives.ClearPedProp(ped.Handle, 0);
+                EvoVNatives.ClearPedProp(ped.Handle, 1);
+            }
         }
 
         private void RefreshDynamicLimitsAndSyncUi(Ped ped)
@@ -1188,6 +1207,7 @@ namespace EvoV.UI
         }
 
         bool ICreatorStudioHost.IsEditMode => _isEditMode;
+        bool ICreatorStudioHost.IsUndressPreviewActive => _isUndressPreviewActive;
         string ICreatorStudioHost.WorkingName => _workingName;
         CharacterGender ICreatorStudioHost.WorkingGender => _workingGender;
         CharacterAppearance ICreatorStudioHost.WorkingAppearance => _workingAppearance;
@@ -1263,6 +1283,7 @@ namespace EvoV.UI
             }
 
             _workingGender = gender;
+            _isUndressPreviewActive = false;
             _suppressEvents = true;
             try
             {
@@ -1300,10 +1321,31 @@ namespace EvoV.UI
             PresetOption opt = _presetItem.Items[index];
             if (opt?.Preset != null)
             {
+                _isUndressPreviewActive = false;
                 _workingAppearance = opt.Preset.Appearance;
                 ApplyWorkingAppearanceToPed();
                 RefreshDynamicLimitsAndSyncUi(Game.Player?.Character);
             }
+        }
+
+        void ICreatorStudioHost.RandomizeAppearance()
+        {
+            _isUndressPreviewActive = false;
+            _workingAppearance = CreatorStudioMath.GenerateRandomAppearance(
+                _workingGender,
+                _maxHairDrawables,
+                _maxHairTextures,
+                _maxHairTints,
+                _maxMakeupTints,
+                _rng);
+            ApplyWorkingAppearanceToPed();
+            RefreshDynamicLimitsAndSyncUi(Game.Player?.Character);
+        }
+
+        void ICreatorStudioHost.ToggleUndressPreview()
+        {
+            _isUndressPreviewActive = !_isUndressPreviewActive;
+            ApplyWorkingAppearanceToPed();
         }
 
         void ICreatorStudioHost.SetHairDrawable(int drawable)
@@ -1332,6 +1374,7 @@ namespace EvoV.UI
 
         void ICreatorStudioHost.SetClothingDrawable(int componentId, int drawable)
         {
+            _isUndressPreviewActive = false;
             ComponentVariationEntry entry = _workingAppearance.Components[componentId];
             entry.DrawableId = drawable;
 
@@ -1353,12 +1396,14 @@ namespace EvoV.UI
 
         void ICreatorStudioHost.SetClothingTexture(int componentId, int texture)
         {
+            _isUndressPreviewActive = false;
             _workingAppearance.Components[componentId].TextureId = texture;
             ApplyWorkingAppearanceToPed();
         }
 
         void ICreatorStudioHost.SetPropDrawable(int propId, int drawableId)
         {
+            _isUndressPreviewActive = false;
             PropEntry prop = _workingAppearance.Props[propId];
             prop.DrawableId = drawableId;
 
@@ -1385,6 +1430,7 @@ namespace EvoV.UI
 
         void ICreatorStudioHost.SetPropTexture(int propId, int texture)
         {
+            _isUndressPreviewActive = false;
             _workingAppearance.Props[propId].TextureId = texture;
             ApplyWorkingAppearanceToPed();
         }
