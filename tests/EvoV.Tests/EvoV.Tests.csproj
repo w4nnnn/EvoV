@@ -32,5 +32,6 @@
     <Compile Include="..\..\src\EvoV\UI\CreatorCameraMath.cs" Link="UI\CreatorCameraMath.cs" />
     <Compile Include="..\..\src\EvoV\UI\CreatorStudioMath.cs" Link="UI\CreatorStudioMath.cs" />
     <Compile Include="..\..\src\EvoV\UI\HudFormatter.cs" Link="UI\HudFormatter.cs" />
+    <Compile Include="..\..\src\EvoV\UI\MainMenuHubMath.cs" Link="UI\MainMenuHubMath.cs" />
   </ItemGroup>
 </Project>

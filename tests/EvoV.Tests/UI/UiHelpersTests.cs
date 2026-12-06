@@ -266,5 +266,68 @@ namespace EvoV.Tests.UI
                 expectedRestore,
                 CreatorStudioMath.RequiresLivePedAppearanceRestoreOnConfirm(isEditMode, wasUndressPreviewActive));
         }
+
+        [Theory]
+        [InlineData(16f / 9f, 1920f, 550f, 230f, 820f, 620f)]
+        [InlineData(21f / 9f, 2520f, 850f, 230f, 820f, 620f)]
+        [InlineData(0f, 1080f, 130f, 230f, 820f, 620f)]
+        [InlineData(float.NaN, 1920f, 550f, 230f, 820f, 620f)]
+        public void ComputeCenteredBounds_HandlesStandardUltrawideAndInvalidAspectRatios(
+            float aspect,
+            float expectedScreenW,
+            float expectedX,
+            float expectedY,
+            float expectedW,
+            float expectedH)
+        {
+            var (screenW, x, y, w, h) = MainMenuHubMath.ComputeCenteredBounds(aspect);
+            Assert.Equal(expectedScreenW, screenW, 1);
+            Assert.Equal(expectedX, x, 1);
+            Assert.Equal(expectedY, y, 1);
+            Assert.Equal(expectedW, w, 1);
+            Assert.Equal(expectedH, h, 1);
+            Assert.True(x >= 0f && y >= 0f);
+        }
+
+        [Theory]
+        [InlineData(0, 2, 0)]
+        [InlineData(1, 2, 1)]
+        [InlineData(4, 2, 2)]
+        [InlineData(5, 2, 3)]
+        [InlineData(3, 0, 0)]
+        public void ComputeTotalRows_And_ClampScrollRow_HandleEmptyExactAndOverflowCounts(
+            int count,
+            int cols,
+            int expectedRows)
+        {
+            int rows = MainMenuHubMath.ComputeTotalRows(count, cols);
+            Assert.Equal(expectedRows, rows);
+            Assert.Equal(0, MainMenuHubMath.ClampScrollRow(-1, rows, 2));
+            Assert.Equal(Math.Max(0, rows - 2), MainMenuHubMath.ClampScrollRow(99, rows, 2));
+        }
+
+        [Theory]
+        [InlineData(-0.2f, 0.0f)]
+        [InlineData(0.74f, 0.7f)]
+        [InlineData(0.76f, 0.8f)]
+        [InlineData(1.5f, 1.0f)]
+        [InlineData(float.NaN, 0.7f)]
+        [InlineData(float.PositiveInfinity, 0.7f)]
+        public void QuantizeDensity_ClampsRoundsToTenthsAndSanitizesNonFinite(float input, float expected)
+        {
+            Assert.Equal(expected, MainMenuHubMath.QuantizeDensity(input), 3);
+        }
+
+        [Fact]
+        public void FormatProfileMetaLine_FormatsGenderHealthArmorDeathsAndHandlesNull()
+        {
+            CharacterProfile profile = CharacterProfile.CreateNewHardcore("nomad", "Nomad", CharacterGender.Male, SpawnPresets.Default);
+            profile.Health = 200;
+            profile.Armor = 50;
+            profile.Stats.Deaths = 2;
+
+            Assert.Equal("Male | HP 200 | Armor 50 | Deaths 2", MainMenuHubMath.FormatProfileMetaLine(profile));
+            Assert.Equal(string.Empty, MainMenuHubMath.FormatProfileMetaLine(null));
+        }
     }
 }
