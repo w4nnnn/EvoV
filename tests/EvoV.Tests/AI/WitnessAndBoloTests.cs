@@ -206,5 +206,38 @@ namespace EvoV.Tests.AI
             Assert.Equal(210f, engine.LkpX, 1);
             Assert.InRange(engine.InvestigationRemainingSeconds, 44.9f, 45.0f);
         }
+
+        [Fact]
+        public void EvaluateAppearanceMatch_RejectsNegativeAndInfiniteDistances()
+        {
+            SuspectAppearanceSnapshot app = MakeFootAppearance(top: 10);
+
+            Assert.False(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(app, app, -1f, playerHoldingFirearm: true));
+            Assert.False(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(app, app, float.NegativeInfinity, playerHoldingFirearm: true));
+            Assert.False(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(app, app, float.PositiveInfinity, playerHoldingFirearm: true));
+        }
+
+        [Fact]
+        public void Investigating_NotifiesDisguiseMissedOncePerCopPerCycle_WithoutSpammingEveryTick()
+        {
+            var engine = new CrimeWitnessAndBoloEngine();
+            SuspectAppearanceSnapshot masked = MakeFootAppearance(mask: 12);
+            SuspectAppearanceSnapshot unmasked = MakeFootAppearance(mask: 0);
+            var w = new WitnessCandidate(701, 10f, 0f, 0f, true, false, true, 10f, false);
+
+            engine.ReportCrime(1000, CrimeEventKind.Extortion, 0f, 0f, 0f, masked, new[] { w }, true);
+            engine.Update(8100, false, true, 0, 12f, 0f, 0f, false, masked, w, Array.Empty<CopLosObservation>());
+            Assert.Equal(BoloPhase.Investigating, engine.CurrentBoloPhase);
+
+            var cop1 = new[] { new CopLosObservation(pedHandle: 901, distanceToPlayerMeters: 15f, hasClearLosToPlayer: true) };
+
+            // First sighting by cop 901 notifies once
+            BoloTickResult tick1 = engine.Update(8300, false, true, 0, 12f, 0f, 0f, false, unmasked, default, cop1);
+            Assert.True(tick1.PoliceDidNotRecognizeThisTick);
+
+            // Repeated 200ms ticks with same cop 901 do NOT spam
+            BoloTickResult tick2 = engine.Update(8500, false, true, 0, 12f, 0f, 0f, false, unmasked, default, cop1);
+            Assert.False(tick2.PoliceDidNotRecognizeThisTick);
+        }
     }
 }

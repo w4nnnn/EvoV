@@ -154,6 +154,8 @@ namespace EvoV.GameBridge
         private const ulong HashSetBlipAlpha = 0x45FF974EEE1C8734UL;
         private const ulong HashRemoveBlip = 0x86A652570E5F25DDUL;
         private const ulong HashGetHashKey = 0xD24D37CC275948CCUL;
+        private const ulong HashGiveWeaponToPed = 0xBF0FD6E56C964FCBUL;
+        private const ulong HashSetPedAsCop = 0xBB03C38DD3FB7FFDUL;
 
         public static void SetPedHeadBlendData(
             int pedHandle,
@@ -1148,7 +1150,7 @@ namespace EvoV.GameBridge
                 return;
             }
 
-            using (var arg = new OutputArgument(pedHandle))
+            using (var arg = OutputArgument.Init(pedHandle))
             {
                 Function.Call((Hash)HashSetPedAsNoLongerNeeded, arg);
             }
@@ -1195,7 +1197,7 @@ namespace EvoV.GameBridge
                 return;
             }
 
-            using (var arg = new OutputArgument(blipHandle))
+            using (var arg = OutputArgument.Init(blipHandle))
             {
                 Function.Call((Hash)HashRemoveBlip, arg);
             }
@@ -1204,6 +1206,24 @@ namespace EvoV.GameBridge
         public static uint GetHashKey(string value)
         {
             return string.IsNullOrEmpty(value) ? 0u : unchecked((uint)Function.Call<int>((Hash)HashGetHashKey, value));
+        }
+
+        public static void GiveWeaponToPed(int pedHandle, uint weaponHash, int ammoCount, bool isHidden = false, bool forceInHand = true)
+        {
+            if (pedHandle == 0 || weaponHash == 0u)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashGiveWeaponToPed, pedHandle, unchecked((int)weaponHash), ammoCount, isHidden, forceInHand);
+        }
+
+        public static void SetPedAsCop(int pedHandle, bool toggle)
+        {
+            if (pedHandle != 0)
+            {
+                Function.Call((Hash)HashSetPedAsCop, pedHandle, toggle);
+            }
         }
     }
 }

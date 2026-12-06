@@ -35,6 +35,12 @@ namespace EvoV.UI
         private readonly ScaledRectangle _overlayBackdrop;
         private readonly ScaledText[] _overlayLines;
 
+        private BoloPhase _cachedBoloPhase = (BoloPhase)(-1);
+        private bool _cachedHasWitness;
+        private int _cachedBoloSeconds = -1;
+        private bool _cachedBoloMatch;
+        private string _cachedBoloLine = string.Empty;
+
         public SurvivalHud()
         {
             _cashText = new ScaledText(PointF.Empty, "$0", 0.65f, Font.Pricedown)
@@ -139,7 +145,7 @@ namespace EvoV.UI
             _sandboxBadgeText.Position = new PointF(rightX, topRight.Y + BadgeTopOffsetPx);
             _sandboxBadgeText.Draw();
 
-            string boloLine = HudFormatter.FormatPoliceBoloHudLine(crimeStatus);
+            string boloLine = ResolveCachedBoloHudLine(crimeStatus);
             if (!string.IsNullOrEmpty(boloLine))
             {
                 if (!string.Equals(_boloStatusText.Text, boloLine, StringComparison.Ordinal))
@@ -167,6 +173,34 @@ namespace EvoV.UI
                 _boloStatusText.Position = new PointF(rightX, topRight.Y + BoloTopOffsetPx);
                 _boloStatusText.Draw();
             }
+        }
+
+        private string ResolveCachedBoloHudLine(WitnessStatusSnapshot crimeStatus)
+        {
+            if (crimeStatus == null)
+            {
+                return string.Empty;
+            }
+
+            int sec = crimeStatus.HasActiveWitness
+                ? Math.Max(0, (int)Math.Ceiling(crimeStatus.WitnessRemainingSeconds))
+                : (crimeStatus.Phase == BoloPhase.Investigating
+                    ? Math.Max(0, (int)Math.Ceiling(crimeStatus.InvestigationRemainingSeconds))
+                    : 0);
+
+            if (crimeStatus.Phase != _cachedBoloPhase ||
+                crimeStatus.HasActiveWitness != _cachedHasWitness ||
+                sec != _cachedBoloSeconds ||
+                crimeStatus.CurrentAppearanceMatchesBolo != _cachedBoloMatch)
+            {
+                _cachedBoloPhase = crimeStatus.Phase;
+                _cachedHasWitness = crimeStatus.HasActiveWitness;
+                _cachedBoloSeconds = sec;
+                _cachedBoloMatch = crimeStatus.CurrentAppearanceMatchesBolo;
+                _cachedBoloLine = HudFormatter.FormatPoliceBoloHudLine(crimeStatus);
+            }
+
+            return _cachedBoloLine;
         }
 
         private void DrawContextPrompt(string contextPrompt)

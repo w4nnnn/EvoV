@@ -528,6 +528,9 @@ namespace EvoV
 
                 if (wasSandboxActive)
                 {
+                    _npcBrainModule?.OnSandboxExit();
+                    EvoVNatives.ClearPlayerWantedLevel();
+                    _npcBrainModule?.OnSandboxEnter();
                     _walletService.PushProfileCash(profile.Cash);
                 }
 

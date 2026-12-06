@@ -22,6 +22,8 @@ namespace EvoV.AI
         private const long HotPursuitStarGraceMs = 2000;
         private const long MaxTickDeltaMs = 120000;
 
+        private readonly HashSet<int> _notifiedMissedCopHandles = new HashSet<int>();
+
         private long _lastUpdateMs;
         private long _witnessRemainingMs;
         private long _investigationRemainingMs;
@@ -234,7 +236,10 @@ namespace EvoV.AI
                             break;
                         }
 
-                        copMissed = true;
+                        if (_notifiedMissedCopHandles.Add(cop.PedHandle))
+                        {
+                            copMissed = true;
+                        }
                     }
                 }
 
@@ -281,7 +286,7 @@ namespace EvoV.AI
             float distanceToCopMeters,
             bool playerHoldingFirearm)
         {
-            if (bolo == null || current == null || float.IsNaN(distanceToCopMeters) || distanceToCopMeters > GeneralBoloLosMeters)
+            if (bolo == null || current == null || float.IsNaN(distanceToCopMeters) || float.IsInfinity(distanceToCopMeters) || distanceToCopMeters < 0f || distanceToCopMeters > GeneralBoloLosMeters)
             {
                 return false;
             }
@@ -327,6 +332,7 @@ namespace EvoV.AI
             ActiveWitnessPedHandle = 0;
             CurrentBoloPhase = BoloPhase.Idle;
             ActiveBolo = null;
+            _notifiedMissedCopHandles.Clear();
             LkpX = 0f;
             LkpY = 0f;
             LkpZ = 0f;
@@ -355,6 +361,7 @@ namespace EvoV.AI
             LkpY = _pendingCrimeY;
             LkpZ = _pendingCrimeZ;
             _pendingWitnessBolo = null;
+            _notifiedMissedCopHandles.Clear();
             _investigationRemainingMs = InvestigationDurationMs;
             CurrentBoloPhase = BoloPhase.Investigating;
             _lastUpdateMs = nowMs;
