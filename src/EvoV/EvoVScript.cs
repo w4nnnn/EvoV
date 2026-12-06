@@ -420,6 +420,11 @@ namespace EvoV
                     }
                 }
 
+                if (!wasSandboxActive)
+                {
+                    _walletService.EnterSandboxWallet(profile.Cash, _storySnapshot.ModelHash);
+                }
+
                 if (!_appearanceService.SwitchToFreemodeAndApply(profile))
                 {
                     if (didFadeOut && !GTA.UI.Screen.IsFadedIn)
@@ -435,6 +440,11 @@ namespace EvoV
                         RestoreStorySnapshot();
                     }
 
+                    if (!wasSandboxActive)
+                    {
+                        _walletService.ExitSandboxWallet();
+                    }
+
                     return;
                 }
 
@@ -445,11 +455,7 @@ namespace EvoV
                     GTA.UI.Screen.FadeIn(TransitionFadeMs);
                 }
 
-                if (!wasSandboxActive)
-                {
-                    _walletService.EnterSandboxWallet(profile.Cash, _storySnapshot.ModelHash);
-                }
-                else
+                if (wasSandboxActive)
                 {
                     _walletService.PushProfileCash(profile.Cash);
                 }
@@ -484,6 +490,8 @@ namespace EvoV
                     {
                         RestoreStorySnapshot();
                     }
+
+                    _walletService.ExitSandboxWallet();
                 }
             }
         }
@@ -534,6 +542,8 @@ namespace EvoV
                 _logger.Error(ComponentName, "Error clearing wanted level on Sandbox exit.", ex);
             }
 
+            RestoreStorySnapshot();
+
             try
             {
                 _walletService.ExitSandboxWallet();
@@ -543,7 +553,6 @@ namespace EvoV
                 _logger.Error(ComponentName, "Error restoring Story Mode cash on Sandbox exit.", ex);
             }
 
-            RestoreStorySnapshot();
             if (!GTA.UI.Screen.IsFadedIn && !GTA.UI.Screen.IsFadingIn)
             {
                 GTA.UI.Screen.FadeIn(250);
