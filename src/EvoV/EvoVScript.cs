@@ -148,6 +148,7 @@ namespace EvoV
 
                 _pool.Process();
                 _creatorMenu.Update();
+                _mainMenu.Update();
 
                 if (_pendingPostMenuAction != null)
                 {
@@ -225,6 +226,7 @@ namespace EvoV
             try
             {
                 _pool.HideAll();
+                _mainMenu.Close();
             }
             catch (Exception ex)
             {
@@ -295,8 +297,7 @@ namespace EvoV
                 if (profile == null)
                 {
                     Notification.PostTicker("~y~EvoV: No saved character profile found. Create a new character first.", false);
-                    _mainMenu.RefreshState();
-                    _mainMenu.RootMenu.Visible = true;
+                    _mainMenu.Open(openCharactersTab: true);
                     return;
                 }
 
@@ -345,8 +346,7 @@ namespace EvoV
                         _survivalState.ApplyLoadoutToPed();
                         if (!_mainMenu.IsMenuReopenSuppressed)
                         {
-                            _mainMenu.RefreshState();
-                            _mainMenu.RootMenu.Visible = true;
+                            _mainMenu.Open(openCharactersTab: false);
                         }
                     });
             }

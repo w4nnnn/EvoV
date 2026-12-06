@@ -9,15 +9,13 @@ using GTA;
 using GTA.Math;
 using GTA.UI;
 using LemonUI;
-using LemonUI.Menus;
-using Direction = LemonUI.Menus.Direction;
 
 namespace EvoV.UI
 {
     /// <summary>
-    /// Central LemonUI Sandbox control menu (Sandbox toggle, character slots, world settings, and diagnostics).
+    /// Central Sandbox Hub controller hosting <see cref="MainMenuHubUi"/> (Sandbox toggle, character slots, world settings, and diagnostics).
     /// </summary>
-    public sealed class EvoVMainMenu
+    public sealed class EvoVMainMenu : IMainMenuHubHost
     {
         private const string ComponentName = "EvoVMainMenu";
 
@@ -40,25 +38,8 @@ namespace EvoV.UI
         private readonly Action _onCancelNewCharacter;
         private readonly Action _onRequestNewCharacter;
 
-        private readonly NativeMenu _charactersMenu;
-        private readonly NativeMenu _switchProfileMenu;
-        private readonly NativeMenu _deleteProfileMenu;
-        private readonly NativeMenu _worldSettingsMenu;
-        private readonly NativeMenu _debugMenu;
-
-        private readonly NativeItem _sandboxToggleItem;
-        private readonly NativeItem _editAppearanceItem;
-
-        private readonly NativeDynamicItem<DensityStep> _pedDensityItem;
-        private readonly NativeDynamicItem<DensityStep> _vehicleDensityItem;
-        private readonly NativeCheckboxItem _wantedCheckboxItem;
-
-        private readonly NativeCheckboxItem _debugLogCheckboxItem;
-        private readonly NativeCheckboxItem _debugOverlayCheckboxItem;
-
-        private bool _suppressEvents;
+        private readonly MainMenuHubUi _hubUi;
         private bool _suppressMenuReopenOnDismiss;
-        private string _pendingDeleteProfileId;
 
         public EvoVMainMenu(
             ObjectPool pool,
@@ -98,143 +79,28 @@ namespace EvoV.UI
             _onCancelNewCharacter = onCancelNewCharacter;
             _onRequestNewCharacter = onRequestNewCharacter;
 
-            RootMenu = new NativeMenu("EVOV", "SANDBOX MENU", "Single-Player Hardcore Survival Sandbox.");
-            _charactersMenu = new NativeMenu("EVOV", "CHARACTERS", "Create, switch, or delete Sandbox character profiles.");
-            _switchProfileMenu = new NativeMenu("EVOV", "SWITCH PROFILE", "Load a saved Sandbox character profile.");
-            _deleteProfileMenu = new NativeMenu("EVOV", "DELETE PROFILE", "Permanently delete an inactive character profile.");
-            _worldSettingsMenu = new NativeMenu("EVOV", "WORLD SETTINGS", "Traffic, pedestrian density, and police wanted settings.");
-            _debugMenu = new NativeMenu("EVOV", "DEBUG & DIAGNOSTICS", "Debug logging, telemetry overlay, and log snapshots.");
-
-            _sandboxToggleItem = new NativeItem("Enter Sandbox Mode", "Switch into isolated Hardcore Sandbox freemode.");
-            _sandboxToggleItem.Activated += OnSandboxToggleActivated;
-
-            _editAppearanceItem = new NativeItem("Edit Current Character Appearance", "Customize the active Sandbox character's appearance.");
-            _editAppearanceItem.Activated += OnEditAppearanceActivated;
-
-            // Characters submenu
-            var newCharItem = new NativeItem("New Character", "Create a new Hardcore Sandbox character ($0, unarmed).");
-            newCharItem.Activated += OnNewCharacterActivated;
-
-            _charactersMenu.Add(newCharItem);
-            _charactersMenu.AddSubMenu(_switchProfileMenu);
-            _charactersMenu.AddSubMenu(_deleteProfileMenu);
-
-            _switchProfileMenu.Shown += (_, _) => PopulateSwitchProfileMenu();
-            _deleteProfileMenu.Shown += (_, _) =>
-            {
-                _pendingDeleteProfileId = null;
-                PopulateDeleteProfileMenu();
-            };
-            _deleteProfileMenu.SelectedIndexChanged += (_, _) => ResetPendingDeleteConfirmation();
-
-            // World Settings submenu
-            _pedDensityItem = new NativeDynamicItem<DensityStep>(
-                "Ped Density",
-                "Ambient and scenario pedestrian density multiplier (0.0 - 1.0).",
-                DensityStep.FromFloat(_config.PedDensity));
-            _pedDensityItem.ItemChanged += (_, e) =>
-            {
-                DensityStep next = e.Object.Step(e.Direction);
-                e.Object = next;
-                _config.PedDensity = next.Value;
-                SaveConfigSafely();
-            };
-
-            _vehicleDensityItem = new NativeDynamicItem<DensityStep>(
-                "Vehicle Density",
-                "Traffic and parked vehicle density multiplier (0.0 - 1.0).",
-                DensityStep.FromFloat(_config.VehicleDensity));
-            _vehicleDensityItem.ItemChanged += (_, e) =>
-            {
-                DensityStep next = e.Object.Step(e.Direction);
-                e.Object = next;
-                _config.VehicleDensity = next.Value;
-                SaveConfigSafely();
-            };
-
-            _wantedCheckboxItem = new NativeCheckboxItem(
-                "Police / Wanted",
-                "Allow police dispatch and wanted levels in Sandbox mode.",
-                _config.EnableWanted);
-            _wantedCheckboxItem.CheckboxChanged += (_, _) =>
-            {
-                if (_suppressEvents)
-                {
-                    return;
-                }
-
-                _config.EnableWanted = _wantedCheckboxItem.Checked;
-                SaveConfigSafely();
-            };
-
-            _worldSettingsMenu.Add(_pedDensityItem);
-            _worldSettingsMenu.Add(_vehicleDensityItem);
-            _worldSettingsMenu.Add(_wantedCheckboxItem);
-            _worldSettingsMenu.Shown += (_, _) => SyncWorldSettingsFromConfig();
-
-            // Debug & Diagnostics submenu
-            _debugLogCheckboxItem = new NativeCheckboxItem(
-                "Verbose Debug Logging",
-                "Write verbose debug diagnostics to evov.log.",
-                _config.EnableDebugLog);
-            _debugLogCheckboxItem.CheckboxChanged += (_, _) =>
-            {
-                if (_suppressEvents)
-                {
-                    return;
-                }
-
-                _config.EnableDebugLog = _debugLogCheckboxItem.Checked;
-                SaveConfigSafely();
-            };
-
-            _debugOverlayCheckboxItem = new NativeCheckboxItem(
-                "Debug HUD Overlay",
-                "Show compact telemetry and recent Warn/Error log entries on screen.",
-                _config.ShowDebugOverlay);
-            _debugOverlayCheckboxItem.CheckboxChanged += (_, _) =>
-            {
-                if (_suppressEvents)
-                {
-                    return;
-                }
-
-                _config.ShowDebugOverlay = _debugOverlayCheckboxItem.Checked;
-                SaveConfigSafely();
-            };
-
-            var dumpSnapshotItem = new NativeItem(
-                "Dump State Snapshot to Log",
-                "Write scheduler diagnostics, StorySnapshot, config, and ped state to evov.log.");
-            dumpSnapshotItem.Activated += (_, _) => DumpStateSnapshotToLog();
-
-            _debugMenu.Add(_debugLogCheckboxItem);
-            _debugMenu.Add(_debugOverlayCheckboxItem);
-            _debugMenu.Add(dumpSnapshotItem);
-            _debugMenu.Shown += (_, _) => SyncDebugSettingsFromConfig();
-
-            // Root menu assembly (no manual save button; auto-save only per Hardcore Survival spec)
-            RootMenu.Add(_sandboxToggleItem);
-            RootMenu.AddSubMenu(_charactersMenu);
-            RootMenu.Add(_editAppearanceItem);
-            RootMenu.AddSubMenu(_worldSettingsMenu);
-            RootMenu.AddSubMenu(_debugMenu);
-            RootMenu.Shown += (_, _) => RefreshState();
-
-            // Register all menus and submenus in the single shared ObjectPool once.
-            _pool.Add(RootMenu);
-            _pool.Add(_charactersMenu);
-            _pool.Add(_switchProfileMenu);
-            _pool.Add(_deleteProfileMenu);
-            _pool.Add(_worldSettingsMenu);
-            _pool.Add(_debugMenu);
-
-            RefreshState();
+            _hubUi = new MainMenuHubUi(this);
         }
 
-        public NativeMenu RootMenu { get; }
+        public bool IsOpen => _hubUi.IsOpen;
 
         public bool IsMenuReopenSuppressed => _suppressMenuReopenOnDismiss;
+
+        bool IMainMenuHubHost.IsSandboxActive => IsSandboxActive();
+
+        CharacterProfile IMainMenuHubHost.ActiveProfile => GetActiveProfile();
+
+        string IMainMenuHubHost.LastActiveProfileId => _config.LastActiveProfileId;
+
+        float IMainMenuHubHost.PedDensity => MainMenuHubMath.QuantizeDensity(_config.PedDensity);
+
+        float IMainMenuHubHost.VehicleDensity => MainMenuHubMath.QuantizeDensity(_config.VehicleDensity);
+
+        bool IMainMenuHubHost.EnableWanted => _config.EnableWanted;
+
+        bool IMainMenuHubHost.EnableDebugLog => _config.EnableDebugLog;
+
+        bool IMainMenuHubHost.ShowDebugOverlay => _config.ShowDebugOverlay;
 
         public void ToggleVisible()
         {
@@ -254,72 +120,35 @@ namespace EvoV.UI
                 return;
             }
 
-            if (_pool.AreAnyVisible)
+            if (_hubUi.IsOpen)
             {
-                _pool.HideAll();
+                _hubUi.Close();
                 return;
             }
 
-            RefreshState();
-            RootMenu.Visible = true;
+            _pool.HideAll();
+            Open(openCharactersTab: false);
+        }
+
+        public void Open(bool openCharactersTab = false)
+        {
+            _pool.HideAll();
+            _hubUi.Open(openCharactersTab ? HubTab.Characters : HubTab.Characters);
+        }
+
+        public void Close()
+        {
+            _hubUi.Close();
+        }
+
+        public void Update()
+        {
+            _hubUi.UpdateAndDraw();
         }
 
         public void RefreshState()
         {
-            bool sandboxActive = IsSandboxActive();
-            CharacterProfile activeProfile = GetActiveProfile();
-
-            if (sandboxActive)
-            {
-                _sandboxToggleItem.Title = "Exit Sandbox Mode";
-                _sandboxToggleItem.AltTitle = "[ACTIVE]";
-                _sandboxToggleItem.Description = activeProfile != null
-                    ? $"Save '{activeProfile.Name}' and return to Story Mode."
-                    : "Return to Story Mode.";
-            }
-            else
-            {
-                _sandboxToggleItem.Title = "Enter Sandbox Mode";
-                _sandboxToggleItem.AltTitle = "[OFF]";
-                _sandboxToggleItem.Description = "Switch into isolated Hardcore Sandbox freemode.";
-            }
-
-            bool canEditAppearance = sandboxActive && activeProfile != null;
-            _editAppearanceItem.Enabled = canEditAppearance;
-            _editAppearanceItem.Description = canEditAppearance
-                ? $"Customize {activeProfile.Name}'s face, hair, overlays, and clothing."
-                : "Enter Sandbox Mode with an active character first.";
-
-            SyncWorldSettingsFromConfig();
-            SyncDebugSettingsFromConfig();
-        }
-
-        private void OnSandboxToggleActivated(object sender, EventArgs e)
-        {
-            bool sandboxActive = IsSandboxActive();
-            _pool.HideAll();
-
-            if (sandboxActive)
-            {
-                _onExitSandbox?.Invoke();
-            }
-            else
-            {
-                _onEnterSandbox?.Invoke();
-            }
-        }
-
-        private void OnNewCharacterActivated(object sender, EventArgs e)
-        {
-            _pool.HideAll();
-
-            if (_onRequestNewCharacter != null)
-            {
-                _onRequestNewCharacter();
-                return;
-            }
-
-            BeginNewCharacterCreator();
+            _hubUi.RefreshProfiles();
         }
 
         public void BeginNewCharacterCreator()
@@ -338,22 +167,34 @@ namespace EvoV.UI
                     _onCancelNewCharacter?.Invoke();
                     if (!_suppressMenuReopenOnDismiss)
                     {
-                        RefreshState();
-                        _charactersMenu.Visible = true;
+                        Open(openCharactersTab: true);
                     }
                 });
         }
 
-        private void OnEditAppearanceActivated(object sender, EventArgs e)
+        IReadOnlyList<CharacterProfile> IMainMenuHubHost.ListProfiles()
+        {
+            return _profileStore.ListProfiles();
+        }
+
+        void IMainMenuHubHost.EnterSandbox()
+        {
+            _onEnterSandbox?.Invoke();
+        }
+
+        void IMainMenuHubHost.ExitSandbox()
+        {
+            _onExitSandbox?.Invoke();
+        }
+
+        void IMainMenuHubHost.OpenEditAppearance()
         {
             CharacterProfile active = GetActiveProfile();
             if (!IsSandboxActive() || active == null)
             {
-                Notification.PostTicker("~y~EvoV: Enter Sandbox Mode with a character first.", false);
+                Notification.PostTicker("~y~EvoV: Enter Sandbox with a character first.", false);
                 return;
             }
-
-            _pool.HideAll();
 
             if (_onOpenEditAppearance != null)
             {
@@ -368,115 +209,50 @@ namespace EvoV.UI
                 {
                     if (!_suppressMenuReopenOnDismiss)
                     {
-                        RefreshState();
-                        RootMenu.Visible = true;
+                        Open(openCharactersTab: false);
                     }
                 });
         }
 
-        private void PopulateSwitchProfileMenu()
+        void IMainMenuHubHost.StartNewCharacter()
         {
-            _switchProfileMenu.Clear();
-            IReadOnlyList<CharacterProfile> profiles = _profileStore.ListProfiles();
-
-            if (profiles.Count == 0)
+            if (_onRequestNewCharacter != null)
             {
-                _switchProfileMenu.Add(new NativeItem("No Saved Profiles", "Create a new character first.") { Enabled = false });
+                _onRequestNewCharacter();
                 return;
             }
 
-            CharacterProfile active = GetActiveProfile();
-            bool sandboxActive = IsSandboxActive();
-
-            for (int i = 0; i < profiles.Count; i++)
-            {
-                CharacterProfile profile = profiles[i];
-                bool isActive = sandboxActive && active != null && string.Equals(active.Id, profile.Id, StringComparison.OrdinalIgnoreCase);
-
-                CharacterProfile displayProfile = isActive ? active : profile;
-                string cash = HudFormatter.FormatCash(displayProfile.Cash);
-                string altTitle = isActive ? $"{cash} [ACTIVE]" : cash;
-                string desc = isActive
-                    ? $"Currently active character. {displayProfile.Gender} | HP {displayProfile.Health} | Armor {displayProfile.Armor} | Deaths {displayProfile.Stats?.Deaths ?? 0}"
-                    : $"{displayProfile.Gender} | HP {displayProfile.Health} | Armor {displayProfile.Armor} | Deaths {displayProfile.Stats?.Deaths ?? 0}";
-
-                var item = new NativeItem(displayProfile.Name, desc, altTitle)
-                {
-                    Enabled = !isActive
-                };
-                if (!isActive)
-                {
-                    item.Activated += (_, _) =>
-                    {
-                        _config.LastActiveProfileId = profile.Id;
-                        SaveConfigSafely();
-                        _pool.HideAll();
-                        _onActivateProfile?.Invoke(profile, false);
-                    };
-                }
-
-                _switchProfileMenu.Add(item);
-            }
+            BeginNewCharacterCreator();
         }
 
-        private void PopulateDeleteProfileMenu()
+        void IMainMenuHubHost.ActivateProfile(CharacterProfile profile)
         {
-            _deleteProfileMenu.Clear();
-            IReadOnlyList<CharacterProfile> profiles = _profileStore.ListProfiles();
-
-            if (profiles.Count == 0)
+            if (profile == null)
             {
-                _deleteProfileMenu.Add(new NativeItem("No Saved Profiles", "There are no profiles to delete.") { Enabled = false });
                 return;
             }
 
-            CharacterProfile active = GetActiveProfile();
-            bool sandboxActive = IsSandboxActive();
-
-            for (int i = 0; i < profiles.Count; i++)
-            {
-                CharacterProfile profile = profiles[i];
-                bool isActiveInSandbox = sandboxActive && active != null && string.Equals(active.Id, profile.Id, StringComparison.OrdinalIgnoreCase);
-
-                string cash = HudFormatter.FormatCash(profile.Cash);
-                var item = new NativeItem(
-                    profile.Name,
-                    isActiveInSandbox
-                        ? "Cannot delete the active Sandbox character. Exit Sandbox or switch profiles first."
-                        : $"Select twice to permanently delete '{profile.Name}' ({cash}).",
-                    isActiveInSandbox ? "[ACTIVE]" : cash)
-                {
-                    Enabled = !isActiveInSandbox,
-                    Tag = profile
-                };
-
-                item.Activated += (_, _) => HandleDeleteProfileClick(item, profile);
-                _deleteProfileMenu.Add(item);
-            }
+            _config.LastActiveProfileId = profile.Id;
+            SaveConfigSafely();
+            _onActivateProfile?.Invoke(profile, false);
         }
 
-        private void HandleDeleteProfileClick(NativeItem item, CharacterProfile profile)
+        bool IMainMenuHubHost.DeleteProfile(CharacterProfile profile)
         {
+            if (profile == null)
+            {
+                return false;
+            }
+
             if (IsSandboxActive())
             {
                 CharacterProfile active = GetActiveProfile();
                 if (active != null && string.Equals(active.Id, profile.Id, StringComparison.OrdinalIgnoreCase))
                 {
                     Notification.PostTicker("~y~EvoV: Exit Sandbox or switch profiles before deleting the active character.", false);
-                    return;
+                    return false;
                 }
             }
-
-            if (!string.Equals(_pendingDeleteProfileId, profile.Id, StringComparison.OrdinalIgnoreCase))
-            {
-                ResetPendingDeleteConfirmation();
-                _pendingDeleteProfileId = profile.Id;
-                item.AltTitle = "[CONFIRM DELETE]";
-                item.Description = $"Press Select again to permanently delete '{profile.Name}'.";
-                return;
-            }
-
-            _pendingDeleteProfileId = null;
 
             try
             {
@@ -491,6 +267,7 @@ namespace EvoV.UI
 
                     _logger?.Info(ComponentName, $"Deleted character profile '{profile.Id}' ({profile.Name}).");
                     Notification.PostTicker($"~y~EvoV: Deleted character '{profile.Name}'.", false);
+                    return true;
                 }
             }
             catch (Exception ex)
@@ -499,63 +276,69 @@ namespace EvoV.UI
                 Notification.PostTicker("~r~EvoV: Failed to delete profile.", true);
             }
 
-            PopulateDeleteProfileMenu();
+            return false;
         }
 
-        private void ResetPendingDeleteConfirmation()
+        void IMainMenuHubHost.SetPedDensity(float value)
         {
-            if (string.IsNullOrEmpty(_pendingDeleteProfileId))
+            float quantized = MainMenuHubMath.QuantizeDensity(value);
+            if (Math.Abs(quantized - _config.PedDensity) < 0.01f)
             {
                 return;
             }
 
-            string pendingId = _pendingDeleteProfileId;
-            _pendingDeleteProfileId = null;
-            for (int i = 0; i < _deleteProfileMenu.Items.Count; i++)
-            {
-                NativeItem item = _deleteProfileMenu.Items[i];
-                if (!item.Enabled)
-                {
-                    continue;
-                }
-
-                if (item.Tag is CharacterProfile profile &&
-                    string.Equals(profile.Id, pendingId, StringComparison.OrdinalIgnoreCase))
-                {
-                    item.AltTitle = HudFormatter.FormatCash(profile.Cash);
-                    item.Description = $"Select twice to permanently delete '{profile.Name}' ({item.AltTitle}).";
-                }
-            }
+            _config.PedDensity = quantized;
+            SaveConfigSafely();
         }
 
-        private void SyncWorldSettingsFromConfig()
+        void IMainMenuHubHost.SetVehicleDensity(float value)
         {
-            _pedDensityItem.SelectedItem = DensityStep.FromFloat(_config.PedDensity);
-            _vehicleDensityItem.SelectedItem = DensityStep.FromFloat(_config.VehicleDensity);
+            float quantized = MainMenuHubMath.QuantizeDensity(value);
+            if (Math.Abs(quantized - _config.VehicleDensity) < 0.01f)
+            {
+                return;
+            }
 
-            _suppressEvents = true;
-            try
-            {
-                _wantedCheckboxItem.Checked = _config.EnableWanted;
-            }
-            finally
-            {
-                _suppressEvents = false;
-            }
+            _config.VehicleDensity = quantized;
+            SaveConfigSafely();
         }
 
-        private void SyncDebugSettingsFromConfig()
+        void IMainMenuHubHost.SetEnableWanted(bool enabled)
         {
-            _suppressEvents = true;
-            try
+            if (_config.EnableWanted == enabled)
             {
-                _debugLogCheckboxItem.Checked = _config.EnableDebugLog;
-                _debugOverlayCheckboxItem.Checked = _config.ShowDebugOverlay;
+                return;
             }
-            finally
+
+            _config.EnableWanted = enabled;
+            SaveConfigSafely();
+        }
+
+        void IMainMenuHubHost.SetEnableDebugLog(bool enabled)
+        {
+            if (_config.EnableDebugLog == enabled)
             {
-                _suppressEvents = false;
+                return;
             }
+
+            _config.EnableDebugLog = enabled;
+            SaveConfigSafely();
+        }
+
+        void IMainMenuHubHost.SetShowDebugOverlay(bool enabled)
+        {
+            if (_config.ShowDebugOverlay == enabled)
+            {
+                return;
+            }
+
+            _config.ShowDebugOverlay = enabled;
+            SaveConfigSafely();
+        }
+
+        void IMainMenuHubHost.DumpStateSnapshotToLog()
+        {
+            DumpStateSnapshotToLog();
         }
 
         private void SaveConfigSafely()
@@ -676,35 +459,6 @@ namespace EvoV.UI
         private CharacterProfile GetActiveProfile()
         {
             return _getActiveProfile != null ? _getActiveProfile() : null;
-        }
-
-        private readonly struct DensityStep
-        {
-            private const int MaxStep = 10;
-
-            public DensityStep(int stepIndex)
-            {
-                StepIndex = stepIndex < 0 ? 0 : (stepIndex > MaxStep ? MaxStep : stepIndex);
-            }
-
-            public int StepIndex { get; }
-
-            public float Value => StepIndex / 10.0f;
-
-            public DensityStep Step(Direction direction)
-            {
-                int delta = direction == Direction.Left ? -1 : 1;
-                return new DensityStep(StepIndex + delta);
-            }
-
-            public static DensityStep FromFloat(float value)
-            {
-                float clamped = float.IsNaN(value) || float.IsInfinity(value) ? 0.7f : Math.Max(0f, Math.Min(1f, value));
-                int index = (int)Math.Round(clamped * MaxStep, MidpointRounding.AwayFromZero);
-                return new DensityStep(index);
-            }
-
-            public override string ToString() => Value.ToString("0.0", CultureInfo.InvariantCulture);
         }
     }
 }

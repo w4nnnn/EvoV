@@ -67,6 +67,11 @@ Panduan desain UI/UX resmi untuk **EvoV** (GTA V Enhanced / SHVDNE `v1.1.0.6` / 
   - Header: tinggi `132px`; Strip Tab: tinggi `44px` dengan indikator aktif `3px` di bawah; Footer aksi: tinggi `86px` dengan pemisah `1px`.
 - **Bar Kontrol Mengambang (Bawah):**
   - Diletakkan di tengah ruang terbuka sebelah kanan panel (`[PanelX + PanelW + 24 .. screenW]`), `Y = 986f`, `H = 50f`, dengan garis aksen atas `2px`.
+- **Centered Modal Hub (`MainMenuHubUi` — Menu `F7`):**
+  - Backdrop layar penuh meredup (`EvoVUiTheme.BackdropDim`, alpha `120`) tanpa memutus konteks visual lokasi pemain.
+  - Card terpusat (`MainMenuHubMath.ComputeCenteredBounds`): `W = 820f`, `H = 620f`, garis aksen atas `4px` (`AccentTeal`), padding dalam `24f` (`InnerW = 772f`).
+  - Hierarki vertikal: Header (`68px` — judul `EVOV // SANDBOX HUB`, badge mode, `[ Close ]`), Quick Action Banner (`70px` — ringkasan profil aktif/terakhir + `Enter`/`Exit Sandbox` + `Edit Appearance`), Tab Bar (`44px` — `Characters` | `World Settings` | `Debug & Diagnostics`), Content Area (grid kartu profil 2 kolom × 2 baris terlihat dengan tombol `Up`/`Dn` + scroll wheel + konfirmasi hapus 2-klik), dan Footer (`48px`).
+  - Klik kanan (`CursorCancel`) tidak boleh menutup Modal Hub; penutupan hanya via `F7` atau tombol `[ Close ]`.
 - **HUD Pojok (Non-Modal):** Wajib memakai `SafeZone.TopLeft` / `SafeZone.TopRight` dengan margin `24px`.
 
 ---
