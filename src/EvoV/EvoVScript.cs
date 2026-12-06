@@ -42,6 +42,7 @@ namespace EvoV
         private readonly Stopwatch _sessionStopwatch;
 
         private bool _isSandboxActive;
+        private bool _isAborting;
         private string _cachedToggleKeyRaw;
         private Keys _cachedToggleKey = Keys.F7;
 
@@ -93,9 +94,9 @@ namespace EvoV
                 isSandboxActive: () => _isSandboxActive,
                 getActiveProfile: () => _survivalState.ActiveProfile,
                 onEnterSandbox: HandleEnterSandboxRequest,
-                onExitSandbox: ExitSandbox,
+                onExitSandbox: () => ExitSandbox(skipAutoSave: false),
                 onActivateProfile: EnterSandbox,
-                onOpenEditAppearance: null,
+                onOpenEditAppearance: HandleOpenEditAppearance,
                 onBeforeNewCharacter: HandleBeforeNewCharacter,
                 onCancelNewCharacter: HandleCancelNewCharacter);
 
@@ -163,6 +164,8 @@ namespace EvoV
 
         private void OnAborted(object sender, EventArgs e)
         {
+            _isAborting = true;
+            bool wasCreatorOpen = _creatorMenu != null && _creatorMenu.IsOpen;
             AppDomain.CurrentDomain.UnhandledException -= OnUnhandledException;
 
             try
@@ -205,7 +208,7 @@ namespace EvoV
             {
                 if (_isSandboxActive)
                 {
-                    ExitSandbox();
+                    ExitSandbox(skipAutoSave: wasCreatorOpen);
                 }
                 else if (_storySnapshot.IsCaptured)
                 {
@@ -242,6 +245,34 @@ namespace EvoV
             }
         }
 
+        private void HandleOpenEditAppearance(CharacterProfile active)
+        {
+            if (active == null)
+            {
+                return;
+            }
+
+            try
+            {
+                // Flush live gameplay state before entering creator preview so an abort never saves preview state.
+                _survivalState.ForceAutoSave("pre-edit-appearance");
+
+                _creatorMenu.OpenForEdit(
+                    active,
+                    _ => Notification.PostTicker("~g~EvoV: Character appearance updated.", false),
+                    () =>
+                    {
+                        _mainMenu.RefreshState();
+                        _mainMenu.RootMenu.Visible = true;
+                    });
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ComponentName, $"HandleOpenEditAppearance failed ({BuildDiagnosticContext()}).", ex);
+                Notification.PostTicker("~r~EvoV: Failed to open character appearance editor.", false);
+            }
+        }
+
         private void HandleBeforeNewCharacter()
         {
             try
@@ -265,6 +296,11 @@ namespace EvoV
 
         private void HandleCancelNewCharacter()
         {
+            if (_isAborting)
+            {
+                return;
+            }
+
             try
             {
                 if (_isSandboxActive)
@@ -372,7 +408,7 @@ namespace EvoV
             }
         }
 
-        private void ExitSandbox()
+        private void ExitSandbox(bool skipAutoSave = false)
         {
             if (!_isSandboxActive)
             {
@@ -384,13 +420,16 @@ namespace EvoV
                 return;
             }
 
-            try
+            if (!skipAutoSave)
             {
-                _survivalState.ForceAutoSave("exit-sandbox");
-            }
-            catch (Exception ex)
-            {
-                _logger.Error(ComponentName, $"Failed to flush auto-save while exiting Sandbox ({BuildDiagnosticContext()}).", ex);
+                try
+                {
+                    _survivalState.ForceAutoSave("exit-sandbox");
+                }
+                catch (Exception ex)
+                {
+                    _logger.Error(ComponentName, $"Failed to flush auto-save while exiting Sandbox ({BuildDiagnosticContext()}).", ex);
+                }
             }
 
             _isSandboxActive = false;
@@ -463,6 +502,23 @@ namespace EvoV
                 if (!snapshotModel.IsInCdImage || !snapshotModel.IsPed)
                 {
                     _logger.Warn(ComponentName, $"StorySnapshot model 0x{_storySnapshot.ModelHash:X8} is invalid or missing from CD image.");
+                }
+                else if (_isAborting || !IsRunning)
+                {
+                    // Script.Yield()/Wait() throws outside an active script loop, so never call Model.Request(int) during abort.
+                    if (snapshotModel.IsLoaded || EvoVNatives.HasModelLoaded(_storySnapshot.ModelHash))
+                    {
+                        int playerId = Game.Player != null ? Game.Player.Handle : EvoVNatives.GetPlayerId();
+                        EvoVNatives.SetPlayerModel(playerId, _storySnapshot.ModelHash);
+                        EvoVNatives.SetModelAsNoLongerNeeded(_storySnapshot.ModelHash);
+                    }
+                    else
+                    {
+                        EvoVNatives.RequestModel(_storySnapshot.ModelHash);
+                        _logger.Warn(
+                            ComponentName,
+                            $"StorySnapshot model 0x{_storySnapshot.ModelHash:X8} was unloaded during abort; issued non-blocking REQUEST_MODEL without yielding.");
+                    }
                 }
                 else if (Game.Player == null || !Game.Player.ChangeModel(snapshotModel))
                 {

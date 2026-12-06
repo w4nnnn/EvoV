@@ -83,6 +83,12 @@ namespace EvoV.GameBridge
         private const ulong HashDrawLightWithRange = 0xF2A1B2771A01DBD4UL;
         private const ulong HashHideHudComponentThisFrame = 0x6806C51AD12B83B8UL;
 
+        // Player model streaming and assignment (non-yielding for script abort safety)
+        private const ulong HashRequestModel = 0x963D27A58DF860ACUL;
+        private const ulong HashHasModelLoaded = 0x98A4EB5D89A0C952UL;
+        private const ulong HashSetPlayerModel = 0x00A1CADD00108836UL;
+        private const ulong HashSetModelAsNoLongerNeeded = 0xE532F5D78798DAABUL;
+
         public static void SetPedHeadBlendData(
             int pedHandle,
             int shapeFirstId,
@@ -660,6 +666,46 @@ namespace EvoV.GameBridge
             }
 
             Function.Call((Hash)HashHideHudComponentThisFrame, componentId);
+        }
+
+        public static void RequestModel(int modelHash)
+        {
+            if (modelHash == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashRequestModel, modelHash);
+        }
+
+        public static bool HasModelLoaded(int modelHash)
+        {
+            if (modelHash == 0)
+            {
+                return false;
+            }
+
+            return Function.Call<bool>((Hash)HashHasModelLoaded, modelHash);
+        }
+
+        public static void SetPlayerModel(int playerId, int modelHash)
+        {
+            if (modelHash == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashSetPlayerModel, playerId, modelHash);
+        }
+
+        public static void SetModelAsNoLongerNeeded(int modelHash)
+        {
+            if (modelHash == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashSetModelAsNoLongerNeeded, modelHash);
         }
     }
 }
