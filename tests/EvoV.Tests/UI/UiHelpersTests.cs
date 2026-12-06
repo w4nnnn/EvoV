@@ -345,5 +345,20 @@ namespace EvoV.Tests.UI
         {
             Assert.Equal(expected, MainMenuHubMath.TruncateLabel(input, maxChars));
         }
+
+        [Fact]
+        public void AppearanceDataValidator_PreservesMaskComponentAcrossSanitizeAndUndressOverrides()
+        {
+            CharacterAppearance app = CharacterAppearance.CreateDefault();
+            app.Components[1] = new ComponentVariationEntry { DrawableId = 12, TextureId = 2 };
+
+            CharacterAppearance sanitized = AppearanceDataValidator.Sanitize(app);
+            Assert.Equal(12, sanitized.Components[1].DrawableId);
+            Assert.Equal(2, sanitized.Components[1].TextureId);
+
+            IReadOnlyDictionary<int, (int DrawableId, int TextureId)> undress =
+                CreatorStudioMath.GetUndressUpperBodyOverrides(CharacterGender.Male);
+            Assert.False(undress.ContainsKey(1));
+        }
     }
 }

@@ -163,8 +163,18 @@ namespace EvoV.Survival
             public long ExpiresMs;
         }
 
+        private sealed class ExternalDropEntry
+        {
+            public int Amount;
+            public float X;
+            public float Y;
+            public float Z;
+            public long CreatedMs;
+        }
+
         private readonly Dictionary<int, TrackedPedEntry> _trackedPeds = new Dictionary<int, TrackedPedEntry>();
         private readonly Dictionary<int, PendingPickupEntry> _pendingPickups = new Dictionary<int, PendingPickupEntry>();
+        private readonly List<ExternalDropEntry> _externalDrops = new List<ExternalDropEntry>();
         private readonly HashSet<int> _knownPropHandles = new HashSet<int>();
         private readonly HashSet<int> _claimedPropHandles = new HashSet<int>();
 
@@ -178,10 +188,41 @@ namespace EvoV.Survival
         {
             _trackedPeds.Clear();
             _pendingPickups.Clear();
+            _externalDrops.Clear();
             _knownPropHandles.Clear();
             _claimedPropHandles.Clear();
             _hasBaseline = false;
             _hasPrevPlayerPos = false;
+        }
+
+        public void RegisterExternalCashDrop(long nowMs, float x, float y, float z, int cashValue, int sourcePedHandle = 0)
+        {
+            if (sourcePedHandle != 0)
+            {
+                if (!_trackedPeds.TryGetValue(sourcePedHandle, out TrackedPedEntry tracked))
+                {
+                    tracked = new TrackedPedEntry();
+                    _trackedPeds[sourcePedHandle] = tracked;
+                }
+
+                tracked.LastMoney = 0;
+                tracked.IsResolved = true;
+                tracked.LastSeenMs = nowMs;
+            }
+
+            if (cashValue <= 0 || float.IsNaN(x) || float.IsNaN(y) || float.IsNaN(z))
+            {
+                return;
+            }
+
+            _externalDrops.Add(new ExternalDropEntry
+            {
+                Amount = cashValue,
+                X = x,
+                Y = y,
+                Z = z,
+                CreatedMs = nowMs
+            });
         }
 
         public static bool IsKnownMoneyPropModel(uint modelHash)
@@ -317,6 +358,43 @@ namespace EvoV.Survival
                 }
             }
 
+            // 1b. Bind explicit external cash drops (e.g., extortion surrenders) without double-counting source peds.
+            for (int i = _externalDrops.Count - 1; i >= 0; i--)
+            {
+                ExternalDropEntry ext = _externalDrops[i];
+                PickupPropObservation? extProp = FindClosestUnclaimedProp(newlySpawnedProps, ext.X, ext.Y, ext.Z, MaxMatchRadiusSq, requireKnownMoney: true)
+                    ?? FindClosestUnclaimedProp(nearbyProps, ext.X, ext.Y, ext.Z, MaxMatchRadiusSq, requireKnownMoney: true);
+
+                if (extProp.HasValue)
+                {
+                    PickupPropObservation prop = extProp.Value;
+                    _claimedPropHandles.Add(prop.PropHandle);
+                    _pendingPickups[prop.PropHandle] = new PendingPickupEntry
+                    {
+                        PropHandle = prop.PropHandle,
+                        Amount = ext.Amount,
+                        X = prop.X,
+                        Y = prop.Y,
+                        Z = prop.Z,
+                        PlayerCloseSinceMs = 0,
+                        ExpiresMs = nowMs + PendingPickupExpiryMs
+                    };
+                    debugEvents.Add($"Matched external drop ${ext.Amount} -> prop={prop.PropHandle} (model=0x{prop.ModelHash:X8}).");
+                    _externalDrops.RemoveAt(i);
+                }
+                else if ((nowMs - ext.CreatedMs) >= PointBlankFallbackDelayMs &&
+                         IsNearPlayer(ext.X, ext.Y, ext.Z, playerX, playerY, playerZ, PointBlankFallbackRadiusSq))
+                {
+                    collectedCash += ext.Amount;
+                    debugEvents.Add($"Credited close-range external drop ${ext.Amount}.");
+                    _externalDrops.RemoveAt(i);
+                }
+                else if ((nowMs - ext.CreatedMs) > DropSpawnWindowMs)
+                {
+                    _externalDrops.RemoveAt(i);
+                }
+            }
+
             // 2. Check active pending ground pickups for collection (vanished near player) or stuck auto-collect.
             var resolvedPickupHandles = new List<int>();
             foreach (KeyValuePair<int, PendingPickupEntry> pair in _pendingPickups)
@@ -377,14 +455,14 @@ namespace EvoV.Survival
             List<PickupPropObservation> newlySpawnedProps,
             IReadOnlyList<PickupPropObservation> nearbyProps)
         {
-            PickupPropObservation? bestKnownMoney = FindClosestUnclaimedProp(newlySpawnedProps, tracked, MaxMatchRadiusSq, requireKnownMoney: true);
+            PickupPropObservation? bestKnownMoney = FindClosestUnclaimedProp(newlySpawnedProps, tracked.X, tracked.Y, tracked.Z, MaxMatchRadiusSq, requireKnownMoney: true);
             if (bestKnownMoney.HasValue)
             {
                 return bestKnownMoney;
             }
 
             // Fallback across all nearby unclaimed props (in case prop spawned same tick as baseline) matching known money hashes.
-            bestKnownMoney = FindClosestUnclaimedProp(nearbyProps, tracked, MaxMatchRadiusSq, requireKnownMoney: true);
+            bestKnownMoney = FindClosestUnclaimedProp(nearbyProps, tracked.X, tracked.Y, tracked.Z, MaxMatchRadiusSq, requireKnownMoney: true);
             if (bestKnownMoney.HasValue)
             {
                 return bestKnownMoney;
@@ -393,7 +471,7 @@ namespace EvoV.Survival
             // If ped was unarmed and a brand-new pickup prop appeared directly at their collapse location, accept it.
             if (!tracked.LastHasWeapon)
             {
-                return FindClosestUnclaimedProp(newlySpawnedProps, tracked, MaxUnarmedFallbackRadiusSq, requireKnownMoney: false);
+                return FindClosestUnclaimedProp(newlySpawnedProps, tracked.X, tracked.Y, tracked.Z, MaxUnarmedFallbackRadiusSq, requireKnownMoney: false);
             }
 
             return null;
@@ -401,7 +479,9 @@ namespace EvoV.Survival
 
         private PickupPropObservation? FindClosestUnclaimedProp(
             IReadOnlyList<PickupPropObservation> props,
-            TrackedPedEntry tracked,
+            float targetX,
+            float targetY,
+            float targetZ,
             float maxDistSq,
             bool requireKnownMoney)
         {
@@ -426,7 +506,7 @@ namespace EvoV.Survival
                     continue;
                 }
 
-                float dSq = DistanceSq(prop.X, prop.Y, prop.Z, tracked.X, tracked.Y, tracked.Z);
+                float dSq = DistanceSq(prop.X, prop.Y, prop.Z, targetX, targetY, targetZ);
                 if (dSq <= bestDistSq)
                 {
                     bestDistSq = dSq;

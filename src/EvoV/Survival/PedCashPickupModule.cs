@@ -46,6 +46,11 @@ namespace EvoV.Survival
             _tracker.Reset();
         }
 
+        public void RegisterExternalCashDrop(long nowMs, float x, float y, float z, int cashValue, int sourcePedHandle = 0)
+        {
+            _tracker.RegisterExternalCashDrop(nowMs, x, y, z, cashValue, sourcePedHandle);
+        }
+
         public void Update(long nowMs)
         {
             CharacterProfile profile = _survivalState.ActiveProfile;

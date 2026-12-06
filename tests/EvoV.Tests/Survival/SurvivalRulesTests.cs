@@ -392,5 +392,34 @@ namespace EvoV.Tests.Survival
                 Array.Empty<PickupPropObservation>());
             Assert.Equal(32, closeRangeCredit.CollectedCash);
         }
+
+        [Fact]
+        public void PedCashPickupTracker_RegisterExternalCashDrop_CollectsExactTierAmountWithoutDoubleCountingPed()
+        {
+            var tracker = new PedCashPickupTracker();
+            uint cashModel = PedCashPickupTracker.JoaatHash("prop_cash_pile_01");
+
+            // Prior tick observed ped 77 carrying $22 ambient pocket money.
+            tracker.Update(900, 15f, 20f, 30f, true,
+                new[] { new PedCashObservation(77, 22, false, false, 10f, 0f, 0f) },
+                Array.Empty<PickupPropObservation>());
+
+            // Extortion forces ped 77 to drop $215 and clears ped pocket money to 0.
+            tracker.RegisterExternalCashDrop(nowMs: 1000, x: 10f, y: 20f, z: 30f, cashValue: 215, sourcePedHandle: 77);
+
+            var pedsAfterExtortion = new[] { new PedCashObservation(77, 0, false, false, 10f, 0f, 0f) };
+            var props = new[] { new PickupPropObservation(901, cashModel, 10.2f, 20.1f, 30f) };
+
+            CashPickupTickResult matchTick = tracker.Update(1200, 15f, 20f, 30f, isPlayerAlive: true, pedsAfterExtortion, props);
+            Assert.Equal(0, matchTick.CollectedCash);
+
+            CashPickupTickResult collectTick = tracker.Update(1500, 10.3f, 20.1f, 30f, isPlayerAlive: true, pedsAfterExtortion, Array.Empty<PickupPropObservation>());
+            Assert.Equal(215, collectTick.CollectedCash);
+
+            // Subsequent death of already-extorted ped (currentMoney == 0) grants nothing extra.
+            var deadPed = new[] { new PedCashObservation(77, 0, true, false, 10f, 0f, 0f) };
+            CashPickupTickResult afterDeath = tracker.Update(1900, 10.3f, 20.1f, 30f, isPlayerAlive: true, deadPed, Array.Empty<PickupPropObservation>());
+            Assert.Equal(0, afterDeath.CollectedCash);
+        }
     }
 }

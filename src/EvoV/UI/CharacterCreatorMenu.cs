@@ -67,6 +67,7 @@ namespace EvoV.UI
         private static readonly ClothingSlotInfo[] ClothingSlots =
         {
             new ClothingSlotInfo(11, "Top"),
+            new ClothingSlotInfo(1, "Mask"),
             new ClothingSlotInfo(8, "Undershirt"),
             new ClothingSlotInfo(3, "Torso / Arms"),
             new ClothingSlotInfo(4, "Pants"),

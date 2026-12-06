@@ -110,6 +110,7 @@ namespace EvoV.UI
         private static readonly (int Id, string Label, bool IsProp)[] OutfitSlots =
         {
             (11, "Top / Jacket", false),
+            (1, "Mask", false),
             (8, "Undershirt", false),
             (3, "Torso / Arms", false),
             (4, "Pants", false),
