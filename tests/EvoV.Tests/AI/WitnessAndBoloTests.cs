@@ -426,6 +426,28 @@ namespace EvoV.Tests.AI
             Assert.True(cleared.DpoClearedThisTick);
         }
 
+        [Fact]
+        public void EvaluateAppearanceMatch_FastEscalation_WidensDistanceAndThreshold()
+        {
+            SuspectAppearanceSnapshot bolo = MakeFootAppearance(mask: 12, top: 15, pants: 21);
+            SuspectAppearanceSnapshot oneChanged = MakeFootAppearance(mask: 12, top: 77, pants: 21);
+
+            // 35 m: normal rejects (cap 28), fast accepts (cap 42).
+            Assert.False(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(bolo, oneChanged, 35f, false));
+            Assert.True(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(bolo, oneChanged, 35f, false, fastEscalation: true));
+        }
+
+        [Fact]
+        public void BoloPatrolPlanner_ComputeRadiusPatrolWaypoint_CirclesRadius()
+        {
+            var w0 = BoloPatrolPlanner.ComputeRadiusPatrolWaypoint(100f, 200f, 30f, 45f, 0);
+            var w2 = BoloPatrolPlanner.ComputeRadiusPatrolWaypoint(100f, 200f, 30f, 45f, 2);
+
+            Assert.InRange(Distance2D(100f, 200f, w0.X, w0.Y), 44f, 46f);
+            Assert.InRange(Distance2D(100f, 200f, w2.X, w2.Y), 44f, 46f);
+            Assert.True(Math.Abs(w0.X - w2.X) > 1f || Math.Abs(w0.Y - w2.Y) > 1f);
+        }
+
         private static float Distance2D(float ax, float ay, float bx, float by)
         {
             float dx = ax - bx;

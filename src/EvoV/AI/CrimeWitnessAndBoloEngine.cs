@@ -391,13 +391,28 @@ namespace EvoV.AI
             return new BoloTickResult(triggerHotPursuit, desiredWanted, clearUnits, copMissed, investigationExpired, dpoActivated, dpoCleared, status);
         }
 
+        public const float FastEscalationDistanceMeters = 42.0f;
+
         public static bool EvaluateAppearanceMatch(
             SuspectAppearanceSnapshot bolo,
             SuspectAppearanceSnapshot current,
             float distanceToCopMeters,
             bool playerHoldingFirearm)
         {
-            if (bolo == null || current == null || float.IsNaN(distanceToCopMeters) || float.IsInfinity(distanceToCopMeters) || distanceToCopMeters < 0f || distanceToCopMeters > GeneralBoloLosMeters)
+            return EvaluateAppearanceMatch(bolo, current, distanceToCopMeters, playerHoldingFirearm, fastEscalation: false);
+        }
+
+        public static bool EvaluateAppearanceMatch(
+            SuspectAppearanceSnapshot bolo,
+            SuspectAppearanceSnapshot current,
+            float distanceToCopMeters,
+            bool playerHoldingFirearm,
+            bool fastEscalation)
+        {
+            float maxDistance = fastEscalation ? FastEscalationDistanceMeters : GeneralBoloLosMeters;
+            int maxChanges = fastEscalation ? 3 : 2;
+
+            if (bolo == null || current == null || float.IsNaN(distanceToCopMeters) || float.IsInfinity(distanceToCopMeters) || distanceToCopMeters < 0f || distanceToCopMeters > maxDistance)
             {
                 return false;
             }
@@ -421,13 +436,13 @@ namespace EvoV.AI
                         return false;
                     }
 
-                    return EvaluateClothingAndMaskMatch(bolo, current);
+                    return EvaluateClothingAndMaskMatch(bolo, current, maxChanges);
                 }
 
-                return EvaluateClothingAndMaskMatch(bolo, current);
+                return EvaluateClothingAndMaskMatch(bolo, current, maxChanges);
             }
 
-            return EvaluateClothingAndMaskMatch(bolo, current);
+            return EvaluateClothingAndMaskMatch(bolo, current, maxChanges);
         }
 
         public void Reset()
@@ -499,6 +514,11 @@ namespace EvoV.AI
 
         private static bool EvaluateClothingAndMaskMatch(SuspectAppearanceSnapshot bolo, SuspectAppearanceSnapshot current)
         {
+            return EvaluateClothingAndMaskMatch(bolo, current, 2);
+        }
+
+        private static bool EvaluateClothingAndMaskMatch(SuspectAppearanceSnapshot bolo, SuspectAppearanceSnapshot current, int maxChanges)
+        {
             if (bolo.MaskDrawable > 0 && current.MaskDrawable != bolo.MaskDrawable)
             {
                 return false;
@@ -535,7 +555,7 @@ namespace EvoV.AI
                 changes++;
             }
 
-            return changes < 2;
+            return changes < maxChanges;
         }
 
         private static float DistanceSq(float ax, float ay, float az, float bx, float by, float bz)
@@ -595,6 +615,22 @@ namespace EvoV.AI
                 lkpX + (float)(Math.Cos(angle) * radius),
                 lkpY + (float)(Math.Sin(angle) * radius),
                 lkpZ);
+        }
+
+        public static PatrolWaypoint ComputeRadiusPatrolWaypoint(
+            float centerX,
+            float centerY,
+            float centerZ,
+            float radius,
+            int index)
+        {
+            int safeIndex = Math.Max(0, index);
+            double angle = safeIndex * (Math.PI * 2.0 / 8.0);
+            float safeRadius = radius <= 0f ? 45.0f : radius;
+            return new PatrolWaypoint(
+                centerX + (float)(Math.Cos(angle) * safeRadius),
+                centerY + (float)(Math.Sin(angle) * safeRadius),
+                centerZ);
         }
 
         public static bool ShouldAdvanceWaypoint(
