@@ -41,16 +41,24 @@ namespace EvoV.Sandbox
 
         private readonly EvoVConfig _config;
         private readonly EvoVLogger _logger;
+        private readonly Func<bool> _allowNaturalWanted;
+        private readonly Func<int, bool> _isProtectedBlipHandle;
         private readonly ScriptTarget[] _scriptTargets;
         private readonly Dictionary<int, int> _hiddenBlipDisplays = new Dictionary<int, int>();
 
         private bool _hasSwept;
         private long _lastSweepMs;
 
-        public StoryIsolationModule(EvoVConfig config, EvoVLogger logger = null)
+        public StoryIsolationModule(
+            EvoVConfig config,
+            EvoVLogger logger = null,
+            Func<bool> allowNaturalWanted = null,
+            Func<int, bool> isProtectedBlipHandle = null)
         {
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _logger = logger;
+            _allowNaturalWanted = allowNaturalWanted;
+            _isProtectedBlipHandle = isProtectedBlipHandle;
             _scriptTargets = BuildScriptTargets();
         }
 
@@ -179,6 +187,11 @@ namespace EvoV.Sandbox
                 }
 
                 int handle = blip.Handle;
+                if (_isProtectedBlipHandle != null && _isProtectedBlipHandle(handle))
+                {
+                    continue;
+                }
+
                 int sprite = EvoVNatives.GetBlipSprite(handle);
                 if (StoryScriptCatalog.IsProtectedBlipSprite(sprite))
                 {
@@ -243,7 +256,7 @@ namespace EvoV.Sandbox
 
         private void ApplyWantedPolicy()
         {
-            if (_config.EnableWanted)
+            if (_config.EnableWanted && (_allowNaturalWanted == null || _allowNaturalWanted()))
             {
                 EvoVNatives.SetMaxWantedLevel(5);
                 return;

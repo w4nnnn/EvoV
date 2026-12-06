@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using EvoV.AI;
 using EvoV.Core;
 using EvoV.Diagnostics;
 using GTA;
@@ -20,6 +21,7 @@ namespace EvoV.UI
         private const float RightMarginPx = 24f;
         private const float CashTopOffsetPx = 18f;
         private const float BadgeTopOffsetPx = 64f;
+        private const float BoloTopOffsetPx = 96f;
         private const float LeftMarginPx = 24f;
         private const float OverlayTopOffsetPx = 24f;
         private const float OverlayLineSpacingPx = 22f;
@@ -28,6 +30,8 @@ namespace EvoV.UI
 
         private readonly ScaledText _cashText;
         private readonly ScaledText _sandboxBadgeText;
+        private readonly ScaledText _boloStatusText;
+        private readonly ScaledText _contextPromptText;
         private readonly ScaledRectangle _overlayBackdrop;
         private readonly ScaledText[] _overlayLines;
 
@@ -45,6 +49,22 @@ namespace EvoV.UI
             {
                 Alignment = Alignment.Right,
                 Color = Color.FromArgb(235, 240, 210, 120),
+                Outline = true,
+                Shadow = true
+            };
+
+            _boloStatusText = new ScaledText(PointF.Empty, string.Empty, 0.30f, Font.ChaletLondon)
+            {
+                Alignment = Alignment.Right,
+                Color = EvoVUiTheme.AccentTeal,
+                Outline = true,
+                Shadow = true
+            };
+
+            _contextPromptText = new ScaledText(PointF.Empty, string.Empty, 0.34f, Font.ChaletLondon)
+            {
+                Alignment = Alignment.Center,
+                Color = EvoVUiTheme.TextPrimary,
                 Outline = true,
                 Shadow = true
             };
@@ -72,7 +92,9 @@ namespace EvoV.UI
             CharacterProfile activeProfile,
             EvoVConfig config,
             IReadOnlyList<ModuleDiagnostics> diagnostics,
-            IReadOnlyList<LogEntry> recentLogs)
+            IReadOnlyList<LogEntry> recentLogs,
+            WitnessStatusSnapshot crimeStatus = null,
+            string contextPrompt = null)
         {
             if (isSandboxActive)
             {
@@ -83,7 +105,8 @@ namespace EvoV.UI
 
                 if (Hud.IsVisible && !Screen.IsFadedOut)
                 {
-                    DrawSandboxTopRightHud(activeProfile);
+                    DrawSandboxTopRightHud(activeProfile, crimeStatus);
+                    DrawContextPrompt(contextPrompt);
                 }
             }
 
@@ -93,7 +116,7 @@ namespace EvoV.UI
             }
         }
 
-        private void DrawSandboxTopRightHud(CharacterProfile activeProfile)
+        private void DrawSandboxTopRightHud(CharacterProfile activeProfile, WitnessStatusSnapshot crimeStatus)
         {
             PointF topRight = SafeZone.TopRight;
             float rightX = topRight.X - RightMarginPx;
@@ -115,6 +138,52 @@ namespace EvoV.UI
 
             _sandboxBadgeText.Position = new PointF(rightX, topRight.Y + BadgeTopOffsetPx);
             _sandboxBadgeText.Draw();
+
+            string boloLine = HudFormatter.FormatPoliceBoloHudLine(crimeStatus);
+            if (!string.IsNullOrEmpty(boloLine))
+            {
+                if (!string.Equals(_boloStatusText.Text, boloLine, StringComparison.Ordinal))
+                {
+                    _boloStatusText.Text = boloLine;
+                }
+
+                if (crimeStatus.Phase == BoloPhase.HotPursuit)
+                {
+                    _boloStatusText.Color = Color.FromArgb(255, 255, 110, 110);
+                }
+                else if (crimeStatus.HasActiveWitness)
+                {
+                    _boloStatusText.Color = Color.FromArgb(255, 255, 215, 105);
+                }
+                else if (crimeStatus.CurrentAppearanceMatchesBolo)
+                {
+                    _boloStatusText.Color = Color.FromArgb(255, 255, 165, 95);
+                }
+                else
+                {
+                    _boloStatusText.Color = EvoVUiTheme.AccentTeal;
+                }
+
+                _boloStatusText.Position = new PointF(rightX, topRight.Y + BoloTopOffsetPx);
+                _boloStatusText.Draw();
+            }
+        }
+
+        private void DrawContextPrompt(string contextPrompt)
+        {
+            if (string.IsNullOrEmpty(contextPrompt))
+            {
+                return;
+            }
+
+            if (!string.Equals(_contextPromptText.Text, contextPrompt, StringComparison.Ordinal))
+            {
+                _contextPromptText.Text = contextPrompt;
+            }
+
+            float screenW = 1080f * Math.Max(1.0f, GameScreen.AspectRatio);
+            _contextPromptText.Position = new PointF(screenW * 0.5f, 920f);
+            _contextPromptText.Draw();
         }
 
         private void DrawDebugOverlay(

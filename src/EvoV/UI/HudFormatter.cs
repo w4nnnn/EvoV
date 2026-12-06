@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using EvoV.AI;
 using EvoV.Core;
 using EvoV.Diagnostics;
 
@@ -23,6 +24,34 @@ namespace EvoV.UI
         public static string FormatSandboxBadge(bool isSandboxActive)
         {
             return isSandboxActive ? "[EVOV SANDBOX]" : string.Empty;
+        }
+
+        public static string FormatPoliceBoloHudLine(WitnessStatusSnapshot status)
+        {
+            if (status == null)
+            {
+                return string.Empty;
+            }
+
+            if (status.Phase == BoloPhase.HotPursuit)
+            {
+                return "PURSUIT: Suspect Identified";
+            }
+
+            if (status.HasActiveWitness)
+            {
+                int sec = Math.Max(0, (int)Math.Ceiling(status.WitnessRemainingSeconds));
+                return string.Format(CultureInfo.InvariantCulture, "WITNESS: Reporting ({0}s)", sec);
+            }
+
+            if (status.Phase == BoloPhase.Investigating)
+            {
+                int sec = Math.Max(0, (int)Math.Ceiling(status.InvestigationRemainingSeconds));
+                string tag = status.CurrentAppearanceMatchesBolo ? "Suspect Match" : "Disguise Active";
+                return string.Format(CultureInfo.InvariantCulture, "BOLO SEARCH: {0} ({1}s)", tag, sec);
+            }
+
+            return string.Empty;
         }
 
         public static IReadOnlyList<string> FormatDebugOverlayLines(

@@ -360,5 +360,44 @@ namespace EvoV.Tests.UI
                 CreatorStudioMath.GetUndressUpperBodyOverrides(CharacterGender.Male);
             Assert.False(undress.ContainsKey(1));
         }
+
+        [Fact]
+        public void FormatPoliceBoloHudLine_FormatsWitnessSearchPursuitAndEmptyCleanly()
+        {
+            Assert.Equal(string.Empty, HudFormatter.FormatPoliceBoloHudLine(null));
+            Assert.Equal(string.Empty, HudFormatter.FormatPoliceBoloHudLine(EvoV.AI.WitnessStatusSnapshot.Empty));
+
+            var witness = new EvoV.AI.WitnessStatusSnapshot(
+                EvoV.AI.BoloPhase.Idle,
+                hasActiveWitness: true,
+                witnessRemainingSeconds: 4.2f,
+                investigationRemainingSeconds: 0f,
+                currentAppearanceMatchesBolo: false);
+            Assert.Equal("WITNESS: Reporting (5s)", HudFormatter.FormatPoliceBoloHudLine(witness));
+
+            var boloMatch = new EvoV.AI.WitnessStatusSnapshot(
+                EvoV.AI.BoloPhase.Investigating,
+                hasActiveWitness: false,
+                witnessRemainingSeconds: 0f,
+                investigationRemainingSeconds: 33.4f,
+                currentAppearanceMatchesBolo: true);
+            Assert.Equal("BOLO SEARCH: Suspect Match (34s)", HudFormatter.FormatPoliceBoloHudLine(boloMatch));
+
+            var boloDisguise = new EvoV.AI.WitnessStatusSnapshot(
+                EvoV.AI.BoloPhase.Investigating,
+                hasActiveWitness: false,
+                witnessRemainingSeconds: 0f,
+                investigationRemainingSeconds: 33.4f,
+                currentAppearanceMatchesBolo: false);
+            Assert.Equal("BOLO SEARCH: Disguise Active (34s)", HudFormatter.FormatPoliceBoloHudLine(boloDisguise));
+
+            var pursuit = new EvoV.AI.WitnessStatusSnapshot(
+                EvoV.AI.BoloPhase.HotPursuit,
+                hasActiveWitness: false,
+                witnessRemainingSeconds: 0f,
+                investigationRemainingSeconds: 0f,
+                currentAppearanceMatchesBolo: true);
+            Assert.Equal("PURSUIT: Suspect Identified", HudFormatter.FormatPoliceBoloHudLine(pursuit));
+        }
     }
 }
