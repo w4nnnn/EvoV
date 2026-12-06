@@ -137,6 +137,7 @@ namespace EvoV.GameBridge
         private const ulong HashTaskReactAndFleePed = 0x72C896464915D1B1UL;
         private const ulong HashTaskUseMobilePhoneTimed = 0x5EE02954A14C69DBUL;
         private const ulong HashTaskGoToCoordAnyMeans = 0x5BC448CB78FA3E88UL;
+        private const ulong HashTaskFollowNavMeshToCoord = 0x15D3A79D4E44B913UL;
         private const ulong HashTaskCombatPed = 0xF166E48407BAC484UL;
         private const ulong HashGetVehicleColours = 0xA19435F193E081ACUL;
         private const ulong HashGetVehicleNumberPlateText = 0x7CE1CCB9B293020EUL;
@@ -146,6 +147,8 @@ namespace EvoV.GameBridge
         private const ulong HashSetPlayerWantedLevel = 0x39FF19C64EF7DA5BUL;
         private const ulong HashSetPlayerWantedLevelNow = 0xE0A7D1E497FFCD6FUL;
         private const ulong HashGetPlayerWantedLevel = 0xE28E54788CE8F12DUL;
+        private const ulong HashGetPlayerWantedCentrePosition = 0x0C92BA89F1AF26F8UL;
+        private const ulong HashArePlayerStarsGreyedOut = 0x0A6EB355EE14A2DBUL;
         private const ulong HashSetPedAsNoLongerNeeded = 0x2595DD4236549CE3UL;
         private const ulong HashAddBlipForEntity = 0x5CDE92C702A8FCE7UL;
         private const ulong HashAddBlipForRadius = 0x46818D79B1F7499AUL;
@@ -1068,6 +1071,16 @@ namespace EvoV.GameBridge
             Function.Call((Hash)HashTaskGoToCoordAnyMeans, pedHandle, x, y, z, moveBlendRatio, 0, false, 786603, 0f);
         }
 
+        public static void TaskFollowNavMeshToCoord(int pedHandle, float x, float y, float z, float moveBlendRatio = 1.65f, int timeBeforeWarp = -1)
+        {
+            if (pedHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashTaskFollowNavMeshToCoord, pedHandle, x, y, z, moveBlendRatio, timeBeforeWarp, 0.25f, 0, 40000.0f);
+        }
+
         public static void TaskCombatPed(int pedHandle, int targetPedHandle)
         {
             if (pedHandle == 0 || targetPedHandle == 0)
@@ -1141,6 +1154,16 @@ namespace EvoV.GameBridge
         public static int GetPlayerWantedLevel(int playerId)
         {
             return Function.Call<int>((Hash)HashGetPlayerWantedLevel, playerId);
+        }
+
+        public static Vector3 GetPlayerWantedCentrePosition(int playerId)
+        {
+            return Function.Call<Vector3>((Hash)HashGetPlayerWantedCentrePosition, playerId);
+        }
+
+        public static bool ArePlayerStarsGreyedOut(int playerId)
+        {
+            return Function.Call<bool>((Hash)HashArePlayerStarsGreyedOut, playerId);
         }
 
         public static void SetPedAsNoLongerNeeded(int pedHandle)
