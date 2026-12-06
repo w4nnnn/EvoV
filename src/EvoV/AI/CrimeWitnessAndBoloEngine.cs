@@ -1,0 +1,420 @@
+using System;
+using System.Collections.Generic;
+
+namespace EvoV.AI
+{
+    /// <summary>
+    /// Pure-C# witness crime reporting and GTA 6-style BOLO appearance/vehicle matcher.
+    /// </summary>
+    public sealed class CrimeWitnessAndBoloEngine
+    {
+        public const float WitnessTimerSeconds = 7.0f;
+        public const float InvestigationDurationSeconds = 45.0f;
+        public const float CloseRangeDriverCheckMeters = 10.0f;
+        public const float GeneralBoloLosMeters = 28.0f;
+        public const float OpenWeaponImmediateIdMeters = 18.0f;
+        public const float MaxWitnessCancelEscapeMeters = 55.0f;
+        public const float MaxWitnessSightMeters = 32.0f;
+        public const float MaxGunfireAudibleMeters = 18.0f;
+
+        private const long WitnessTimerMs = 7000;
+        private const long InvestigationDurationMs = 45000;
+        private const long HotPursuitStarGraceMs = 2000;
+        private const long MaxTickDeltaMs = 120000;
+
+        private long _lastUpdateMs;
+        private long _witnessRemainingMs;
+        private long _investigationRemainingMs;
+        private long _hotPursuitStartedMs;
+        private bool _sawPositiveVanillaWanted;
+        private bool _pendingImmediateHotPursuitTrigger;
+        private int _pendingWantedLevel = 1;
+
+        private SuspectAppearanceSnapshot _pendingWitnessBolo;
+        private float _pendingCrimeX;
+        private float _pendingCrimeY;
+        private float _pendingCrimeZ;
+        private CrimeEventKind _pendingCrimeKind;
+
+        public BoloPhase CurrentBoloPhase { get; private set; }
+        public int ActiveWitnessPedHandle { get; private set; }
+        public float WitnessRemainingSeconds => Math.Max(0f, _witnessRemainingMs / 1000f);
+        public float InvestigationRemainingSeconds => Math.Max(0f, _investigationRemainingMs / 1000f);
+        public SuspectAppearanceSnapshot ActiveBolo { get; private set; }
+        public float LkpX { get; private set; }
+        public float LkpY { get; private set; }
+        public float LkpZ { get; private set; }
+
+        public bool ShouldAllowVanillaWanted(bool enableWanted)
+        {
+            return enableWanted && CurrentBoloPhase == BoloPhase.HotPursuit;
+        }
+
+        public void ReportCrime(
+            long nowMs,
+            CrimeEventKind kind,
+            float crimeX,
+            float crimeY,
+            float crimeZ,
+            SuspectAppearanceSnapshot suspect,
+            IReadOnlyList<WitnessCandidate> candidates,
+            bool enableWanted)
+        {
+            if (candidates == null || candidates.Count == 0)
+            {
+                return;
+            }
+
+            if (enableWanted)
+            {
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    WitnessCandidate c = candidates[i];
+                    if (c.PedHandle == 0 || !c.IsAlive || !c.IsCop)
+                    {
+                        continue;
+                    }
+
+                    bool copDetects = c.HasClearLos || (kind == CrimeEventKind.Gunfire && c.DistanceToCrimeMeters <= MaxGunfireAudibleMeters);
+                    if (copDetects)
+                    {
+                        ActiveWitnessPedHandle = 0;
+                        _witnessRemainingMs = 0;
+                        ActiveBolo = suspect;
+                        LkpX = crimeX;
+                        LkpY = crimeY;
+                        LkpZ = crimeZ;
+                        CurrentBoloPhase = BoloPhase.HotPursuit;
+                        _hotPursuitStartedMs = nowMs;
+                        _sawPositiveVanillaWanted = false;
+                        _pendingImmediateHotPursuitTrigger = true;
+                        _pendingWantedLevel = kind == CrimeEventKind.Gunfire ? 2 : 1;
+                        return;
+                    }
+                }
+            }
+
+            if (ActiveWitnessPedHandle != 0)
+            {
+                return;
+            }
+
+            WitnessCandidate bestWitness = default;
+            bool found = false;
+            float bestDist = float.MaxValue;
+
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                WitnessCandidate c = candidates[i];
+                if (c.PedHandle == 0 || !c.IsAlive || c.IsCop || c.IsIntimidatedOrBroken)
+                {
+                    continue;
+                }
+
+                bool canNotice = (c.HasClearLos && c.DistanceToCrimeMeters <= MaxWitnessSightMeters) ||
+                                 (kind == CrimeEventKind.Gunfire && c.DistanceToCrimeMeters <= MaxGunfireAudibleMeters);
+                if (!canNotice)
+                {
+                    continue;
+                }
+
+                if (c.DistanceToCrimeMeters < bestDist)
+                {
+                    bestDist = c.DistanceToCrimeMeters;
+                    bestWitness = c;
+                    found = true;
+                }
+            }
+
+            if (found)
+            {
+                ActiveWitnessPedHandle = bestWitness.PedHandle;
+                _witnessRemainingMs = WitnessTimerMs;
+                _pendingWitnessBolo = suspect;
+                _pendingCrimeX = crimeX;
+                _pendingCrimeY = crimeY;
+                _pendingCrimeZ = crimeZ;
+                _pendingCrimeKind = kind;
+                _lastUpdateMs = nowMs;
+            }
+        }
+
+        public BoloTickResult Update(
+            long nowMs,
+            bool isCreatorOpen,
+            bool enableWanted,
+            int vanillaWantedLevel,
+            float playerX,
+            float playerY,
+            float playerZ,
+            bool playerHoldingFirearm,
+            SuspectAppearanceSnapshot currentAppearance,
+            WitnessCandidate currentWitnessState,
+            IReadOnlyList<CopLosObservation> nearbyCops)
+        {
+            long deltaMs = _lastUpdateMs > 0 && nowMs >= _lastUpdateMs
+                ? Math.Min(MaxTickDeltaMs, nowMs - _lastUpdateMs)
+                : 0L;
+            _lastUpdateMs = nowMs;
+
+            bool triggerHotPursuit = false;
+            int desiredWanted = _pendingWantedLevel;
+            bool clearUnits = false;
+            bool copMissed = false;
+            bool startedOrRefreshedInvestigationThisTick = false;
+
+            if (ActiveWitnessPedHandle != 0)
+            {
+                bool witnessInvalid = currentWitnessState.PedHandle != ActiveWitnessPedHandle ||
+                                      !currentWitnessState.IsAlive ||
+                                      currentWitnessState.IsIntimidatedOrBroken ||
+                                      DistanceSq(playerX, playerY, playerZ, currentWitnessState.X, currentWitnessState.Y, currentWitnessState.Z) >
+                                      (MaxWitnessCancelEscapeMeters * MaxWitnessCancelEscapeMeters);
+
+                if (witnessInvalid)
+                {
+                    CancelActiveWitness();
+                }
+                else if (!isCreatorOpen)
+                {
+                    _witnessRemainingMs -= deltaMs;
+                    if (_witnessRemainingMs <= 0)
+                    {
+                        CompleteActiveWitness(nowMs, enableWanted);
+                        startedOrRefreshedInvestigationThisTick = enableWanted;
+                    }
+                }
+            }
+
+            if (!enableWanted && CurrentBoloPhase != BoloPhase.Idle)
+            {
+                CurrentBoloPhase = BoloPhase.Idle;
+                ActiveBolo = null;
+                _investigationRemainingMs = 0;
+                _pendingImmediateHotPursuitTrigger = false;
+                clearUnits = true;
+            }
+
+            bool currentMatchesForHud = false;
+            if (CurrentBoloPhase == BoloPhase.Investigating)
+            {
+                if (!isCreatorOpen && !startedOrRefreshedInvestigationThisTick)
+                {
+                    _investigationRemainingMs = Math.Max(0L, _investigationRemainingMs - deltaMs);
+                }
+
+                currentMatchesForHud = ActiveBolo != null && EvaluateAppearanceMatch(
+                    ActiveBolo,
+                    currentAppearance,
+                    GeneralBoloLosMeters,
+                    playerHoldingFirearm);
+
+                if (nearbyCops != null && ActiveBolo != null && !isCreatorOpen)
+                {
+                    for (int i = 0; i < nearbyCops.Count; i++)
+                    {
+                        CopLosObservation cop = nearbyCops[i];
+                        if (!cop.HasClearLosToPlayer || cop.DistanceToPlayerMeters > GeneralBoloLosMeters)
+                        {
+                            continue;
+                        }
+
+                        if (EvaluateAppearanceMatch(ActiveBolo, currentAppearance, cop.DistanceToPlayerMeters, playerHoldingFirearm))
+                        {
+                            CurrentBoloPhase = BoloPhase.HotPursuit;
+                            _hotPursuitStartedMs = nowMs;
+                            _sawPositiveVanillaWanted = false;
+                            triggerHotPursuit = true;
+                            desiredWanted = _pendingCrimeKind == CrimeEventKind.Gunfire ? 2 : 1;
+                            break;
+                        }
+
+                        copMissed = true;
+                    }
+                }
+
+                if (CurrentBoloPhase == BoloPhase.Investigating && _investigationRemainingMs <= 0)
+                {
+                    CurrentBoloPhase = BoloPhase.Idle;
+                    ActiveBolo = null;
+                    clearUnits = true;
+                }
+            }
+            else if (CurrentBoloPhase == BoloPhase.HotPursuit)
+            {
+                if (_pendingImmediateHotPursuitTrigger)
+                {
+                    triggerHotPursuit = true;
+                    _pendingImmediateHotPursuitTrigger = false;
+                }
+
+                if (vanillaWantedLevel > 0)
+                {
+                    _sawPositiveVanillaWanted = true;
+                }
+                else if ((_sawPositiveVanillaWanted || (nowMs - _hotPursuitStartedMs) >= HotPursuitStarGraceMs) && !isCreatorOpen)
+                {
+                    CurrentBoloPhase = BoloPhase.Idle;
+                    ActiveBolo = null;
+                    clearUnits = true;
+                }
+            }
+
+            var status = new WitnessStatusSnapshot(
+                CurrentBoloPhase,
+                ActiveWitnessPedHandle != 0,
+                WitnessRemainingSeconds,
+                InvestigationRemainingSeconds,
+                currentMatchesForHud);
+
+            return new BoloTickResult(triggerHotPursuit, desiredWanted, clearUnits, copMissed, status);
+        }
+
+        public static bool EvaluateAppearanceMatch(
+            SuspectAppearanceSnapshot bolo,
+            SuspectAppearanceSnapshot current,
+            float distanceToCopMeters,
+            bool playerHoldingFirearm)
+        {
+            if (bolo == null || current == null || float.IsNaN(distanceToCopMeters) || distanceToCopMeters > GeneralBoloLosMeters)
+            {
+                return false;
+            }
+
+            if (playerHoldingFirearm && distanceToCopMeters <= OpenWeaponImmediateIdMeters)
+            {
+                return true;
+            }
+
+            if (bolo.WasInVehicle)
+            {
+                if (current.WasInVehicle)
+                {
+                    if (IsSameVehicle(bolo, current))
+                    {
+                        return true;
+                    }
+
+                    if (distanceToCopMeters > CloseRangeDriverCheckMeters)
+                    {
+                        return false;
+                    }
+
+                    return EvaluateClothingAndMaskMatch(bolo, current);
+                }
+
+                return EvaluateClothingAndMaskMatch(bolo, current);
+            }
+
+            return EvaluateClothingAndMaskMatch(bolo, current);
+        }
+
+        public void Reset()
+        {
+            _lastUpdateMs = 0;
+            _witnessRemainingMs = 0;
+            _investigationRemainingMs = 0;
+            _hotPursuitStartedMs = 0;
+            _sawPositiveVanillaWanted = false;
+            _pendingImmediateHotPursuitTrigger = false;
+            _pendingWantedLevel = 1;
+            _pendingWitnessBolo = null;
+            ActiveWitnessPedHandle = 0;
+            CurrentBoloPhase = BoloPhase.Idle;
+            ActiveBolo = null;
+            LkpX = 0f;
+            LkpY = 0f;
+            LkpZ = 0f;
+        }
+
+        private void CancelActiveWitness()
+        {
+            ActiveWitnessPedHandle = 0;
+            _witnessRemainingMs = 0;
+            _pendingWitnessBolo = null;
+        }
+
+        private void CompleteActiveWitness(long nowMs, bool enableWanted)
+        {
+            ActiveWitnessPedHandle = 0;
+            _witnessRemainingMs = 0;
+
+            if (!enableWanted)
+            {
+                _pendingWitnessBolo = null;
+                return;
+            }
+
+            ActiveBolo = _pendingWitnessBolo;
+            LkpX = _pendingCrimeX;
+            LkpY = _pendingCrimeY;
+            LkpZ = _pendingCrimeZ;
+            _pendingWitnessBolo = null;
+            _investigationRemainingMs = InvestigationDurationMs;
+            CurrentBoloPhase = BoloPhase.Investigating;
+            _lastUpdateMs = nowMs;
+        }
+
+        private static bool IsSameVehicle(SuspectAppearanceSnapshot bolo, SuspectAppearanceSnapshot current)
+        {
+            if (bolo.VehicleHandle != 0 && current.VehicleHandle != 0)
+            {
+                return bolo.VehicleHandle == current.VehicleHandle;
+            }
+
+            return bolo.VehicleModelHash != 0 &&
+                   bolo.VehicleModelHash == current.VehicleModelHash &&
+                   bolo.VehiclePrimaryColor == current.VehiclePrimaryColor &&
+                   string.Equals(bolo.VehiclePlate, current.VehiclePlate, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool EvaluateClothingAndMaskMatch(SuspectAppearanceSnapshot bolo, SuspectAppearanceSnapshot current)
+        {
+            if (bolo.MaskDrawable > 0 && current.MaskDrawable != bolo.MaskDrawable)
+            {
+                return false;
+            }
+
+            int changes = 0;
+            if (bolo.ModelHash != current.ModelHash)
+            {
+                changes++;
+            }
+
+            if (bolo.TopDrawable != current.TopDrawable || bolo.TopTexture != current.TopTexture)
+            {
+                changes++;
+            }
+
+            if (bolo.PantsDrawable != current.PantsDrawable || bolo.PantsTexture != current.PantsTexture)
+            {
+                changes++;
+            }
+
+            if (bolo.HatProp != current.HatProp)
+            {
+                changes++;
+            }
+
+            if (bolo.GlassesProp != current.GlassesProp)
+            {
+                changes++;
+            }
+
+            if (bolo.MaskDrawable == 0 && current.MaskDrawable > 0)
+            {
+                changes++;
+            }
+
+            return changes < 2;
+        }
+
+        private static float DistanceSq(float ax, float ay, float az, float bx, float by, float bz)
+        {
+            float dx = ax - bx;
+            float dy = ay - by;
+            float dz = az - bz;
+            return (dx * dx) + (dy * dy) + (dz * dz);
+        }
+    }
+}

@@ -1,0 +1,166 @@
+namespace EvoV.AI
+{
+    public enum CrimeEventKind
+    {
+        Extortion = 0,
+        Gunfire = 1,
+        VehicleTheft = 2,
+        Assault = 3
+    }
+
+    public enum BoloPhase
+    {
+        Idle = 0,
+        Investigating = 1,
+        HotPursuit = 2
+    }
+
+    public sealed class SuspectAppearanceSnapshot
+    {
+        public SuspectAppearanceSnapshot(
+            uint modelHash,
+            int maskDrawable,
+            int topDrawable,
+            int topTexture,
+            int pantsDrawable,
+            int pantsTexture,
+            int hatProp,
+            int glassesProp,
+            bool wasInVehicle,
+            int vehicleHandle,
+            uint vehicleModelHash,
+            int vehiclePrimaryColor,
+            string vehiclePlate)
+        {
+            ModelHash = modelHash;
+            MaskDrawable = maskDrawable;
+            TopDrawable = topDrawable;
+            TopTexture = topTexture;
+            PantsDrawable = pantsDrawable;
+            PantsTexture = pantsTexture;
+            HatProp = hatProp;
+            GlassesProp = glassesProp;
+            WasInVehicle = wasInVehicle;
+            VehicleHandle = vehicleHandle;
+            VehicleModelHash = vehicleModelHash;
+            VehiclePrimaryColor = vehiclePrimaryColor;
+            VehiclePlate = vehiclePlate ?? string.Empty;
+        }
+
+        public uint ModelHash { get; }
+        public int MaskDrawable { get; }
+        public int TopDrawable { get; }
+        public int TopTexture { get; }
+        public int PantsDrawable { get; }
+        public int PantsTexture { get; }
+        public int HatProp { get; }
+        public int GlassesProp { get; }
+        public bool WasInVehicle { get; }
+        public int VehicleHandle { get; }
+        public uint VehicleModelHash { get; }
+        public int VehiclePrimaryColor { get; }
+        public string VehiclePlate { get; }
+    }
+
+    public readonly struct WitnessCandidate
+    {
+        public WitnessCandidate(
+            int pedHandle,
+            float x,
+            float y,
+            float z,
+            bool isAlive,
+            bool isCop,
+            bool hasClearLos,
+            float distanceToCrimeMeters,
+            bool isIntimidatedOrBroken)
+        {
+            PedHandle = pedHandle;
+            X = x;
+            Y = y;
+            Z = z;
+            IsAlive = isAlive;
+            IsCop = isCop;
+            HasClearLos = hasClearLos;
+            DistanceToCrimeMeters = distanceToCrimeMeters;
+            IsIntimidatedOrBroken = isIntimidatedOrBroken;
+        }
+
+        public int PedHandle { get; }
+        public float X { get; }
+        public float Y { get; }
+        public float Z { get; }
+        public bool IsAlive { get; }
+        public bool IsCop { get; }
+        public bool HasClearLos { get; }
+        public float DistanceToCrimeMeters { get; }
+        public bool IsIntimidatedOrBroken { get; }
+    }
+
+    public readonly struct CopLosObservation
+    {
+        public CopLosObservation(int pedHandle, float distanceToPlayerMeters, bool hasClearLosToPlayer)
+        {
+            PedHandle = pedHandle;
+            DistanceToPlayerMeters = distanceToPlayerMeters;
+            HasClearLosToPlayer = hasClearLosToPlayer;
+        }
+
+        public int PedHandle { get; }
+        public float DistanceToPlayerMeters { get; }
+        public bool HasClearLosToPlayer { get; }
+    }
+
+    public sealed class WitnessStatusSnapshot
+    {
+        public static readonly WitnessStatusSnapshot Empty = new WitnessStatusSnapshot(
+            BoloPhase.Idle,
+            hasActiveWitness: false,
+            witnessRemainingSeconds: 0f,
+            investigationRemainingSeconds: 0f,
+            currentAppearanceMatchesBolo: false);
+
+        public WitnessStatusSnapshot(
+            BoloPhase phase,
+            bool hasActiveWitness,
+            float witnessRemainingSeconds,
+            float investigationRemainingSeconds,
+            bool currentAppearanceMatchesBolo)
+        {
+            Phase = phase;
+            HasActiveWitness = hasActiveWitness;
+            WitnessRemainingSeconds = witnessRemainingSeconds;
+            InvestigationRemainingSeconds = investigationRemainingSeconds;
+            CurrentAppearanceMatchesBolo = currentAppearanceMatchesBolo;
+        }
+
+        public BoloPhase Phase { get; }
+        public bool HasActiveWitness { get; }
+        public float WitnessRemainingSeconds { get; }
+        public float InvestigationRemainingSeconds { get; }
+        public bool CurrentAppearanceMatchesBolo { get; }
+    }
+
+    public sealed class BoloTickResult
+    {
+        public BoloTickResult(
+            bool triggerHotPursuitThisTick,
+            int desiredInitialWantedLevel,
+            bool shouldClearEvoVSearchUnits,
+            bool policeDidNotRecognizeThisTick,
+            WitnessStatusSnapshot status)
+        {
+            TriggerHotPursuitThisTick = triggerHotPursuitThisTick;
+            DesiredInitialWantedLevel = desiredInitialWantedLevel;
+            ShouldClearEvoVSearchUnits = shouldClearEvoVSearchUnits;
+            PoliceDidNotRecognizeThisTick = policeDidNotRecognizeThisTick;
+            Status = status;
+        }
+
+        public bool TriggerHotPursuitThisTick { get; }
+        public int DesiredInitialWantedLevel { get; }
+        public bool ShouldClearEvoVSearchUnits { get; }
+        public bool PoliceDidNotRecognizeThisTick { get; }
+        public WitnessStatusSnapshot Status { get; }
+    }
+}
