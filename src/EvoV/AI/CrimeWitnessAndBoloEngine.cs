@@ -506,6 +506,13 @@ namespace EvoV.AI
         public const float DepartDespawnRadiusMeters = 8.0f;
         public const long DepartStallMs = 12000;
 
+        public static bool IsWithinArrivalRadius(float carX, float carY, float parkX, float parkY)
+        {
+            float dx = carX - parkX;
+            float dy = carY - parkY;
+            return (dx * dx + dy * dy) <= (SceneArrivalRadiusMeters * SceneArrivalRadiusMeters);
+        }
+
         public static bool ShouldArriveAtScene(
             float carX,
             float carY,

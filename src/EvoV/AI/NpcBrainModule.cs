@@ -34,12 +34,14 @@ namespace EvoV.AI
         private const float PatrolCarDespawnDistanceMeters = 120f;
         private const long PatrolCarBoardTimeoutMs = 10000;
         private const long PatrolCarPursuitGraceMs = 2500;
+        private const long PatrolCarEnterReissueMs = 1500;
+        private const long PatrolCarPursuitSampleMs = 2000;
         private const float PatrolCarPursuitSpeed = 30f;
-        private const int CombatAttrCanUseVehicles = 3;
-        private const int CombatAttrCanDoDrivebys = 13;
+        private const int CombatAttrCanUseVehicles = 1;
+        private const int CombatAttrCanDoDrivebys = 2;
         private const int CombatAttrAlwaysFight = 5;
-        private const int CombatAttrDisableFleeFromCombat = 46;
-        private const int CombatMovementAdvance = 1;
+        private const int CombatAttrDisableFleeFromCombat = 58;
+        private const int CombatMovementAdvance = 2;
         private const int CombatRangeMedium = 1;
         private const uint FiringPatternBurstFire = 0xD6FF6D61u;
 
@@ -133,8 +135,12 @@ namespace EvoV.AI
         private long _lastJackCrimeMs;
         private BoloPhase _preTickBoloPhase;
         private long _pursuitBoardedMs;
-        private float _pursuitLastDistSq = -1f;
         private bool _pursuitFallbackActive;
+        private bool _patrolUnitLostThisInvestigation;
+        private long _pursuitEnterDispatchedMs;
+        private long _pursuitBoardingStartMs;
+        private long _pursuitSampleMs;
+        private float _pursuitSampleDistSq = -1f;
 
         public NpcBrainModule(
             EvoVConfig config,
@@ -330,6 +336,11 @@ namespace EvoV.AI
             }
             else if (_crimeEngine.CurrentBoloPhase == BoloPhase.Investigating)
             {
+                if (_preTickBoloPhase != BoloPhase.Investigating)
+                {
+                    _patrolUnitLostThisInvestigation = false;
+                }
+
                 MaintainBoloPatrolUnits(nowMs, playerPos);
             }
             else if (_crimeEngine.CurrentBoloPhase == BoloPhase.HotPursuit)
@@ -347,7 +358,9 @@ namespace EvoV.AI
 
         private void MaintainBoloPursuitUnits(long nowMs, Ped playerPed)
         {
-            if (_patrolCarUnit == null || _patrolCarUnit.Phase != PatrolCarPhase.SweepingOnFoot)
+            if (_patrolCarUnit == null ||
+                (_patrolCarUnit.Phase != PatrolCarPhase.SweepingOnFoot &&
+                 _patrolCarUnit.Phase != PatrolCarPhase.Approaching))
             {
                 return;
             }
@@ -361,10 +374,12 @@ namespace EvoV.AI
 
             if (!playerPed.IsInVehicle())
             {
-                if (_pursuitBoardedMs > 0 && _pursuitFallbackActive)
-                {
-                    _pursuitFallbackActive = false;
-                }
+                _pursuitFallbackActive = false;
+                _pursuitBoardedMs = 0;
+                _pursuitEnterDispatchedMs = 0;
+                _pursuitBoardingStartMs = 0;
+                _pursuitSampleMs = 0;
+                _pursuitSampleDistSq = -1f;
 
                 foreach (int handle in new[] { unit.DriverHandle, unit.PassengerHandle })
                 {
@@ -381,25 +396,55 @@ namespace EvoV.AI
             bool driverBoarded = EvoVNatives.IsPedInVehicle(unit.DriverHandle, unit.CarHandle, false);
             bool passengerBoarded = EvoVNatives.IsPedInVehicle(unit.PassengerHandle, unit.CarHandle, false);
 
-            if (!driverBoarded)
-            {
-                EvoVNatives.TaskEnterVehicle(unit.DriverHandle, unit.CarHandle, 8000, -1, 2.0f, 1);
-            }
-
-            if (!passengerBoarded)
-            {
-                EvoVNatives.TaskEnterVehicle(unit.PassengerHandle, unit.CarHandle, 8000, 0, 2.0f, 1);
-            }
-
             if (!(driverBoarded && passengerBoarded))
             {
+                if (_pursuitBoardingStartMs <= 0)
+                {
+                    _pursuitBoardingStartMs = nowMs;
+                }
+
+                if (nowMs >= _pursuitBoardingStartMs &&
+                    (nowMs - _pursuitBoardingStartMs) >= PatrolCarBoardTimeoutMs)
+                {
+                    foreach (int handle in new[] { unit.DriverHandle, unit.PassengerHandle })
+                    {
+                        var cop = Entity.FromHandle(handle) as Ped;
+                        if (cop != null && cop.Exists() && !cop.IsDead && !cop.IsInCombat)
+                        {
+                            EvoVNatives.TaskCombatPed(handle, playerPed.Handle);
+                        }
+                    }
+
+                    return;
+                }
+
+                if (_pursuitEnterDispatchedMs <= 0 ||
+                    (nowMs >= _pursuitEnterDispatchedMs && (nowMs - _pursuitEnterDispatchedMs) >= PatrolCarEnterReissueMs))
+                {
+                    if (!driverBoarded)
+                    {
+                        EvoVNatives.TaskEnterVehicle(unit.DriverHandle, unit.CarHandle, 8000, -1, 2.0f, 1);
+                    }
+
+                    if (!passengerBoarded)
+                    {
+                        EvoVNatives.TaskEnterVehicle(unit.PassengerHandle, unit.CarHandle, 8000, 0, 2.0f, 1);
+                    }
+
+                    _pursuitEnterDispatchedMs = nowMs;
+                }
+
                 return;
             }
+
+            _pursuitEnterDispatchedMs = 0;
+            _pursuitBoardingStartMs = 0;
 
             if (_pursuitBoardedMs <= 0)
             {
                 _pursuitBoardedMs = nowMs;
-                _pursuitLastDistSq = -1f;
+                _pursuitSampleMs = 0;
+                _pursuitSampleDistSq = -1f;
             }
 
             Vector3 carPos = car.Position;
@@ -409,15 +454,26 @@ namespace EvoV.AI
             float dz = carPos.Z - playerPos.Z;
             float distSq = (dx * dx) + (dy * dy) + (dz * dz);
 
-            bool notClosing = _pursuitLastDistSq > 0f && distSq >= _pursuitLastDistSq - 0.5f;
-            if (!_pursuitFallbackActive &&
-                (nowMs - _pursuitBoardedMs) >= PatrolCarPursuitGraceMs &&
-                notClosing)
+            if (!_pursuitFallbackActive && (nowMs - _pursuitBoardedMs) >= PatrolCarPursuitGraceMs)
             {
-                _pursuitFallbackActive = true;
-            }
+                if (_pursuitSampleMs <= 0 || _pursuitSampleDistSq <= 0f)
+                {
+                    _pursuitSampleMs = nowMs;
+                    _pursuitSampleDistSq = distSq;
+                }
+                else if (nowMs >= _pursuitSampleMs && (nowMs - _pursuitSampleMs) >= PatrolCarPursuitSampleMs)
+                {
+                    // Car is not closing if it failed to reduce distance by >2 m over the sample window.
+                    bool notClosing = distSq >= (_pursuitSampleDistSq - 4.0f);
+                    if (notClosing)
+                    {
+                        _pursuitFallbackActive = true;
+                    }
 
-            _pursuitLastDistSq = distSq;
+                    _pursuitSampleMs = nowMs;
+                    _pursuitSampleDistSq = distSq;
+                }
+            }
 
             if (_pursuitFallbackActive)
             {
@@ -874,6 +930,7 @@ namespace EvoV.AI
             if (_patrolCarUnit != null && !IsPatrolCarUnitAlive(_patrolCarUnit))
             {
                 ReleasePatrolCarUnit();
+                _patrolUnitLostThisInvestigation = true;
             }
 
             for (int i = _spawnedPatrolCopHandles.Count - 1; i >= 0; i--)
@@ -920,7 +977,11 @@ namespace EvoV.AI
 
             if (_patrolCarUnit == null)
             {
-                TryCreatePatrolCarUnit(playerPos);
+                if (!_patrolUnitLostThisInvestigation)
+                {
+                    TryCreatePatrolCarUnit(playerPos);
+                }
+
                 return;
             }
 
@@ -947,6 +1008,11 @@ namespace EvoV.AI
 
         private void TryCreatePatrolCarUnit(Vector3 playerPos)
         {
+            if (_spawnedPatrolCopHandles.Count >= MaxSpawnedPatrolCops)
+            {
+                return;
+            }
+
             int carModel = unchecked((int)_copCarModelHash);
             int copModel = unchecked((int)_copModelHash);
             if (!_pendingCopCarModel)
@@ -985,12 +1051,14 @@ namespace EvoV.AI
                   EvoVNatives.TryGetSafeCoordForPed(targetX, targetY, targetZ, out spawnPos)) ||
                 Vector3.Distance(spawnPos, playerPos) < 35f)
             {
+                ReleasePendingPatrolModels();
                 return;
             }
 
             int carHandle = EvoVNatives.CreateVehicle(_copCarModelHash, spawnPos.X, spawnPos.Y, spawnPos.Z, 0f, true, true);
             if (carHandle == 0)
             {
+                ReleasePendingPatrolModels();
                 return;
             }
 
@@ -1009,6 +1077,7 @@ namespace EvoV.AI
                     EvoVNatives.SetPedAsNoLongerNeeded(passengerHandle);
                 }
 
+                ReleasePendingPatrolModels();
                 return;
             }
 
@@ -1056,6 +1125,21 @@ namespace EvoV.AI
             _pendingCopSpawnModel = false;
         }
 
+        private void ReleasePendingPatrolModels()
+        {
+            if (_pendingCopCarModel && _copCarModelHash != 0)
+            {
+                EvoVNatives.SetModelAsNoLongerNeeded(unchecked((int)_copCarModelHash));
+                _pendingCopCarModel = false;
+            }
+
+            if (_pendingCopSpawnModel && _copModelHash != 0)
+            {
+                EvoVNatives.SetModelAsNoLongerNeeded(unchecked((int)_copModelHash));
+                _pendingCopSpawnModel = false;
+            }
+        }
+
         private void ConfigurePatrolCop(int copHandle, uint copGroupHash, bool isDriver)
         {
             EvoVNatives.SetPedAsCop(copHandle, true);
@@ -1088,16 +1172,16 @@ namespace EvoV.AI
             }
 
             Vector3 carPos = car.Position;
-            if (unit.LastTickMs > 0 &&
-                !BoloPatrolPlanner.ShouldArriveAtScene(carPos.X, carPos.Y, unit.ParkX, unit.ParkY, unit.LastTickMs, nowMs))
-            {
-                return;
-            }
-
-            if (unit.LastTickMs <= 0 &&
-                !BoloPatrolPlanner.ShouldArriveAtScene(carPos.X, carPos.Y, unit.ParkX, unit.ParkY, 1, nowMs))
+            if (unit.LastTickMs <= 0)
             {
                 unit.LastTickMs = nowMs;
+                if (!BoloPatrolPlanner.IsWithinArrivalRadius(carPos.X, carPos.Y, unit.ParkX, unit.ParkY))
+                {
+                    return;
+                }
+            }
+            else if (!BoloPatrolPlanner.ShouldArriveAtScene(carPos.X, carPos.Y, unit.ParkX, unit.ParkY, unit.LastTickMs, nowMs))
+            {
                 return;
             }
 
@@ -1129,10 +1213,10 @@ namespace EvoV.AI
             unit.ParkX = parkX;
             unit.ParkY = parkY;
             unit.ParkZ = parkZ;
-            unit.LastTickMs = 0;
 
             if (unit.Phase == PatrolCarPhase.Approaching)
             {
+                unit.LastTickMs = 0;
                 EvoVNatives.TaskVehicleDriveToCoordLongrange(
                     unit.DriverHandle,
                     unit.CarHandle,
@@ -1271,17 +1355,23 @@ namespace EvoV.AI
             EvoVNatives.SetVehicleAsNoLongerNeeded(_patrolCarUnit.CarHandle);
             EvoVNatives.SetPedAsNoLongerNeeded(_patrolCarUnit.DriverHandle);
             EvoVNatives.SetPedAsNoLongerNeeded(_patrolCarUnit.PassengerHandle);
+            _spawnedPatrolCopHandles.Remove(_patrolCarUnit.DriverHandle);
+            _spawnedPatrolCopHandles.Remove(_patrolCarUnit.PassengerHandle);
             _patrolUnitTrackers.Remove(_patrolCarUnit.DriverHandle);
             _patrolUnitTrackers.Remove(_patrolCarUnit.PassengerHandle);
             _patrolCarUnit = null;
             _pursuitBoardedMs = 0;
-            _pursuitLastDistSq = -1f;
             _pursuitFallbackActive = false;
+            _pursuitEnterDispatchedMs = 0;
+            _pursuitBoardingStartMs = 0;
+            _pursuitSampleMs = 0;
+            _pursuitSampleDistSq = -1f;
         }
 
         private void ReleaseSpawnedPatrolUnits()
         {
             ReleasePatrolCarUnit();
+            _patrolUnitLostThisInvestigation = false;
 
             for (int i = 0; i < _spawnedPatrolCopHandles.Count; i++)
             {

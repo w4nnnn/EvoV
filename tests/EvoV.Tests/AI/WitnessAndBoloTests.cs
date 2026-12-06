@@ -314,6 +314,16 @@ namespace EvoV.Tests.AI
             Assert.False(disabled.InvestigationExpired);
         }
 
+        [Fact]
+        public void BoloPatrolPlanner_IsWithinArrivalRadius_IgnoresStall()
+        {
+            // Inside radius -> true regardless of time
+            Assert.True(BoloPatrolPlanner.IsWithinArrivalRadius(0f, 0f, 5f, 0f));
+            // Outside radius -> false (no stall fallback, unlike ShouldArriveAtScene)
+            Assert.False(BoloPatrolPlanner.IsWithinArrivalRadius(0f, 0f, 50f, 0f));
+            Assert.False(BoloPatrolPlanner.IsWithinArrivalRadius(0f, 0f, 9f, 0f));
+        }
+
         private static float Distance2D(float ax, float ay, float bx, float by)
         {
             float dx = ax - bx;
