@@ -657,14 +657,14 @@ namespace EvoV.AI
             if (safeStep == 0)
             {
                 double initialAngle = safeUnit * Math.PI;
-                const float initialRadius = 6.0f;
+                const float initialRadius = 2.0f;
                 return new PatrolWaypoint(
                     lkpX + (float)(Math.Cos(initialAngle) * initialRadius),
                     lkpY + (float)(Math.Sin(initialAngle) * initialRadius),
                     lkpZ);
             }
 
-            float radius = 22.0f + ((safeUnit % 2) * 10.0f);
+            float radius = 30.0f + ((safeUnit % 2) * 15.0f);
             double angle = (safeUnit * (Math.PI * 0.5)) + ((safeStep - 1) * (Math.PI / 3.0));
             return new PatrolWaypoint(
                 lkpX + (float)(Math.Cos(angle) * radius),
@@ -706,11 +706,75 @@ namespace EvoV.AI
             return (dx * dx + dy * dy) <= (ArrivalRadiusMeters * ArrivalRadiusMeters);
         }
 
-        public const float SceneArrivalRadiusMeters = 8.0f;
+        public const float SceneArrivalRadiusMeters = 5.0f;
         public const long ApproachStallMs = 10000;
+        public const long ApproachMaxDurationMs = 30000;
+        public const float ApproachProgressMinMeters = 2.0f;
+
+        public const float DpoCarArrivalRadiusMeters = 18.0f;
+        public const long DpoCarStallAdvanceMs = 25000;
 
         public const float DepartDespawnRadiusMeters = 8.0f;
         public const long DepartStallMs = 12000;
+
+        public static bool ShouldAdvanceDpoCarWaypoint(
+            float carX,
+            float carY,
+            float targetX,
+            float targetY,
+            long lastDispatchedMs,
+            long nowMs)
+        {
+            if (lastDispatchedMs <= 0 || (nowMs >= lastDispatchedMs && (nowMs - lastDispatchedMs) >= DpoCarStallAdvanceMs))
+            {
+                return true;
+            }
+
+            float dx = carX - targetX;
+            float dy = carY - targetY;
+            return (dx * dx + dy * dy) <= (DpoCarArrivalRadiusMeters * DpoCarArrivalRadiusMeters);
+        }
+
+        public static bool ShouldArriveAtSceneWithProgress(
+            float carX,
+            float carY,
+            float parkX,
+            float parkY,
+            ref float bestDistSq,
+            ref long lastProgressMs,
+            long startedMs,
+            long nowMs)
+        {
+            float dx = carX - parkX;
+            float dy = carY - parkY;
+            float distSq = (dx * dx) + (dy * dy);
+            if (distSq <= (SceneArrivalRadiusMeters * SceneArrivalRadiusMeters))
+            {
+                return true;
+            }
+
+            if (lastProgressMs <= 0 || bestDistSq < 0f)
+            {
+                bestDistSq = distSq;
+                lastProgressMs = nowMs;
+                return false;
+            }
+
+            double bestDist = Math.Sqrt(bestDistSq);
+            double curDist = Math.Sqrt(distSq);
+            if ((bestDist - curDist) >= ApproachProgressMinMeters)
+            {
+                bestDistSq = distSq;
+                lastProgressMs = nowMs;
+            }
+
+            if (startedMs > 0 && nowMs >= startedMs && (nowMs - startedMs) >= ApproachMaxDurationMs)
+            {
+                return true;
+            }
+
+            return nowMs >= lastProgressMs && (nowMs - lastProgressMs) >= ApproachStallMs;
+        }
 
         public static bool IsWithinArrivalRadius(float carX, float carY, float parkX, float parkY)
         {

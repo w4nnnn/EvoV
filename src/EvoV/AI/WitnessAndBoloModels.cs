@@ -19,8 +19,9 @@ namespace EvoV.AI
     public enum PatrolCarPhase
     {
         Approaching = 0,
-        SweepingOnFoot = 1,
-        Departing = 2
+        Exiting = 1,
+        SweepingOnFoot = 2,
+        Departing = 3
     }
 
     public sealed class SuspectAppearanceSnapshot

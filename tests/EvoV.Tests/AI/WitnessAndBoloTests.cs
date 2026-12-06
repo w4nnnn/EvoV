@@ -252,9 +252,9 @@ namespace EvoV.Tests.AI
             float dist1 = Distance2D(100f, 200f, wp1Unit0.X, wp1Unit0.Y);
             float dist1Unit1 = Distance2D(100f, 200f, wp1Unit1.X, wp1Unit1.Y);
 
-            Assert.InRange(dist0, 4f, 10f);
-            Assert.InRange(dist1, 18f, 36f);
-            Assert.InRange(dist1Unit1, 18f, 36f);
+            Assert.InRange(dist0, 0f, 3f);
+            Assert.InRange(dist1, 28f, 47f);
+            Assert.InRange(dist1Unit1, 28f, 47f);
             Assert.True(Distance2D(wp1Unit0.X, wp1Unit0.Y, wp2Unit0.X, wp2Unit0.Y) > 10f);
             Assert.True(Distance2D(wp1Unit0.X, wp1Unit0.Y, wp1Unit1.X, wp1Unit1.Y) > 10f);
 
@@ -271,8 +271,10 @@ namespace EvoV.Tests.AI
         [Fact]
         public void BoloPatrolPlanner_ArrivesAtScene_OnArrivalOrStall_AndDespawnsAfterDepart()
         {
-            // Arrived: within radius -> true
+            // Arrived: within 5m radius -> true
             Assert.True(BoloPatrolPlanner.ShouldArriveAtScene(0f, 0f, 5f, 0f, lastDispatchedMs: 1000, nowMs: 2000));
+            // Outside 5m radius + not stalled -> false
+            Assert.False(BoloPatrolPlanner.ShouldArriveAtScene(0f, 0f, 6f, 0f, lastDispatchedMs: 1000, nowMs: 2000));
             // Far + not stalled -> false
             Assert.False(BoloPatrolPlanner.ShouldArriveAtScene(0f, 0f, 50f, 0f, lastDispatchedMs: 1000, nowMs: 2000));
             // Far + stalled (>= ApproachStallMs) -> true
@@ -312,6 +314,46 @@ namespace EvoV.Tests.AI
             var disabled = engine2.Update(17200, false, enableWanted: false, 0, 22f, 20f, 30f, false, app, witness, Array.Empty<CopLosObservation>());
             Assert.True(disabled.ShouldClearEvoVSearchUnits);
             Assert.False(disabled.InvestigationExpired);
+        }
+
+        [Fact]
+        public void BoloPatrolPlanner_ShouldArriveAtSceneWithProgress_ResetsStallOnRealProgress_AndCapsAtMaxDuration()
+        {
+            float bestDistSq = -1f;
+            long lastProgressMs = 0;
+
+            // 78m away at t=1000: initializes tracking, does not arrive.
+            Assert.False(BoloPatrolPlanner.ShouldArriveAtSceneWithProgress(78f, 0f, 0f, 0f, ref bestDistSq, ref lastProgressMs, startedMs: 1000, nowMs: 1000));
+            // Making steady progress at t=11000 (30m away, >10s since start): still moving -> false.
+            Assert.False(BoloPatrolPlanner.ShouldArriveAtSceneWithProgress(30f, 0f, 0f, 0f, ref bestDistSq, ref lastProgressMs, startedMs: 1000, nowMs: 11000));
+            // Small 0.5m jitter at t=21001 (>=10s since lastProgressMs=11000): stalled -> true.
+            Assert.True(BoloPatrolPlanner.ShouldArriveAtSceneWithProgress(29.5f, 0f, 0f, 0f, ref bestDistSq, ref lastProgressMs, startedMs: 1000, nowMs: 21001));
+
+            // Continuous slow progress exceeding ApproachMaxDurationMs (30000ms) -> true.
+            float best2 = -1f;
+            long prog2 = 0;
+            Assert.False(BoloPatrolPlanner.ShouldArriveAtSceneWithProgress(78f, 0f, 0f, 0f, ref best2, ref prog2, startedMs: 1000, nowMs: 1000));
+            Assert.False(BoloPatrolPlanner.ShouldArriveAtSceneWithProgress(50f, 0f, 0f, 0f, ref best2, ref prog2, startedMs: 1000, nowMs: 16000));
+            Assert.True(BoloPatrolPlanner.ShouldArriveAtSceneWithProgress(20f, 0f, 0f, 0f, ref best2, ref prog2, startedMs: 1000, nowMs: 31001));
+
+            // Within 5m -> true immediately.
+            float best3 = -1f;
+            long prog3 = 0;
+            Assert.True(BoloPatrolPlanner.ShouldArriveAtSceneWithProgress(4.5f, 0f, 0f, 0f, ref best3, ref prog3, startedMs: 1000, nowMs: 1200));
+        }
+
+        [Fact]
+        public void BoloPatrolPlanner_DpoCarWaypoint_UsesLargerRadiusAndStallWindow()
+        {
+            var w0 = BoloPatrolPlanner.ComputeRadiusPatrolWaypoint(100f, 200f, 30f, 225f, 0);
+            Assert.InRange(Distance2D(100f, 200f, w0.X, w0.Y), 224f, 226f);
+
+            // 15m from waypoint at 10s elapsed -> arrives (within 18m).
+            Assert.True(BoloPatrolPlanner.ShouldAdvanceDpoCarWaypoint(w0.X + 15f, w0.Y, w0.X, w0.Y, lastDispatchedMs: 1000, nowMs: 11000));
+            // 50m from waypoint at 10s elapsed -> keeps driving (stall window is 25s, not 8s).
+            Assert.False(BoloPatrolPlanner.ShouldAdvanceDpoCarWaypoint(w0.X + 50f, w0.Y, w0.X, w0.Y, lastDispatchedMs: 1000, nowMs: 11000));
+            // 50m from waypoint at 26s elapsed -> stalled, advances.
+            Assert.True(BoloPatrolPlanner.ShouldAdvanceDpoCarWaypoint(w0.X + 50f, w0.Y, w0.X, w0.Y, lastDispatchedMs: 1000, nowMs: 26001));
         }
 
         [Fact]
