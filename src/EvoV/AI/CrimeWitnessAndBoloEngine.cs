@@ -109,6 +109,9 @@ namespace EvoV.AI
                         CurrentBoloPhase = BoloPhase.HotPursuit;
                         _hotPursuitStartedMs = nowMs;
                         _sawPositiveVanillaWanted = false;
+                        FastEscalationActive = false;
+                        ActiveDpo = null;
+                        _dpoPatrolUntilMs = 0;
                         _pendingImmediateHotPursuitTrigger = true;
                         _pendingWantedLevel = kind == CrimeEventKind.Gunfire ? 2 : 1;
                         return;
@@ -211,13 +214,20 @@ namespace EvoV.AI
                 }
             }
 
-            if (!enableWanted && CurrentBoloPhase != BoloPhase.Idle)
+            if (!enableWanted && (CurrentBoloPhase != BoloPhase.Idle || ActiveDpo != null))
             {
                 CurrentBoloPhase = BoloPhase.Idle;
                 ActiveBolo = null;
                 _investigationRemainingMs = 0;
                 _pendingImmediateHotPursuitTrigger = false;
                 FastEscalationActive = false;
+                if (ActiveDpo != null)
+                {
+                    ActiveDpo = null;
+                    _dpoPatrolUntilMs = 0;
+                    dpoCleared = true;
+                }
+
                 clearUnits = true;
             }
 
@@ -339,14 +349,28 @@ namespace EvoV.AI
                 {
                     _sawPositiveVanillaWanted = true;
                 }
-                else if ((_sawPositiveVanillaWanted || (nowMs - _hotPursuitStartedMs) >= HotPursuitStarGraceMs) && !isCreatorOpen)
+                else if (!isCreatorOpen)
                 {
-                    // Pursuit lost: sweep the last-seen position before falling back to a DPO.
-                    _searchingRemainingMs = SearchingDurationMs;
-                    LkpX = _lastSeenX;
-                    LkpY = _lastSeenY;
-                    LkpZ = _lastSeenZ;
-                    CurrentBoloPhase = BoloPhase.Searching;
+                    if (_sawPositiveVanillaWanted)
+                    {
+                        // Pursuit lost after a real chase: sweep the last-seen position before
+                        // falling back to a persistent DPO/DPK record.
+                        _searchingRemainingMs = SearchingDurationMs;
+                        LkpX = _lastSeenX;
+                        LkpY = _lastSeenY;
+                        LkpZ = _lastSeenZ;
+                        CurrentBoloPhase = BoloPhase.Searching;
+                    }
+                    else if ((nowMs - _hotPursuitStartedMs) >= HotPursuitStarGraceMs)
+                    {
+                        // Wanted never went positive within the grace window (cheat, mod
+                        // conflict, scripted wanted): this was not a real pursuit, so follow
+                        // the Stage-1 bail-out path rather than opening a DPO record.
+                        CurrentBoloPhase = BoloPhase.Idle;
+                        ActiveBolo = null;
+                        FastEscalationActive = false;
+                        clearUnits = true;
+                    }
                 }
             }
 

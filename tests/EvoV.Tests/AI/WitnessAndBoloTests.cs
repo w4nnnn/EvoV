@@ -403,6 +403,64 @@ namespace EvoV.Tests.AI
 
             Assert.Equal(BoloPhase.HotPursuit, engine.CurrentBoloPhase);
             Assert.True(retrigger.TriggerHotPursuitThisTick);
+            Assert.Null(engine.ActiveDpo);
+        }
+
+        [Fact]
+        public void DpoActive_AfterFiveMinutes_DeactivatesButPersists()
+        {
+            var engine = new CrimeWitnessAndBoloEngine();
+            SuspectAppearanceSnapshot app = MakeFootAppearance(mask: 12, top: 15);
+            var cop = new WitnessCandidate(500, 12f, 20f, 30f, isAlive: true, isCop: true, hasClearLos: true, distanceToCrimeMeters: 5f, isIntimidatedOrBroken: false);
+            engine.ReportCrime(1000, CrimeEventKind.Extortion, 10f, 20f, 30f, app, new[] { cop }, enableWanted: true);
+            engine.Update(1500, false, true, 1, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
+            engine.Update(5000, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
+            engine.Update(31000, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
+            Assert.NotNull(engine.ActiveDpo);
+            Assert.True(engine.ActiveDpo.IsActive);
+
+            // Just past the 5-minute patrol window: stands down but stays on file.
+            engine.Update(31000 + 300001, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
+            Assert.NotNull(engine.ActiveDpo);
+            Assert.False(engine.ActiveDpo.IsActive);
+        }
+
+        [Fact]
+        public void WantedDisabled_ClearsExistingDpo_EvenWhenIdle()
+        {
+            var engine = new CrimeWitnessAndBoloEngine();
+            SuspectAppearanceSnapshot app = MakeFootAppearance(mask: 12, top: 15);
+            var cop = new WitnessCandidate(500, 12f, 20f, 30f, isAlive: true, isCop: true, hasClearLos: true, distanceToCrimeMeters: 5f, isIntimidatedOrBroken: false);
+            engine.ReportCrime(1000, CrimeEventKind.Extortion, 10f, 20f, 30f, app, new[] { cop }, enableWanted: true);
+            engine.Update(1500, false, true, 1, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
+            engine.Update(5000, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
+            engine.Update(31000, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
+            Assert.NotNull(engine.ActiveDpo);
+            Assert.Equal(BoloPhase.Idle, engine.CurrentBoloPhase);
+
+            var cleared = engine.Update(32000, false, false, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
+            Assert.Null(engine.ActiveDpo);
+            Assert.True(cleared.DpoClearedThisTick);
+        }
+
+        [Fact]
+        public void HotPursuit_LostWithoutPositiveWanted_BailsToIdle_NoDpo()
+        {
+            var engine = new CrimeWitnessAndBoloEngine();
+            SuspectAppearanceSnapshot app = MakeFootAppearance(mask: 12);
+            var cop = new WitnessCandidate(500, 12f, 20f, 30f, isAlive: true, isCop: true, hasClearLos: true, distanceToCrimeMeters: 5f, isIntimidatedOrBroken: false);
+            engine.ReportCrime(1000, CrimeEventKind.Extortion, 10f, 20f, 30f, app, new[] { cop }, enableWanted: true);
+            Assert.Equal(BoloPhase.HotPursuit, engine.CurrentBoloPhase);
+
+            // Wanted never goes positive; after the grace window this is a bail-out, not a search.
+            engine.Update(1000 + 2500, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
+
+            Assert.Equal(BoloPhase.Idle, engine.CurrentBoloPhase);
+            Assert.Null(engine.ActiveDpo);
+
+            // No DPO appears even after a long wait.
+            engine.Update(40000, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
+            Assert.Null(engine.ActiveDpo);
         }
 
         [Fact]

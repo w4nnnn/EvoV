@@ -129,6 +129,7 @@ namespace EvoV.AI
         private int _activeWitnessPedBlipTarget;
         private int _boloRadiusBlipHandle;
         private bool _hasSyncedBoloLkp;
+        private int _syncedBoloBlipColour;
         private float _syncedBoloLkpX;
         private float _syncedBoloLkpY;
         private float _syncedBoloLkpZ;
@@ -527,6 +528,15 @@ namespace EvoV.AI
                 return;
             }
 
+            if (_patrolCarUnit != null && !IsPatrolCarUnitAlive(_patrolCarUnit))
+            {
+                // The patrol car was wrecked or its crew died: release it so a fresh
+                // unit can be dispatched instead of leaving the DPO patrol dead.
+                ReleasePatrolCarUnit();
+                _patrolUnitLostThisInvestigation = false;
+                _dpoPatrolLastDispatchedMs = 0;
+            }
+
             if (!dpo.IsActive)
             {
                 if (_patrolCarUnit != null && _patrolCarUnit.Phase != PatrolCarPhase.Departing)
@@ -679,7 +689,7 @@ namespace EvoV.AI
             bool evaluateCopLos = _crimeEngine.CurrentBoloPhase == BoloPhase.Investigating ||
                                   _crimeEngine.CurrentBoloPhase == BoloPhase.Searching ||
                                   _crimeEngine.ActiveDpo != null;
-            float copLosAdmitMeters = _crimeEngine.ActiveDpo != null
+            float copLosAdmitMeters = _crimeEngine.FastEscalationActive
                 ? CrimeWitnessAndBoloEngine.FastEscalationDistanceMeters
                 : CrimeWitnessAndBoloEngine.GeneralBoloLosMeters;
 
@@ -1430,16 +1440,21 @@ namespace EvoV.AI
             bool wantDpoBlip = activeDpo != null && activeDpo.IsActive;
             bool wantRadiusBlip = wantSearchBlip || wantDpoBlip;
 
-            float blipX = wantDpoBlip ? activeDpo.LastSeenX : _crimeEngine.LkpX;
-            float blipY = wantDpoBlip ? activeDpo.LastSeenY : _crimeEngine.LkpY;
-            float blipZ = wantDpoBlip ? activeDpo.LastSeenZ : _crimeEngine.LkpZ;
+            // Prefer the live search position; only fall back to the persisted DPO
+            // last-seen when there is no active search (Idle tail).
+            bool useDpoPos = wantDpoBlip && !wantSearchBlip;
+            float blipX = useDpoPos ? activeDpo.LastSeenX : _crimeEngine.LkpX;
+            float blipY = useDpoPos ? activeDpo.LastSeenY : _crimeEngine.LkpY;
+            float blipZ = useDpoPos ? activeDpo.LastSeenZ : _crimeEngine.LkpZ;
 
             bool lkpMoved = _hasSyncedBoloLkp &&
                             (Math.Abs(_syncedBoloLkpX - blipX) > 1.0f ||
                              Math.Abs(_syncedBoloLkpY - blipY) > 1.0f ||
                              Math.Abs(_syncedBoloLkpZ - blipZ) > 1.0f);
+            int desiredBlipColour = wantDpoBlip ? 1 : 3;
+            bool colourChanged = _hasSyncedBoloLkp && _syncedBoloBlipColour != desiredBlipColour;
 
-            if (wantRadiusBlip && (_boloRadiusBlipHandle == 0 || lkpMoved))
+            if (wantRadiusBlip && (_boloRadiusBlipHandle == 0 || lkpMoved || colourChanged))
             {
                 if (_boloRadiusBlipHandle != 0)
                 {
@@ -1451,13 +1466,14 @@ namespace EvoV.AI
                 int searchBlip = EvoVNatives.AddBlipForRadius(blipX, blipY, blipZ, 45f);
                 if (searchBlip != 0)
                 {
-                    EvoVNatives.SetBlipColour(searchBlip, wantDpoBlip ? 1 : 3);
+                    EvoVNatives.SetBlipColour(searchBlip, desiredBlipColour);
                     EvoVNatives.SetBlipAlpha(searchBlip, 95);
                     _boloRadiusBlipHandle = searchBlip;
                     _protectedBlipHandles.Add(searchBlip);
                     _syncedBoloLkpX = blipX;
                     _syncedBoloLkpY = blipY;
                     _syncedBoloLkpZ = blipZ;
+                    _syncedBoloBlipColour = desiredBlipColour;
                     _hasSyncedBoloLkp = true;
                 }
             }
@@ -1467,6 +1483,7 @@ namespace EvoV.AI
                 _protectedBlipHandles.Remove(_boloRadiusBlipHandle);
                 _boloRadiusBlipHandle = 0;
                 _hasSyncedBoloLkp = false;
+                _syncedBoloBlipColour = 0;
             }
         }
 
@@ -1587,6 +1604,7 @@ namespace EvoV.AI
             _jackCrimeQueued = false;
             _assaultCrimeQueued = false;
             _hasSyncedBoloLkp = false;
+            _syncedBoloBlipColour = 0;
             _dpoPatrolWaypointIndex = 0;
             _dpoPatrolLastDispatchedMs = 0;
             _lastScanMs = 0;
