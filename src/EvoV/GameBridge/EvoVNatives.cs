@@ -26,10 +26,16 @@ namespace EvoV.GameBridge
         private const ulong HashGetNumberOfPedPropTextureVariations = 0xA6E7F1CEB523E171UL;
         private const ulong HashGetNumPedHairTints = 0xE5C0CF872C2AD150UL;
         private const ulong HashGetNumPedMakeupTints = 0xD1F7CA1535D22818UL;
+        private const ulong HashGetPedHairTintColor = 0x4852FC386E2E1BB5UL;
+        private const ulong HashGetPedMakeupTintColor = 0x013E5CFC38CD5387UL;
         private const ulong HashGetPedHeadOverlayNum = 0xCF1CE768BB43480EUL;
 
         // Sandbox isolation, player switch, death/arrest restart, and script suppression
         private const ulong HashDisableControlAction = 0xFE99B66D079CF6BCUL;
+        private const ulong HashEnableControlAction = 0x351220255D64C155UL;
+        private const ulong HashDisableAllControlActions = 0x5F4B6931816E599BUL;
+        private const ulong HashIsDisabledControlJustPressed = 0x91AEF906BCA88877UL;
+        private const ulong HashIsDisabledControlPressed = 0xE2587F8CBBD87B1DUL;
         private const ulong HashIsPlayerSwitchInProgress = 0xD9D2CFFF49FAB35FUL;
         private const ulong HashStopPlayerSwitch = 0x95C0A5BBDC189AA1UL;
         private const ulong HashClearCodeRequestedAutosave = 0x06462A961E94B67CUL;
@@ -101,6 +107,14 @@ namespace EvoV.GameBridge
         private const ulong HashStatSetBlockSaves = 0xF434A10BA01C37D0UL;
         private const ulong HashSetPlayerCanCollectDroppedMoney = 0xCAC57395B151135FUL;
         private const ulong HashSetAmbientPedsDropMoney = 0x6B0E6172C9A4D902UL;
+
+        // Interior streaming for character creator studio
+        private const ulong HashGetInteriorAtCoords = 0xB0F7F8663821D9C3UL;
+        private const ulong HashPinInteriorInMemory = 0x2CA429C029CCF247UL;
+        private const ulong HashUnpinInterior = 0x261CCE7EED010641UL;
+        private const ulong HashIsInteriorReady = 0x6726BDCCC1932F0EUL;
+        private const ulong HashRefreshInterior = 0x41F37C3427C75AE0UL;
+        private const ulong HashLoadScene = 0x4448EB75B4904BDBUL;
 
         public static void SetPedHeadBlendData(
             int pedHandle,
@@ -302,6 +316,37 @@ namespace EvoV.GameBridge
             return Math.Max(0, Function.Call<int>((Hash)HashGetNumPedMakeupTints));
         }
 
+        public static void GetPedHairTintColor(int hairColorIndex, out int r, out int g, out int b)
+        {
+            using (var outR = new OutputArgument())
+            using (var outG = new OutputArgument())
+            using (var outB = new OutputArgument())
+            {
+                Function.Call((Hash)HashGetPedHairTintColor, hairColorIndex, outR, outG, outB);
+                r = ClampByte(outR.GetResult<int>());
+                g = ClampByte(outG.GetResult<int>());
+                b = ClampByte(outB.GetResult<int>());
+            }
+        }
+
+        public static void GetPedMakeupTintColor(int makeupColorIndex, out int r, out int g, out int b)
+        {
+            using (var outR = new OutputArgument())
+            using (var outG = new OutputArgument())
+            using (var outB = new OutputArgument())
+            {
+                Function.Call((Hash)HashGetPedMakeupTintColor, makeupColorIndex, outR, outG, outB);
+                r = ClampByte(outR.GetResult<int>());
+                g = ClampByte(outG.GetResult<int>());
+                b = ClampByte(outB.GetResult<int>());
+            }
+        }
+
+        private static int ClampByte(int value)
+        {
+            return value < 0 ? 0 : (value > 255 ? 255 : value);
+        }
+
         public static int GetHeadOverlayNum(int overlayId)
         {
             if (overlayId < 0)
@@ -315,6 +360,26 @@ namespace EvoV.GameBridge
         public static void DisableControlAction(int padIndex, int control, bool disableRelatedActions = true)
         {
             Function.Call((Hash)HashDisableControlAction, padIndex, control, disableRelatedActions);
+        }
+
+        public static void EnableControlAction(int padIndex, int control, bool enableRelatedActions = true)
+        {
+            Function.Call((Hash)HashEnableControlAction, padIndex, control, enableRelatedActions);
+        }
+
+        public static void DisableAllControlActions(int padIndex = 0)
+        {
+            Function.Call((Hash)HashDisableAllControlActions, padIndex);
+        }
+
+        public static bool IsDisabledControlJustPressed(int padIndex, int control)
+        {
+            return Function.Call<bool>((Hash)HashIsDisabledControlJustPressed, padIndex, control);
+        }
+
+        public static bool IsDisabledControlPressed(int padIndex, int control)
+        {
+            return Function.Call<bool>((Hash)HashIsDisabledControlPressed, padIndex, control);
         }
 
         public static bool IsPlayerSwitchInProgress()
@@ -784,6 +849,56 @@ namespace EvoV.GameBridge
         public static void SetAmbientPedsDropMoney(bool toggle)
         {
             Function.Call((Hash)HashSetAmbientPedsDropMoney, toggle);
+        }
+
+        public static int GetInteriorAtCoords(float x, float y, float z)
+        {
+            return Function.Call<int>((Hash)HashGetInteriorAtCoords, x, y, z);
+        }
+
+        public static void PinInteriorInMemory(int interior)
+        {
+            if (interior <= 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashPinInteriorInMemory, interior);
+        }
+
+        public static void UnpinInterior(int interior)
+        {
+            if (interior <= 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashUnpinInterior, interior);
+        }
+
+        public static bool IsInteriorReady(int interior)
+        {
+            if (interior <= 0)
+            {
+                return false;
+            }
+
+            return Function.Call<bool>((Hash)HashIsInteriorReady, interior);
+        }
+
+        public static void RefreshInterior(int interior)
+        {
+            if (interior <= 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashRefreshInterior, interior);
+        }
+
+        public static void LoadScene(float x, float y, float z)
+        {
+            Function.Call((Hash)HashLoadScene, x, y, z);
         }
     }
 }
