@@ -148,12 +148,14 @@ namespace EvoV.AI
             int desiredInitialWantedLevel,
             bool shouldClearEvoVSearchUnits,
             bool policeDidNotRecognizeThisTick,
+            bool investigationExpired,
             WitnessStatusSnapshot status)
         {
             TriggerHotPursuitThisTick = triggerHotPursuitThisTick;
             DesiredInitialWantedLevel = desiredInitialWantedLevel;
             ShouldClearEvoVSearchUnits = shouldClearEvoVSearchUnits;
             PoliceDidNotRecognizeThisTick = policeDidNotRecognizeThisTick;
+            InvestigationExpired = investigationExpired;
             Status = status;
         }
 
@@ -161,6 +163,7 @@ namespace EvoV.AI
         public int DesiredInitialWantedLevel { get; }
         public bool ShouldClearEvoVSearchUnits { get; }
         public bool PoliceDidNotRecognizeThisTick { get; }
+        public bool InvestigationExpired { get; }
         public WitnessStatusSnapshot Status { get; }
     }
 }

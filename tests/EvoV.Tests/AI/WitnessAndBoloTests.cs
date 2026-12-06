@@ -288,6 +288,32 @@ namespace EvoV.Tests.AI
             Assert.True(BoloPatrolPlanner.ShouldDespawnAfterDepart(0f, 0f, 200f, 0f, departedMs: 1000, nowMs: 13001));
         }
 
+        [Fact]
+        public void InvestigationExpired_TrueOnlyOnTimeout_NotOnWantedDisable()
+        {
+            // Timeout path: witness completes -> Investigating -> 45s elapse -> expired.
+            var engine = new CrimeWitnessAndBoloEngine();
+            SuspectAppearanceSnapshot app = MakeFootAppearance(mask: 12);
+            var witness = new WitnessCandidate(pedHandle: 301, x: 18f, y: 20f, z: 30f, isAlive: true, isCop: false, hasClearLos: true, distanceToCrimeMeters: 8f, isIntimidatedOrBroken: false);
+            engine.ReportCrime(1000, CrimeEventKind.Extortion, 10f, 20f, 30f, app, new[] { witness }, enableWanted: true);
+            engine.Update(17100, false, true, 0, 22f, 20f, 30f, false, app, witness, Array.Empty<CopLosObservation>());
+            Assert.Equal(BoloPhase.Investigating, engine.CurrentBoloPhase);
+
+            var timedOut = engine.Update(63100, false, true, 0, 22f, 20f, 30f, false, app, witness, Array.Empty<CopLosObservation>());
+            Assert.True(timedOut.ShouldClearEvoVSearchUnits);
+            Assert.True(timedOut.InvestigationExpired);
+
+            // Wanted-disable path: clear units but NOT expired.
+            var engine2 = new CrimeWitnessAndBoloEngine();
+            engine2.ReportCrime(1000, CrimeEventKind.Extortion, 10f, 20f, 30f, app, new[] { witness }, enableWanted: true);
+            engine2.Update(17100, false, true, 0, 22f, 20f, 30f, false, app, witness, Array.Empty<CopLosObservation>());
+            Assert.Equal(BoloPhase.Investigating, engine2.CurrentBoloPhase);
+
+            var disabled = engine2.Update(17200, false, enableWanted: false, 0, 22f, 20f, 30f, false, app, witness, Array.Empty<CopLosObservation>());
+            Assert.True(disabled.ShouldClearEvoVSearchUnits);
+            Assert.False(disabled.InvestigationExpired);
+        }
+
         private static float Distance2D(float ax, float ay, float bx, float by)
         {
             float dx = ax - bx;

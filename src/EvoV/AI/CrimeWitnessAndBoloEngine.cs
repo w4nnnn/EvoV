@@ -168,6 +168,7 @@ namespace EvoV.AI
             int desiredWanted = _pendingWantedLevel;
             bool clearUnits = false;
             bool copMissed = false;
+            bool investigationExpired = false;
             bool startedOrRefreshedInvestigationThisTick = false;
 
             if (ActiveWitnessPedHandle != 0)
@@ -248,6 +249,7 @@ namespace EvoV.AI
                     CurrentBoloPhase = BoloPhase.Idle;
                     ActiveBolo = null;
                     clearUnits = true;
+                    investigationExpired = true;
                 }
             }
             else if (CurrentBoloPhase == BoloPhase.HotPursuit)
@@ -277,7 +279,7 @@ namespace EvoV.AI
                 InvestigationRemainingSeconds,
                 currentMatchesForHud);
 
-            return new BoloTickResult(triggerHotPursuit, desiredWanted, clearUnits, copMissed, status);
+            return new BoloTickResult(triggerHotPursuit, desiredWanted, clearUnits, copMissed, investigationExpired, status);
         }
 
         public static bool EvaluateAppearanceMatch(
