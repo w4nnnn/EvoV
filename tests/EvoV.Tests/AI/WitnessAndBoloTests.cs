@@ -424,6 +424,38 @@ namespace EvoV.Tests.AI
         }
 
         [Fact]
+        public void BoloPatrolPlanner_EvaluateApproach_OnlyArrivesNearCenter_SignalsStalledFarOutside()
+        {
+            float bestDistSq = -1f;
+            long lastProgressMs = 0;
+
+            // Within 5m -> ArrivedAtCenter immediately
+            Assert.Equal(
+                ApproachOutcome.ArrivedAtCenter,
+                BoloPatrolPlanner.EvaluateApproach(4f, 0f, 0f, 0f, ref bestDistSq, ref lastProgressMs, startedMs: 1000, nowMs: 1200));
+
+            // Stalled at 65m away (outside 60m radius) -> StalledFar, NEVER ArrivedAtCenter!
+            float farBest = -1f;
+            long farProg = 0;
+            Assert.Equal(
+                ApproachOutcome.KeepDriving,
+                BoloPatrolPlanner.EvaluateApproach(65f, 0f, 0f, 0f, ref farBest, ref farProg, startedMs: 1000, nowMs: 1000));
+            Assert.Equal(
+                ApproachOutcome.StalledFar,
+                BoloPatrolPlanner.EvaluateApproach(64.5f, 0f, 0f, 0f, ref farBest, ref farProg, startedMs: 1000, nowMs: 11001));
+
+            // Stalled at 12m away (inside tight center fallback <= 15m) -> ArrivedAtCenter
+            float nearBest = -1f;
+            long nearProg = 0;
+            Assert.Equal(
+                ApproachOutcome.KeepDriving,
+                BoloPatrolPlanner.EvaluateApproach(12f, 0f, 0f, 0f, ref nearBest, ref nearProg, startedMs: 1000, nowMs: 1000));
+            Assert.Equal(
+                ApproachOutcome.ArrivedAtCenter,
+                BoloPatrolPlanner.EvaluateApproach(11.8f, 0f, 0f, 0f, ref nearBest, ref nearProg, startedMs: 1000, nowMs: 11001));
+        }
+
+        [Fact]
         public void BoloPatrolPlanner_IsWithinArrivalRadius_IgnoresStall()
         {
             // Inside radius -> true regardless of time
@@ -654,9 +686,10 @@ namespace EvoV.Tests.AI
             SuspectAppearanceSnapshot bolo = MakeFootAppearance(mask: 12, top: 15, pants: 21);
             SuspectAppearanceSnapshot oneChanged = MakeFootAppearance(mask: 12, top: 77, pants: 21);
 
-            // 35 m: normal rejects (cap 28), fast accepts (cap 42).
-            Assert.False(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(bolo, oneChanged, 35f, false));
-            Assert.True(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(bolo, oneChanged, 35f, false, fastEscalation: true));
+            // 48 m: normal accepts (cap 50); 55 m: normal rejects, fast accepts (cap 65).
+            Assert.True(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(bolo, oneChanged, 48f, false));
+            Assert.False(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(bolo, oneChanged, 55f, false));
+            Assert.True(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(bolo, oneChanged, 55f, false, fastEscalation: true));
         }
 
         [Fact]
@@ -692,8 +725,8 @@ namespace EvoV.Tests.AI
             Assert.Equal(BoloPhase.Investigating, engine.CurrentBoloPhase);
             Assert.True(engine.FastEscalationActive);
 
-            // A cop at 35 m (beyond the normal 28 m cap) recognizes because escalation widens the gate.
-            var farCop = new[] { new CopLosObservation(pedHandle: 902, distanceToPlayerMeters: 35f, hasClearLosToPlayer: true) };
+            // A cop at 55 m (beyond the normal 50 m cap) recognizes because escalation widens the gate.
+            var farCop = new[] { new CopLosObservation(pedHandle: 902, distanceToPlayerMeters: 55f, hasClearLosToPlayer: true) };
             var result = engine.Update(40100, false, true, 0, 40f, 50f, 30f, false, app, npcWitness, farCop);
             Assert.Equal(BoloPhase.HotPursuit, engine.CurrentBoloPhase);
             Assert.True(result.TriggerHotPursuitThisTick);

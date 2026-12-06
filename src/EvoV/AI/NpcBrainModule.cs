@@ -18,7 +18,7 @@ namespace EvoV.AI
     {
         private const string ModuleName = "NpcBrain";
         private const long ScanIntervalMs = 200;
-        private const float NpcScanRadiusMeters = 45f;
+        private const float NpcScanRadiusMeters = 70f;
         private const float FirearmExtortionRangeMeters = 14f;
         private const float UnarmedExtortionRangeMeters = 3.5f;
         private const float WitnessIntimidateRangeMeters = 10f;
@@ -28,9 +28,11 @@ namespace EvoV.AI
         private const uint CopPistolWeaponHash = 0x1B06D571u;
 
         private const float PatrolCarApproachSpeed = 22f;
-        private const int PatrolCarDrivingStyle = 786475;
+        private const int PatrolCarDrivingStyle = 786471;
         private const float PatrolCarParkRadius = 3.5f;
         private const float InvestigationRadiusMeters = 60f;
+        private const int MaxApproachRetries = 2;
+        private const float MaxReParkDistanceMeters = 100f;
         private const float PatrolCarDepartSpeed = 24f;
         private const float PatrolCarDespawnDistanceMeters = 120f;
         private const long PatrolCarBoardTimeoutMs = 10000;
@@ -50,7 +52,7 @@ namespace EvoV.AI
         private const uint FiringPatternBurstFire = 0xD6FF6D61u;
         private const int LosFlagsOnFoot = 275;
         private const int LosFlagsInVehicle = 273;
-        private const float CopSeeingRangeMeters = 35f;
+        private const float CopSeeingRangeMeters = 60f;
         private const float CopHearingRangeMeters = 15f;
         private const float CopVisualFieldHalfAngleDeg = 55f;
         private const float EvasionCarPatrolRadiusMeters = 45f;
@@ -114,6 +116,7 @@ namespace EvoV.AI
             public float BestDistSq = -1f;
             public long LastProgressMs;
             public long ExitStartedMs;
+            public int ApproachRetries;
         }
 
         private readonly List<int> _spawnedPatrolCopHandles = new List<int>(4);
@@ -169,6 +172,7 @@ namespace EvoV.AI
         private long _evasionCarLastDispatchedMs;
         private float _evasionCarTargetX;
         private float _evasionCarTargetY;
+        private int _patrolSpawnAngleIndex;
 
         public NpcBrainModule(
             EvoVConfig config,
@@ -1445,7 +1449,8 @@ namespace EvoV.AI
                 parkZ = parkPos.Z;
             }
 
-            const float spawnAngle = 0.5f;
+            double spawnAngle = 0.5 + ((_patrolSpawnAngleIndex % 4) * (Math.PI * 0.5));
+            _patrolSpawnAngleIndex = (_patrolSpawnAngleIndex + 1) % 4;
             float targetX = _crimeEngine.LkpX + (float)Math.Cos(spawnAngle) * CopSpawnDistanceMeters;
             float targetY = _crimeEngine.LkpY + (float)Math.Sin(spawnAngle) * CopSpawnDistanceMeters;
             float targetZ = _crimeEngine.LkpZ;
@@ -1458,7 +1463,8 @@ namespace EvoV.AI
                 return;
             }
 
-            int carHandle = EvoVNatives.CreateVehicle(_copCarModelHash, spawnPos.X, spawnPos.Y, spawnPos.Z, 0f, true, true);
+            float spawnHeading = (float)(Math.Atan2(-(parkX - spawnPos.X), parkY - spawnPos.Y) * (180.0 / Math.PI));
+            int carHandle = EvoVNatives.CreateVehicle(_copCarModelHash, spawnPos.X, spawnPos.Y, spawnPos.Z, spawnHeading, true, true);
             if (carHandle == 0)
             {
                 ReleasePendingPatrolModels();
@@ -1509,7 +1515,8 @@ namespace EvoV.AI
                 StartedMs = 0,
                 BestDistSq = -1f,
                 LastProgressMs = 0,
-                ExitStartedMs = 0
+                ExitStartedMs = 0,
+                ApproachRetries = 0
             };
             _patrolCarUnit = unit;
 
@@ -1587,16 +1594,46 @@ namespace EvoV.AI
                 unit.StartedMs = nowMs;
             }
 
-            if (!BoloPatrolPlanner.ShouldArriveAtSceneWithProgress(
-                    carPos.X,
-                    carPos.Y,
-                    unit.ParkX,
-                    unit.ParkY,
-                    ref unit.BestDistSq,
-                    ref unit.LastProgressMs,
-                    unit.StartedMs,
-                    nowMs))
+            ApproachOutcome outcome = BoloPatrolPlanner.EvaluateApproach(
+                carPos.X,
+                carPos.Y,
+                unit.ParkX,
+                unit.ParkY,
+                ref unit.BestDistSq,
+                ref unit.LastProgressMs,
+                unit.StartedMs,
+                nowMs);
+
+            if (outcome == ApproachOutcome.KeepDriving)
             {
+                return;
+            }
+
+            if (outcome == ApproachOutcome.StalledFar)
+            {
+                if (unit.ApproachRetries < MaxApproachRetries &&
+                    (nowMs - unit.StartedMs) < BoloPatrolPlanner.ApproachMaxDurationMs)
+                {
+                    unit.ApproachRetries++;
+                    unit.LastProgressMs = nowMs;
+                    unit.BestDistSq = -1f;
+                    EvoVNatives.TaskVehicleDriveToCoordLongrange(
+                        unit.DriverHandle,
+                        unit.CarHandle,
+                        unit.ParkX,
+                        unit.ParkY,
+                        unit.ParkZ,
+                        PatrolCarApproachSpeed,
+                        PatrolCarDrivingStyle,
+                        PatrolCarParkRadius);
+                }
+                else
+                {
+                    // Never drop cops outside the investigation radius: release the stuck unit
+                    // so a fresh unit spawns from a different approach road node.
+                    ReleasePatrolCarUnit();
+                }
+
                 return;
             }
 
@@ -1636,6 +1673,19 @@ namespace EvoV.AI
         private void ReParkPatrolCarUnit(long nowMs)
         {
             PatrolCarUnit unit = _patrolCarUnit;
+            var car = Entity.FromHandle(unit.CarHandle) as Vehicle;
+            if (car != null && car.Exists())
+            {
+                float distToLkp = Vector3.Distance(
+                    car.Position,
+                    new Vector3(_crimeEngine.LkpX, _crimeEngine.LkpY, _crimeEngine.LkpZ));
+                if (distToLkp > MaxReParkDistanceMeters)
+                {
+                    ReleasePatrolCarUnit();
+                    return;
+                }
+            }
+
             float parkX = _crimeEngine.LkpX;
             float parkY = _crimeEngine.LkpY;
             float parkZ = _crimeEngine.LkpZ;
@@ -1668,6 +1718,7 @@ namespace EvoV.AI
                 unit.StartedMs = 0;
                 unit.BestDistSq = -1f;
                 unit.LastProgressMs = 0;
+                unit.ApproachRetries = 0;
                 EvoVNatives.TaskVehicleDriveToCoordLongrange(
                     unit.DriverHandle,
                     unit.CarHandle,

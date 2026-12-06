@@ -24,6 +24,13 @@ namespace EvoV.AI
         Departing = 3
     }
 
+    public enum ApproachOutcome
+    {
+        KeepDriving = 0,
+        ArrivedAtCenter = 1,
+        StalledFar = 2
+    }
+
     public sealed class SuspectAppearanceSnapshot
     {
         public SuspectAppearanceSnapshot(

@@ -11,7 +11,7 @@ namespace EvoV.AI
         public const float WitnessTimerSeconds = 7.0f;
         public const float InvestigationDurationSeconds = 45.0f;
         public const float CloseRangeDriverCheckMeters = 10.0f;
-        public const float GeneralBoloLosMeters = 28.0f;
+        public const float GeneralBoloLosMeters = 50.0f;
         public const float OpenWeaponImmediateIdMeters = 18.0f;
         public const float MaxWitnessCancelEscapeMeters = 55.0f;
         public const float MaxWitnessSightMeters = 32.0f;
@@ -458,7 +458,7 @@ namespace EvoV.AI
             return new BoloTickResult(triggerHotPursuit, desiredWanted, clearUnits, copMissed, investigationExpired, dpoActivated, dpoCleared, status);
         }
 
-        public const float FastEscalationDistanceMeters = 42.0f;
+        public const float FastEscalationDistanceMeters = 65.0f;
 
         public static bool EvaluateAppearanceMatch(
             SuspectAppearanceSnapshot bolo,
@@ -754,6 +754,7 @@ namespace EvoV.AI
         }
 
         public const float SceneArrivalRadiusMeters = 5.0f;
+        public const float SceneStallCenterFallbackRadiusMeters = 15.0f;
         public const long ApproachStallMs = 10000;
         public const long ApproachMaxDurationMs = 30000;
         public const float ApproachProgressMinMeters = 2.0f;
@@ -792,19 +793,64 @@ namespace EvoV.AI
             long startedMs,
             long nowMs)
         {
+            return EvaluateApproachCore(
+                carX,
+                carY,
+                parkX,
+                parkY,
+                ref bestDistSq,
+                ref lastProgressMs,
+                startedMs,
+                nowMs,
+                allowFarStallArrival: true) == ApproachOutcome.ArrivedAtCenter;
+        }
+
+        public static ApproachOutcome EvaluateApproach(
+            float carX,
+            float carY,
+            float parkX,
+            float parkY,
+            ref float bestDistSq,
+            ref long lastProgressMs,
+            long startedMs,
+            long nowMs)
+        {
+            return EvaluateApproachCore(
+                carX,
+                carY,
+                parkX,
+                parkY,
+                ref bestDistSq,
+                ref lastProgressMs,
+                startedMs,
+                nowMs,
+                allowFarStallArrival: false);
+        }
+
+        private static ApproachOutcome EvaluateApproachCore(
+            float carX,
+            float carY,
+            float parkX,
+            float parkY,
+            ref float bestDistSq,
+            ref long lastProgressMs,
+            long startedMs,
+            long nowMs,
+            bool allowFarStallArrival)
+        {
             float dx = carX - parkX;
             float dy = carY - parkY;
             float distSq = (dx * dx) + (dy * dy);
             if (distSq <= (SceneArrivalRadiusMeters * SceneArrivalRadiusMeters))
             {
-                return true;
+                return ApproachOutcome.ArrivedAtCenter;
             }
 
             if (lastProgressMs <= 0 || bestDistSq < 0f)
             {
                 bestDistSq = distSq;
                 lastProgressMs = nowMs;
-                return false;
+                return ApproachOutcome.KeepDriving;
             }
 
             double bestDist = Math.Sqrt(bestDistSq);
@@ -815,12 +861,20 @@ namespace EvoV.AI
                 lastProgressMs = nowMs;
             }
 
-            if (startedMs > 0 && nowMs >= startedMs && (nowMs - startedMs) >= ApproachMaxDurationMs)
+            bool maxElapsed = startedMs > 0 && nowMs >= startedMs && (nowMs - startedMs) >= ApproachMaxDurationMs;
+            bool stalled = nowMs >= lastProgressMs && (nowMs - lastProgressMs) >= ApproachStallMs;
+            if (!maxElapsed && !stalled)
             {
-                return true;
+                return ApproachOutcome.KeepDriving;
             }
 
-            return nowMs >= lastProgressMs && (nowMs - lastProgressMs) >= ApproachStallMs;
+            if (allowFarStallArrival ||
+                distSq <= (SceneStallCenterFallbackRadiusMeters * SceneStallCenterFallbackRadiusMeters))
+            {
+                return ApproachOutcome.ArrivedAtCenter;
+            }
+
+            return ApproachOutcome.StalledFar;
         }
 
         public static PatrolCarPhase ResolveRelocatePhase(PatrolCarPhase currentPhase, bool driverInCar, bool passengerInCar)
