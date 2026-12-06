@@ -33,6 +33,8 @@ namespace EvoV.AI
         private const float PatrolCarDepartSpeed = 24f;
         private const float PatrolCarDespawnDistanceMeters = 120f;
         private const long PatrolCarBoardTimeoutMs = 10000;
+        private const long PatrolCarPursuitGraceMs = 2500;
+        private const float PatrolCarPursuitSpeed = 30f;
         private const int CombatAttrCanUseVehicles = 3;
         private const int CombatAttrCanDoDrivebys = 13;
         private const int CombatAttrAlwaysFight = 5;
@@ -130,6 +132,9 @@ namespace EvoV.AI
         private long _lastAssaultCrimeMs;
         private long _lastJackCrimeMs;
         private BoloPhase _preTickBoloPhase;
+        private long _pursuitBoardedMs;
+        private float _pursuitLastDistSq = -1f;
+        private bool _pursuitFallbackActive;
 
         public NpcBrainModule(
             EvoVConfig config,
@@ -327,6 +332,10 @@ namespace EvoV.AI
             {
                 MaintainBoloPatrolUnits(nowMs, playerPos);
             }
+            else if (_crimeEngine.CurrentBoloPhase == BoloPhase.HotPursuit)
+            {
+                MaintainBoloPursuitUnits(nowMs, playerPed);
+            }
 
             if (_patrolCarUnit != null && _patrolCarUnit.Phase == PatrolCarPhase.Departing)
             {
@@ -334,6 +343,94 @@ namespace EvoV.AI
             }
 
             SyncWitnessAndBoloBlips();
+        }
+
+        private void MaintainBoloPursuitUnits(long nowMs, Ped playerPed)
+        {
+            if (_patrolCarUnit == null || _patrolCarUnit.Phase != PatrolCarPhase.SweepingOnFoot)
+            {
+                return;
+            }
+
+            PatrolCarUnit unit = _patrolCarUnit;
+            var car = Entity.FromHandle(unit.CarHandle) as Vehicle;
+            if (car == null || !car.Exists())
+            {
+                return;
+            }
+
+            if (!playerPed.IsInVehicle())
+            {
+                if (_pursuitBoardedMs > 0 && _pursuitFallbackActive)
+                {
+                    _pursuitFallbackActive = false;
+                }
+
+                foreach (int handle in new[] { unit.DriverHandle, unit.PassengerHandle })
+                {
+                    var cop = Entity.FromHandle(handle) as Ped;
+                    if (cop != null && cop.Exists() && !cop.IsDead && !cop.IsInCombat)
+                    {
+                        EvoVNatives.TaskCombatPed(handle, playerPed.Handle);
+                    }
+                }
+
+                return;
+            }
+
+            bool driverBoarded = EvoVNatives.IsPedInVehicle(unit.DriverHandle, unit.CarHandle, false);
+            bool passengerBoarded = EvoVNatives.IsPedInVehicle(unit.PassengerHandle, unit.CarHandle, false);
+
+            if (!driverBoarded)
+            {
+                EvoVNatives.TaskEnterVehicle(unit.DriverHandle, unit.CarHandle, 8000, -1, 2.0f, 1);
+            }
+
+            if (!passengerBoarded)
+            {
+                EvoVNatives.TaskEnterVehicle(unit.PassengerHandle, unit.CarHandle, 8000, 0, 2.0f, 1);
+            }
+
+            if (!(driverBoarded && passengerBoarded))
+            {
+                return;
+            }
+
+            if (_pursuitBoardedMs <= 0)
+            {
+                _pursuitBoardedMs = nowMs;
+                _pursuitLastDistSq = -1f;
+            }
+
+            Vector3 carPos = car.Position;
+            Vector3 playerPos = playerPed.Position;
+            float dx = carPos.X - playerPos.X;
+            float dy = carPos.Y - playerPos.Y;
+            float dz = carPos.Z - playerPos.Z;
+            float distSq = (dx * dx) + (dy * dy) + (dz * dz);
+
+            bool notClosing = _pursuitLastDistSq > 0f && distSq >= _pursuitLastDistSq - 0.5f;
+            if (!_pursuitFallbackActive &&
+                (nowMs - _pursuitBoardedMs) >= PatrolCarPursuitGraceMs &&
+                notClosing)
+            {
+                _pursuitFallbackActive = true;
+            }
+
+            _pursuitLastDistSq = distSq;
+
+            if (_pursuitFallbackActive)
+            {
+                EvoVNatives.TaskVehicleDriveToCoordLongrange(
+                    unit.DriverHandle,
+                    unit.CarHandle,
+                    playerPos.X,
+                    playerPos.Y,
+                    playerPos.Z,
+                    PatrolCarPursuitSpeed,
+                    PatrolCarDrivingStyle,
+                    PatrolCarParkRadius);
+            }
         }
 
         private void BeginPatrolCarDeparture(long nowMs, Vector3 playerPos)
@@ -1177,6 +1274,9 @@ namespace EvoV.AI
             _patrolUnitTrackers.Remove(_patrolCarUnit.DriverHandle);
             _patrolUnitTrackers.Remove(_patrolCarUnit.PassengerHandle);
             _patrolCarUnit = null;
+            _pursuitBoardedMs = 0;
+            _pursuitLastDistSq = -1f;
+            _pursuitFallbackActive = false;
         }
 
         private void ReleaseSpawnedPatrolUnits()
