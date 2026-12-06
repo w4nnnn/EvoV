@@ -22,7 +22,9 @@
     <Compile Include="..\..\src\EvoV\Diagnostics\*.cs" Link="Diagnostics\%(Filename)%(Extension)" />
     <Compile Include="..\..\src\EvoV\Persistence\*.cs" Link="Persistence\%(Filename)%(Extension)" />
     <Compile Include="..\..\src\EvoV\Sandbox\StoryScriptCatalog.cs" Link="Sandbox\StoryScriptCatalog.cs" />
+    <Compile Include="..\..\src\EvoV\Sandbox\SandboxDriftGuardMath.cs" Link="Sandbox\SandboxDriftGuardMath.cs" />
     <Compile Include="..\..\src\EvoV\Sandbox\WorldDensityMath.cs" Link="Sandbox\WorldDensityMath.cs" />
+    <Compile Include="..\..\src\EvoV\Survival\EconomyService.cs" Link="Survival\EconomyService.cs" />
     <Compile Include="..\..\src\EvoV\Survival\HospitalLocations.cs" Link="Survival\HospitalLocations.cs" />
     <Compile Include="..\..\src\EvoV\Survival\DeathPenaltyCalculator.cs" Link="Survival\DeathPenaltyCalculator.cs" />
     <Compile Include="..\..\src\EvoV\Survival\WalletIsolationMath.cs" Link="Survival\WalletIsolationMath.cs" />

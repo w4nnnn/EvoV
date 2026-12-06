@@ -40,6 +40,8 @@ namespace EvoV.Character
                 if (currentPed != null && currentPed.Exists() && currentPed.IsHuman && (uint)currentPed.Model.Hash == targetHash)
                 {
                     ApplyAppearance(currentPed, profile);
+                    EvoVNatives.SetPlayerCanCollectDroppedMoney(Game.Player.Handle, true);
+                    EvoVNatives.SetAmbientPedsDropMoney(true);
                     return true;
                 }
 
@@ -79,6 +81,8 @@ namespace EvoV.Character
 
                 EvoVNatives.SetPedDefaultComponentVariation(ped.Handle);
                 ApplyAppearance(ped, profile);
+                EvoVNatives.SetPlayerCanCollectDroppedMoney(Game.Player.Handle, true);
+                EvoVNatives.SetAmbientPedsDropMoney(true);
                 return true;
             }
             catch (Exception ex)

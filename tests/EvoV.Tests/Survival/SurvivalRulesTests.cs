@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using EvoV.Core;
+using EvoV.Sandbox;
 using EvoV.Survival;
 using Xunit;
 
@@ -182,6 +183,132 @@ namespace EvoV.Tests.Survival
                     System.IO.Directory.Delete(tempDir, true);
                 }
             }
+        }
+
+        [Fact]
+        public void EvaluateMultiSlotDeltas_CapturesNpcPickupOnSp0WhenStartedFromFranklin()
+        {
+            var backup = new StoryCashBackup
+            {
+                MichaelCash = 7860,
+                FranklinCash = 328,
+                TrevorCash = 108654,
+                ActiveSlotIndex = 1,
+                IsActive = true
+            };
+
+            // Entered Sandbox from Franklin (slot 1), but freemode ped pickup lands in SP0 (slot 0)
+            int[] baselines = { 0, 0, 0, 0 };
+            int[] observed = { 18, 0, 0, 0 };
+            bool[] available = { true, true, true, false };
+
+            MultiSlotDeltaResult result = WalletIsolationMath.EvaluateMultiSlotDeltas(
+                profileCash: 0,
+                baselines: baselines,
+                observed: observed,
+                available: available,
+                backup: backup);
+
+            Assert.True(result.Changed);
+            Assert.False(result.HadSuspiciousDelta);
+            Assert.Equal(18, result.AcceptedDelta);
+            Assert.Equal(18, result.NewProfileCash);
+            Assert.Equal("SP0", WalletIsolationMath.FormatSlotNames(result.ChangedSlotMask));
+        }
+
+        [Fact]
+        public void EvaluateMultiSlotDeltas_BlocksStoryBackupRevertAndKeepsOtherSafePickups()
+        {
+            var backup = new StoryCashBackup
+            {
+                MichaelCash = 7860,
+                FranklinCash = 328,
+                TrevorCash = 108654,
+                ActiveSlotIndex = 1,
+                IsActive = true
+            };
+
+            // Simulate SP0 reverting to Michael ($7860) and SP1 reverting to Franklin ($328) while MP0 gains $25
+            int[] baselines = { 0, 0, 108654, 0 };
+            int[] observed = { 7860, 328, 108654, 25 };
+            bool[] available = { true, true, true, true };
+
+            MultiSlotDeltaResult result = WalletIsolationMath.EvaluateMultiSlotDeltas(
+                profileCash: 0,
+                baselines: baselines,
+                observed: observed,
+                available: available,
+                backup: backup);
+
+            Assert.True(result.HadSuspiciousDelta);
+            Assert.Equal(0, result.SuspiciousSlotIndex);
+            Assert.Equal(7860, result.SuspiciousDelta);
+            Assert.True(result.Changed);
+            Assert.Equal(25, result.AcceptedDelta);
+            Assert.Equal(25, result.NewProfileCash);
+            Assert.Equal("MP0", WalletIsolationMath.FormatSlotNames(result.ChangedSlotMask));
+        }
+
+        [Fact]
+        public void EvaluateMultiSlotDeltas_IgnoresUnwritableBaselineMatchingStoryCash()
+        {
+            var backup = new StoryCashBackup
+            {
+                MichaelCash = 7860,
+                FranklinCash = 328,
+                TrevorCash = 108654,
+                ActiveSlotIndex = 1,
+                IsActive = true
+            };
+
+            // SP0/SP2 stayed at Story values and were calibrated as baselines; pickup adds +$14 to SP0 -> 7874
+            int[] baselines = { 7860, 0, 108654, 0 };
+            int[] observed = { 7874, 0, 108654, 0 };
+            bool[] available = { true, true, true, false };
+
+            MultiSlotDeltaResult result = WalletIsolationMath.EvaluateMultiSlotDeltas(
+                profileCash: 0,
+                baselines: baselines,
+                observed: observed,
+                available: available,
+                backup: backup);
+
+            Assert.True(result.Changed);
+            Assert.False(result.HadSuspiciousDelta);
+            Assert.Equal(14, result.AcceptedDelta);
+            Assert.Equal(14, result.NewProfileCash);
+        }
+
+        [Fact]
+        public void EconomyService_CreditsSpendsAndClampsSafely()
+        {
+            CharacterProfile profile = CharacterProfile.CreateNewHardcore("slot-econ", "Nomad", CharacterGender.Male, SpawnPresets.Default);
+            var economy = new EconomyService();
+
+            Assert.Equal(0, economy.ApplyGameplayDelta(profile, 0, "noop"));
+            Assert.Equal(25, economy.AddCash(profile, 25, "npc-pickup:SP0"));
+            Assert.False(economy.TrySpend(profile, 40, "shop"));
+            Assert.Equal(25, profile.Cash);
+            Assert.True(economy.TrySpend(profile, 10, "vending"));
+            Assert.Equal(15, profile.Cash);
+            Assert.Equal(0, economy.ApplyGameplayDelta(profile, -100, "fine"));
+            Assert.Equal(0, profile.Cash);
+        }
+
+        [Fact]
+        public void SandboxDriftGuardMath_RespectsFlagsModelMismatchAndCooldown()
+        {
+            uint expected = 0x705E61F2u; // mp_m_freemode_01
+            uint franklin = 0x9B22DBAFu;
+
+            Assert.False(SandboxDriftGuardMath.ShouldReapplyFreemodeModel(false, false, true, expected, franklin, 10000, -1));
+            Assert.False(SandboxDriftGuardMath.ShouldReapplyFreemodeModel(true, true, true, expected, franklin, 10000, -1));
+            Assert.False(SandboxDriftGuardMath.ShouldReapplyFreemodeModel(true, false, false, expected, franklin, 10000, -1));
+            Assert.False(SandboxDriftGuardMath.ShouldReapplyFreemodeModel(true, false, true, expected, expected, 10000, -1));
+            Assert.False(SandboxDriftGuardMath.ShouldReapplyFreemodeModel(true, false, true, expected, franklin, 12000, 10000, 5000));
+
+            Assert.True(SandboxDriftGuardMath.ShouldReapplyFreemodeModel(true, false, true, expected, franklin, 10000, -1, 5000));
+            Assert.True(SandboxDriftGuardMath.ShouldReapplyFreemodeModel(true, false, true, expected, franklin, 15000, 10000, 5000));
         }
     }
 }

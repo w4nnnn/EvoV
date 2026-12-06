@@ -94,6 +94,13 @@ namespace EvoV
             _pool = new ObjectPool();
             _cameraController = new CreatorCameraController(_logger);
             _creatorMenu = new CharacterCreatorMenu(_pool, _appearanceService, _profileStore, _cameraController, _logger);
+            var driftGuard = new SandboxDriftGuardModule(
+                _appearanceService,
+                _survivalState,
+                isSandboxActive: () => _isSandboxActive,
+                isCreatorOpen: () => _creatorMenu.IsOpen,
+                _logger);
+            _scheduler.Register(driftGuard);
             _survivalHud = new SurvivalHud();
             _mainMenu = new EvoVMainMenu(
                 _pool,

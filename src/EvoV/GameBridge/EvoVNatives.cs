@@ -97,6 +97,9 @@ namespace EvoV.GameBridge
         private const ulong HashHasCollisionLoadedAroundEntity = 0xE9676F61BC0B3321UL;
         private const ulong HashStatGetInt = 0x767FBC2AC802EF3DUL;
         private const ulong HashStatSetInt = 0xB3271D7AB655B441UL;
+        private const ulong HashStatSetBlockSaves = 0xF434A10BA01C37D0UL;
+        private const ulong HashSetPlayerCanCollectDroppedMoney = 0xCAC57395B151135FUL;
+        private const ulong HashSetAmbientPedsDropMoney = 0x6B0E6172C9A4D902UL;
 
         public static void SetPedHeadBlendData(
             int pedHandle,
@@ -760,6 +763,21 @@ namespace EvoV.GameBridge
         public static bool StatSetInt(uint statHash, int value, bool save = true)
         {
             return Function.Call<bool>((Hash)HashStatSetInt, statHash, value, save);
+        }
+
+        public static void StatSetBlockSaves(bool toggle)
+        {
+            Function.Call((Hash)HashStatSetBlockSaves, toggle);
+        }
+
+        public static void SetPlayerCanCollectDroppedMoney(int playerId, bool toggle)
+        {
+            Function.Call((Hash)HashSetPlayerCanCollectDroppedMoney, playerId, toggle);
+        }
+
+        public static void SetAmbientPedsDropMoney(bool toggle)
+        {
+            Function.Call((Hash)HashSetAmbientPedsDropMoney, toggle);
         }
     }
 }
