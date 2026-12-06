@@ -94,6 +94,7 @@ namespace EvoV.GameBridge
         private const ulong HashSetPauseMenuActive = 0xDF47FC56C71569CFUL;
         private const ulong HashDisplayHud = 0xA6294919E56FF02AUL;
         private const ulong HashDisplayRadar = 0xA0EBB943C300E693UL;
+        private const ulong HashSetMinimapHideFow = 0xF8DEE0A5600CBB93UL;
         private const ulong HashHasCollisionLoadedAroundEntity = 0xE9676F61BC0B3321UL;
         private const ulong HashStatGetInt = 0x767FBC2AC802EF3DUL;
         private const ulong HashStatSetInt = 0xB3271D7AB655B441UL;
@@ -738,6 +739,11 @@ namespace EvoV.GameBridge
         public static void DisplayRadar(bool toggle)
         {
             Function.Call((Hash)HashDisplayRadar, toggle);
+        }
+
+        public static void SetMinimapHideFow(bool toggle)
+        {
+            Function.Call((Hash)HashSetMinimapHideFow, toggle);
         }
 
         public static bool HasCollisionLoadedAroundEntity(int entityHandle)

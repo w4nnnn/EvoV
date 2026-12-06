@@ -65,3 +65,12 @@ Sebelum menulis atau memodifikasi kode, **wajib memverifikasi simbol, signature,
 7. **Patuhi lisensi open-source.** Utamakan adaptasi kode berlisensi **MIT / zlib / BSD**. Hindari menyalin kode **GPLv3** (misal MenyooSP) kecuali seluruh project `EvoV` diniatkan berlisensi GPLv3. Wajib cantumkan kredit dan notice lisensi asli untuk setiap kode yang diadaptasi.
 8. **Single-Player saja.** Jangan menambahkan fitur, bypass, atau hook yang menyentuh GTA Online.
 9. **Jujur terhadap batasan scripting.** Jika sebuah mekanik membutuhkan aset baru di luar kemampuan script C# (animasi baru, model 3D, file `.meta`/`.rpf`, atau audio baru via CodeWalker / OpenRPF / Sollumz), nyatakan secara eksplisit bahwa bagian tersebut berada di luar scripting dan jelaskan kebutuhan asetnya—jangan dipaksakan dengan kode fiktif.
+
+---
+
+## 6. Aturan Git Commit
+- Gunakan format pesan commit yang ringkas dan jelas (gaya *Conventional Commits*, misalnya `feat(sandbox): ...` atau `fix(survival): ...`).
+- Setiap commit yang dibuat atau dibantu oleh agen **wajib menyertakan trailer co-author** di bagian akhir pesan commit:
+  ```text
+  Co-authored-by: Gemini <gemini@google.com>
+  ```

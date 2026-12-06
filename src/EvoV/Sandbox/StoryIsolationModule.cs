@@ -66,6 +66,7 @@ namespace EvoV.Sandbox
 
             SuppressDeathArrestRestart();
             EvoVNatives.ClearCodeRequestedAutosave();
+            EvoVNatives.SetMinimapHideFow(true);
             ApplyWantedPolicy();
 
             _logger?.Info(ModuleName, "Story Mode isolation activated.");
@@ -76,6 +77,7 @@ namespace EvoV.Sandbox
             RestoreDeathArrestRestart();
             EvoVNatives.SetRandomEventFlag(true);
             EvoVNatives.SetMaxWantedLevel(5);
+            EvoVNatives.SetMinimapHideFow(false);
             RestoreHiddenBlips();
 
             _hasSwept = false;
@@ -136,6 +138,7 @@ namespace EvoV.Sandbox
 
             TerminateStoryScripts();
             HideStoryBlips();
+            EvoVNatives.SetMinimapHideFow(true);
             ApplyWantedPolicy();
         }
 
