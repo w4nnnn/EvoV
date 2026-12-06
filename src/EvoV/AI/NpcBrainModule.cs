@@ -32,6 +32,7 @@ namespace EvoV.AI
         private const float PatrolCarParkRadius = 4f;
         private const float PatrolCarDepartSpeed = 24f;
         private const float PatrolCarDespawnDistanceMeters = 120f;
+        private const long PatrolCarBoardTimeoutMs = 10000;
         private const int CombatAttrCanUseVehicles = 3;
         private const int CombatAttrCanDoDrivebys = 13;
         private const int CombatAttrAlwaysFight = 5;
@@ -80,7 +81,6 @@ namespace EvoV.AI
             public float TargetY;
             public float TargetZ;
             public long LastDispatchedMs;
-            public bool IsAmbientRecruit;
         }
 
         private sealed class PatrolCarUnit
@@ -129,6 +129,7 @@ namespace EvoV.AI
         private long _lastGunfireCrimeMs;
         private long _lastAssaultCrimeMs;
         private long _lastJackCrimeMs;
+        private BoloPhase _preTickBoloPhase;
 
         public NpcBrainModule(
             EvoVConfig config,
@@ -259,6 +260,7 @@ namespace EvoV.AI
             Vector3 playerPos = playerPed.Position;
             bool playerHoldingFirearm = IsHoldingFirearm(playerPed);
             int playerId = Game.Player.Handle;
+            _preTickBoloPhase = _crimeEngine.CurrentBoloPhase;
 
             ScanNearbyPeds(nowMs, playerPed, playerPos);
 
@@ -309,14 +311,97 @@ namespace EvoV.AI
 
             if (boloResult.ShouldClearEvoVSearchUnits)
             {
-                ReleaseSpawnedPatrolUnits();
+                if (_preTickBoloPhase == BoloPhase.Investigating &&
+                    boloResult.InvestigationExpired &&
+                    _patrolCarUnit != null &&
+                    _patrolCarUnit.Phase == PatrolCarPhase.SweepingOnFoot)
+                {
+                    BeginPatrolCarDeparture(nowMs, playerPos);
+                }
+                else
+                {
+                    ReleaseSpawnedPatrolUnits();
+                }
             }
             else if (_crimeEngine.CurrentBoloPhase == BoloPhase.Investigating)
             {
                 MaintainBoloPatrolUnits(nowMs, playerPos);
             }
 
+            if (_patrolCarUnit != null && _patrolCarUnit.Phase == PatrolCarPhase.Departing)
+            {
+                UpdatePatrolCarDeparting(nowMs, playerPos);
+            }
+
             SyncWitnessAndBoloBlips();
+        }
+
+        private void BeginPatrolCarDeparture(long nowMs, Vector3 playerPos)
+        {
+            PatrolCarUnit unit = _patrolCarUnit;
+            EvoVNatives.TaskEnterVehicle(unit.DriverHandle, unit.CarHandle, 8000, -1, 2.0f, 1);
+            EvoVNatives.TaskEnterVehicle(unit.PassengerHandle, unit.CarHandle, 8000, 0, 2.0f, 1);
+
+            float despawnX = playerPos.X + PatrolCarDespawnDistanceMeters;
+            float despawnY = playerPos.Y;
+            float despawnZ = playerPos.Z;
+            if (EvoVNatives.TryGetClosestVehicleNode(despawnX, despawnY, despawnZ, out Vector3 despawnPos) ||
+                EvoVNatives.TryGetSafeCoordForPed(despawnX, despawnY, despawnZ, out despawnPos))
+            {
+                despawnX = despawnPos.X;
+                despawnY = despawnPos.Y;
+                despawnZ = despawnPos.Z;
+            }
+
+            unit.DespawnX = despawnX;
+            unit.DespawnY = despawnY;
+            unit.DespawnZ = despawnZ;
+            unit.Phase = PatrolCarPhase.Departing;
+            unit.LastTickMs = nowMs;
+        }
+
+        private void UpdatePatrolCarDeparting(long nowMs, Vector3 playerPos)
+        {
+            PatrolCarUnit unit = _patrolCarUnit;
+            var car = Entity.FromHandle(unit.CarHandle) as Vehicle;
+            if (car == null || !car.Exists())
+            {
+                ReleaseSpawnedPatrolUnits();
+                return;
+            }
+
+            bool driverBoarded = EvoVNatives.IsPedInVehicle(unit.DriverHandle, unit.CarHandle, false);
+            bool passengerBoarded = EvoVNatives.IsPedInVehicle(unit.PassengerHandle, unit.CarHandle, false);
+            if (driverBoarded && passengerBoarded)
+            {
+                EvoVNatives.SetVehicleSirenOn(unit.CarHandle, true);
+                EvoVNatives.TaskVehicleDriveToCoordLongrange(
+                    unit.DriverHandle,
+                    unit.CarHandle,
+                    unit.DespawnX,
+                    unit.DespawnY,
+                    unit.DespawnZ,
+                    PatrolCarDepartSpeed,
+                    PatrolCarDrivingStyle,
+                    PatrolCarParkRadius);
+
+                Vector3 carPos = car.Position;
+                if (BoloPatrolPlanner.ShouldDespawnAfterDepart(
+                        carPos.X,
+                        carPos.Y,
+                        unit.DespawnX,
+                        unit.DespawnY,
+                        unit.LastTickMs,
+                        nowMs))
+                {
+                    ReleaseSpawnedPatrolUnits();
+                }
+            }
+            else if (unit.LastTickMs > 0 && nowMs >= unit.LastTickMs &&
+                     (nowMs - unit.LastTickMs) >= PatrolCarBoardTimeoutMs)
+            {
+                ReleaseSpawnedPatrolUnits();
+            }
         }
 
         private void ScanNearbyPeds(long nowMs, Ped playerPed, Vector3 playerPos)
