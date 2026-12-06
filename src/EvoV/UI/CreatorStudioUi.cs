@@ -6,7 +6,6 @@ using EvoV.Character;
 using EvoV.Core;
 using EvoV.GameBridge;
 using GTA;
-using LemonUI.Elements;
 using LemonUI.Tools;
 using Alignment = GTA.UI.Alignment;
 using Font = GTA.UI.Font;
@@ -55,7 +54,7 @@ namespace EvoV.UI
     }
 
     /// <summary>
-    /// Modern RP-inspired 2D Character Creator UI rendered with LemonUI primitives and selective cursor control isolation.
+    /// Modern RP-inspired 2D Character Creator UI rendered via shared <see cref="EvoVUiCanvas"/> primitives.
     /// </summary>
     internal sealed class CreatorStudioUi
     {
@@ -79,8 +78,6 @@ namespace EvoV.UI
         private const int FineSliderVisibleRows = 5;
         private const int OutfitVisibleRows = 5;
         private const int SwatchesPerRow = 12;
-
-        private static readonly Control[] DisabledControls = BuildDisabledControls();
 
         private static readonly string[] TabLabels = { "Identity", "Heritage", "Face", "Hair", "Outfit" };
 
@@ -122,32 +119,9 @@ namespace EvoV.UI
             (1, "Glasses", true)
         };
 
-        // Palette: Obsidian glass + crisp Teal/Cyan RP accent
-        private static readonly Color BgPanel = Color.FromArgb(232, 13, 17, 24);
-        private static readonly Color BgHeader = Color.FromArgb(240, 17, 23, 33);
-        private static readonly Color BgCard = Color.FromArgb(215, 22, 29, 41);
-        private static readonly Color BgCardHover = Color.FromArgb(235, 31, 41, 57);
-        private static readonly Color BgControl = Color.FromArgb(230, 34, 44, 62);
-        private static readonly Color BgControlHover = Color.FromArgb(245, 48, 63, 88);
-        private static readonly Color BgInset = Color.FromArgb(240, 11, 15, 22);
-        private static readonly Color AccentTeal = Color.FromArgb(255, 45, 212, 191);
-        private static readonly Color AccentTealDim = Color.FromArgb(70, 45, 212, 191);
-        private static readonly Color AccentConfirm = Color.FromArgb(235, 16, 185, 129);
-        private static readonly Color AccentConfirmHover = Color.FromArgb(255, 34, 211, 153);
-        private static readonly Color AccentCancel = Color.FromArgb(215, 127, 29, 39);
-        private static readonly Color AccentCancelHover = Color.FromArgb(245, 185, 45, 58);
-        private static readonly Color BorderSubtle = Color.FromArgb(140, 56, 70, 92);
-        private static readonly Color GridGuide = Color.FromArgb(120, 75, 92, 118);
-        private static readonly Color TextPrimary = Color.FromArgb(255, 244, 247, 251);
-        private static readonly Color TextMuted = Color.FromArgb(255, 148, 163, 184);
-        private static readonly Color TextDisabled = Color.FromArgb(140, 100, 116, 139);
-
         private readonly ICreatorStudioHost _host;
         private readonly CreatorCameraController _camera;
-
-        // Reusable zero-GC draw primitives
-        private readonly ScaledRectangle _rect = new ScaledRectangle(PointF.Empty, SizeF.Empty);
-        private readonly ScaledText _text = new ScaledText(PointF.Empty, string.Empty, 0.34f, Font.ChaletLondon);
+        private readonly EvoVUiCanvas _ui = new EvoVUiCanvas();
 
         private bool _isOpen;
         private bool _waitAcceptRelease;
@@ -157,17 +131,10 @@ namespace EvoV.UI
         private int _outfitScroll;
         private int _hairSwatchOffset;
 
-        private string _activeSliderId;
         private bool _isGridDragging;
         private bool _isOrbitDragging;
         private float _lastDragX;
         private bool _radarHiddenByCreator;
-
-        private PointF _cursor;
-        private bool _leftJustPressed;
-        private bool _leftPressed;
-        private bool _scrollUp;
-        private bool _scrollDown;
 
         private Color[] _hairPalette = Array.Empty<Color>();
         private Color[] _makeupPalette = Array.Empty<Color>();
@@ -189,9 +156,9 @@ namespace EvoV.UI
             _fineScroll = 0;
             _outfitScroll = 0;
             _hairSwatchOffset = 0;
-            _activeSliderId = null;
             _isGridDragging = false;
             _isOrbitDragging = false;
+            _ui.ResetInputState();
 
             RefreshColorPalettes();
             EvoVNatives.DisplayRadar(false);
@@ -202,9 +169,9 @@ namespace EvoV.UI
         {
             _isOpen = false;
             _waitAcceptRelease = false;
-            _activeSliderId = null;
             _isGridDragging = false;
             _isOrbitDragging = false;
+            _ui.ResetInputState();
 
             if (_radarHiddenByCreator)
             {
@@ -220,38 +187,10 @@ namespace EvoV.UI
                 return;
             }
 
-            DisableGameplayControlsKeepingCursor();
-            GameScreen.ShowCursorThisFrame();
+            _ui.BeginFrame(_waitAcceptRelease, out _waitAcceptRelease);
 
-            _cursor = GameScreen.Cursor;
-
-            bool rawLeftJustPressed = EvoVNatives.IsDisabledControlJustPressed(0, (int)Control.CursorAccept);
-            bool rawLeftPressed = EvoVNatives.IsDisabledControlPressed(0, (int)Control.CursorAccept);
-
-            if (_waitAcceptRelease)
+            if (!_ui.LeftPressed)
             {
-                bool frontendAccept = EvoVNatives.IsDisabledControlPressed(0, (int)Control.FrontendAccept);
-                if (!rawLeftPressed && !frontendAccept)
-                {
-                    _waitAcceptRelease = false;
-                }
-
-                _leftJustPressed = false;
-                _leftPressed = false;
-                _scrollUp = false;
-                _scrollDown = false;
-            }
-            else
-            {
-                _leftJustPressed = rawLeftJustPressed;
-                _leftPressed = rawLeftPressed;
-                _scrollUp = EvoVNatives.IsDisabledControlJustPressed(0, (int)Control.CursorScrollUp);
-                _scrollDown = EvoVNatives.IsDisabledControlJustPressed(0, (int)Control.CursorScrollDown);
-            }
-
-            if (!_leftPressed)
-            {
-                _activeSliderId = null;
                 _isGridDragging = false;
                 _isOrbitDragging = false;
             }
@@ -284,33 +223,6 @@ namespace EvoV.UI
             DrawCameraBar(camBarX, camBarY, camBarW, camBarH);
         }
 
-        private static Control[] BuildDisabledControls()
-        {
-            var all = (Control[])Enum.GetValues(typeof(Control));
-            var list = new List<Control>(all.Length);
-            for (int i = 0; i < all.Length; i++)
-            {
-                Control ctrl = all[i];
-                // Keep CursorX and CursorY enabled so GameScreen.Cursor & SET_MOUSE_CURSOR_THIS_FRAME track mouse motion.
-                if (ctrl == Control.CursorX || ctrl == Control.CursorY)
-                {
-                    continue;
-                }
-
-                list.Add(ctrl);
-            }
-
-            return list.ToArray();
-        }
-
-        private static void DisableGameplayControlsKeepingCursor()
-        {
-            for (int i = 0; i < DisabledControls.Length; i++)
-            {
-                EvoVNatives.DisableControlAction(0, (int)DisabledControls[i], true);
-            }
-        }
-
         private void RefreshColorPalettes()
         {
             int hairCount = Math.Max(1, _host.MaxHairTints);
@@ -332,18 +244,18 @@ namespace EvoV.UI
 
         private void HandleBackgroundOrbitDrag(float camBarX, float camBarY, float camBarW, float camBarH)
         {
-            bool insideUi = Hit(PanelX, PanelY, PanelW, PanelH) || Hit(camBarX, camBarY, camBarW, camBarH);
+            bool insideUi = _ui.Hit(PanelX, PanelY, PanelW, PanelH) || _ui.Hit(camBarX, camBarY, camBarW, camBarH);
 
-            if (_leftJustPressed && !insideUi && _activeSliderId == null && !_isGridDragging)
+            if (_ui.LeftJustPressed && !insideUi && _ui.ActiveSliderId == null && !_isGridDragging)
             {
                 _isOrbitDragging = true;
-                _lastDragX = _cursor.X;
+                _lastDragX = _ui.Cursor.X;
             }
 
-            if (_isOrbitDragging && _leftPressed)
+            if (_isOrbitDragging && _ui.LeftPressed)
             {
-                float deltaX = _cursor.X - _lastDragX;
-                _lastDragX = _cursor.X;
+                float deltaX = _ui.Cursor.X - _lastDragX;
+                _lastDragX = _ui.Cursor.X;
                 if (Math.Abs(deltaX) > 0.05f)
                 {
                     _camera.RotateYaw(deltaX * 0.35f);
@@ -353,22 +265,22 @@ namespace EvoV.UI
 
         private void DrawPanelShell()
         {
-            DrawRect(PanelX, PanelY, PanelW, PanelH, BgPanel);
-            DrawRect(PanelX, PanelY, PanelW, 132f, BgHeader);
-            DrawRect(PanelX, PanelY, PanelW, 4f, AccentTeal);
-            DrawRect(PanelX, PanelY + PanelH - 86f, PanelW, 86f, BgHeader);
-            DrawRect(PanelX, PanelY + PanelH - 87f, PanelW, 1f, BorderSubtle);
+            _ui.DrawRect(PanelX, PanelY, PanelW, PanelH, EvoVUiTheme.BgPanel);
+            _ui.DrawRect(PanelX, PanelY, PanelW, 132f, EvoVUiTheme.BgHeader);
+            _ui.DrawRect(PanelX, PanelY, PanelW, 4f, EvoVUiTheme.AccentTeal);
+            _ui.DrawRect(PanelX, PanelY + PanelH - 86f, PanelW, 86f, EvoVUiTheme.BgHeader);
+            _ui.DrawRect(PanelX, PanelY + PanelH - 87f, PanelW, 1f, EvoVUiTheme.BorderSubtle);
         }
 
         private void DrawHeader()
         {
-            DrawText("EVOV STUDIO", InnerX, PanelY + 18f, 0.56f, TextPrimary, Alignment.Left, Font.ChaletComprimeCologne);
+            _ui.DrawText("EVOV STUDIO", InnerX, PanelY + 18f, 0.56f, EvoVUiTheme.TextPrimary, Alignment.Left, Font.ChaletComprimeCologne);
 
             string badge = _host.IsEditMode ? "EDIT APPEARANCE" : "NEW CHARACTER";
             float badgeW = 148f;
             float badgeX = PanelX + PanelW - Pad - badgeW;
-            DrawRect(badgeX, PanelY + 22f, badgeW, 28f, AccentTealDim);
-            DrawText(badge, badgeX + badgeW * 0.5f, PanelY + 24f, 0.25f, AccentTeal, Alignment.Center, Font.ChaletLondon);
+            _ui.DrawRect(badgeX, PanelY + 22f, badgeW, 28f, EvoVUiTheme.AccentTealDim);
+            _ui.DrawText(badge, badgeX + badgeW * 0.5f, PanelY + 24f, 0.25f, EvoVUiTheme.AccentTeal, Alignment.Center, Font.ChaletLondon);
 
             // Compact header action pills: Male | Female | Randomize | Lepas Baju
             float pillY = PanelY + 76f;
@@ -381,7 +293,7 @@ namespace EvoV.UI
             bool isMale = _host.WorkingGender == CharacterGender.Male;
             float x = InnerX;
 
-            if (DrawPillButton("Male", x, pillY, genderW, pillH, isMale))
+            if (_ui.DrawPillButton("Male", x, pillY, genderW, pillH, isMale))
             {
                 if (!isMale)
                 {
@@ -390,7 +302,7 @@ namespace EvoV.UI
             }
 
             x += genderW + gap;
-            if (DrawPillButton("Female", x, pillY, genderW, pillH, !isMale))
+            if (_ui.DrawPillButton("Female", x, pillY, genderW, pillH, !isMale))
             {
                 if (isMale)
                 {
@@ -399,13 +311,13 @@ namespace EvoV.UI
             }
 
             x += genderW + gap;
-            if (DrawActionButton("Randomize", x, pillY, randomW, pillH, BgControl, BgControlHover, TextPrimary))
+            if (_ui.DrawActionButton("Randomize", x, pillY, randomW, pillH, EvoVUiTheme.BgControl, EvoVUiTheme.BgControlHover, EvoVUiTheme.TextPrimary))
             {
                 _host.RandomizeAppearance();
             }
 
             x += randomW + gap;
-            if (DrawPillButton("Lepas Baju", x, pillY, undressW, pillH, _host.IsUndressPreviewActive))
+            if (_ui.DrawPillButton("Lepas Baju", x, pillY, undressW, pillH, _host.IsUndressPreviewActive))
             {
                 _host.ToggleUndressPreview();
             }
@@ -417,29 +329,31 @@ namespace EvoV.UI
             float tabH = 44f;
             float tabW = PanelW / TabLabels.Length;
 
-            DrawRect(PanelX, tabY, PanelW, tabH, Color.FromArgb(240, 15, 20, 29));
-            DrawRect(PanelX, tabY + tabH - 1f, PanelW, 1f, BorderSubtle);
+            _ui.DrawRect(PanelX, tabY, PanelW, tabH, Color.FromArgb(240, 15, 20, 29));
+            _ui.DrawRect(PanelX, tabY + tabH - 1f, PanelW, 1f, EvoVUiTheme.BorderSubtle);
 
             for (int i = 0; i < TabLabels.Length; i++)
             {
                 float x = PanelX + i * tabW;
                 bool active = (int)_activeTab == i;
-                bool hovered = Hit(x, tabY, tabW, tabH);
+                bool hovered = _ui.Hit(x, tabY, tabW, tabH);
 
                 if (active)
                 {
-                    DrawRect(x, tabY, tabW, tabH, Color.FromArgb(40, 45, 212, 191));
-                    DrawRect(x + 8f, tabY + tabH - 3f, tabW - 16f, 3f, AccentTeal);
+                    _ui.DrawRect(x, tabY, tabW, tabH, Color.FromArgb(40, 45, 212, 191));
+                    _ui.DrawRect(x + 8f, tabY + tabH - 3f, tabW - 16f, 3f, EvoVUiTheme.AccentTeal);
                 }
                 else if (hovered)
                 {
-                    DrawRect(x, tabY, tabW, tabH, Color.FromArgb(90, 35, 45, 62));
+                    _ui.DrawRect(x, tabY, tabW, tabH, Color.FromArgb(90, 35, 45, 62));
                 }
 
-                Color labelColor = active ? TextPrimary : (hovered ? Color.FromArgb(255, 205, 218, 232) : TextMuted);
-                DrawText(TabLabels[i], x + tabW * 0.5f, tabY + 10f, 0.30f, labelColor, Alignment.Center, Font.ChaletLondon);
+                Color labelColor = active
+                    ? EvoVUiTheme.TextPrimary
+                    : (hovered ? Color.FromArgb(255, 205, 218, 232) : EvoVUiTheme.TextMuted);
+                _ui.DrawText(TabLabels[i], x + tabW * 0.5f, tabY + 10f, 0.30f, labelColor, Alignment.Center, Font.ChaletLondon);
 
-                if (hovered && _leftJustPressed)
+                if (hovered && _ui.LeftJustPressed)
                 {
                     SwitchTab((StudioTab)i);
                 }
@@ -449,7 +363,7 @@ namespace EvoV.UI
         private void SwitchTab(StudioTab next)
         {
             _activeTab = next;
-            _activeSliderId = null;
+            _ui.ActiveSliderId = null;
             _isGridDragging = false;
 
             if (next == StudioTab.Heritage || next == StudioTab.Face || next == StudioTab.Hair)
@@ -490,14 +404,14 @@ namespace EvoV.UI
         {
             if (!_host.IsEditMode)
             {
-                bool nameHover = Hit(InnerX, y, InnerW, 74f);
-                DrawRect(InnerX, y, InnerW, 74f, nameHover ? BgCardHover : BgCard);
-                DrawRect(InnerX, y, 3f, 74f, AccentTeal);
-                DrawText("CHARACTER NAME", InnerX + 14f, y + 10f, 0.25f, TextMuted, Alignment.Left, Font.ChaletLondon);
-                DrawText(_host.WorkingName, InnerX + 14f, y + 34f, 0.38f, TextPrimary, Alignment.Left, Font.ChaletLondon);
-                DrawText("Click to edit", InnerX + InnerW - 14f, y + 37f, 0.26f, AccentTeal, Alignment.Right, Font.ChaletLondon);
+                bool nameHover = _ui.Hit(InnerX, y, InnerW, 74f);
+                _ui.DrawRect(InnerX, y, InnerW, 74f, nameHover ? EvoVUiTheme.BgCardHover : EvoVUiTheme.BgCard);
+                _ui.DrawRect(InnerX, y, 3f, 74f, EvoVUiTheme.AccentTeal);
+                _ui.DrawText("CHARACTER NAME", InnerX + 14f, y + 10f, 0.25f, EvoVUiTheme.TextMuted, Alignment.Left, Font.ChaletLondon);
+                _ui.DrawText(_host.WorkingName, InnerX + 14f, y + 34f, 0.38f, EvoVUiTheme.TextPrimary, Alignment.Left, Font.ChaletLondon);
+                _ui.DrawText("Click to edit", InnerX + InnerW - 14f, y + 37f, 0.26f, EvoVUiTheme.AccentTeal, Alignment.Right, Font.ChaletLondon);
 
-                if (nameHover && _leftJustPressed)
+                if (nameHover && _ui.LeftJustPressed)
                 {
                     _host.PromptCharacterName();
                 }
@@ -505,7 +419,7 @@ namespace EvoV.UI
                 y += 88f;
 
                 int spawnCount = Math.Max(1, _host.SpawnCount);
-                int spawnIdx = ClampInt(_host.SelectedSpawnIndex, 0, spawnCount - 1);
+                int spawnIdx = EvoVUiCanvas.ClampInt(_host.SelectedSpawnIndex, 0, spawnCount - 1);
                 string spawnLabel = _host.GetSpawnLabel(spawnIdx);
                 if (DrawWideStepperCard("STARTING SPAWN", spawnLabel, InnerX, y, InnerW, out int spawnDelta))
                 {
@@ -516,7 +430,7 @@ namespace EvoV.UI
             }
 
             int presetCount = Math.Max(1, _host.PresetCount);
-            int presetIdx = ClampInt(_host.SelectedPresetIndex, 0, presetCount - 1);
+            int presetIdx = EvoVUiCanvas.ClampInt(_host.SelectedPresetIndex, 0, presetCount - 1);
             string presetLabel = _host.GetPresetLabel(presetIdx);
             if (DrawStepperRow("Starter Look Preset", presetLabel, InnerX, y, InnerW, out int presetDelta))
             {
@@ -525,12 +439,12 @@ namespace EvoV.UI
 
             y += 88f;
 
-            DrawRect(InnerX, y, InnerW, 152f, Color.FromArgb(180, 18, 24, 34));
-            DrawText("STUDIO CONTROLS", InnerX + 14f, y + 12f, 0.26f, AccentTeal, Alignment.Left, Font.ChaletLondon);
-            DrawText("• Drag outside panel to orbit 360°", InnerX + 14f, y + 40f, 0.27f, TextMuted, Alignment.Left, Font.ChaletLondon);
-            DrawText("• Face tab: drag 2D Grid or fine sliders", InnerX + 14f, y + 66f, 0.27f, TextMuted, Alignment.Left, Font.ChaletLondon);
-            DrawText("• Lepas Baju toggles temporary body preview", InnerX + 14f, y + 92f, 0.27f, TextMuted, Alignment.Left, Font.ChaletLondon);
-            DrawText("• Scroll wheel scrolls Face & Outfit lists", InnerX + 14f, y + 118f, 0.27f, TextMuted, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawRect(InnerX, y, InnerW, 152f, Color.FromArgb(180, 18, 24, 34));
+            _ui.DrawText("STUDIO CONTROLS", InnerX + 14f, y + 12f, 0.26f, EvoVUiTheme.AccentTeal, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawText("• Drag outside panel to orbit 360°", InnerX + 14f, y + 40f, 0.27f, EvoVUiTheme.TextMuted, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawText("• Face tab: drag 2D Grid or fine sliders", InnerX + 14f, y + 66f, 0.27f, EvoVUiTheme.TextMuted, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawText("• Lepas Baju toggles temporary body preview", InnerX + 14f, y + 92f, 0.27f, EvoVUiTheme.TextMuted, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawText("• Scroll wheel scrolls Face & Outfit lists", InnerX + 14f, y + 118f, 0.27f, EvoVUiTheme.TextMuted, Alignment.Left, Font.ChaletLondon);
         }
 
         private void DrawHeritageTab(float y)
@@ -566,7 +480,7 @@ namespace EvoV.UI
             }
             y += 82f;
 
-            if (DrawSliderRow("heritage_shape_mix", "Shape Resemblance", blend.ShapeMix, 0f, 1f, false,
+            if (_ui.DrawSliderRow("heritage_shape_mix", "Shape Resemblance", blend.ShapeMix, 0f, 1f, false, 20,
                 $"{Math.Round(blend.ShapeMix * 100f)}%", InnerX, y, InnerW, out float nextShapeMix))
             {
                 blend.ShapeMix = nextShapeMix;
@@ -574,7 +488,7 @@ namespace EvoV.UI
             }
             y += 82f;
 
-            if (DrawSliderRow("heritage_skin_mix", "Skin Tone Mix", blend.SkinMix, 0f, 1f, false,
+            if (_ui.DrawSliderRow("heritage_skin_mix", "Skin Tone Mix", blend.SkinMix, 0f, 1f, false, 20,
                 $"{Math.Round(blend.SkinMix * 100f)}%", InnerX, y, InnerW, out float nextSkinMix))
             {
                 blend.SkinMix = nextSkinMix;
@@ -585,7 +499,7 @@ namespace EvoV.UI
         private void DrawFaceTab(float y)
         {
             IReadOnlyList<FaceGridZone> zones = CreatorStudioMath.FaceGridZones;
-            int safeZoneIdx = ClampInt(_selectedZoneIndex, 0, zones.Count - 1);
+            int safeZoneIdx = EvoVUiCanvas.ClampInt(_selectedZoneIndex, 0, zones.Count - 1);
 
             // Zone selector (2 rows of 3 pills)
             float zoneBtnW = (InnerW - 12f) / 3f;
@@ -596,7 +510,7 @@ namespace EvoV.UI
                 int col = i % 3;
                 float zx = InnerX + col * (zoneBtnW + 6f);
                 float zy = y + row * (zoneBtnH + 6f);
-                if (DrawPillButton(zones[i].Label, zx, zy, zoneBtnW, zoneBtnH, i == safeZoneIdx))
+                if (_ui.DrawPillButton(zones[i].Label, zx, zy, zoneBtnW, zoneBtnH, i == safeZoneIdx))
                 {
                     _selectedZoneIndex = i;
                     _isGridDragging = false;
@@ -614,26 +528,26 @@ namespace EvoV.UI
             IReadOnlyList<int> fineIndices = CreatorStudioMath.FineSliderMorphIndices;
             int maxScroll = Math.Max(0, fineIndices.Count - FineSliderVisibleRows);
 
-            if (Hit(PanelX, y, PanelW, PanelH - y - 92f))
+            if (_ui.Hit(PanelX, y, PanelW, PanelY + PanelH - y - 92f))
             {
-                if (_scrollUp)
+                if (_ui.ScrollUp)
                 {
                     _fineScroll = Math.Max(0, _fineScroll - 1);
                 }
-                else if (_scrollDown)
+                else if (_ui.ScrollDown)
                 {
                     _fineScroll = Math.Min(maxScroll, _fineScroll + 1);
                 }
             }
 
-            DrawText($"FINE SLIDERS ({_fineScroll + 1}-{Math.Min(fineIndices.Count, _fineScroll + FineSliderVisibleRows)} / {fineIndices.Count})",
-                InnerX, y + 4f, 0.25f, TextMuted, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawText($"FINE SLIDERS ({_fineScroll + 1}-{Math.Min(fineIndices.Count, _fineScroll + FineSliderVisibleRows)} / {fineIndices.Count})",
+                InnerX, y + 4f, 0.25f, EvoVUiTheme.TextMuted, Alignment.Left, Font.ChaletLondon);
 
-            if (DrawCompactButton("Up", InnerX + InnerW - 78f, y, 36f, 26f, _fineScroll > 0))
+            if (_ui.DrawCompactButton("Up", InnerX + InnerW - 78f, y, 36f, 26f, _fineScroll > 0))
             {
                 _fineScroll = Math.Max(0, _fineScroll - 1);
             }
-            if (DrawCompactButton("Dn", InnerX + InnerW - 38f, y, 36f, 26f, _fineScroll < maxScroll))
+            if (_ui.DrawCompactButton("Dn", InnerX + InnerW - 38f, y, 36f, 26f, _fineScroll < maxScroll))
             {
                 _fineScroll = Math.Min(maxScroll, _fineScroll + 1);
             }
@@ -654,7 +568,7 @@ namespace EvoV.UI
                 float val = morphs[morphIdx];
                 string valText = FormatSignedMorph(val);
 
-                if (DrawSliderRow("morph_" + morphIdx.ToString(CultureInfo.InvariantCulture), label, val, -1f, 1f, true,
+                if (_ui.DrawSliderRow("morph_" + morphIdx.ToString(CultureInfo.InvariantCulture), label, val, -1f, 1f, true, 20,
                     valText, InnerX, y, InnerW - 10f, out float nextVal))
                 {
                     morphs[morphIdx] = nextVal;
@@ -664,9 +578,9 @@ namespace EvoV.UI
                 y += 66f;
             }
 
-            DrawScrollbar(InnerX + InnerW - 4f, listTopY, FineSliderVisibleRows * 66f - 6f, _fineScroll, maxScroll);
+            _ui.DrawScrollbar(InnerX + InnerW - 4f, listTopY, FineSliderVisibleRows * 66f - 6f, _fineScroll, maxScroll);
 
-            if (DrawActionButton("Reset All Face Morphs", InnerX, PanelY + PanelH - 134f, InnerW, 38f, BgControl, BgControlHover, TextPrimary))
+            if (_ui.DrawActionButton("Reset All Face Morphs", InnerX, PanelY + PanelH - 134f, InnerW, 38f, EvoVUiTheme.BgControl, EvoVUiTheme.BgControlHover, EvoVUiTheme.TextPrimary))
             {
                 for (int i = 0; i < morphs.Length; i++)
                 {
@@ -678,20 +592,20 @@ namespace EvoV.UI
 
         private void DrawFaceGridPad(FaceGridZone zone, float[] morphs, float x, float y, float w, float h)
         {
-            DrawRect(x, y, w, h, BgCard);
+            _ui.DrawRect(x, y, w, h, EvoVUiTheme.BgCard);
 
             float gridSize = 180f;
             float gridX = x + 14f;
             float gridY = y + (h - gridSize) * 0.5f;
 
-            DrawRect(gridX, gridY, gridSize, gridSize, BgInset);
+            _ui.DrawRect(gridX, gridY, gridSize, gridSize, EvoVUiTheme.BgInset);
             // Crosshair guides
-            DrawRect(gridX + gridSize * 0.5f - 1f, gridY + 4f, 2f, gridSize - 8f, GridGuide);
-            DrawRect(gridX + 4f, gridY + gridSize * 0.5f - 1f, gridSize - 8f, 2f, GridGuide);
+            _ui.DrawRect(gridX + gridSize * 0.5f - 1f, gridY + 4f, 2f, gridSize - 8f, EvoVUiTheme.GridGuide);
+            _ui.DrawRect(gridX + 4f, gridY + gridSize * 0.5f - 1f, gridSize - 8f, 2f, EvoVUiTheme.GridGuide);
 
             // Axis hint labels
-            DrawText(zone.YAxisLabel + " +", gridX + gridSize * 0.5f, gridY + 4f, 0.22f, TextMuted, Alignment.Center, Font.ChaletLondon);
-            DrawText(zone.YAxisLabel + " -", gridX + gridSize * 0.5f, gridY + gridSize - 22f, 0.22f, TextMuted, Alignment.Center, Font.ChaletLondon);
+            _ui.DrawText(zone.YAxisLabel + " +", gridX + gridSize * 0.5f, gridY + 4f, 0.22f, EvoVUiTheme.TextMuted, Alignment.Center, Font.ChaletLondon);
+            _ui.DrawText(zone.YAxisLabel + " -", gridX + gridSize * 0.5f, gridY + gridSize - 22f, 0.22f, EvoVUiTheme.TextMuted, Alignment.Center, Font.ChaletLondon);
 
             float xMorph = morphs[zone.XMorphIndex];
             float yMorph = morphs[zone.YMorphIndex];
@@ -701,17 +615,17 @@ namespace EvoV.UI
             float dotSize = 14f;
             float dotX = gridX + normX * gridSize - dotSize * 0.5f;
             float dotY = gridY + (1f - normY) * gridSize - dotSize * 0.5f;
-            DrawRect(dotX - 2f, dotY - 2f, dotSize + 4f, dotSize + 4f, TextPrimary);
-            DrawRect(dotX, dotY, dotSize, dotSize, AccentTeal);
+            _ui.DrawRect(dotX - 2f, dotY - 2f, dotSize + 4f, dotSize + 4f, EvoVUiTheme.TextPrimary);
+            _ui.DrawRect(dotX, dotY, dotSize, dotSize, EvoVUiTheme.AccentTeal);
 
             // Right-side telemetry & zone reset
             float infoX = gridX + gridSize + 16f;
             float infoW = x + w - infoX - 12f;
-            DrawText(zone.Label.ToUpperInvariant(), infoX, y + 16f, 0.30f, AccentTeal, Alignment.Left, Font.ChaletLondon);
-            DrawText($"X ({zone.XAxisLabel}): {FormatSignedMorph(xMorph)}", infoX, y + 54f, 0.28f, TextPrimary, Alignment.Left, Font.ChaletLondon);
-            DrawText($"Y ({zone.YAxisLabel}): {FormatSignedMorph(yMorph)}", infoX, y + 84f, 0.28f, TextPrimary, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawText(zone.Label.ToUpperInvariant(), infoX, y + 16f, 0.30f, EvoVUiTheme.AccentTeal, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawText($"X ({zone.XAxisLabel}): {FormatSignedMorph(xMorph)}", infoX, y + 54f, 0.28f, EvoVUiTheme.TextPrimary, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawText($"Y ({zone.YAxisLabel}): {FormatSignedMorph(yMorph)}", infoX, y + 84f, 0.28f, EvoVUiTheme.TextPrimary, Alignment.Left, Font.ChaletLondon);
 
-            if (DrawActionButton("Center 0.0", infoX, y + h - 52f, infoW, 34f, BgControl, BgControlHover, TextPrimary))
+            if (_ui.DrawActionButton("Center 0.0", infoX, y + h - 52f, infoW, 34f, EvoVUiTheme.BgControl, EvoVUiTheme.BgControlHover, EvoVUiTheme.TextPrimary))
             {
                 morphs[zone.XMorphIndex] = 0f;
                 morphs[zone.YMorphIndex] = 0f;
@@ -719,15 +633,15 @@ namespace EvoV.UI
                 return;
             }
 
-            if (_leftJustPressed && Hit(gridX - 6f, gridY - 6f, gridSize + 12f, gridSize + 12f))
+            if (_ui.LeftJustPressed && _ui.Hit(gridX - 6f, gridY - 6f, gridSize + 12f, gridSize + 12f))
             {
                 _isGridDragging = true;
             }
 
-            if (_isGridDragging && _leftPressed)
+            if (_isGridDragging && _ui.LeftPressed)
             {
-                float nextNormX = ClampFloat((_cursor.X - gridX) / gridSize, 0f, 1f);
-                float nextNormY = ClampFloat(1f - (_cursor.Y - gridY) / gridSize, 0f, 1f);
+                float nextNormX = EvoVUiCanvas.ClampFloat((_ui.Cursor.X - gridX) / gridSize, 0f, 1f);
+                float nextNormY = EvoVUiCanvas.ClampFloat(1f - (_ui.Cursor.Y - gridY) / gridSize, 0f, 1f);
                 float nextX = CreatorStudioMath.MapNormalizedToMorph(nextNormX);
                 float nextY = CreatorStudioMath.MapNormalizedToMorph(nextNormY);
 
@@ -757,16 +671,16 @@ namespace EvoV.UI
             y += 66f;
 
             // Hair Color Swatches Card
-            DrawRect(InnerX, y, InnerW, 92f, BgCard);
-            DrawText($"Hair Color ({app.HairColor})", InnerX + 12f, y + 8f, 0.28f, TextPrimary, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawRect(InnerX, y, InnerW, 92f, EvoVUiTheme.BgCard);
+            _ui.DrawText($"Hair Color ({app.HairColor})", InnerX + 12f, y + 8f, 0.28f, EvoVUiTheme.TextPrimary, Alignment.Left, Font.ChaletLondon);
 
             int maxTints = Math.Max(1, _host.MaxHairTints);
             int maxOffset = Math.Max(0, maxTints - SwatchesPerRow);
-            if (DrawCompactButton("<", InnerX + InnerW - 76f, y + 6f, 32f, 24f, _hairSwatchOffset > 0))
+            if (_ui.DrawCompactButton("<", InnerX + InnerW - 76f, y + 6f, 32f, 24f, _hairSwatchOffset > 0))
             {
                 _hairSwatchOffset = Math.Max(0, _hairSwatchOffset - SwatchesPerRow);
             }
-            if (DrawCompactButton(">", InnerX + InnerW - 40f, y + 6f, 32f, 24f, _hairSwatchOffset < maxOffset))
+            if (_ui.DrawCompactButton(">", InnerX + InnerW - 40f, y + 6f, 32f, 24f, _hairSwatchOffset < maxOffset))
             {
                 _hairSwatchOffset = Math.Min(maxOffset, _hairSwatchOffset + SwatchesPerRow);
             }
@@ -786,21 +700,21 @@ namespace EvoV.UI
 
                 float sx = swatchStartX + i * (swatchSize + swatchGap);
                 bool selected = app.HairColor == colorIdx;
-                bool hovered = Hit(sx, swatchY, swatchSize, swatchSize);
+                bool hovered = _ui.Hit(sx, swatchY, swatchSize, swatchSize);
 
                 if (selected)
                 {
-                    DrawRect(sx - 2f, swatchY - 2f, swatchSize + 4f, swatchSize + 4f, AccentTeal);
+                    _ui.DrawRect(sx - 2f, swatchY - 2f, swatchSize + 4f, swatchSize + 4f, EvoVUiTheme.AccentTeal);
                 }
                 else if (hovered)
                 {
-                    DrawRect(sx - 2f, swatchY - 2f, swatchSize + 4f, swatchSize + 4f, TextPrimary);
+                    _ui.DrawRect(sx - 2f, swatchY - 2f, swatchSize + 4f, swatchSize + 4f, EvoVUiTheme.TextPrimary);
                 }
 
                 Color c = colorIdx < _hairPalette.Length ? _hairPalette[colorIdx] : Color.Gray;
-                DrawRect(sx, swatchY, swatchSize, swatchSize, c);
+                _ui.DrawRect(sx, swatchY, swatchSize, swatchSize, c);
 
-                if (hovered && _leftJustPressed)
+                if (hovered && _ui.LeftJustPressed)
                 {
                     app.HairColor = colorIdx;
                     _host.ApplyWorkingAppearance();
@@ -827,7 +741,7 @@ namespace EvoV.UI
             }
             y += 72f;
 
-            int slotPos = ClampInt(_host.SelectedOverlaySlotIndex, 0, OverlayInfos.Length - 1);
+            int slotPos = EvoVUiCanvas.ClampInt(_host.SelectedOverlaySlotIndex, 0, OverlayInfos.Length - 1);
             var slotInfo = OverlayInfos[slotPos];
             HeadOverlayEntry ov = app.Overlays[slotInfo.Slot];
 
@@ -853,7 +767,7 @@ namespace EvoV.UI
             }
             y += 66f;
 
-            if (DrawSliderRow("overlay_opacity", "Overlay Opacity", ov.Opacity, 0f, 1f, false,
+            if (_ui.DrawSliderRow("overlay_opacity", "Overlay Opacity", ov.Opacity, 0f, 1f, false, 20,
                 $"{Math.Round(ov.Opacity * 100f)}%", InnerX, y, InnerW, out float nextOpacity))
             {
                 ov.Opacity = nextOpacity;
@@ -876,9 +790,9 @@ namespace EvoV.UI
             }
             else
             {
-                DrawRect(InnerX, y, InnerW, 56f, Color.FromArgb(140, 18, 23, 32));
-                DrawText("Overlay Tint", InnerX + 14f, y + 16f, 0.30f, TextDisabled, Alignment.Left, Font.ChaletLondon);
-                DrawText("Not supported for this layer", InnerX + InnerW - 14f, y + 17f, 0.25f, TextDisabled, Alignment.Right, Font.ChaletLondon);
+                _ui.DrawRect(InnerX, y, InnerW, 56f, Color.FromArgb(140, 18, 23, 32));
+                _ui.DrawText("Overlay Tint", InnerX + 14f, y + 16f, 0.30f, EvoVUiTheme.TextDisabled, Alignment.Left, Font.ChaletLondon);
+                _ui.DrawText("Not supported for this layer", InnerX + InnerW - 14f, y + 17f, 0.25f, EvoVUiTheme.TextDisabled, Alignment.Right, Font.ChaletLondon);
             }
         }
 
@@ -886,26 +800,26 @@ namespace EvoV.UI
         {
             int maxScroll = Math.Max(0, OutfitSlots.Length - OutfitVisibleRows);
 
-            if (Hit(PanelX, PanelY + 180f, PanelW, PanelH - 270f))
+            if (_ui.Hit(PanelX, PanelY + 180f, PanelW, PanelH - 270f))
             {
-                if (_scrollUp)
+                if (_ui.ScrollUp)
                 {
                     _outfitScroll = Math.Max(0, _outfitScroll - 1);
                 }
-                else if (_scrollDown)
+                else if (_ui.ScrollDown)
                 {
                     _outfitScroll = Math.Min(maxScroll, _outfitScroll + 1);
                 }
             }
 
-            DrawText($"CLOTHING & PROPS ({_outfitScroll + 1}-{Math.Min(OutfitSlots.Length, _outfitScroll + OutfitVisibleRows)} / {OutfitSlots.Length})",
-                InnerX, y + 4f, 0.25f, TextMuted, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawText($"CLOTHING & PROPS ({_outfitScroll + 1}-{Math.Min(OutfitSlots.Length, _outfitScroll + OutfitVisibleRows)} / {OutfitSlots.Length})",
+                InnerX, y + 4f, 0.25f, EvoVUiTheme.TextMuted, Alignment.Left, Font.ChaletLondon);
 
-            if (DrawCompactButton("Up", InnerX + InnerW - 78f, y, 36f, 26f, _outfitScroll > 0))
+            if (_ui.DrawCompactButton("Up", InnerX + InnerW - 78f, y, 36f, 26f, _outfitScroll > 0))
             {
                 _outfitScroll = Math.Max(0, _outfitScroll - 1);
             }
-            if (DrawCompactButton("Dn", InnerX + InnerW - 38f, y, 36f, 26f, _outfitScroll < maxScroll))
+            if (_ui.DrawCompactButton("Dn", InnerX + InnerW - 38f, y, 36f, 26f, _outfitScroll < maxScroll))
             {
                 _outfitScroll = Math.Min(maxScroll, _outfitScroll + 1);
             }
@@ -922,8 +836,8 @@ namespace EvoV.UI
                 }
 
                 var slot = OutfitSlots[idx];
-                DrawRect(InnerX, y, InnerW - 10f, 124f, BgCard);
-                DrawText(slot.Label.ToUpperInvariant(), InnerX + 12f, y + 8f, 0.27f, AccentTeal, Alignment.Left, Font.ChaletLondon);
+                _ui.DrawRect(InnerX, y, InnerW - 10f, 124f, EvoVUiTheme.BgCard);
+                _ui.DrawText(slot.Label.ToUpperInvariant(), InnerX + 12f, y + 8f, 0.27f, EvoVUiTheme.AccentTeal, Alignment.Left, Font.ChaletLondon);
 
                 float halfW = (InnerW - 10f - 28f) * 0.5f;
                 float subY = y + 38f;
@@ -970,7 +884,7 @@ namespace EvoV.UI
                 y += 136f;
             }
 
-            DrawScrollbar(InnerX + InnerW - 4f, PanelY + 230f, OutfitVisibleRows * 136f - 12f, _outfitScroll, maxScroll);
+            _ui.DrawScrollbar(InnerX + InnerW - 4f, PanelY + 230f, OutfitVisibleRows * 136f - 12f, _outfitScroll, maxScroll);
         }
 
         private void DrawFooterButtons()
@@ -979,14 +893,14 @@ namespace EvoV.UI
             float cancelW = 132f;
             float confirmW = InnerW - cancelW - 12f;
 
-            if (DrawActionButton("Cancel", InnerX, y, cancelW, 44f, AccentCancel, AccentCancelHover, TextPrimary))
+            if (_ui.DrawActionButton("Cancel", InnerX, y, cancelW, 44f, EvoVUiTheme.AccentCancel, EvoVUiTheme.AccentCancelHover, EvoVUiTheme.TextPrimary))
             {
                 _host.CancelCreator();
                 return;
             }
 
             string confirmLabel = _host.IsEditMode ? "Save Changes" : "Save & Spawn";
-            if (DrawActionButton(confirmLabel, InnerX + cancelW + 12f, y, confirmW, 44f, AccentConfirm, AccentConfirmHover, Color.FromArgb(255, 10, 20, 18)))
+            if (_ui.DrawActionButton(confirmLabel, InnerX + cancelW + 12f, y, confirmW, 44f, EvoVUiTheme.AccentConfirm, EvoVUiTheme.AccentConfirmHover, Color.FromArgb(255, 10, 20, 18)))
             {
                 _host.ConfirmCreator();
             }
@@ -994,8 +908,8 @@ namespace EvoV.UI
 
         private void DrawCameraBar(float x, float y, float w, float h)
         {
-            DrawRect(x, y, w, h, BgPanel);
-            DrawRect(x, y, w, 2f, AccentTeal);
+            _ui.DrawRect(x, y, w, h, EvoVUiTheme.BgPanel);
+            _ui.DrawRect(x, y, w, 2f, EvoVUiTheme.AccentTeal);
 
             float btnW = 104f;
             float gap = 8f;
@@ -1004,70 +918,38 @@ namespace EvoV.UI
             float bh = h - 16f;
 
             bool isFull = _camera.FocusMode == CreatorCameraFocus.FullBody;
-            if (DrawPillButton("Full Body", bx, by, btnW, bh, isFull))
+            if (_ui.DrawPillButton("Full Body", bx, by, btnW, bh, isFull))
             {
                 _camera.SetFocusMode(CreatorCameraFocus.FullBody);
             }
 
             bx += btnW + gap;
-            if (DrawPillButton("Face", bx, by, btnW, bh, !isFull))
+            if (_ui.DrawPillButton("Face", bx, by, btnW, bh, !isFull))
             {
                 _camera.SetFocusMode(CreatorCameraFocus.Face);
             }
 
             bx += btnW + gap;
-            if (DrawActionButton("<< -30°", bx, by, 108f, bh, BgControl, BgControlHover, TextPrimary))
+            if (_ui.DrawActionButton("<< -30°", bx, by, 108f, bh, EvoVUiTheme.BgControl, EvoVUiTheme.BgControlHover, EvoVUiTheme.TextPrimary))
             {
                 _camera.RotateYaw(-30f);
             }
 
             bx += 108f + gap;
-            if (DrawActionButton("+30° >>", bx, by, 108f, bh, BgControl, BgControlHover, TextPrimary))
+            if (_ui.DrawActionButton("+30° >>", bx, by, 108f, bh, EvoVUiTheme.BgControl, EvoVUiTheme.BgControlHover, EvoVUiTheme.TextPrimary))
             {
                 _camera.RotateYaw(30f);
             }
 
-            DrawText("Drag outside panel to orbit 360°", x + w * 0.5f, y - 28f, 0.26f, Color.FromArgb(215, 226, 232, 240), Alignment.Center, Font.ChaletLondon);
-        }
-
-        private bool DrawPillButton(string label, float x, float y, float w, float h, bool active)
-        {
-            bool hovered = Hit(x, y, w, h);
-            Color bg = active
-                ? AccentTeal
-                : (hovered ? BgControlHover : BgControl);
-            Color fg = active ? Color.FromArgb(255, 10, 20, 20) : TextPrimary;
-
-            DrawRect(x, y, w, h, bg);
-            DrawText(label, x + w * 0.5f, y + (h - 24f) * 0.5f - 2f, 0.28f, fg, Alignment.Center, Font.ChaletLondon);
-            return hovered && _leftJustPressed;
-        }
-
-        private bool DrawActionButton(string label, float x, float y, float w, float h, Color normal, Color hover, Color fg)
-        {
-            bool hovered = Hit(x, y, w, h);
-            DrawRect(x, y, w, h, hovered ? hover : normal);
-            DrawText(label, x + w * 0.5f, y + (h - 24f) * 0.5f - 2f, 0.29f, fg, Alignment.Center, Font.ChaletLondon);
-            return hovered && _leftJustPressed;
-        }
-
-        private bool DrawCompactButton(string label, float x, float y, float w, float h, bool enabled)
-        {
-            bool hovered = enabled && Hit(x, y, w, h);
-            Color bg = !enabled ? Color.FromArgb(120, 24, 30, 42) : (hovered ? BgControlHover : BgControl);
-            Color fg = !enabled ? TextDisabled : TextPrimary;
-
-            DrawRect(x, y, w, h, bg);
-            DrawText(label, x + w * 0.5f, y + (h - 22f) * 0.5f - 2f, 0.27f, fg, Alignment.Center, Font.ChaletLondon);
-            return hovered && _leftJustPressed;
+            _ui.DrawText("Drag outside panel to orbit 360°", x + w * 0.5f, y - 28f, 0.26f, Color.FromArgb(215, 226, 232, 240), Alignment.Center, Font.ChaletLondon);
         }
 
         private bool DrawWideStepperCard(string title, string value, float x, float y, float w, out int delta)
         {
             delta = 0;
-            bool rowHover = Hit(x, y, w, 82f);
-            DrawRect(x, y, w, 82f, rowHover ? BgCardHover : BgCard);
-            DrawText(title, x + 14f, y + 10f, 0.25f, TextMuted, Alignment.Left, Font.ChaletLondon);
+            bool rowHover = _ui.Hit(x, y, w, 82f);
+            _ui.DrawRect(x, y, w, 82f, rowHover ? EvoVUiTheme.BgCardHover : EvoVUiTheme.BgCard);
+            _ui.DrawText(title, x + 14f, y + 10f, 0.25f, EvoVUiTheme.TextMuted, Alignment.Left, Font.ChaletLondon);
 
             float btnW = 34f;
             float btnH = 34f;
@@ -1075,14 +957,14 @@ namespace EvoV.UI
             float leftBtnX = x + 12f;
             float rightBtnX = x + w - 12f - btnW;
 
-            if (DrawCompactButton("<", leftBtnX, btnY, btnW, btnH, true))
+            if (_ui.DrawCompactButton("<", leftBtnX, btnY, btnW, btnH, true))
             {
                 delta = -1;
             }
 
-            DrawText(value, x + w * 0.5f, btnY + 4f, 0.29f, AccentTeal, Alignment.Center, Font.ChaletLondon);
+            _ui.DrawText(value, x + w * 0.5f, btnY + 4f, 0.29f, EvoVUiTheme.AccentTeal, Alignment.Center, Font.ChaletLondon);
 
-            if (DrawCompactButton(">", rightBtnX, btnY, btnW, btnH, true))
+            if (_ui.DrawCompactButton(">", rightBtnX, btnY, btnW, btnH, true))
             {
                 delta = 1;
             }
@@ -1093,9 +975,9 @@ namespace EvoV.UI
         private bool DrawStepperRow(string label, string value, float x, float y, float w, out int delta, Color? swatchColor = null)
         {
             delta = 0;
-            bool rowHover = Hit(x, y, w, 58f);
-            DrawRect(x, y, w, 58f, rowHover ? BgCardHover : BgCard);
-            DrawText(label, x + 12f, y + 17f, 0.31f, TextPrimary, Alignment.Left, Font.ChaletLondon);
+            bool rowHover = _ui.Hit(x, y, w, 58f);
+            _ui.DrawRect(x, y, w, 58f, rowHover ? EvoVUiTheme.BgCardHover : EvoVUiTheme.BgCard);
+            _ui.DrawText(label, x + 12f, y + 17f, 0.31f, EvoVUiTheme.TextPrimary, Alignment.Left, Font.ChaletLondon);
 
             float btnW = 34f;
             float btnH = 34f;
@@ -1105,18 +987,18 @@ namespace EvoV.UI
 
             if (swatchColor.HasValue && swatchColor.Value.A > 0)
             {
-                DrawRect(leftBtnX - 28f, btnY + 7f, 20f, 20f, swatchColor.Value);
+                _ui.DrawRect(leftBtnX - 28f, btnY + 7f, 20f, 20f, swatchColor.Value);
             }
 
-            if (DrawCompactButton("<", leftBtnX, btnY, btnW, btnH, true))
+            if (_ui.DrawCompactButton("<", leftBtnX, btnY, btnW, btnH, true))
             {
                 delta = -1;
             }
 
             float valCenterX = leftBtnX + btnW + (rightBtnX - (leftBtnX + btnW)) * 0.5f;
-            DrawText(value, valCenterX, y + 17f, 0.29f, AccentTeal, Alignment.Center, Font.ChaletLondon);
+            _ui.DrawText(value, valCenterX, y + 17f, 0.29f, EvoVUiTheme.AccentTeal, Alignment.Center, Font.ChaletLondon);
 
-            if (DrawCompactButton(">", rightBtnX, btnY, btnW, btnH, true))
+            if (_ui.DrawCompactButton(">", rightBtnX, btnY, btnW, btnH, true))
             {
                 delta = 1;
             }
@@ -1127,8 +1009,8 @@ namespace EvoV.UI
         private bool DrawMiniStepper(string label, string value, float x, float y, float w, out int delta)
         {
             delta = 0;
-            DrawRect(x, y, w, 68f, BgHeader);
-            DrawText(label, x + 10f, y + 6f, 0.24f, TextMuted, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawRect(x, y, w, 68f, EvoVUiTheme.BgHeader);
+            _ui.DrawText(label, x + 10f, y + 6f, 0.24f, EvoVUiTheme.TextMuted, Alignment.Left, Font.ChaletLondon);
 
             float btnW = 30f;
             float btnH = 30f;
@@ -1136,136 +1018,19 @@ namespace EvoV.UI
             float leftX = x + 8f;
             float rightX = x + w - 8f - btnW;
 
-            if (DrawCompactButton("<", leftX, by, btnW, btnH, true))
+            if (_ui.DrawCompactButton("<", leftX, by, btnW, btnH, true))
             {
                 delta = -1;
             }
 
-            DrawText(value, x + w * 0.5f, by + 3f, 0.27f, TextPrimary, Alignment.Center, Font.ChaletLondon);
+            _ui.DrawText(value, x + w * 0.5f, by + 3f, 0.27f, EvoVUiTheme.TextPrimary, Alignment.Center, Font.ChaletLondon);
 
-            if (DrawCompactButton(">", rightX, by, btnW, btnH, true))
+            if (_ui.DrawCompactButton(">", rightX, by, btnW, btnH, true))
             {
                 delta = 1;
             }
 
             return delta != 0;
-        }
-
-        private bool DrawSliderRow(
-            string sliderId,
-            string label,
-            float currentValue,
-            float min,
-            float max,
-            bool bipolar,
-            string valueText,
-            float x,
-            float y,
-            float w,
-            out float newValue)
-        {
-            newValue = currentValue;
-            bool rowHover = Hit(x, y, w, 60f);
-            bool active = string.Equals(_activeSliderId, sliderId, StringComparison.Ordinal);
-
-            DrawRect(x, y, w, 60f, (rowHover || active) ? BgCardHover : BgCard);
-            DrawText(label, x + 12f, y + 7f, 0.29f, TextPrimary, Alignment.Left, Font.ChaletLondon);
-            DrawText(valueText, x + w - 12f, y + 7f, 0.28f, AccentTeal, Alignment.Right, Font.ChaletLondon);
-
-            float trackX = x + 12f;
-            float trackW = w - 24f;
-            float trackY = y + 39f;
-            float trackH = 8f;
-
-            DrawRect(trackX, trackY, trackW, trackH, BgInset);
-
-            float norm = max > min ? ClampFloat((currentValue - min) / (max - min), 0f, 1f) : 0f;
-            if (bipolar)
-            {
-                float midX = trackX + trackW * 0.5f;
-                float curX = trackX + trackW * norm;
-                float fillX = Math.Min(midX, curX);
-                float fillW = Math.Abs(curX - midX);
-                if (fillW > 1f)
-                {
-                    DrawRect(fillX, trackY, fillW, trackH, AccentTeal);
-                }
-                DrawRect(midX - 1f, trackY - 3f, 2f, trackH + 6f, TextMuted);
-            }
-            else
-            {
-                DrawRect(trackX, trackY, trackW * norm, trackH, AccentTeal);
-            }
-
-            float thumbX = trackX + trackW * norm - 6f;
-            DrawRect(thumbX, trackY - 4f, 12f, trackH + 8f, (active || rowHover) ? TextPrimary : AccentTeal);
-
-            if (_leftJustPressed && Hit(trackX - 6f, trackY - 10f, trackW + 12f, trackH + 20f))
-            {
-                _activeSliderId = sliderId;
-                active = true;
-            }
-
-            if (active && _leftPressed)
-            {
-                float nextNorm = ClampFloat((_cursor.X - trackX) / trackW, 0f, 1f);
-                float next = min + nextNorm * (max - min);
-                next = (float)Math.Round(next * 20f, MidpointRounding.AwayFromZero) / 20f;
-                if (Math.Abs(next - currentValue) >= 0.01f)
-                {
-                    newValue = next;
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        private void DrawScrollbar(float x, float y, float h, int scroll, int maxScroll)
-        {
-            if (maxScroll <= 0)
-            {
-                return;
-            }
-
-            DrawRect(x, y, 4f, h, Color.FromArgb(140, 30, 41, 59));
-            float thumbH = Math.Max(36f, h / (maxScroll + 1));
-            float thumbY = y + (h - thumbH) * (scroll / (float)maxScroll);
-            DrawRect(x, thumbY, 4f, thumbH, AccentTeal);
-        }
-
-        private bool Hit(float x, float y, float w, float h)
-        {
-            return _cursor.X >= x && _cursor.X <= x + w && _cursor.Y >= y && _cursor.Y <= y + h;
-        }
-
-        private void DrawRect(float x, float y, float w, float h, Color color)
-        {
-            if (w <= 0f || h <= 0f)
-            {
-                return;
-            }
-
-            _rect.Position = new PointF(x, y);
-            _rect.Size = new SizeF(w, h);
-            _rect.Color = color;
-            _rect.Draw();
-        }
-
-        private void DrawText(string content, float x, float y, float scale, Color color, Alignment alignment, Font font)
-        {
-            string safe = content ?? string.Empty;
-            if (!string.Equals(_text.Text, safe, StringComparison.Ordinal))
-            {
-                _text.Text = safe;
-            }
-
-            _text.Font = font;
-            _text.Scale = scale;
-            _text.Color = color;
-            _text.Alignment = alignment;
-            _text.Position = new PointF(x, y);
-            _text.Draw();
         }
 
         private static void ComputeCameraBarBounds(float screenW, out float x, out float y, out float w, out float h)
@@ -1287,16 +1052,6 @@ namespace EvoV.UI
             return val > 0.01f
                 ? "+" + val.ToString("0.00", CultureInfo.InvariantCulture)
                 : val.ToString("0.00", CultureInfo.InvariantCulture);
-        }
-
-        private static int ClampInt(int value, int min, int max)
-        {
-            return value < min ? min : (value > max ? max : value);
-        }
-
-        private static float ClampFloat(float value, float min, float max)
-        {
-            return value < min ? min : (value > max ? max : value);
         }
     }
 }

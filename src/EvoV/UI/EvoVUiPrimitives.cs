@@ -1,0 +1,301 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using EvoV.GameBridge;
+using GTA;
+using LemonUI.Elements;
+using LemonUI.Tools;
+using Alignment = GTA.UI.Alignment;
+using Font = GTA.UI.Font;
+
+namespace EvoV.UI
+{
+    /// <summary>
+    /// Shared Obsidian Glass + Teal Accent color tokens defined in DESIGN.md.
+    /// </summary>
+    internal static class EvoVUiTheme
+    {
+        public static readonly Color BackdropDim = Color.FromArgb(120, 0, 0, 0);
+        public static readonly Color BgPanel = Color.FromArgb(232, 13, 17, 24);
+        public static readonly Color BgHeader = Color.FromArgb(240, 17, 23, 33);
+        public static readonly Color BgCard = Color.FromArgb(215, 22, 29, 41);
+        public static readonly Color BgCardHover = Color.FromArgb(235, 31, 41, 57);
+        public static readonly Color BgControl = Color.FromArgb(230, 34, 44, 62);
+        public static readonly Color BgControlHover = Color.FromArgb(245, 48, 63, 88);
+        public static readonly Color BgInset = Color.FromArgb(240, 11, 15, 22);
+        public static readonly Color AccentTeal = Color.FromArgb(255, 45, 212, 191);
+        public static readonly Color AccentTealDim = Color.FromArgb(70, 45, 212, 191);
+        public static readonly Color AccentConfirm = Color.FromArgb(235, 16, 185, 129);
+        public static readonly Color AccentConfirmHover = Color.FromArgb(255, 34, 211, 153);
+        public static readonly Color AccentCancel = Color.FromArgb(215, 127, 29, 39);
+        public static readonly Color AccentCancelHover = Color.FromArgb(245, 185, 45, 58);
+        public static readonly Color BorderSubtle = Color.FromArgb(140, 56, 70, 92);
+        public static readonly Color GridGuide = Color.FromArgb(120, 75, 92, 118);
+        public static readonly Color TextPrimary = Color.FromArgb(255, 244, 247, 251);
+        public static readonly Color TextMuted = Color.FromArgb(255, 148, 163, 184);
+        public static readonly Color TextDisabled = Color.FromArgb(140, 100, 116, 139);
+    }
+
+    /// <summary>
+    /// Shared zero-GC 2D LemonUI primitive renderer and selective cursor control isolator.
+    /// </summary>
+    internal sealed class EvoVUiCanvas
+    {
+        private static readonly Control[] DisabledControls = BuildDisabledControls();
+
+        private readonly ScaledRectangle _rect = new ScaledRectangle(PointF.Empty, SizeF.Empty);
+        private readonly ScaledText _text = new ScaledText(PointF.Empty, string.Empty, 0.34f, Font.ChaletLondon);
+
+        public PointF Cursor { get; private set; }
+
+        public bool LeftJustPressed { get; private set; }
+
+        public bool LeftPressed { get; private set; }
+
+        public bool ScrollUp { get; private set; }
+
+        public bool ScrollDown { get; private set; }
+
+        public string ActiveSliderId { get; set; }
+
+        public void BeginFrame(bool waitAcceptRelease, out bool isAcceptStillHeld)
+        {
+            DisableGameplayControlsKeepingCursor();
+            GameScreen.ShowCursorThisFrame();
+
+            Cursor = GameScreen.Cursor;
+
+            bool rawLeftJustPressed = EvoVNatives.IsDisabledControlJustPressed(0, (int)Control.CursorAccept);
+            bool rawLeftPressed = EvoVNatives.IsDisabledControlPressed(0, (int)Control.CursorAccept);
+
+            if (waitAcceptRelease)
+            {
+                bool frontendAccept = EvoVNatives.IsDisabledControlPressed(0, (int)Control.FrontendAccept);
+                isAcceptStillHeld = rawLeftPressed || frontendAccept;
+
+                LeftJustPressed = false;
+                LeftPressed = false;
+                ScrollUp = false;
+                ScrollDown = false;
+                return;
+            }
+
+            isAcceptStillHeld = false;
+            LeftJustPressed = rawLeftJustPressed;
+            LeftPressed = rawLeftPressed;
+            ScrollUp = EvoVNatives.IsDisabledControlJustPressed(0, (int)Control.CursorScrollUp);
+            ScrollDown = EvoVNatives.IsDisabledControlJustPressed(0, (int)Control.CursorScrollDown);
+
+            if (!LeftPressed)
+            {
+                ActiveSliderId = null;
+            }
+        }
+
+        public void ResetInputState()
+        {
+            ActiveSliderId = null;
+            LeftJustPressed = false;
+            LeftPressed = false;
+            ScrollUp = false;
+            ScrollDown = false;
+        }
+
+        public bool Hit(float x, float y, float w, float h)
+        {
+            return Cursor.X >= x && Cursor.X <= x + w && Cursor.Y >= y && Cursor.Y <= y + h;
+        }
+
+        public void DrawRect(float x, float y, float w, float h, Color color)
+        {
+            if (w <= 0f || h <= 0f)
+            {
+                return;
+            }
+
+            _rect.Position = new PointF(x, y);
+            _rect.Size = new SizeF(w, h);
+            _rect.Color = color;
+            _rect.Draw();
+        }
+
+        public void DrawText(string content, float x, float y, float scale, Color color, Alignment alignment, Font font)
+        {
+            string safe = content ?? string.Empty;
+            if (!string.Equals(_text.Text, safe, StringComparison.Ordinal))
+            {
+                _text.Text = safe;
+            }
+
+            _text.Font = font;
+            _text.Scale = scale;
+            _text.Color = color;
+            _text.Alignment = alignment;
+            _text.Position = new PointF(x, y);
+            _text.Draw();
+        }
+
+        public bool DrawPillButton(string label, float x, float y, float w, float h, bool active)
+        {
+            bool hovered = Hit(x, y, w, h);
+            Color bg = active
+                ? EvoVUiTheme.AccentTeal
+                : (hovered ? EvoVUiTheme.BgControlHover : EvoVUiTheme.BgControl);
+            Color fg = active ? Color.FromArgb(255, 10, 20, 20) : EvoVUiTheme.TextPrimary;
+
+            DrawRect(x, y, w, h, bg);
+            DrawText(label, x + w * 0.5f, y + (h - 24f) * 0.5f - 2f, 0.28f, fg, Alignment.Center, Font.ChaletLondon);
+            return hovered && LeftJustPressed;
+        }
+
+        public bool DrawActionButton(string label, float x, float y, float w, float h, Color normal, Color hover, Color fg, bool enabled = true)
+        {
+            bool hovered = enabled && Hit(x, y, w, h);
+            Color bg = !enabled ? Color.FromArgb(120, 24, 30, 42) : (hovered ? hover : normal);
+            Color textCol = !enabled ? EvoVUiTheme.TextDisabled : fg;
+
+            DrawRect(x, y, w, h, bg);
+            DrawText(label, x + w * 0.5f, y + (h - 24f) * 0.5f - 2f, 0.29f, textCol, Alignment.Center, Font.ChaletLondon);
+            return hovered && LeftJustPressed;
+        }
+
+        public bool DrawCompactButton(string label, float x, float y, float w, float h, bool enabled)
+        {
+            bool hovered = enabled && Hit(x, y, w, h);
+            Color bg = !enabled ? Color.FromArgb(120, 24, 30, 42) : (hovered ? EvoVUiTheme.BgControlHover : EvoVUiTheme.BgControl);
+            Color fg = !enabled ? EvoVUiTheme.TextDisabled : EvoVUiTheme.TextPrimary;
+
+            DrawRect(x, y, w, h, bg);
+            DrawText(label, x + w * 0.5f, y + (h - 22f) * 0.5f - 2f, 0.27f, fg, Alignment.Center, Font.ChaletLondon);
+            return hovered && LeftJustPressed;
+        }
+
+        public bool DrawSliderRow(
+            string sliderId,
+            string label,
+            float currentValue,
+            float min,
+            float max,
+            bool bipolar,
+            int quantizeSteps,
+            string valueText,
+            float x,
+            float y,
+            float w,
+            out float newValue)
+        {
+            newValue = currentValue;
+            bool rowHover = Hit(x, y, w, 60f);
+            bool active = string.Equals(ActiveSliderId, sliderId, StringComparison.Ordinal);
+
+            DrawRect(x, y, w, 60f, (rowHover || active) ? EvoVUiTheme.BgCardHover : EvoVUiTheme.BgCard);
+            DrawText(label, x + 12f, y + 7f, 0.29f, EvoVUiTheme.TextPrimary, Alignment.Left, Font.ChaletLondon);
+            DrawText(valueText, x + w - 12f, y + 7f, 0.28f, EvoVUiTheme.AccentTeal, Alignment.Right, Font.ChaletLondon);
+
+            float trackX = x + 12f;
+            float trackW = w - 24f;
+            float trackY = y + 39f;
+            float trackH = 8f;
+
+            DrawRect(trackX, trackY, trackW, trackH, EvoVUiTheme.BgInset);
+
+            float norm = max > min ? ClampFloat((currentValue - min) / (max - min), 0f, 1f) : 0f;
+            if (bipolar)
+            {
+                float midX = trackX + trackW * 0.5f;
+                float curX = trackX + trackW * norm;
+                float fillX = Math.Min(midX, curX);
+                float fillW = Math.Abs(curX - midX);
+                if (fillW > 1f)
+                {
+                    DrawRect(fillX, trackY, fillW, trackH, EvoVUiTheme.AccentTeal);
+                }
+
+                DrawRect(midX - 1f, trackY - 3f, 2f, trackH + 6f, EvoVUiTheme.TextMuted);
+            }
+            else
+            {
+                DrawRect(trackX, trackY, trackW * norm, trackH, EvoVUiTheme.AccentTeal);
+            }
+
+            float thumbX = trackX + trackW * norm - 6f;
+            DrawRect(thumbX, trackY - 4f, 12f, trackH + 8f, (active || rowHover) ? EvoVUiTheme.TextPrimary : EvoVUiTheme.AccentTeal);
+
+            if (LeftJustPressed && Hit(trackX - 6f, trackY - 10f, trackW + 12f, trackH + 20f))
+            {
+                ActiveSliderId = sliderId;
+                active = true;
+            }
+
+            if (active && LeftPressed)
+            {
+                float nextNorm = ClampFloat((Cursor.X - trackX) / trackW, 0f, 1f);
+                float next = min + nextNorm * (max - min);
+                int steps = Math.Max(1, quantizeSteps);
+                next = (float)Math.Round(next * steps, MidpointRounding.AwayFromZero) / steps;
+                if (Math.Abs(next) < 0.0001f)
+                {
+                    next = 0f;
+                }
+
+                if (Math.Abs(next - currentValue) >= 0.01f)
+                {
+                    newValue = next;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        public void DrawScrollbar(float x, float y, float h, int scroll, int maxScroll)
+        {
+            if (maxScroll <= 0)
+            {
+                return;
+            }
+
+            DrawRect(x, y, 4f, h, Color.FromArgb(140, 30, 41, 59));
+            float thumbH = Math.Max(36f, h / (maxScroll + 1));
+            float thumbY = y + (h - thumbH) * (scroll / (float)maxScroll);
+            DrawRect(x, thumbY, 4f, thumbH, EvoVUiTheme.AccentTeal);
+        }
+
+        public static int ClampInt(int value, int min, int max)
+        {
+            return value < min ? min : (value > max ? max : value);
+        }
+
+        public static float ClampFloat(float value, float min, float max)
+        {
+            return value < min ? min : (value > max ? max : value);
+        }
+
+        private static Control[] BuildDisabledControls()
+        {
+            var all = (Control[])Enum.GetValues(typeof(Control));
+            var list = new List<Control>(all.Length);
+            for (int i = 0; i < all.Length; i++)
+            {
+                Control ctrl = all[i];
+                // Keep CursorX and CursorY enabled so GameScreen.Cursor & SET_MOUSE_CURSOR_THIS_FRAME track mouse motion.
+                if (ctrl == Control.CursorX || ctrl == Control.CursorY)
+                {
+                    continue;
+                }
+
+                list.Add(ctrl);
+            }
+
+            return list.ToArray();
+        }
+
+        private static void DisableGameplayControlsKeepingCursor()
+        {
+            for (int i = 0; i < DisabledControls.Length; i++)
+            {
+                EvoVNatives.DisableControlAction(0, (int)DisabledControls[i], true);
+            }
+        }
+    }
+}
