@@ -487,7 +487,11 @@ namespace EvoV.Tests.AI
 
             // Stars grey out (police lost sight) and player flees to (900, 900, 30) before stars clear.
             engine.Update(3000, false, true, 1, 500f, 500f, 30f, false, app, default, Array.Empty<CopLosObservation>(),
-                policeCurrentlySeePlayer: false, policeSpottedX: 120f, policeSpottedY: 240f, policeSpottedZ: 30f);
+                policeCurrentlySeePlayer: false, policeSpottedX: 500f, policeSpottedY: 500f, policeSpottedZ: 30f);
+
+            // Even mid-HotPursuit while stars are greyed, engine.LastSeenX/Y stays frozen at (120, 240).
+            Assert.Equal(120f, engine.LastSeenX, 1);
+            Assert.Equal(240f, engine.LastSeenY, 1);
 
             // Stars clear at (900, 900, 30) -> Searching LKP must remain (120, 240, 30), NOT (900, 900, 30).
             engine.Update(5000, false, true, 0, 900f, 900f, 30f, false, app, default, Array.Empty<CopLosObservation>(),

@@ -35,9 +35,6 @@ namespace EvoV.AI
         private long _hotPursuitStartedMs;
         private long _searchingRemainingMs;
         private long _dpoPatrolUntilMs;
-        private float _lastSeenX;
-        private float _lastSeenY;
-        private float _lastSeenZ;
         private bool _sawPositiveVanillaWanted;
         private bool _pendingImmediateHotPursuitTrigger;
         private int _pendingWantedLevel = 1;
@@ -61,6 +58,9 @@ namespace EvoV.AI
         public float LkpX { get; private set; }
         public float LkpY { get; private set; }
         public float LkpZ { get; private set; }
+        public float LastSeenX { get; private set; }
+        public float LastSeenY { get; private set; }
+        public float LastSeenZ { get; private set; }
 
         public bool ShouldAllowVanillaWanted(bool enableWanted)
         {
@@ -106,9 +106,9 @@ namespace EvoV.AI
                         LkpX = crimeX;
                         LkpY = crimeY;
                         LkpZ = crimeZ;
-                        _lastSeenX = crimeX;
-                        _lastSeenY = crimeY;
-                        _lastSeenZ = crimeZ;
+                        LastSeenX = crimeX;
+                        LastSeenY = crimeY;
+                        LastSeenZ = crimeZ;
                         CurrentBoloPhase = BoloPhase.HotPursuit;
                         _hotPursuitStartedMs = nowMs;
                         _sawPositiveVanillaWanted = false;
@@ -268,9 +268,9 @@ namespace EvoV.AI
                             CurrentBoloPhase = BoloPhase.HotPursuit;
                             _hotPursuitStartedMs = nowMs;
                             _sawPositiveVanillaWanted = false;
-                            _lastSeenX = playerX;
-                            _lastSeenY = playerY;
-                            _lastSeenZ = playerZ;
+                            LastSeenX = playerX;
+                            LastSeenY = playerY;
+                            LastSeenZ = playerZ;
                             FastEscalationActive = false;
                             triggerHotPursuit = true;
                             desiredWanted = _pendingCrimeKind == CrimeEventKind.Gunfire ? 2 : 1;
@@ -322,9 +322,9 @@ namespace EvoV.AI
                             CurrentBoloPhase = BoloPhase.HotPursuit;
                             _hotPursuitStartedMs = nowMs;
                             _sawPositiveVanillaWanted = false;
-                            _lastSeenX = playerX;
-                            _lastSeenY = playerY;
-                            _lastSeenZ = playerZ;
+                            LastSeenX = playerX;
+                            LastSeenY = playerY;
+                            LastSeenZ = playerZ;
                             FastEscalationActive = false;
                             triggerHotPursuit = true;
                             desiredWanted = _pendingCrimeKind == CrimeEventKind.Gunfire ? 2 : 1;
@@ -341,7 +341,7 @@ namespace EvoV.AI
                     ActiveBolo = null;
                     FastEscalationActive = false;
                     clearUnits = true;
-                    ActiveDpo = new DpoBulletin(dpoSnapshot, _lastSeenX, _lastSeenY, _lastSeenZ, nowMs, isActive: true);
+                    ActiveDpo = new DpoBulletin(dpoSnapshot, LastSeenX, LastSeenY, LastSeenZ, nowMs, isActive: true);
                     _dpoPatrolUntilMs = nowMs + DpoPatrolDurationMs;
                     dpoActivated = true;
                 }
@@ -361,15 +361,15 @@ namespace EvoV.AI
                     {
                         if (IsValidSpottedCoord(policeSpottedX, policeSpottedY, policeSpottedZ))
                         {
-                            _lastSeenX = policeSpottedX.Value;
-                            _lastSeenY = policeSpottedY.Value;
-                            _lastSeenZ = policeSpottedZ.Value;
+                            LastSeenX = policeSpottedX.Value;
+                            LastSeenY = policeSpottedY.Value;
+                            LastSeenZ = policeSpottedZ.Value;
                         }
                         else
                         {
-                            _lastSeenX = playerX;
-                            _lastSeenY = playerY;
-                            _lastSeenZ = playerZ;
+                            LastSeenX = playerX;
+                            LastSeenY = playerY;
+                            LastSeenZ = playerZ;
                         }
                     }
                 }
@@ -380,9 +380,9 @@ namespace EvoV.AI
                         // Pursuit lost after a real chase: sweep the last-seen position before
                         // falling back to a persistent DPO/DPK record.
                         _searchingRemainingMs = SearchingDurationMs;
-                        LkpX = _lastSeenX;
-                        LkpY = _lastSeenY;
-                        LkpZ = _lastSeenZ;
+                        LkpX = LastSeenX;
+                        LkpY = LastSeenY;
+                        LkpZ = LastSeenZ;
                         CurrentBoloPhase = BoloPhase.Searching;
                     }
                     else if ((nowMs - _hotPursuitStartedMs) >= HotPursuitStarGraceMs)
@@ -424,9 +424,9 @@ namespace EvoV.AI
                             CurrentBoloPhase = BoloPhase.HotPursuit;
                             _hotPursuitStartedMs = nowMs;
                             _sawPositiveVanillaWanted = false;
-                            _lastSeenX = playerX;
-                            _lastSeenY = playerY;
-                            _lastSeenZ = playerZ;
+                            LastSeenX = playerX;
+                            LastSeenY = playerY;
+                            LastSeenZ = playerZ;
                             FastEscalationActive = false;
                             ActiveDpo = null;
                             _dpoPatrolUntilMs = 0;
@@ -520,9 +520,9 @@ namespace EvoV.AI
             _hotPursuitStartedMs = 0;
             _searchingRemainingMs = 0;
             _dpoPatrolUntilMs = 0;
-            _lastSeenX = 0f;
-            _lastSeenY = 0f;
-            _lastSeenZ = 0f;
+            LastSeenX = 0f;
+            LastSeenY = 0f;
+            LastSeenZ = 0f;
             _sawPositiveVanillaWanted = false;
             _pendingImmediateHotPursuitTrigger = false;
             _pendingWantedLevel = 1;
