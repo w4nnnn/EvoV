@@ -371,6 +371,12 @@ namespace EvoV.AI
             {
                 MaintainDpoPatrol(nowMs, playerPos);
             }
+            else if (_patrolCarUnit != null && _patrolCarUnit.Phase != PatrolCarPhase.Departing)
+            {
+                // DPO was cleared (suspect changed appearance) while Idle: let the
+                // patrol car drive off instead of orphaning it in the world.
+                BeginPatrolCarDeparture(nowMs, playerPos);
+            }
 
             if (_patrolCarUnit != null && _patrolCarUnit.Phase == PatrolCarPhase.Departing)
             {

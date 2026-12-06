@@ -371,11 +371,14 @@ namespace EvoV.AI
                             ActiveDpo.TryMatch(currentAppearance, cop.DistanceToPlayerMeters, playerHoldingFirearm))
                         {
                             // Cop sighting matches the standing record: re-trigger pursuit.
+                            // The record is consumed by the live pursuit (E3a: re-trigger restarts the loop).
                             ActiveBolo = ActiveDpo.Snapshot;
                             CurrentBoloPhase = BoloPhase.HotPursuit;
                             _hotPursuitStartedMs = nowMs;
                             _sawPositiveVanillaWanted = false;
                             FastEscalationActive = false;
+                            ActiveDpo = null;
+                            _dpoPatrolUntilMs = 0;
                             triggerHotPursuit = true;
                             desiredWanted = playerHoldingFirearm ? 2 : 1;
                             break;
