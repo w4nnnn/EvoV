@@ -92,6 +92,11 @@ namespace EvoV.UI
             float clamped = norm01 < 0f ? 0f : (norm01 > 1f ? 1f : norm01);
             float raw = clamped * 2f - 1f;
             float quantized = (float)Math.Round(raw * 20f, MidpointRounding.AwayFromZero) / 20f;
+            if (quantized == 0f)
+            {
+                return 0f;
+            }
+
             return quantized < -1f ? -1f : (quantized > 1f ? 1f : quantized);
         }
 

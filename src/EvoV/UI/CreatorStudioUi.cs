@@ -276,6 +276,11 @@ namespace EvoV.UI
             DrawTabs();
             DrawActiveTabContent();
             DrawFooterButtons();
+            if (!_isOpen)
+            {
+                return;
+            }
+
             DrawCameraBar(camBarX, camBarY, camBarW, camBarH);
         }
 
@@ -502,12 +507,12 @@ namespace EvoV.UI
                 int spawnCount = Math.Max(1, _host.SpawnCount);
                 int spawnIdx = ClampInt(_host.SelectedSpawnIndex, 0, spawnCount - 1);
                 string spawnLabel = _host.GetSpawnLabel(spawnIdx);
-                if (DrawStepperRow("Starting Spawn", spawnLabel, InnerX, y, InnerW, out int spawnDelta))
+                if (DrawWideStepperCard("STARTING SPAWN", spawnLabel, InnerX, y, InnerW, out int spawnDelta))
                 {
                     _host.SelectedSpawnIndex = CreatorStudioMath.WrapIndex(spawnIdx + spawnDelta, spawnCount);
                 }
 
-                y += 72f;
+                y += 96f;
             }
 
             int presetCount = Math.Max(1, _host.PresetCount);
@@ -624,11 +629,11 @@ namespace EvoV.UI
             DrawText($"FINE SLIDERS ({_fineScroll + 1}-{Math.Min(fineIndices.Count, _fineScroll + FineSliderVisibleRows)} / {fineIndices.Count})",
                 InnerX, y + 4f, 0.25f, TextMuted, Alignment.Left, Font.ChaletLondon);
 
-            if (DrawCompactButton("▲", InnerX + InnerW - 72f, y, 32f, 26f, _fineScroll > 0))
+            if (DrawCompactButton("Up", InnerX + InnerW - 78f, y, 36f, 26f, _fineScroll > 0))
             {
                 _fineScroll = Math.Max(0, _fineScroll - 1);
             }
-            if (DrawCompactButton("▼", InnerX + InnerW - 34f, y, 32f, 26f, _fineScroll < maxScroll))
+            if (DrawCompactButton("Dn", InnerX + InnerW - 38f, y, 36f, 26f, _fineScroll < maxScroll))
             {
                 _fineScroll = Math.Min(maxScroll, _fineScroll + 1);
             }
@@ -766,8 +771,8 @@ namespace EvoV.UI
                 _hairSwatchOffset = Math.Min(maxOffset, _hairSwatchOffset + SwatchesPerRow);
             }
 
-            float swatchSize = 28f;
-            float swatchGap = 6.5f;
+            float swatchSize = 27f;
+            float swatchGap = 5.8f;
             float swatchStartX = InnerX + 12f;
             float swatchY = y + 40f;
 
@@ -896,11 +901,11 @@ namespace EvoV.UI
             DrawText($"CLOTHING & PROPS ({_outfitScroll + 1}-{Math.Min(OutfitSlots.Length, _outfitScroll + OutfitVisibleRows)} / {OutfitSlots.Length})",
                 InnerX, y + 4f, 0.25f, TextMuted, Alignment.Left, Font.ChaletLondon);
 
-            if (DrawCompactButton("▲", InnerX + InnerW - 72f, y, 32f, 26f, _outfitScroll > 0))
+            if (DrawCompactButton("Up", InnerX + InnerW - 78f, y, 36f, 26f, _outfitScroll > 0))
             {
                 _outfitScroll = Math.Max(0, _outfitScroll - 1);
             }
-            if (DrawCompactButton("▼", InnerX + InnerW - 34f, y, 32f, 26f, _outfitScroll < maxScroll))
+            if (DrawCompactButton("Dn", InnerX + InnerW - 38f, y, 36f, 26f, _outfitScroll < maxScroll))
             {
                 _outfitScroll = Math.Min(maxScroll, _outfitScroll + 1);
             }
@@ -1011,13 +1016,13 @@ namespace EvoV.UI
             }
 
             bx += btnW + gap;
-            if (DrawActionButton("⟲ -30°", bx, by, 108f, bh, BgControl, BgControlHover, TextPrimary))
+            if (DrawActionButton("<< -30°", bx, by, 108f, bh, BgControl, BgControlHover, TextPrimary))
             {
                 _camera.RotateYaw(-30f);
             }
 
             bx += 108f + gap;
-            if (DrawActionButton("+30° ⟳", bx, by, 108f, bh, BgControl, BgControlHover, TextPrimary))
+            if (DrawActionButton("+30° >>", bx, by, 108f, bh, BgControl, BgControlHover, TextPrimary))
             {
                 _camera.RotateYaw(30f);
             }
@@ -1055,6 +1060,34 @@ namespace EvoV.UI
             DrawRect(x, y, w, h, bg);
             DrawText(label, x + w * 0.5f, y + (h - 22f) * 0.5f - 2f, 0.27f, fg, Alignment.Center, Font.ChaletLondon);
             return hovered && _leftJustPressed;
+        }
+
+        private bool DrawWideStepperCard(string title, string value, float x, float y, float w, out int delta)
+        {
+            delta = 0;
+            bool rowHover = Hit(x, y, w, 82f);
+            DrawRect(x, y, w, 82f, rowHover ? BgCardHover : BgCard);
+            DrawText(title, x + 14f, y + 10f, 0.25f, TextMuted, Alignment.Left, Font.ChaletLondon);
+
+            float btnW = 34f;
+            float btnH = 34f;
+            float btnY = y + 36f;
+            float leftBtnX = x + 12f;
+            float rightBtnX = x + w - 12f - btnW;
+
+            if (DrawCompactButton("<", leftBtnX, btnY, btnW, btnH, true))
+            {
+                delta = -1;
+            }
+
+            DrawText(value, x + w * 0.5f, btnY + 4f, 0.29f, AccentTeal, Alignment.Center, Font.ChaletLondon);
+
+            if (DrawCompactButton(">", rightBtnX, btnY, btnW, btnH, true))
+            {
+                delta = 1;
+            }
+
+            return delta != 0;
         }
 
         private bool DrawStepperRow(string label, string value, float x, float y, float w, out int delta, Color? swatchColor = null)
@@ -1246,6 +1279,11 @@ namespace EvoV.UI
 
         private static string FormatSignedMorph(float val)
         {
+            if (Math.Abs(val) < 0.005f)
+            {
+                return "0.00";
+            }
+
             return val > 0.01f
                 ? "+" + val.ToString("0.00", CultureInfo.InvariantCulture)
                 : val.ToString("0.00", CultureInfo.InvariantCulture);
