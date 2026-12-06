@@ -407,6 +407,57 @@ namespace EvoV.Tests.AI
         }
 
         [Fact]
+        public void HotPursuit_EvasionFreezesLastSeen_InsteadOfUsingEscapeLocation()
+        {
+            var engine = new CrimeWitnessAndBoloEngine();
+            SuspectAppearanceSnapshot app = MakeFootAppearance(mask: 12);
+            var cop = new WitnessCandidate(500, 12f, 20f, 30f, isAlive: true, isCop: true, hasClearLos: true, distanceToCrimeMeters: 5f, isIntimidatedOrBroken: false);
+            engine.ReportCrime(1000, CrimeEventKind.Extortion, 10f, 20f, 30f, app, new[] { cop }, enableWanted: true);
+
+            // Police actively see player at (120, 240, 30) while wanted > 0.
+            engine.Update(1500, false, true, 1, 125f, 245f, 30f, false, app, default, Array.Empty<CopLosObservation>(),
+                policeCurrentlySeePlayer: true, policeSpottedX: 120f, policeSpottedY: 240f, policeSpottedZ: 30f);
+
+            // Stars grey out (police lost sight) and player flees to (900, 900, 30) before stars clear.
+            engine.Update(3000, false, true, 1, 500f, 500f, 30f, false, app, default, Array.Empty<CopLosObservation>(),
+                policeCurrentlySeePlayer: false, policeSpottedX: 120f, policeSpottedY: 240f, policeSpottedZ: 30f);
+
+            // Stars clear at (900, 900, 30) -> Searching LKP must remain (120, 240, 30), NOT (900, 900, 30).
+            engine.Update(5000, false, true, 0, 900f, 900f, 30f, false, app, default, Array.Empty<CopLosObservation>(),
+                policeCurrentlySeePlayer: false);
+
+            Assert.Equal(BoloPhase.Searching, engine.CurrentBoloPhase);
+            Assert.Equal(120f, engine.LkpX, 1);
+            Assert.Equal(240f, engine.LkpY, 1);
+
+            // Searching times out -> DPO bulletin also records (120, 240, 30).
+            engine.Update(31000, false, true, 0, 900f, 900f, 30f, false, app, default, Array.Empty<CopLosObservation>(),
+                policeCurrentlySeePlayer: false);
+
+            Assert.NotNull(engine.ActiveDpo);
+            Assert.Equal(120f, engine.ActiveDpo.LastSeenX, 1);
+            Assert.Equal(240f, engine.ActiveDpo.LastSeenY, 1);
+        }
+
+        [Fact]
+        public void HotPursuit_IgnoresZeroSpottedCoord_AndFallsBackToPlayerPosWhenSeen()
+        {
+            var engine = new CrimeWitnessAndBoloEngine();
+            SuspectAppearanceSnapshot app = MakeFootAppearance(mask: 12);
+            var cop = new WitnessCandidate(500, 12f, 20f, 30f, isAlive: true, isCop: true, hasClearLos: true, distanceToCrimeMeters: 5f, isIntimidatedOrBroken: false);
+            engine.ReportCrime(1000, CrimeEventKind.Extortion, 10f, 20f, 30f, app, new[] { cop }, enableWanted: true);
+
+            engine.Update(1500, false, true, 1, 75f, 85f, 30f, false, app, default, Array.Empty<CopLosObservation>(),
+                policeCurrentlySeePlayer: true, policeSpottedX: 0f, policeSpottedY: 0f, policeSpottedZ: 0f);
+            engine.Update(5000, false, true, 0, 400f, 400f, 30f, false, app, default, Array.Empty<CopLosObservation>(),
+                policeCurrentlySeePlayer: false);
+
+            Assert.Equal(BoloPhase.Searching, engine.CurrentBoloPhase);
+            Assert.Equal(75f, engine.LkpX, 1);
+            Assert.Equal(85f, engine.LkpY, 1);
+        }
+
+        [Fact]
         public void Searching_Timeout_ActivatesDpo_AndClearsUnits()
         {
             var engine = new CrimeWitnessAndBoloEngine();

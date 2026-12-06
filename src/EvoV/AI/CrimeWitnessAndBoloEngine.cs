@@ -106,6 +106,9 @@ namespace EvoV.AI
                         LkpX = crimeX;
                         LkpY = crimeY;
                         LkpZ = crimeZ;
+                        _lastSeenX = crimeX;
+                        _lastSeenY = crimeY;
+                        _lastSeenZ = crimeZ;
                         CurrentBoloPhase = BoloPhase.HotPursuit;
                         _hotPursuitStartedMs = nowMs;
                         _sawPositiveVanillaWanted = false;
@@ -175,7 +178,11 @@ namespace EvoV.AI
             bool playerHoldingFirearm,
             SuspectAppearanceSnapshot currentAppearance,
             WitnessCandidate currentWitnessState,
-            IReadOnlyList<CopLosObservation> nearbyCops)
+            IReadOnlyList<CopLosObservation> nearbyCops,
+            bool policeCurrentlySeePlayer = true,
+            float? policeSpottedX = null,
+            float? policeSpottedY = null,
+            float? policeSpottedZ = null)
         {
             long deltaMs = _lastUpdateMs > 0 && nowMs >= _lastUpdateMs
                 ? Math.Min(MaxTickDeltaMs, nowMs - _lastUpdateMs)
@@ -261,6 +268,9 @@ namespace EvoV.AI
                             CurrentBoloPhase = BoloPhase.HotPursuit;
                             _hotPursuitStartedMs = nowMs;
                             _sawPositiveVanillaWanted = false;
+                            _lastSeenX = playerX;
+                            _lastSeenY = playerY;
+                            _lastSeenZ = playerZ;
                             FastEscalationActive = false;
                             triggerHotPursuit = true;
                             desiredWanted = _pendingCrimeKind == CrimeEventKind.Gunfire ? 2 : 1;
@@ -312,6 +322,9 @@ namespace EvoV.AI
                             CurrentBoloPhase = BoloPhase.HotPursuit;
                             _hotPursuitStartedMs = nowMs;
                             _sawPositiveVanillaWanted = false;
+                            _lastSeenX = playerX;
+                            _lastSeenY = playerY;
+                            _lastSeenZ = playerZ;
                             FastEscalationActive = false;
                             triggerHotPursuit = true;
                             desiredWanted = _pendingCrimeKind == CrimeEventKind.Gunfire ? 2 : 1;
@@ -341,13 +354,24 @@ namespace EvoV.AI
                     _pendingImmediateHotPursuitTrigger = false;
                 }
 
-                _lastSeenX = playerX;
-                _lastSeenY = playerY;
-                _lastSeenZ = playerZ;
-
                 if (vanillaWantedLevel > 0)
                 {
                     _sawPositiveVanillaWanted = true;
+                    if (policeCurrentlySeePlayer)
+                    {
+                        if (IsValidSpottedCoord(policeSpottedX, policeSpottedY, policeSpottedZ))
+                        {
+                            _lastSeenX = policeSpottedX.Value;
+                            _lastSeenY = policeSpottedY.Value;
+                            _lastSeenZ = policeSpottedZ.Value;
+                        }
+                        else
+                        {
+                            _lastSeenX = playerX;
+                            _lastSeenY = playerY;
+                            _lastSeenZ = playerZ;
+                        }
+                    }
                 }
                 else if (!isCreatorOpen)
                 {
@@ -400,6 +424,9 @@ namespace EvoV.AI
                             CurrentBoloPhase = BoloPhase.HotPursuit;
                             _hotPursuitStartedMs = nowMs;
                             _sawPositiveVanillaWanted = false;
+                            _lastSeenX = playerX;
+                            _lastSeenY = playerY;
+                            _lastSeenZ = playerZ;
                             FastEscalationActive = false;
                             ActiveDpo = null;
                             _dpoPatrolUntilMs = 0;
@@ -611,6 +638,26 @@ namespace EvoV.AI
             }
 
             return changes < maxChanges;
+        }
+
+        private static bool IsValidSpottedCoord(float? x, float? y, float? z)
+        {
+            if (!x.HasValue || !y.HasValue || !z.HasValue)
+            {
+                return false;
+            }
+
+            float xv = x.Value;
+            float yv = y.Value;
+            float zv = z.Value;
+            if (float.IsNaN(xv) || float.IsInfinity(xv) ||
+                float.IsNaN(yv) || float.IsInfinity(yv) ||
+                float.IsNaN(zv) || float.IsInfinity(zv))
+            {
+                return false;
+            }
+
+            return Math.Abs(xv) > 0.01f || Math.Abs(yv) > 0.01f || Math.Abs(zv) > 0.01f;
         }
 
         private static float DistanceSq(float ax, float ay, float az, float bx, float by, float bz)
