@@ -59,7 +59,20 @@ namespace EvoV.AI
         private readonly Dictionary<int, Ped> _pedByHandleBuffer = new Dictionary<int, Ped>(48);
         private readonly List<WitnessCandidate> _witnessBuffer = new List<WitnessCandidate>(48);
         private readonly List<CopLosObservation> _copLosBuffer = new List<CopLosObservation>(16);
+        private sealed class PatrolUnitTracker
+        {
+            public int UnitIndex;
+            public int WaypointIndex = -1;
+            public float TargetX;
+            public float TargetY;
+            public float TargetZ;
+            public long LastDispatchedMs;
+            public bool IsAmbientRecruit;
+        }
+
         private readonly List<int> _spawnedPatrolCopHandles = new List<int>(4);
+        private readonly List<int> _recruitedAmbientCopHandles = new List<int>(4);
+        private readonly Dictionary<int, PatrolUnitTracker> _patrolUnitTrackers = new Dictionary<int, PatrolUnitTracker>(4);
         private readonly Dictionary<int, int> _spawnedCopBlips = new Dictionary<int, int>(4);
         private readonly HashSet<int> _protectedBlipHandles = new HashSet<int>();
         private readonly Dictionary<int, long> _extortionCooldowns = new Dictionary<int, long>(16);
@@ -269,7 +282,7 @@ namespace EvoV.AI
             }
             else if (_crimeEngine.CurrentBoloPhase == BoloPhase.Investigating)
             {
-                MaintainBoloPatrolUnits(playerPos);
+                MaintainBoloPatrolUnits(nowMs, playerPos);
             }
 
             SyncWitnessAndBoloBlips();
@@ -643,17 +656,28 @@ namespace EvoV.AI
             }
         }
 
-        private void MaintainBoloPatrolUnits(Vector3 playerPos)
+        private void MaintainBoloPatrolUnits(long nowMs, Vector3 playerPos)
         {
-            // Direct any already-spawned EvoV patrol cops toward LKP and prune dead/far ones.
             for (int i = _spawnedPatrolCopHandles.Count - 1; i >= 0; i--)
             {
                 int handle = _spawnedPatrolCopHandles[i];
                 if (!IsPedHandleAlive(handle))
                 {
                     RemoveCopBlip(handle);
+                    _patrolUnitTrackers.Remove(handle);
                     EvoVNatives.SetPedAsNoLongerNeeded(handle);
                     _spawnedPatrolCopHandles.RemoveAt(i);
+                }
+            }
+
+            for (int i = _recruitedAmbientCopHandles.Count - 1; i >= 0; i--)
+            {
+                int handle = _recruitedAmbientCopHandles[i];
+                if (!IsPedHandleAlive(handle))
+                {
+                    RemoveCopBlip(handle);
+                    _patrolUnitTrackers.Remove(handle);
+                    _recruitedAmbientCopHandles.RemoveAt(i);
                 }
             }
 
@@ -664,66 +688,127 @@ namespace EvoV.AI
 
             if (lkpMoved)
             {
-                for (int i = 0; i < _spawnedPatrolCopHandles.Count; i++)
+                foreach (PatrolUnitTracker tracker in _patrolUnitTrackers.Values)
                 {
-                    EvoVNatives.TaskGoToCoordAnyMeans(_spawnedPatrolCopHandles[i], _crimeEngine.LkpX, _crimeEngine.LkpY, _crimeEngine.LkpZ, 2.0f);
+                    tracker.WaypointIndex = -1;
+                    tracker.LastDispatchedMs = 0;
                 }
             }
 
-            if (_spawnedPatrolCopHandles.Count >= MaxSpawnedPatrolCops || _copLosBuffer.Count >= MaxSpawnedPatrolCops)
+            // Recruit nearby ambient cops into active LKP perimeter sweep up to MaxSpawnedPatrolCops.
+            int activeTotal = _spawnedPatrolCopHandles.Count + _recruitedAmbientCopHandles.Count;
+            if (activeTotal < MaxSpawnedPatrolCops)
             {
-                return;
-            }
-
-            int copModel = unchecked((int)_copModelHash);
-            if (!_pendingCopSpawnModel)
-            {
-                EvoVNatives.RequestModel(copModel);
-                _pendingCopSpawnModel = true;
-            }
-
-            if (!EvoVNatives.HasModelLoaded(copModel))
-            {
-                return;
-            }
-
-            float angle = _spawnedPatrolCopHandles.Count == 0 ? 0.5f : 3.6f;
-            float targetX = _crimeEngine.LkpX + (float)Math.Cos(angle) * CopSpawnDistanceMeters;
-            float targetY = _crimeEngine.LkpY + (float)Math.Sin(angle) * CopSpawnDistanceMeters;
-            float targetZ = _crimeEngine.LkpZ;
-
-            Vector3 spawnPos;
-            if (!EvoVNatives.TryGetClosestVehicleNode(targetX, targetY, targetZ, out spawnPos) &&
-                !EvoVNatives.TryGetSafeCoordForPed(targetX, targetY, targetZ, out spawnPos))
-            {
-                return;
-            }
-
-            if (Vector3.Distance(spawnPos, playerPos) < 35f)
-            {
-                return;
-            }
-
-            int copHandle = EvoVNatives.CreatePed(6, _copModelHash, spawnPos.X, spawnPos.Y, spawnPos.Z, 0f);
-            if (copHandle != 0)
-            {
-                _spawnedPatrolCopHandles.Add(copHandle);
-                EvoVNatives.SetPedAsCop(copHandle, true);
-                EvoVNatives.GiveWeaponToPed(copHandle, CopPistolWeaponHash, 60, isHidden: false, forceInHand: true);
-                EvoVNatives.TaskGoToCoordAnyMeans(copHandle, _crimeEngine.LkpX, _crimeEngine.LkpY, _crimeEngine.LkpZ, 2.0f);
-
-                int copBlip = EvoVNatives.AddBlipForEntity(copHandle);
-                if (copBlip != 0)
+                for (int i = 0; i < _scanBuffer.Count && activeTotal < MaxSpawnedPatrolCops; i++)
                 {
-                    EvoVNatives.SetBlipSprite(copBlip, 60);
-                    EvoVNatives.SetBlipColour(copBlip, 3);
-                    _spawnedCopBlips[copHandle] = copBlip;
-                    _protectedBlipHandles.Add(copBlip);
+                    NpcObservation obs = _scanBuffer[i];
+                    if (!obs.IsCop || obs.IsDeadOrInjured || _patrolUnitTrackers.ContainsKey(obs.PedHandle))
+                    {
+                        continue;
+                    }
+
+                    _recruitedAmbientCopHandles.Add(obs.PedHandle);
+                    _patrolUnitTrackers[obs.PedHandle] = new PatrolUnitTracker
+                    {
+                        UnitIndex = activeTotal,
+                        IsAmbientRecruit = true
+                    };
+                    _registry.RequestStateTransition(obs.PedHandle, NpcBehaviorState.PoliceInvestigating, nowMs, 45000);
+                    AttachPatrolCopBlip(obs.PedHandle);
+                    activeTotal++;
                 }
             }
 
-            EvoVNatives.SetModelAsNoLongerNeeded(copModel);
-            _pendingCopSpawnModel = false;
+            if (activeTotal < MaxSpawnedPatrolCops)
+            {
+                int copModel = unchecked((int)_copModelHash);
+                if (!_pendingCopSpawnModel)
+                {
+                    EvoVNatives.RequestModel(copModel);
+                    _pendingCopSpawnModel = true;
+                }
+
+                if (EvoVNatives.HasModelLoaded(copModel))
+                {
+                    float angle = activeTotal == 0 ? 0.5f : 3.6f;
+                    float targetX = _crimeEngine.LkpX + (float)Math.Cos(angle) * CopSpawnDistanceMeters;
+                    float targetY = _crimeEngine.LkpY + (float)Math.Sin(angle) * CopSpawnDistanceMeters;
+                    float targetZ = _crimeEngine.LkpZ;
+
+                    if ((EvoVNatives.TryGetClosestVehicleNode(targetX, targetY, targetZ, out Vector3 spawnPos) ||
+                         EvoVNatives.TryGetSafeCoordForPed(targetX, targetY, targetZ, out spawnPos)) &&
+                        Vector3.Distance(spawnPos, playerPos) >= 35f)
+                    {
+                        int copHandle = EvoVNatives.CreatePed(6, _copModelHash, spawnPos.X, spawnPos.Y, spawnPos.Z, 0f);
+                        if (copHandle != 0)
+                        {
+                            _spawnedPatrolCopHandles.Add(copHandle);
+                            EvoVNatives.SetPedAsCop(copHandle, true);
+                            EvoVNatives.GiveWeaponToPed(copHandle, CopPistolWeaponHash, 60, isHidden: false, forceInHand: true);
+
+                            _patrolUnitTrackers[copHandle] = new PatrolUnitTracker
+                            {
+                                UnitIndex = activeTotal,
+                                IsAmbientRecruit = false
+                            };
+
+                            AttachPatrolCopBlip(copHandle);
+                        }
+
+                        EvoVNatives.SetModelAsNoLongerNeeded(copModel);
+                        _pendingCopSpawnModel = false;
+                    }
+                }
+            }
+
+            // Advance each active patrol unit along perimeter sweep waypoints so cops never freeze at LKP.
+            foreach (KeyValuePair<int, PatrolUnitTracker> pair in _patrolUnitTrackers)
+            {
+                int handle = pair.Key;
+                PatrolUnitTracker tracker = pair.Value;
+                var copPed = Entity.FromHandle(handle) as Ped;
+                if (copPed == null || !copPed.Exists() || copPed.IsDead)
+                {
+                    continue;
+                }
+
+                Vector3 copPos = copPed.Position;
+                if (!BoloPatrolPlanner.ShouldAdvanceWaypoint(
+                        copPos.X,
+                        copPos.Y,
+                        tracker.TargetX,
+                        tracker.TargetY,
+                        tracker.LastDispatchedMs,
+                        nowMs))
+                {
+                    continue;
+                }
+
+                tracker.WaypointIndex++;
+                PatrolWaypoint nextWp = BoloPatrolPlanner.ComputePatrolWaypoint(
+                    _crimeEngine.LkpX,
+                    _crimeEngine.LkpY,
+                    _crimeEngine.LkpZ,
+                    tracker.UnitIndex,
+                    tracker.WaypointIndex);
+
+                float destX = nextWp.X;
+                float destY = nextWp.Y;
+                float destZ = nextWp.Z;
+                if (EvoVNatives.TryGetSafeCoordForPed(nextWp.X, nextWp.Y, nextWp.Z, out Vector3 safePos) ||
+                    EvoVNatives.TryGetClosestVehicleNode(nextWp.X, nextWp.Y, nextWp.Z, out safePos))
+                {
+                    destX = safePos.X;
+                    destY = safePos.Y;
+                    destZ = safePos.Z;
+                }
+
+                tracker.TargetX = destX;
+                tracker.TargetY = destY;
+                tracker.TargetZ = destZ;
+                tracker.LastDispatchedMs = nowMs;
+                EvoVNatives.TaskGoToCoordAnyMeans(handle, destX, destY, destZ, 1.65f);
+            }
         }
 
         private void SyncWitnessAndBoloBlips()
@@ -798,11 +883,37 @@ namespace EvoV.AI
                 EvoVNatives.SetPedAsNoLongerNeeded(handle);
             }
 
+            for (int i = 0; i < _recruitedAmbientCopHandles.Count; i++)
+            {
+                int handle = _recruitedAmbientCopHandles[i];
+                RemoveCopBlip(handle);
+                _registry.ClearStateToIdle(handle);
+            }
+
             _spawnedPatrolCopHandles.Clear();
+            _recruitedAmbientCopHandles.Clear();
+            _patrolUnitTrackers.Clear();
             if (_pendingCopSpawnModel && _copModelHash != 0)
             {
                 EvoVNatives.SetModelAsNoLongerNeeded(unchecked((int)_copModelHash));
                 _pendingCopSpawnModel = false;
+            }
+        }
+
+        private void AttachPatrolCopBlip(int copHandle)
+        {
+            if (copHandle == 0 || _spawnedCopBlips.ContainsKey(copHandle))
+            {
+                return;
+            }
+
+            int copBlip = EvoVNatives.AddBlipForEntity(copHandle);
+            if (copBlip != 0)
+            {
+                EvoVNatives.SetBlipSprite(copBlip, 60);
+                EvoVNatives.SetBlipColour(copBlip, 3);
+                _spawnedCopBlips[copHandle] = copBlip;
+                _protectedBlipHandles.Add(copBlip);
             }
         }
 

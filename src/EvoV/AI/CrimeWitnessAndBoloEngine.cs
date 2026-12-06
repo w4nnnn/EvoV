@@ -429,4 +429,73 @@ namespace EvoV.AI
             return (dx * dx) + (dy * dy) + (dz * dz);
         }
     }
+
+    public readonly struct PatrolWaypoint
+    {
+        public PatrolWaypoint(float x, float y, float z)
+        {
+            X = x;
+            Y = y;
+            Z = z;
+        }
+
+        public float X { get; }
+        public float Y { get; }
+        public float Z { get; }
+    }
+
+    /// <summary>
+    /// Pure-C# LKP perimeter patrol planner rotating police units around active BOLO search areas.
+    /// </summary>
+    public static class BoloPatrolPlanner
+    {
+        public const float ArrivalRadiusMeters = 6.5f;
+        public const long StallAdvanceMs = 8000;
+
+        public static PatrolWaypoint ComputePatrolWaypoint(
+            float lkpX,
+            float lkpY,
+            float lkpZ,
+            int unitIndex,
+            int waypointIndex)
+        {
+            int safeUnit = Math.Max(0, unitIndex);
+            int safeStep = Math.Max(0, waypointIndex);
+
+            if (safeStep == 0)
+            {
+                double initialAngle = safeUnit * Math.PI;
+                const float initialRadius = 6.0f;
+                return new PatrolWaypoint(
+                    lkpX + (float)(Math.Cos(initialAngle) * initialRadius),
+                    lkpY + (float)(Math.Sin(initialAngle) * initialRadius),
+                    lkpZ);
+            }
+
+            float radius = 22.0f + ((safeUnit % 2) * 10.0f);
+            double angle = (safeUnit * (Math.PI * 0.5)) + ((safeStep - 1) * (Math.PI / 3.0));
+            return new PatrolWaypoint(
+                lkpX + (float)(Math.Cos(angle) * radius),
+                lkpY + (float)(Math.Sin(angle) * radius),
+                lkpZ);
+        }
+
+        public static bool ShouldAdvanceWaypoint(
+            float copX,
+            float copY,
+            float targetX,
+            float targetY,
+            long lastDispatchedMs,
+            long nowMs)
+        {
+            if (lastDispatchedMs <= 0 || (nowMs >= lastDispatchedMs && (nowMs - lastDispatchedMs) >= StallAdvanceMs))
+            {
+                return true;
+            }
+
+            float dx = copX - targetX;
+            float dy = copY - targetY;
+            return (dx * dx + dy * dy) <= (ArrivalRadiusMeters * ArrivalRadiusMeters);
+        }
+    }
 }

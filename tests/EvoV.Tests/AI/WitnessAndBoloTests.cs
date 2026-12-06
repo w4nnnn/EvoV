@@ -239,5 +239,40 @@ namespace EvoV.Tests.AI
             BoloTickResult tick2 = engine.Update(8500, false, true, 0, 12f, 0f, 0f, false, unmasked, default, cop1);
             Assert.False(tick2.PoliceDidNotRecognizeThisTick);
         }
+
+        [Fact]
+        public void BoloPatrolPlanner_GeneratesDistinctPerimeterWaypoints_AndAdvancesOnArrivalOrStall()
+        {
+            var wp0Unit0 = BoloPatrolPlanner.ComputePatrolWaypoint(100f, 200f, 30f, unitIndex: 0, waypointIndex: 0);
+            var wp1Unit0 = BoloPatrolPlanner.ComputePatrolWaypoint(100f, 200f, 30f, unitIndex: 0, waypointIndex: 1);
+            var wp2Unit0 = BoloPatrolPlanner.ComputePatrolWaypoint(100f, 200f, 30f, unitIndex: 0, waypointIndex: 2);
+            var wp1Unit1 = BoloPatrolPlanner.ComputePatrolWaypoint(100f, 200f, 30f, unitIndex: 1, waypointIndex: 1);
+
+            float dist0 = Distance2D(100f, 200f, wp0Unit0.X, wp0Unit0.Y);
+            float dist1 = Distance2D(100f, 200f, wp1Unit0.X, wp1Unit0.Y);
+            float dist1Unit1 = Distance2D(100f, 200f, wp1Unit1.X, wp1Unit1.Y);
+
+            Assert.InRange(dist0, 4f, 10f);
+            Assert.InRange(dist1, 18f, 36f);
+            Assert.InRange(dist1Unit1, 18f, 36f);
+            Assert.True(Distance2D(wp1Unit0.X, wp1Unit0.Y, wp2Unit0.X, wp2Unit0.Y) > 10f);
+            Assert.True(Distance2D(wp1Unit0.X, wp1Unit0.Y, wp1Unit1.X, wp1Unit1.Y) > 10f);
+
+            // Mid-walk (15m away, 2s elapsed) -> stay on current waypoint
+            Assert.False(BoloPatrolPlanner.ShouldAdvanceWaypoint(wp1Unit0.X + 15f, wp1Unit0.Y, wp1Unit0.X, wp1Unit0.Y, lastDispatchedMs: 1000, nowMs: 3000));
+
+            // Arrived (<= 6.5m) -> advance
+            Assert.True(BoloPatrolPlanner.ShouldAdvanceWaypoint(wp1Unit0.X + 4f, wp1Unit0.Y, wp1Unit0.X, wp1Unit0.Y, lastDispatchedMs: 1000, nowMs: 3000));
+
+            // Stalled (>= 8000ms) -> advance
+            Assert.True(BoloPatrolPlanner.ShouldAdvanceWaypoint(wp1Unit0.X + 20f, wp1Unit0.Y, wp1Unit0.X, wp1Unit0.Y, lastDispatchedMs: 1000, nowMs: 9200));
+        }
+
+        private static float Distance2D(float ax, float ay, float bx, float by)
+        {
+            float dx = ax - bx;
+            float dy = ay - by;
+            return (float)Math.Sqrt(dx * dx + dy * dy);
+        }
     }
 }
