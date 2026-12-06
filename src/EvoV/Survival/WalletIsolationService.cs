@@ -8,22 +8,27 @@ using GTA;
 namespace EvoV.Survival
 {
     /// <summary>
-    /// Isolates Story Mode cash stats (SP0/SP1/SP2) from the active Sandbox profile wallet and synchronizes in-world cash pickups.
+    /// Isolates the active Story Mode character cash stat from the Sandbox profile wallet and synchronizes in-world cash pickups.
     /// </summary>
     public sealed class WalletIsolationService
     {
         private const string ComponentName = "WalletIsolation";
 
-        private static readonly uint StatMichaelCash = StringHash.AtStringHash("SP0_TOTAL_CASH");
-        private static readonly uint StatFranklinCash = StringHash.AtStringHash("SP1_TOTAL_CASH");
-        private static readonly uint StatTrevorCash = StringHash.AtStringHash("SP2_TOTAL_CASH");
+        private static readonly uint[] StoryCashStats =
+        {
+            StringHash.AtStringHash("SP0_TOTAL_CASH"),
+            StringHash.AtStringHash("SP1_TOTAL_CASH"),
+            StringHash.AtStringHash("SP2_TOTAL_CASH")
+        };
 
         private readonly StoryCashBackupStore _backupStore;
         private readonly EvoVLogger _logger;
 
         private StoryCashBackup _activeBackup;
+        private int _activeSlotIndex;
         private int _lastSyncedStatCash;
         private bool _isIsolated;
+        private bool _loggedStatWriteMismatch;
 
         public WalletIsolationService(StoryCashBackupStore backupStore, EvoVLogger logger = null)
         {
@@ -55,34 +60,51 @@ namespace EvoV.Survival
         }
 
         /// <summary>
-        /// Backs up Story Mode cash stats and switches the engine wallet stats to the Sandbox profile's cash.
+        /// Backs up Story Mode cash stats and isolates the active character cash stat for Sandbox play.
         /// </summary>
-        public void EnterSandboxWallet(int initialProfileCash)
+        public void EnterSandboxWallet(int initialProfileCash, int storyModelHash = 0)
         {
             if (!_isIsolated)
             {
-                StoryCashBackup backup = CaptureCurrentStoryCash();
+                int slotIndex = WalletIsolationMath.ResolveStorySlotIndex(storyModelHash);
+                StoryCashBackup backup = CaptureCurrentStoryCash(slotIndex);
                 _activeBackup = backup;
+                _activeSlotIndex = slotIndex;
+                _loggedStatWriteMismatch = false;
                 _backupStore.Save(backup);
                 _isIsolated = true;
-                _logger?.Info(ComponentName, $"Backed up Story Mode cash (M=${backup.MichaelCash}, F=${backup.FranklinCash}, T=${backup.TrevorCash}).");
+                _logger?.Info(ComponentName, $"Backed up Story Mode cash (Slot={slotIndex}, M=${backup.MichaelCash}, F=${backup.FranklinCash}, T=${backup.TrevorCash}).");
             }
 
             PushProfileCash(initialProfileCash);
         }
 
         /// <summary>
-        /// Pushes the active Sandbox profile's cash balance into the game's cash stats.
+        /// Pushes the active Sandbox profile's cash balance into the active stat and calibrates from read-back.
         /// </summary>
         public void PushProfileCash(int profileCash)
         {
+            if (!_isIsolated)
+            {
+                return;
+            }
+
             int safeCash = profileCash < 0 ? 0 : profileCash;
-            SetAllStoryCashStats(safeCash);
-            _lastSyncedStatCash = safeCash;
+            uint activeStat = StoryCashStats[_activeSlotIndex];
+            bool writeOk = EvoVNatives.StatSetInt(activeStat, safeCash, save: true);
+            int observed = ReadStatOrFallback(activeStat, safeCash);
+
+            if ((!writeOk || observed != safeCash) && !_loggedStatWriteMismatch)
+            {
+                _loggedStatWriteMismatch = true;
+                _logger?.Warn(ComponentName, $"StatSetInt calibration mismatch on slot {_activeSlotIndex}: wrote={safeCash}, ok={writeOk}, readBack={observed}.");
+            }
+
+            _lastSyncedStatCash = observed;
         }
 
         /// <summary>
-        /// Polls the engine cash stats for pickups/spending deltas and merges them into the active Sandbox profile.
+        /// Polls the active engine cash stat for pickups/spending deltas and merges them into the active Sandbox profile.
         /// </summary>
         public bool SyncObservedCashDelta(CharacterProfile profile)
         {
@@ -91,16 +113,16 @@ namespace EvoV.Survival
                 return false;
             }
 
-            int m = ReadStatOrFallback(StatMichaelCash, _lastSyncedStatCash);
-            int f = ReadStatOrFallback(StatFranklinCash, _lastSyncedStatCash);
-            int t = ReadStatOrFallback(StatTrevorCash, _lastSyncedStatCash);
+            uint activeStat = StoryCashStats[_activeSlotIndex];
+            if (!EvoVNatives.TryStatGetInt(activeStat, out int observed))
+            {
+                return false;
+            }
 
-            WalletDeltaResult result = WalletIsolationMath.ApplyObservedStatDelta(
+            WalletDeltaResult result = WalletIsolationMath.ApplySingleSlotDelta(
                 profile.Cash,
                 _lastSyncedStatCash,
-                m,
-                f,
-                t);
+                observed);
 
             if (!result.Changed)
             {
@@ -108,10 +130,9 @@ namespace EvoV.Survival
             }
 
             profile.Cash = result.NewProfileCash;
-            SetAllStoryCashStats(result.NewSyncedStatCash);
-            _lastSyncedStatCash = result.NewSyncedStatCash;
+            PushProfileCash(profile.Cash);
 
-            _logger?.Debug(ComponentName, $"Synced Sandbox wallet change -> ${profile.Cash}.");
+            _logger?.Debug(ComponentName, $"Synced Sandbox wallet change -> ${profile.Cash} (stat={observed}).");
             return true;
         }
 
@@ -124,6 +145,8 @@ namespace EvoV.Survival
             _activeBackup = null;
             _isIsolated = false;
             _lastSyncedStatCash = 0;
+            _activeSlotIndex = 0;
+            _loggedStatWriteMismatch = false;
 
             if (backup != null)
             {
@@ -134,29 +157,23 @@ namespace EvoV.Survival
             _backupStore.Delete();
         }
 
-        private static StoryCashBackup CaptureCurrentStoryCash()
+        private static StoryCashBackup CaptureCurrentStoryCash(int activeSlotIndex)
         {
             return new StoryCashBackup
             {
-                MichaelCash = ReadStatOrFallback(StatMichaelCash, 0),
-                FranklinCash = ReadStatOrFallback(StatFranklinCash, 0),
-                TrevorCash = ReadStatOrFallback(StatTrevorCash, 0),
+                MichaelCash = ReadStatOrFallback(StoryCashStats[0], 0),
+                FranklinCash = ReadStatOrFallback(StoryCashStats[1], 0),
+                TrevorCash = ReadStatOrFallback(StoryCashStats[2], 0),
+                ActiveSlotIndex = activeSlotIndex,
                 IsActive = true
             };
         }
 
         private static void RestoreStats(StoryCashBackup backup)
         {
-            EvoVNatives.StatSetInt(StatMichaelCash, backup.MichaelCash, save: true);
-            EvoVNatives.StatSetInt(StatFranklinCash, backup.FranklinCash, save: true);
-            EvoVNatives.StatSetInt(StatTrevorCash, backup.TrevorCash, save: true);
-        }
-
-        private static void SetAllStoryCashStats(int cash)
-        {
-            EvoVNatives.StatSetInt(StatMichaelCash, cash, save: false);
-            EvoVNatives.StatSetInt(StatFranklinCash, cash, save: false);
-            EvoVNatives.StatSetInt(StatTrevorCash, cash, save: false);
+            EvoVNatives.StatSetInt(StoryCashStats[0], backup.MichaelCash, save: true);
+            EvoVNatives.StatSetInt(StoryCashStats[1], backup.FranklinCash, save: true);
+            EvoVNatives.StatSetInt(StoryCashStats[2], backup.TrevorCash, save: true);
         }
 
         private static int ReadStatOrFallback(uint statHash, int fallback)

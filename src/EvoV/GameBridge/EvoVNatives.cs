@@ -757,9 +757,9 @@ namespace EvoV.GameBridge
             }
         }
 
-        public static void StatSetInt(uint statHash, int value, bool save = true)
+        public static bool StatSetInt(uint statHash, int value, bool save = true)
         {
-            Function.Call((Hash)HashStatSetInt, statHash, value, save);
+            return Function.Call<bool>((Hash)HashStatSetInt, statHash, value, save);
         }
     }
 }

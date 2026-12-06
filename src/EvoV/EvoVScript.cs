@@ -447,7 +447,7 @@ namespace EvoV
 
                 if (!wasSandboxActive)
                 {
-                    _walletService.EnterSandboxWallet(profile.Cash);
+                    _walletService.EnterSandboxWallet(profile.Cash, _storySnapshot.ModelHash);
                 }
                 else
                 {

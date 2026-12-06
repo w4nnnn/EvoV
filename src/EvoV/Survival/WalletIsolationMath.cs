@@ -19,11 +19,14 @@ namespace EvoV.Survival
         public int TrevorCash { get; set; }
 
         [DataMember]
+        public int ActiveSlotIndex { get; set; }
+
+        [DataMember]
         public bool IsActive { get; set; }
     }
 
     /// <summary>
-    /// Result of reconciling observed GTA V cash stats with the isolated Sandbox character wallet.
+    /// Result of reconciling the active GTA V cash stat with the isolated Sandbox character wallet.
     /// </summary>
     public readonly struct WalletDeltaResult
     {
@@ -42,21 +45,41 @@ namespace EvoV.Survival
     }
 
     /// <summary>
-    /// Pure-C# delta calculation keeping Sandbox profile cash synchronized with GTA V cash pickup stats.
+    /// Pure-C# delta calculation keeping Sandbox profile cash synchronized with the active Story Mode cash stat.
     /// </summary>
     public static class WalletIsolationMath
     {
-        public static WalletDeltaResult ApplyObservedStatDelta(
+        private const uint ModelHashMichael = 225514697u;
+        private const uint ModelHashFranklin = 2602752943u;
+        private const uint ModelHashTrevor = 2608926626u;
+
+        public static int ResolveStorySlotIndex(int storyModelHash)
+        {
+            uint hash = unchecked((uint)storyModelHash);
+            if (hash == ModelHashFranklin)
+            {
+                return 1;
+            }
+
+            if (hash == ModelHashTrevor)
+            {
+                return 2;
+            }
+
+            if (hash == ModelHashMichael)
+            {
+                return 0;
+            }
+
+            return 0;
+        }
+
+        public static WalletDeltaResult ApplySingleSlotDelta(
             int profileCash,
             int lastSyncedStatCash,
-            int observedMichaelCash,
-            int observedFranklinCash,
-            int observedTrevorCash)
+            int observedStatCash)
         {
-            long delta = ((long)observedMichaelCash - lastSyncedStatCash)
-                + ((long)observedFranklinCash - lastSyncedStatCash)
-                + ((long)observedTrevorCash - lastSyncedStatCash);
-
+            long delta = (long)observedStatCash - lastSyncedStatCash;
             if (delta == 0)
             {
                 return new WalletDeltaResult(profileCash, lastSyncedStatCash, changed: false);
@@ -67,7 +90,7 @@ namespace EvoV.Survival
                 ? 0
                 : (updated > int.MaxValue ? int.MaxValue : (int)updated);
 
-            return new WalletDeltaResult(clamped, clamped, changed: true);
+            return new WalletDeltaResult(clamped, observedStatCash, changed: true);
         }
     }
 }

@@ -101,27 +101,51 @@ namespace EvoV.Tests.Survival
         }
 
         [Fact]
-        public void WalletIsolationMath_CapturesNpcPickupDeltaFromActiveStoryStat()
+        public void WalletIsolationMath_TracksSingleActiveSlotAndPreventsOscillationOnStickyStat()
         {
-            var result = WalletIsolationMath.ApplyObservedStatDelta(
+            // Normal pickup when stat resets cleanly to 0 -> 18
+            var pickup = WalletIsolationMath.ApplySingleSlotDelta(
                 profileCash: 0,
                 lastSyncedStatCash: 0,
-                observedMichaelCash: 0,
-                observedFranklinCash: 18,
-                observedTrevorCash: 0);
+                observedStatCash: 18);
 
-            Assert.True(result.Changed);
-            Assert.Equal(18, result.NewProfileCash);
-            Assert.Equal(18, result.NewSyncedStatCash);
+            Assert.True(pickup.Changed);
+            Assert.Equal(18, pickup.NewProfileCash);
+            Assert.Equal(18, pickup.NewSyncedStatCash);
 
-            var unchanged = WalletIsolationMath.ApplyObservedStatDelta(18, 18, 18, 18, 18);
-            Assert.False(unchanged.Changed);
-            Assert.Equal(18, unchanged.NewProfileCash);
+            // When stat write fails/reverts and readback calibrates lastSyncedStatCash to 328,
+            // subsequent unchanged reads (328) must produce Changed=false (no $0 <-> $328 oscillation).
+            var steadySticky = WalletIsolationMath.ApplySingleSlotDelta(
+                profileCash: 0,
+                lastSyncedStatCash: 328,
+                observedStatCash: 328);
 
-            var clampedZero = WalletIsolationMath.ApplyObservedStatDelta(10, 10, 10, -20, 10);
+            Assert.False(steadySticky.Changed);
+            Assert.Equal(0, steadySticky.NewProfileCash);
+
+            // An NPC pickup of +$18 on top of sticky 328 (328 -> 346) still awards +$18 to profileCash (0 -> 18).
+            var pickupOnSticky = WalletIsolationMath.ApplySingleSlotDelta(
+                profileCash: 0,
+                lastSyncedStatCash: 328,
+                observedStatCash: 346);
+
+            Assert.True(pickupOnSticky.Changed);
+            Assert.Equal(18, pickupOnSticky.NewProfileCash);
+            Assert.Equal(346, pickupOnSticky.NewSyncedStatCash);
+
+            // Spending / clamp below zero
+            var clampedZero = WalletIsolationMath.ApplySingleSlotDelta(10, 10, -20);
             Assert.True(clampedZero.Changed);
             Assert.Equal(0, clampedZero.NewProfileCash);
-            Assert.Equal(0, clampedZero.NewSyncedStatCash);
+        }
+
+        [Fact]
+        public void WalletIsolationMath_ResolvesActiveSlotByStoryPedModelHash()
+        {
+            Assert.Equal(0, WalletIsolationMath.ResolveStorySlotIndex(225514697));           // Michael
+            Assert.Equal(1, WalletIsolationMath.ResolveStorySlotIndex(unchecked((int)2602752943u))); // Franklin
+            Assert.Equal(2, WalletIsolationMath.ResolveStorySlotIndex(unchecked((int)2608926626u))); // Trevor
+            Assert.Equal(0, WalletIsolationMath.ResolveStorySlotIndex(0));                   // Fallback
         }
 
         [Fact]
