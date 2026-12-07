@@ -31,7 +31,7 @@ namespace EvoV.AI
                 ? CrimeWitnessAndBoloEngine.FastEscalationDistanceMeters
                 : CrimeWitnessAndBoloEngine.GeneralBoloLosMeters;
 
-            Ped[] nearby = World.GetNearbyPeds(playerPed, NpcScanRadiusMeters);
+            Ped[] nearby = World.GetNearbyPeds(playerPed, evaluateCopLos ? Math.Max(NpcScanRadiusMeters, copLosAdmitMeters) : NpcScanRadiusMeters);
             if (nearby != null)
             {
                 for (int i = 0; i < nearby.Length; i++)
@@ -392,7 +392,7 @@ namespace EvoV.AI
             for (int i = 0; i < _scanBuffer.Count; i++)
             {
                 NpcObservation obs = _scanBuffer[i];
-                if (obs.PedHandle == 0 || obs.IsCop || !obs.IsDeadOrInjured)
+                if (obs.PedHandle == 0 || obs.IsCop)
                 {
                     continue;
                 }
@@ -406,8 +406,49 @@ namespace EvoV.AI
 
                 // Clear the damage record so one victim only reports the hit-and-run once.
                 EvoVNatives.ClearEntityLastDamageEntity(obs.PedHandle);
-                TriggerCrimeReport(nowMs, CrimeEventKind.VehicularAssault, playerPed, new Vector3(obs.X, obs.Y, obs.Z), excludedPedHandle: obs.PedHandle);
-                return;
+                Vector3 hitPos = new Vector3(obs.X, obs.Y, obs.Z);
+
+                if (obs.IsDeadOrInjured)
+                {
+                    TriggerCrimeReport(nowMs, CrimeEventKind.VehicularAssault, playerPed, hitPos, excludedPedHandle: obs.PedHandle);
+                    continue;
+                }
+
+                if (!_registry.TryGetState(obs.PedHandle, out NpcTrackedState victimState) ||
+                    victimState.CurrentState == NpcBehaviorState.ReportingCrime ||
+                    victimState.CurrentState == NpcBehaviorState.Combat)
+                {
+                    continue;
+                }
+
+                ExtortionResolution reaction = NpcExtortionEvaluator.EvaluateExtortion(
+                    victimState,
+                    victimState.SocioTier,
+                    playerHasFirearm: false,
+                    hasNearbyAlliesOrCops: HasNearbyAlliesOrCops(victimState, 15f),
+                    seed: (int)(nowMs / 250));
+
+                bool retaliate = reaction.Reaction == ExtortionReaction.Retaliate ||
+                                 obs.IsGangOrSecurity || obs.HasWeapon;
+                if (retaliate)
+                {
+                    _registry.RequestStateTransition(obs.PedHandle, NpcBehaviorState.Combat, nowMs, 15000, forceOverride: true);
+                    TriggerCrimeReport(nowMs, CrimeEventKind.VehicularAssault, playerPed, hitPos, excludedPedHandle: obs.PedHandle);
+                    continue;
+                }
+
+                victimState.WitnessIntimidateGraceUntilMs = nowMs + 1200;
+                _registry.RequestStateTransition(obs.PedHandle, NpcBehaviorState.ReportingCrime, nowMs, 8000, forceOverride: true);
+                _crimeEngine.RegisterDirectWitness(
+                    nowMs,
+                    obs.PedHandle,
+                    CrimeEventKind.VehicularAssault,
+                    hitPos.X,
+                    hitPos.Y,
+                    hitPos.Z,
+                    CapturePlayerSnapshot(playerPed),
+                    _config.EnableWanted);
+                TriggerCrimeReport(nowMs, CrimeEventKind.VehicularAssault, playerPed, hitPos, excludedPedHandle: obs.PedHandle);
             }
         }
 

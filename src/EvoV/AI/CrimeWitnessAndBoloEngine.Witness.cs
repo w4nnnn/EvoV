@@ -21,6 +21,7 @@ namespace EvoV.AI
             _pendingWantedLevel = 1;
             _pendingWitnessBolo = null;
             _activeWitnesses.Clear();
+            _investigationReportCount = 0;
             CurrentBoloPhase = BoloPhase.Idle;
             ActiveBolo = null;
             ActiveDpo = null;
@@ -46,6 +47,28 @@ namespace EvoV.AI
             LkpY = _pendingCrimeY;
             LkpZ = _pendingCrimeZ;
 
+            // A second heavy crime (or a third report) during a live BOLO search is enough
+            // evidence to stop investigating and start chasing.
+            if (CurrentBoloPhase == BoloPhase.Investigating)
+            {
+                _investigationReportCount++;
+                bool heavyCrime = _pendingCrimeKind == CrimeEventKind.Gunfire ||
+                                  _pendingCrimeKind == CrimeEventKind.VehicularAssault ||
+                                  _pendingCrimeKind == CrimeEventKind.VehicleTheft;
+                if (heavyCrime || _investigationReportCount >= 3)
+                {
+                    EnterHotPursuitFromReport(nowMs, _pendingCrimeX, _pendingCrimeY, _pendingCrimeZ);
+                    _pendingWitnessBolo = null;
+                    _notifiedMissedCopHandles.Clear();
+                    _lastUpdateMs = nowMs;
+                    return;
+                }
+            }
+            else
+            {
+                _investigationReportCount = 1;
+            }
+
             // If a persistent DPO/DPK exists and this new report matches it, a rare NPC tip
             // escalates the investigation (cops have prior info): wider recognition distance
             // and a looser change threshold.
@@ -64,6 +87,23 @@ namespace EvoV.AI
             _investigationRemainingMs = InvestigationDurationMs;
             CurrentBoloPhase = BoloPhase.Investigating;
             _lastUpdateMs = nowMs;
+        }
+
+        private void EnterHotPursuitFromReport(long nowMs, float x, float y, float z)
+        {
+            LkpX = x;
+            LkpY = y;
+            LkpZ = z;
+            LastSeenX = x;
+            LastSeenY = y;
+            LastSeenZ = z;
+            InitLastSeenMotion(nowMs, _pendingWitnessBolo != null && _pendingWitnessBolo.WasInVehicle);
+            CurrentBoloPhase = BoloPhase.HotPursuit;
+            _hotPursuitStartedMs = nowMs;
+            _sawPositiveVanillaWanted = false;
+            _pendingImmediateHotPursuitTrigger = true;
+            _pendingWantedLevel = _pendingCrimeKind == CrimeEventKind.Gunfire ? 2 : 1;
+            FastEscalationActive = false;
         }
     }
 }

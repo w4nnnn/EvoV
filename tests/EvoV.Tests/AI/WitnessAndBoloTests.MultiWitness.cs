@@ -85,7 +85,7 @@ namespace EvoV.Tests.AI
 
             Assert.Equal(3, engine.ActiveWitnessCount);
             Assert.Equal(new[] { 11, 12, 13 }, engine.ActiveWitnessPedHandles);
-            Assert.InRange(engine.WitnessRemainingSeconds, 6.9f, 7.0f);
+            Assert.InRange(engine.WitnessRemainingSeconds, 2.9f, 3.0f);
 
             // Silencing the single reporting witness does not cancel the other two.
             var states = new List<WitnessCandidate>
@@ -122,6 +122,73 @@ namespace EvoV.Tests.AI
                 toTargetY: sideY,
                 distanceMeters: distance,
                 minDot: BoloPatrolPlanner.InVehicleWitnessMinVisionConeDot));
+        }
+
+        [Fact]
+        public void Investigating_HeavyCrimeReport_EscalatesToHotPursuit()
+        {
+            var engine = new CrimeWitnessAndBoloEngine();
+            SuspectAppearanceSnapshot app = MakeFootAppearance(mask: 12);
+            var witness = MakeWitness(301, 8f);
+
+            engine.ReportCrime(1000, CrimeEventKind.Extortion, 10f, 20f, 30f, app, new[] { witness }, enableWanted: true);
+            engine.Update(4100, false, true, 0, 22f, 20f, 30f, false, app, witness, Array.Empty<CopLosObservation>());
+            Assert.Equal(BoloPhase.Investigating, engine.CurrentBoloPhase);
+
+            // Gunfire while still Investigating escalates straight to a pursuit.
+            engine.ReportCrime(5000, CrimeEventKind.Gunfire, 40f, 50f, 30f, app, new[] { witness }, enableWanted: true);
+            BoloTickResult result = engine.Update(8100, false, true, 0, 42f, 50f, 30f, false, app, witness, Array.Empty<CopLosObservation>());
+
+            Assert.Equal(BoloPhase.HotPursuit, engine.CurrentBoloPhase);
+            Assert.True(result.TriggerHotPursuitThisTick);
+            Assert.Equal(40f, engine.LastSeenX, 1);
+            Assert.Equal(50f, engine.LastSeenY, 1);
+        }
+
+        [Fact]
+        public void Investigating_ThirdLightReport_EscalatesToHotPursuit()
+        {
+            var engine = new CrimeWitnessAndBoloEngine();
+            SuspectAppearanceSnapshot app = MakeFootAppearance();
+            var witness = MakeWitness(301, 8f);
+
+            engine.ReportCrime(1000, CrimeEventKind.Extortion, 10f, 20f, 30f, app, new[] { witness }, enableWanted: true);
+            engine.Update(4100, false, true, 0, 22f, 20f, 30f, false, app, witness, Array.Empty<CopLosObservation>());
+            Assert.Equal(BoloPhase.Investigating, engine.CurrentBoloPhase);
+
+            // Second light report keeps investigating.
+            engine.ReportCrime(5000, CrimeEventKind.Extortion, 10f, 20f, 30f, app, new[] { witness }, enableWanted: true);
+            engine.Update(8100, false, true, 0, 22f, 20f, 30f, false, app, witness, Array.Empty<CopLosObservation>());
+            Assert.Equal(BoloPhase.Investigating, engine.CurrentBoloPhase);
+
+            // Third light report in a row escalates.
+            engine.ReportCrime(9000, CrimeEventKind.Extortion, 10f, 20f, 30f, app, new[] { witness }, enableWanted: true);
+            engine.Update(12100, false, true, 0, 22f, 20f, 30f, false, app, witness, Array.Empty<CopLosObservation>());
+            Assert.Equal(BoloPhase.HotPursuit, engine.CurrentBoloPhase);
+        }
+
+        [Fact]
+        public void Investigating_Timeout_ActivatesDpoAtLastKnownPosition()
+        {
+            var engine = new CrimeWitnessAndBoloEngine();
+            SuspectAppearanceSnapshot app = MakeFootAppearance(mask: 12);
+            var witness = MakeWitness(301, 8f);
+
+            engine.ReportCrime(1000, CrimeEventKind.Extortion, 40f, 50f, 30f, app, new[] { witness }, enableWanted: true);
+            engine.Update(4100, false, true, 0, 42f, 50f, 30f, false, app, witness, Array.Empty<CopLosObservation>());
+            Assert.Equal(BoloPhase.Investigating, engine.CurrentBoloPhase);
+            Assert.NotNull(engine.ActiveBolo);
+
+            BoloTickResult timedOut = engine.Update(95100, false, true, 0, 42f, 50f, 30f, false, app, witness, Array.Empty<CopLosObservation>());
+
+            Assert.Equal(BoloPhase.Idle, engine.CurrentBoloPhase);
+            Assert.True(timedOut.InvestigationExpired);
+            Assert.True(timedOut.DpoActivatedThisTick);
+            Assert.NotNull(engine.ActiveDpo);
+            Assert.Equal(40f, engine.ActiveDpo.LastSeenX, 1);
+            Assert.Equal(50f, engine.ActiveDpo.LastSeenY, 1);
+            Assert.Equal(40f, engine.LastSeenX, 1);
+            Assert.Equal(50f, engine.LastSeenY, 1);
         }
     }
 }

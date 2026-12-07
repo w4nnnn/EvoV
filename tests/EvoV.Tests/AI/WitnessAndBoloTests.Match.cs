@@ -26,7 +26,7 @@ namespace EvoV.Tests.AI
             SuspectAppearanceSnapshot app = MakeFootAppearance(mask: 12);
             var witness = new WitnessCandidate(pedHandle: 301, x: 18f, y: 20f, z: 30f, isAlive: true, isCop: false, hasClearLos: true, distanceToCrimeMeters: 8f, isIntimidatedOrBroken: false);
 
-            // 1. Report -> Witness enters 7.0s timer; interrupts when player intimidates within 10m (IsIntimidatedOrBroken)
+            // 1. Report -> Witness enters 3.0s timer; interrupts when player intimidates within 10m (IsIntimidatedOrBroken)
             engine.ReportCrime(1000, CrimeEventKind.Extortion, 10f, 20f, 30f, app, new[] { witness }, enableWanted: true);
             Assert.Equal(301, engine.ActiveWitnessPedHandle);
 
@@ -40,7 +40,7 @@ namespace EvoV.Tests.AI
             Assert.Equal(301, engine.ActiveWitnessPedHandle);
             engine.Update(6000, false, true, 0, 90f, 20f, 30f, false, app, witness, Array.Empty<CopLosObservation>());
             Assert.Equal(301, engine.ActiveWitnessPedHandle);
-            Assert.InRange(engine.WitnessRemainingSeconds, 4.9f, 5.1f);
+            Assert.InRange(engine.WitnessRemainingSeconds, 0.9f, 1.1f);
             Assert.Equal(BoloPhase.Idle, engine.CurrentBoloPhase);
 
             // 3. A dead witness still cancels the report
@@ -49,14 +49,14 @@ namespace EvoV.Tests.AI
             Assert.Equal(0, engine.ActiveWitnessPedHandle);
             Assert.Equal(BoloPhase.Idle, engine.CurrentBoloPhase);
 
-            // 4. New report completes after 7.0s -> transitions to Investigating (90.0s)
+            // 4. New report completes after 3.0s -> transitions to Investigating (90.0s)
             engine.ReportCrime(10000, CrimeEventKind.Extortion, 10f, 20f, 30f, app, new[] { witness }, enableWanted: true);
-            engine.Update(13500, false, true, 0, 22f, 20f, 30f, false, app, witness, Array.Empty<CopLosObservation>());
+            engine.Update(11500, false, true, 0, 22f, 20f, 30f, false, app, witness, Array.Empty<CopLosObservation>());
             Assert.Equal(301, engine.ActiveWitnessPedHandle);
-            Assert.InRange(engine.WitnessRemainingSeconds, 3.4f, 3.6f);
+            Assert.InRange(engine.WitnessRemainingSeconds, 1.4f, 1.6f);
             Assert.Equal(BoloPhase.Idle, engine.CurrentBoloPhase);
 
-            engine.Update(17100, false, true, 0, 22f, 20f, 30f, false, app, witness, Array.Empty<CopLosObservation>());
+            engine.Update(13100, false, true, 0, 22f, 20f, 30f, false, app, witness, Array.Empty<CopLosObservation>());
             Assert.Equal(0, engine.ActiveWitnessPedHandle);
             Assert.Equal(BoloPhase.Investigating, engine.CurrentBoloPhase);
             Assert.InRange(engine.InvestigationRemainingSeconds, 89.9f, 90.0f);
@@ -74,10 +74,10 @@ namespace EvoV.Tests.AI
             engine.ReportCrime(1000, CrimeEventKind.Extortion, 5f, 0f, 0f, app, new[] { witness }, enableWanted: false);
             Assert.Equal(401, engine.ActiveWitnessPedHandle);
 
-            engine.Update(5000, false, enableWanted: false, 0, 12f, 0f, 0f, false, app, witness, Array.Empty<CopLosObservation>());
+            engine.Update(3000, false, enableWanted: false, 0, 12f, 0f, 0f, false, app, witness, Array.Empty<CopLosObservation>());
             Assert.Equal(401, engine.ActiveWitnessPedHandle);
 
-            engine.Update(8100, false, enableWanted: false, 0, 12f, 0f, 0f, false, app, witness, Array.Empty<CopLosObservation>());
+            engine.Update(4100, false, enableWanted: false, 0, 12f, 0f, 0f, false, app, witness, Array.Empty<CopLosObservation>());
             Assert.Equal(0, engine.ActiveWitnessPedHandle);
             Assert.Equal(BoloPhase.Idle, engine.CurrentBoloPhase);
             Assert.Null(engine.ActiveBolo);
@@ -105,9 +105,12 @@ namespace EvoV.Tests.AI
             SuspectAppearanceSnapshot maskRemoved = MakeFootAppearance(mask: 0, top: 20, hat: 3);
             SuspectAppearanceSnapshot twoItemsChanged = MakeFootAppearance(mask: 0, top: 88, hat: 9);
 
-            // Foot crime: removing mask evades BOLO even at close LOS when unarmed
+            // Foot crime: removing the mask is still recognised up close (<= 20m) from the
+            // remaining clothing, but evades the BOLO beyond close range.
             Assert.True(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(maskedFoot, maskedFoot, 18f, playerHoldingFirearm: false));
-            Assert.False(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(maskedFoot, maskRemoved, 8f, playerHoldingFirearm: false));
+            Assert.True(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(maskedFoot, maskRemoved, 8f, playerHoldingFirearm: false));
+            Assert.True(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(maskedFoot, maskRemoved, 20f, playerHoldingFirearm: false));
+            Assert.False(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(maskedFoot, maskRemoved, 21f, playerHoldingFirearm: false));
 
             // Foot crime without mask: >= 2 outfit/prop changes evades BOLO; 1 change still matches
             SuspectAppearanceSnapshot unmaskedFoot = MakeFootAppearance(mask: 0, top: 20, hat: 3);
@@ -120,10 +123,10 @@ namespace EvoV.Tests.AI
             SuspectAppearanceSnapshot sameCarNoMask = MakeVehicleAppearance(vehicleHandle: 700, mask: 0, top: 20, hat: 3);
             Assert.True(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(carBolo, sameCarNoMask, 24f, playerHoldingFirearm: false));
 
-            // Switched vehicle + unchanged clothes: evades > 10m, recognized at <= 10m!
+            // Switched vehicle + unchanged clothes: evades > 20m, recognized at <= 20m!
             SuspectAppearanceSnapshot otherCarSameClothes = MakeVehicleAppearance(vehicleHandle: 888, mask: 14, top: 20, hat: 3);
-            Assert.False(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(carBolo, otherCarSameClothes, 15.0f, playerHoldingFirearm: false));
-            Assert.True(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(carBolo, otherCarSameClothes, 8.5f, playerHoldingFirearm: false));
+            Assert.False(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(carBolo, otherCarSameClothes, 25.0f, playerHoldingFirearm: false));
+            Assert.True(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(carBolo, otherCarSameClothes, 15.0f, playerHoldingFirearm: false));
 
             // Switched vehicle + changed outfit/mask: evades even at <= 10m
             SuspectAppearanceSnapshot otherCarNewClothes = MakeVehicleAppearance(vehicleHandle: 888, mask: 0, top: 88, hat: 9);
@@ -187,7 +190,7 @@ namespace EvoV.Tests.AI
             engine.Update(8100, false, true, 0, 12f, 0f, 0f, false, masked, w, Array.Empty<CopLosObservation>());
             Assert.Equal(BoloPhase.Investigating, engine.CurrentBoloPhase);
 
-            var cop1 = new[] { new CopLosObservation(pedHandle: 901, distanceToPlayerMeters: 15f, hasClearLosToPlayer: true) };
+            var cop1 = new[] { new CopLosObservation(pedHandle: 901, distanceToPlayerMeters: 30f, hasClearLosToPlayer: true) };
 
             // First sighting by cop 901 notifies once
             BoloTickResult tick1 = engine.Update(8300, false, true, 0, 12f, 0f, 0f, false, unmasked, default, cop1);

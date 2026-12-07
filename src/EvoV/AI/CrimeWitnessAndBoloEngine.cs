@@ -8,9 +8,9 @@ namespace EvoV.AI
     /// </summary>
     public sealed partial class CrimeWitnessAndBoloEngine
     {
-        public const float WitnessTimerSeconds = 7.0f;
+        public const float WitnessTimerSeconds = 3.0f;
         public const float InvestigationDurationSeconds = 90.0f;
-        public const float CloseRangeDriverCheckMeters = 10.0f;
+        public const float CloseRangeDriverCheckMeters = 20.0f;
         public const float GeneralBoloLosMeters = 150.0f;
         public const float OpenWeaponImmediateIdMeters = 18.0f;
         public const float MaxWitnessSightMeters = 32.0f;
@@ -20,7 +20,7 @@ namespace EvoV.AI
         public const long DpoPatrolDurationMs = 300000;
         public const double DpoNpcReportChance = 0.08;
 
-        private const long WitnessTimerMs = 7000;
+        private const long WitnessTimerMs = 3000;
         private const long InvestigationDurationMs = 90000;
         private const long HotPursuitStarGraceMs = 2000;
         private const long SearchingDurationMs = 50000;
@@ -61,6 +61,7 @@ namespace EvoV.AI
         private bool _sawPositiveVanillaWanted;
         private bool _pendingImmediateHotPursuitTrigger;
         private int _pendingWantedLevel = 1;
+        private int _investigationReportCount;
 
         private SuspectAppearanceSnapshot _pendingWitnessBolo;
         private float _pendingCrimeX;
@@ -494,6 +495,7 @@ namespace EvoV.AI
                 CurrentBoloPhase = BoloPhase.Idle;
                 ActiveBolo = null;
                 _investigationRemainingMs = 0;
+                _investigationReportCount = 0;
                 _pendingImmediateHotPursuitTrigger = false;
                 FastEscalationActive = false;
                 ClearLastSeenMotion();
@@ -556,11 +558,24 @@ namespace EvoV.AI
 
                 if (CurrentBoloPhase == BoloPhase.Investigating && _investigationRemainingMs <= 0)
                 {
+                    // A failed investigation hands the case to a persistent DPO patrol at the
+                    // last known position instead of silently going idle.
+                    SuspectAppearanceSnapshot expiredBolo = ActiveBolo;
+                    LastSeenX = LkpX;
+                    LastSeenY = LkpY;
+                    LastSeenZ = LkpZ;
                     CurrentBoloPhase = BoloPhase.Idle;
                     ActiveBolo = null;
                     FastEscalationActive = false;
+                    _investigationReportCount = 0;
                     clearUnits = true;
                     investigationExpired = true;
+                    if (expiredBolo != null)
+                    {
+                        ActiveDpo = new DpoBulletin(expiredBolo, LkpX, LkpY, LkpZ, nowMs, isActive: true);
+                        _dpoPatrolUntilMs = nowMs + DpoPatrolDurationMs;
+                        dpoActivated = true;
+                    }
                 }
             }
             else if (CurrentBoloPhase == BoloPhase.Searching)
@@ -616,6 +631,7 @@ namespace EvoV.AI
                     ActiveDpo = new DpoBulletin(dpoSnapshot, LastSeenX, LastSeenY, LastSeenZ, nowMs, isActive: true);
                     _dpoPatrolUntilMs = nowMs + DpoPatrolDurationMs;
                     dpoActivated = true;
+                    _investigationReportCount = 0;
                 }
             }
             else if (CurrentBoloPhase == BoloPhase.HotPursuit)

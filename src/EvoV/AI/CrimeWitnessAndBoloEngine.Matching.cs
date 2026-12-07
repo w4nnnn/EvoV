@@ -50,13 +50,13 @@ namespace EvoV.AI
                         return false;
                     }
 
-                    return EvaluateClothingAndMaskMatch(bolo, current, maxChanges);
+                    return EvaluateClothingAndMaskMatch(bolo, current, maxChanges, distanceToCopMeters);
                 }
 
-                return EvaluateClothingAndMaskMatch(bolo, current, maxChanges);
+                return EvaluateClothingAndMaskMatch(bolo, current, maxChanges, distanceToCopMeters);
             }
 
-            return EvaluateClothingAndMaskMatch(bolo, current, maxChanges);
+            return EvaluateClothingAndMaskMatch(bolo, current, maxChanges, distanceToCopMeters);
         }
 
         private static bool IsSameVehicle(SuspectAppearanceSnapshot bolo, SuspectAppearanceSnapshot current)
@@ -74,12 +74,15 @@ namespace EvoV.AI
 
         private static bool EvaluateClothingAndMaskMatch(SuspectAppearanceSnapshot bolo, SuspectAppearanceSnapshot current)
         {
-            return EvaluateClothingAndMaskMatch(bolo, current, 2);
+            return EvaluateClothingAndMaskMatch(bolo, current, 2, 0f);
         }
 
-        private static bool EvaluateClothingAndMaskMatch(SuspectAppearanceSnapshot bolo, SuspectAppearanceSnapshot current, int maxChanges)
+        private static bool EvaluateClothingAndMaskMatch(SuspectAppearanceSnapshot bolo, SuspectAppearanceSnapshot current, int maxChanges, float distanceToCopMeters)
         {
-            if (bolo.MaskDrawable > 0 && current.MaskDrawable != bolo.MaskDrawable)
+            // Removing a mask only defeats automatic identification at range; up close a cop
+            // can still recognise the suspect from the remaining clothing.
+            if (bolo.MaskDrawable > 0 && current.MaskDrawable != bolo.MaskDrawable &&
+                distanceToCopMeters > CloseRangeDriverCheckMeters)
             {
                 return false;
             }
