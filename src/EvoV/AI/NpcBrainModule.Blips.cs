@@ -56,7 +56,7 @@ namespace EvoV.AI
                              Math.Abs(_syncedBoloLkpY - blipY) > 1.0f ||
                              Math.Abs(_syncedBoloLkpZ - blipZ) > 1.0f);
             int desiredBlipColour = wantDpoBlip ? 1 : 3;
-            float desiredBlipRadius = useDpoPos ? DpoPatrolRadiusMeters : InvestigationRadiusMeters;
+            float desiredBlipRadius = useDpoPos ? DpoBlipRadiusMeters : InvestigationRadiusMeters;
             bool colourChanged = _hasSyncedBoloLkp && _syncedBoloBlipColour != desiredBlipColour;
             bool radiusChanged = _hasSyncedBoloLkp && Math.Abs(_syncedBoloBlipRadius - desiredBlipRadius) > 0.5f;
 

@@ -40,7 +40,11 @@ namespace EvoV.AI
         private const long PatrolCarPursuitGraceMs = 2500;
         private const long PatrolCarEnterReissueMs = 1500;
         private const long PatrolCarPursuitSampleMs = 2000;
-        private const float DpoPatrolRadiusMeters = 225f;
+        private const float DpoPatrolRadiusMeters = 500f;
+        private const float DpoBlipRadiusMeters = 500f;
+        private const int MaxDpoPatrolUnits = 3;
+        private const float DpoRecruitRadiusMeters = 500f;
+        private const long DpoRecruitScanIntervalMs = 2000;
         private const float DpoPatrolSpeed = 18f;
         private const float PatrolCarPursuitSpeed = 30f;
         private const int CombatAttrCanUseVehicles = 1;
@@ -101,6 +105,8 @@ namespace EvoV.AI
         private readonly HashSet<int> _seenCopHandlesBuffer = new HashSet<int>();
         private readonly List<int> _staleCopSightingBuffer = new List<int>(16);
         private PatrolCarUnit _patrolCarUnit;
+        private readonly List<DpoPatrolUnit> _dpoPatrolUnits = new List<DpoPatrolUnit>(MaxDpoPatrolUnits);
+        private long _dpoRecruitLastScanMs;
         private uint _copCarModelHash;
         private bool _pendingCopCarModel;
 
