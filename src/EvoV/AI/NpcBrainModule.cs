@@ -40,12 +40,13 @@ namespace EvoV.AI
         private const long PatrolCarPursuitGraceMs = 2500;
         private const long PatrolCarEnterReissueMs = 1500;
         private const long PatrolCarPursuitSampleMs = 2000;
-        private const float DpoPatrolRadiusMeters = 500f;
-        private const float DpoBlipRadiusMeters = 500f;
-        private const int MaxDpoPatrolUnits = 3;
-        private const float DpoRecruitRadiusMeters = 500f;
+        private const float DpoPatrolRadiusMeters = DpoPatrolTuning.PatrolRadiusMeters;
+        private const float DpoBlipRadiusMeters = DpoPatrolTuning.BlipRadiusMeters;
+        private const int MaxDpoPatrolUnits = DpoPatrolTuning.MaxPatrolUnits;
+        private const float DpoRecruitRadiusMeters = DpoPatrolTuning.RecruitRadiusMeters;
         private const long DpoRecruitScanIntervalMs = 2000;
-        private const int DpoWaypointsPerSector = 4;
+        private const int DpoWaypointsPerSector = DpoPatrolTuning.WaypointsPerSector;
+        private const float DpoStationSpawnSpacingMeters = 7f;
         private const float DpoPatrolSpeed = 18f;
         private const float PatrolCarPursuitSpeed = 30f;
         private const int CombatAttrCanUseVehicles = 1;
@@ -348,6 +349,8 @@ namespace EvoV.AI
                 Notification.PostTicker("~b~EvoV: Patrol passed without recognizing you.", false);
             }
 
+            bool dpoMaintainedThisTick = false;
+
             if (boloResult.ShouldClearEvoVSearchUnits)
             {
                 if (_preTickBoloPhase == BoloPhase.Investigating &&
@@ -390,6 +393,7 @@ namespace EvoV.AI
             else if (_crimeEngine.ActiveDpo != null)
             {
                 MaintainDpoPatrol(nowMs, playerPos);
+                dpoMaintainedThisTick = true;
             }
             else if (_patrolCarUnit != null && _patrolCarUnit.Phase != PatrolCarPhase.Departing)
             {
@@ -403,8 +407,10 @@ namespace EvoV.AI
                 UpdatePatrolCarDeparting(nowMs, playerPos);
             }
 
-            if (_crimeEngine.ActiveDpo == null && _dpoPatrolUnits.Count > 0)
+            if (!dpoMaintainedThisTick && _dpoPatrolUnits.Count > 0)
             {
+                // No active DPO branch this tick (record cleared, or a new investigation /
+                // pursuit took over): retire the cars instead of leaving them circling.
                 UpdateDpoPatrolTeardown(nowMs);
             }
 
@@ -476,7 +482,6 @@ namespace EvoV.AI
             _hasSyncedBoloLkp = false;
             _syncedBoloBlipColour = 0;
             _syncedBoloBlipRadius = 0f;
-            ReleaseDpoPatrolUnits();
             _lastScanMs = 0;
         }
 

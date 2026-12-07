@@ -66,7 +66,7 @@ namespace EvoV.AI
             {
                 _dpoRecruitLastScanMs = nowMs;
                 TryRecruitDpoUnits();
-                TrySpawnDpoUnitsFromStation(nowMs, playerPos);
+                TrySpawnDpoUnitsFromStation();
             }
 
             for (int i = _dpoPatrolUnits.Count - 1; i >= 0; i--)
@@ -224,37 +224,33 @@ namespace EvoV.AI
 
             Vehicle playerVehicle = Game.Player?.Character?.CurrentVehicle;
 
-            for (int i = 0; i < nearby.Length && freeSlots > 0; i++)
+            // Order candidates nearest-first so a distant car never wins over one next door.
+            var candidates = new List<KeyValuePair<float, Vehicle>>(nearby.Length);
+            for (int i = 0; i < nearby.Length; i++)
             {
-                Vehicle car = nearby[i];
-                if (car == null || !car.Exists() || car.IsDead)
+                Vehicle candidate = nearby[i];
+                if (!IsDpoRecruitCandidate(candidate, playerVehicle))
                 {
                     continue;
                 }
 
-                if (playerVehicle != null && playerVehicle.Exists() && car.Handle == playerVehicle.Handle)
-                {
-                    continue;
-                }
+                float dx = candidate.Position.X - centre.X;
+                float dy = candidate.Position.Y - centre.Y;
+                candidates.Add(new KeyValuePair<float, Vehicle>((dx * dx) + (dy * dy), candidate));
+            }
 
-                if (_patrolCarUnit != null && car.Handle == _patrolCarUnit.CarHandle)
-                {
-                    continue;
-                }
+            candidates.Sort((a, b) => a.Key.CompareTo(b.Key));
 
-                if (IsCarAlreadyInDpoPatrol(car.Handle))
-                {
-                    continue;
-                }
-
+            for (int i = 0; i < candidates.Count && freeSlots > 0; i++)
+            {
+                Vehicle car = candidates[i].Value;
                 Ped driver = car.Driver;
-                if (driver == null || !driver.Exists() || driver.IsDead || !IsCopPed(driver.Handle))
-                {
-                    continue;
-                }
-
                 Ped passenger = car.GetPedOnSeat(VehicleSeat.Passenger);
-                int passengerHandle = passenger != null && passenger.Exists() ? passenger.Handle : 0;
+
+                // Only a cop passenger is ours to command; a civilian rider must be left alone.
+                int passengerHandle = passenger != null && passenger.Exists() && IsCopPed(passenger.Handle)
+                    ? passenger.Handle
+                    : 0;
 
                 var unit = new DpoPatrolUnit
                 {
@@ -280,6 +276,32 @@ namespace EvoV.AI
 
                 freeSlots--;
             }
+        }
+
+        private bool IsDpoRecruitCandidate(Vehicle car, Vehicle playerVehicle)
+        {
+            if (car == null || !car.Exists() || car.IsDead)
+            {
+                return false;
+            }
+
+            if (playerVehicle != null && playerVehicle.Exists() && car.Handle == playerVehicle.Handle)
+            {
+                return false;
+            }
+
+            if (_patrolCarUnit != null && car.Handle == _patrolCarUnit.CarHandle)
+            {
+                return false;
+            }
+
+            if (IsCarAlreadyInDpoPatrol(car.Handle))
+            {
+                return false;
+            }
+
+            Ped driver = car.Driver;
+            return driver != null && driver.Exists() && !driver.IsDead && IsCopPed(driver.Handle);
         }
     }
 }

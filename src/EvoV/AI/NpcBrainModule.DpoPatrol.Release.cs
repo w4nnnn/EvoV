@@ -87,6 +87,12 @@ namespace EvoV.AI
         {
             RemoveDpoUnitBlips(unit);
 
+            // Never leave a released patrol car wailing across the map.
+            if (unit.CarHandle != 0)
+            {
+                EvoVNatives.SetVehicleSirenOn(unit.CarHandle, false);
+            }
+
             if (unit.IsRecruited)
             {
                 // Hand the ambient car back to the world: clear our tasks only.
@@ -95,7 +101,7 @@ namespace EvoV.AI
                     EvoVNatives.ClearPedTasks(unit.DriverHandle);
                 }
 
-                if (unit.PassengerHandle != 0)
+                if (unit.PassengerHandle != 0 && IsCopPed(unit.PassengerHandle))
                 {
                     EvoVNatives.ClearPedTasks(unit.PassengerHandle);
                 }

@@ -22,6 +22,7 @@
     <Compile Include="..\..\src\EvoV\AI\CrimeWitnessAndBoloEngine.cs" Link="AI\CrimeWitnessAndBoloEngine.cs" />
     <Compile Include="..\..\src\EvoV\AI\BoloPatrolPlanner.cs" Link="AI\BoloPatrolPlanner.cs" />
     <Compile Include="..\..\src\EvoV\AI\PoliceStations.cs" Link="AI\PoliceStations.cs" />
+    <Compile Include="..\..\src\EvoV\AI\DpoPatrolTuning.cs" Link="AI\DpoPatrolTuning.cs" />
     <Compile Include="..\..\src\EvoV\AI\CrimeWitnessAndBoloEngine.Matching.cs" Link="AI\CrimeWitnessAndBoloEngine.Matching.cs" />
     <Compile Include="..\..\src\EvoV\AI\CrimeWitnessAndBoloEngine.Witness.cs" Link="AI\CrimeWitnessAndBoloEngine.Witness.cs" />
     <Compile Include="..\..\src\EvoV\Core\*.cs" Link="Core\%(Filename)%(Extension)" />
