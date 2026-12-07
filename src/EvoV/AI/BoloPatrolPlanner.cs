@@ -69,6 +69,29 @@ namespace EvoV.AI
                 centerZ);
         }
 
+        public static PatrolWaypoint ComputeSectorPatrolWaypoint(
+            float centerX,
+            float centerY,
+            float centerZ,
+            float radius,
+            int sectorIndex,
+            int sectorCount,
+            int waypointIndex,
+            int waypointsPerSector)
+        {
+            int safeSectorCount = sectorCount <= 0 ? 1 : sectorCount;
+            int safeSteps = waypointsPerSector <= 0 ? 1 : waypointsPerSector;
+            int safeSector = ((sectorIndex % safeSectorCount) + safeSectorCount) % safeSectorCount;
+            int safeStep = ((waypointIndex % safeSteps) + safeSteps) % safeSteps;
+
+            double angle = (safeSector + (safeStep / (double)safeSteps)) * (Math.PI * 2.0 / safeSectorCount);
+            float safeRadius = radius <= 0f ? 45.0f : radius;
+            return new PatrolWaypoint(
+                centerX + (float)(Math.Cos(angle) * safeRadius),
+                centerY + (float)(Math.Sin(angle) * safeRadius),
+                centerZ);
+        }
+
         public static bool ShouldAdvanceWaypoint(
             float copX,
             float copY,
