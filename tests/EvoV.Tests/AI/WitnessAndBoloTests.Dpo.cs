@@ -75,7 +75,7 @@ namespace EvoV.Tests.AI
             Assert.Equal(240f, engine.LkpY, 1);
 
             // Searching times out -> DPO bulletin also records (120, 240, 30).
-            engine.Update(31000, false, true, 0, 900f, 900f, 30f, false, app, default, Array.Empty<CopLosObservation>(),
+            engine.Update(56000, false, true, 0, 900f, 900f, 30f, false, app, default, Array.Empty<CopLosObservation>(),
                 policeCurrentlySeePlayer: false);
 
             Assert.NotNull(engine.ActiveDpo);
@@ -112,7 +112,7 @@ namespace EvoV.Tests.AI
             engine.Update(5000, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
             Assert.Equal(BoloPhase.Searching, engine.CurrentBoloPhase);
 
-            var timedOut = engine.Update(5000 + 26000, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
+            var timedOut = engine.Update(5000 + 51000, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
 
             Assert.Equal(BoloPhase.Idle, engine.CurrentBoloPhase);
             Assert.True(timedOut.DpoActivatedThisTick);
@@ -131,12 +131,12 @@ namespace EvoV.Tests.AI
             engine.ReportCrime(1000, CrimeEventKind.Extortion, 10f, 20f, 30f, app, new[] { cop }, enableWanted: true);
             engine.Update(1500, false, true, 1, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
             engine.Update(5000, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
-            engine.Update(31000, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
+            engine.Update(56000, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
             Assert.Equal(BoloPhase.Idle, engine.CurrentBoloPhase);
             Assert.NotNull(engine.ActiveDpo);
 
             var match = new[] { new CopLosObservation(pedHandle: 901, distanceToPlayerMeters: 15f, hasClearLosToPlayer: true) };
-            var retrigger = engine.Update(32000, false, true, 0, 40f, 50f, 30f, false, app, default, match);
+            var retrigger = engine.Update(57000, false, true, 0, 40f, 50f, 30f, false, app, default, match);
 
             Assert.Equal(BoloPhase.HotPursuit, engine.CurrentBoloPhase);
             Assert.True(retrigger.TriggerHotPursuitThisTick);
@@ -152,12 +152,12 @@ namespace EvoV.Tests.AI
             engine.ReportCrime(1000, CrimeEventKind.Extortion, 10f, 20f, 30f, app, new[] { cop }, enableWanted: true);
             engine.Update(1500, false, true, 1, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
             engine.Update(5000, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
-            engine.Update(31000, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
+            engine.Update(56000, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
             Assert.NotNull(engine.ActiveDpo);
             Assert.True(engine.ActiveDpo.IsActive);
 
             // Just past the 5-minute patrol window: stands down but stays on file.
-            engine.Update(31000 + 300001, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
+            engine.Update(56000 + 300001, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
             Assert.NotNull(engine.ActiveDpo);
             Assert.False(engine.ActiveDpo.IsActive);
         }
@@ -171,11 +171,11 @@ namespace EvoV.Tests.AI
             engine.ReportCrime(1000, CrimeEventKind.Extortion, 10f, 20f, 30f, app, new[] { cop }, enableWanted: true);
             engine.Update(1500, false, true, 1, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
             engine.Update(5000, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
-            engine.Update(31000, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
+            engine.Update(56000, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
             Assert.NotNull(engine.ActiveDpo);
             Assert.Equal(BoloPhase.Idle, engine.CurrentBoloPhase);
 
-            var cleared = engine.Update(32000, false, false, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
+            var cleared = engine.Update(57000, false, false, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
             Assert.Null(engine.ActiveDpo);
             Assert.True(cleared.DpoClearedThisTick);
         }
@@ -209,13 +209,13 @@ namespace EvoV.Tests.AI
             engine.ReportCrime(1000, CrimeEventKind.Extortion, 10f, 20f, 30f, app, new[] { cop }, enableWanted: true);
             engine.Update(1500, false, true, 1, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
             engine.Update(5000, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
-            engine.Update(31000, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
+            engine.Update(56000, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
             Assert.NotNull(engine.ActiveDpo);
 
             // Player now looks different (>=2 changes) and is seen by a cop up close.
             SuspectAppearanceSnapshot changed = MakeFootAppearance(mask: 0, top: 88, hat: 9);
             var seen = new[] { new CopLosObservation(pedHandle: 902, distanceToPlayerMeters: 10f, hasClearLosToPlayer: true) };
-            var cleared = engine.Update(32000, false, true, 0, 40f, 50f, 30f, false, changed, default, seen);
+            var cleared = engine.Update(57000, false, true, 0, 40f, 50f, 30f, false, changed, default, seen);
 
             Assert.Null(engine.ActiveDpo);
             Assert.True(cleared.DpoClearedThisTick);
@@ -230,22 +230,22 @@ namespace EvoV.Tests.AI
             engine.ReportCrime(1000, CrimeEventKind.Extortion, 10f, 20f, 30f, app, new[] { cop }, enableWanted: true);
             engine.Update(1500, false, true, 1, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
             engine.Update(5000, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
-            engine.Update(31000, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
+            engine.Update(56000, false, true, 0, 40f, 50f, 30f, false, app, default, Array.Empty<CopLosObservation>());
             Assert.NotNull(engine.ActiveDpo);
             Assert.False(engine.FastEscalationActive);
 
             // A new NPC witness report whose BOLO matches the DPO; force the roll to succeed.
             engine.RollOverride = () => 0.0;
             var npcWitness = new WitnessCandidate(700, 40f, 50f, 30f, isAlive: true, isCop: false, hasClearLos: true, distanceToCrimeMeters: 10f, isIntimidatedOrBroken: false);
-            engine.ReportCrime(32000, CrimeEventKind.Extortion, 40f, 50f, 30f, app, new[] { npcWitness }, enableWanted: true);
+            engine.ReportCrime(57000, CrimeEventKind.Extortion, 40f, 50f, 30f, app, new[] { npcWitness }, enableWanted: true);
             // Advance past the witness grace window -> Investigating with FastEscalation.
-            engine.Update(40000, false, true, 0, 40f, 50f, 30f, false, app, npcWitness, Array.Empty<CopLosObservation>());
+            engine.Update(64000, false, true, 0, 40f, 50f, 30f, false, app, npcWitness, Array.Empty<CopLosObservation>());
             Assert.Equal(BoloPhase.Investigating, engine.CurrentBoloPhase);
             Assert.True(engine.FastEscalationActive);
 
             // A cop at 55 m (beyond the normal 50 m cap) recognizes because escalation widens the gate.
             var farCop = new[] { new CopLosObservation(pedHandle: 902, distanceToPlayerMeters: 55f, hasClearLosToPlayer: true) };
-            var result = engine.Update(40100, false, true, 0, 40f, 50f, 30f, false, app, npcWitness, farCop);
+            var result = engine.Update(64100, false, true, 0, 40f, 50f, 30f, false, app, npcWitness, farCop);
             Assert.Equal(BoloPhase.HotPursuit, engine.CurrentBoloPhase);
             Assert.True(result.TriggerHotPursuitThisTick);
         }

@@ -31,7 +31,7 @@ namespace EvoV.AI
         private const int PatrolCarDrivingStyle = 786471;
         private const int PursuitDrivingStyle = 4 | 32 | 64 | 256 | 512 | 262144 | 524288 | 33554432;
         private const float PatrolCarParkRadius = 3.5f;
-        private const float InvestigationRadiusMeters = 60f;
+        private const float InvestigationRadiusMeters = 120f;
         private const int MaxApproachRetries = 2;
         private const float MaxReParkDistanceMeters = 100f;
         private const float PatrolCarDepartSpeed = 24f;

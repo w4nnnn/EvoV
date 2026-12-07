@@ -42,7 +42,7 @@ namespace EvoV.Tests.AI
             Assert.Equal(0, engine.ActiveWitnessPedHandle);
             Assert.Equal(BoloPhase.Idle, engine.CurrentBoloPhase);
 
-            // 3. New report completes after 7.0s -> transitions to Investigating (45.0s)
+            // 3. New report completes after 7.0s -> transitions to Investigating (90.0s)
             engine.ReportCrime(10000, CrimeEventKind.Extortion, 10f, 20f, 30f, app, new[] { witness }, enableWanted: true);
             engine.Update(13500, false, true, 0, 22f, 20f, 30f, false, app, witness, Array.Empty<CopLosObservation>());
             Assert.Equal(301, engine.ActiveWitnessPedHandle);
@@ -52,7 +52,7 @@ namespace EvoV.Tests.AI
             engine.Update(17100, false, true, 0, 22f, 20f, 30f, false, app, witness, Array.Empty<CopLosObservation>());
             Assert.Equal(0, engine.ActiveWitnessPedHandle);
             Assert.Equal(BoloPhase.Investigating, engine.CurrentBoloPhase);
-            Assert.InRange(engine.InvestigationRemainingSeconds, 44.9f, 45.0f);
+            Assert.InRange(engine.InvestigationRemainingSeconds, 89.9f, 90.0f);
             Assert.NotNull(engine.ActiveBolo);
             Assert.False(engine.ShouldAllowVanillaWanted(true));
         }
@@ -136,17 +136,17 @@ namespace EvoV.Tests.AI
             engine.ReportCrime(1000, CrimeEventKind.Assault, 0f, 0f, 0f, firstOutfit, new[] { w1 }, true);
             engine.Update(8100, false, true, 0, 12f, 0f, 0f, false, firstOutfit, w1, Array.Empty<CopLosObservation>());
             Assert.Equal(BoloPhase.Investigating, engine.CurrentBoloPhase);
-            Assert.InRange(engine.InvestigationRemainingSeconds, 44.9f, 45.0f);
+            Assert.InRange(engine.InvestigationRemainingSeconds, 89.9f, 90.0f);
 
-            // Advance 10s outside Creator -> 35s left
+            // Advance 10s outside Creator -> 80s left
             engine.Update(18100, isCreatorOpen: false, true, 0, 12f, 0f, 0f, false, firstOutfit, w1, Array.Empty<CopLosObservation>());
-            Assert.InRange(engine.InvestigationRemainingSeconds, 34.9f, 35.1f);
+            Assert.InRange(engine.InvestigationRemainingSeconds, 79.9f, 80.1f);
 
-            // Advance 20s WHILE Creator is open -> still ~35s left!
+            // Advance 20s WHILE Creator is open -> still ~80s left!
             engine.Update(38100, isCreatorOpen: true, true, 0, 402f, -996f, -99f, false, firstOutfit, w1, Array.Empty<CopLosObservation>());
-            Assert.InRange(engine.InvestigationRemainingSeconds, 34.9f, 35.1f);
+            Assert.InRange(engine.InvestigationRemainingSeconds, 79.9f, 80.1f);
 
-            // New witness completes report with new outfit -> updates BOLO & resets 45s timer
+            // New witness completes report with new outfit -> updates BOLO & resets 90s timer
             SuspectAppearanceSnapshot secondOutfit = MakeFootAppearance(top: 55, hat: 8);
             var w2 = new WitnessCandidate(602, 200f, 100f, 30f, true, false, true, 12f, false);
             engine.ReportCrime(39000, CrimeEventKind.Extortion, 210f, 105f, 30f, secondOutfit, new[] { w2 }, true);
@@ -155,7 +155,7 @@ namespace EvoV.Tests.AI
             Assert.Equal(BoloPhase.Investigating, engine.CurrentBoloPhase);
             Assert.Equal(55, engine.ActiveBolo.TopDrawable);
             Assert.Equal(210f, engine.LkpX, 1);
-            Assert.InRange(engine.InvestigationRemainingSeconds, 44.9f, 45.0f);
+            Assert.InRange(engine.InvestigationRemainingSeconds, 89.9f, 90.0f);
         }
 
         [Fact]
@@ -194,7 +194,7 @@ namespace EvoV.Tests.AI
         [Fact]
         public void InvestigationExpired_TrueOnlyOnTimeout_NotOnWantedDisable()
         {
-            // Timeout path: witness completes -> Investigating -> 45s elapse -> expired.
+            // Timeout path: witness completes -> Investigating -> 90s elapse -> expired.
             var engine = new CrimeWitnessAndBoloEngine();
             SuspectAppearanceSnapshot app = MakeFootAppearance(mask: 12);
             var witness = new WitnessCandidate(pedHandle: 301, x: 18f, y: 20f, z: 30f, isAlive: true, isCop: false, hasClearLos: true, distanceToCrimeMeters: 8f, isIntimidatedOrBroken: false);
@@ -202,7 +202,7 @@ namespace EvoV.Tests.AI
             engine.Update(17100, false, true, 0, 22f, 20f, 30f, false, app, witness, Array.Empty<CopLosObservation>());
             Assert.Equal(BoloPhase.Investigating, engine.CurrentBoloPhase);
 
-            var timedOut = engine.Update(63100, false, true, 0, 22f, 20f, 30f, false, app, witness, Array.Empty<CopLosObservation>());
+            var timedOut = engine.Update(107200, false, true, 0, 22f, 20f, 30f, false, app, witness, Array.Empty<CopLosObservation>());
             Assert.True(timedOut.ShouldClearEvoVSearchUnits);
             Assert.True(timedOut.InvestigationExpired);
 

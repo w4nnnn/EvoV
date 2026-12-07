@@ -53,7 +53,7 @@ namespace EvoV.Tests.AI
             Assert.Equal(frozenDirX, engine.LastSeenDirX);
             Assert.Equal(frozenDirY, engine.LastSeenDirY);
 
-            engine.Update(30000, false, true, 0, -80f, -80f, 0f, false, carApp, default, Array.Empty<CopLosObservation>(),
+            engine.Update(56000, false, true, 0, -80f, -80f, 0f, false, carApp, default, Array.Empty<CopLosObservation>(),
                 policeCurrentlySeePlayer: false, playerInVehicle: true);
             Assert.Equal(BoloPhase.Idle, engine.CurrentBoloPhase);
             Assert.NotNull(engine.ActiveDpo);

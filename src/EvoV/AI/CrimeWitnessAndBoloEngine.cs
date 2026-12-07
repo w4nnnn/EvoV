@@ -9,21 +9,21 @@ namespace EvoV.AI
     public sealed partial class CrimeWitnessAndBoloEngine
     {
         public const float WitnessTimerSeconds = 7.0f;
-        public const float InvestigationDurationSeconds = 45.0f;
+        public const float InvestigationDurationSeconds = 90.0f;
         public const float CloseRangeDriverCheckMeters = 10.0f;
         public const float GeneralBoloLosMeters = 50.0f;
         public const float OpenWeaponImmediateIdMeters = 18.0f;
         public const float MaxWitnessCancelEscapeMeters = 55.0f;
         public const float MaxWitnessSightMeters = 32.0f;
         public const float MaxGunfireAudibleMeters = 18.0f;
-        public const float SearchingDurationSeconds = 25.0f;
+        public const float SearchingDurationSeconds = 50.0f;
         public const long DpoPatrolDurationMs = 300000;
         public const double DpoNpcReportChance = 0.08;
 
         private const long WitnessTimerMs = 7000;
-        private const long InvestigationDurationMs = 45000;
+        private const long InvestigationDurationMs = 90000;
         private const long HotPursuitStarGraceMs = 2000;
-        private const long SearchingDurationMs = 25000;
+        private const long SearchingDurationMs = 50000;
         private const long MaxTickDeltaMs = 120000;
 
         private const float MinTrackedEscapeSpeedMps = 1.2f;
