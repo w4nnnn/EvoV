@@ -196,6 +196,28 @@ namespace EvoV.Tests.AI
         }
 
         [Fact]
+        public void BoloPatrolPlanner_EvaluateApproach_KeepsDrivingPastMaxDurationWhileProgressing_StallsOnlyWhenStopped()
+        {
+            // Progressing beyond ApproachMaxDurationMs (30000ms) from a far police station -> KeepDriving.
+            float best = -1f;
+            long prog = 0;
+            Assert.Equal(
+                ApproachOutcome.KeepDriving,
+                BoloPatrolPlanner.EvaluateApproach(400f, 0f, 0f, 0f, ref best, ref prog, startedMs: 1000, nowMs: 45000));
+            Assert.Equal(
+                ApproachOutcome.KeepDriving,
+                BoloPatrolPlanner.EvaluateApproach(100f, 0f, 0f, 0f, ref best, ref prog, startedMs: 1000, nowMs: 60000));
+            Assert.Equal(
+                ApproachOutcome.KeepDriving,
+                BoloPatrolPlanner.EvaluateApproach(50f, 0f, 0f, 0f, ref best, ref prog, startedMs: 1000, nowMs: 100001));
+
+            // Same far unit, but no distance progress for ApproachStallMs -> StalledFar.
+            Assert.Equal(
+                ApproachOutcome.StalledFar,
+                BoloPatrolPlanner.EvaluateApproach(50f, 0f, 0f, 0f, ref best, ref prog, startedMs: 1000, nowMs: 100001 + BoloPatrolPlanner.ApproachStallMs));
+        }
+
+        [Fact]
         public void BoloPatrolPlanner_IsWithinArrivalRadius_IgnoresStall()
         {
             // Inside radius -> true regardless of time

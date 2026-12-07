@@ -44,8 +44,7 @@ namespace EvoV.AI
 
             if (outcome == ApproachOutcome.StalledFar)
             {
-                if (unit.ApproachRetries < MaxApproachRetries &&
-                    (nowMs - unit.StartedMs) < BoloPatrolPlanner.ApproachMaxDurationMs)
+                if (unit.ApproachRetries < MaxApproachRetries)
                 {
                     unit.ApproachRetries++;
                     unit.LastProgressMs = nowMs;
@@ -57,8 +56,11 @@ namespace EvoV.AI
                         unit.ParkY,
                         unit.ParkZ,
                         PatrolCarApproachSpeed,
-                        PatrolCarDrivingStyle,
+                        PursuitDrivingStyle,
                         PatrolCarParkRadius);
+                    EvoVNatives.SetDriveTaskMaxCruiseSpeed(unit.DriverHandle, PatrolCarApproachSpeed, true);
+                    EvoVNatives.RequestPathNodesInAreaThisFrame(
+                        unit.ParkX - 150f, unit.ParkY - 150f, unit.ParkX + 150f, unit.ParkY + 150f);
                 }
                 else
                 {

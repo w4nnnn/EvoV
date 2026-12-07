@@ -376,7 +376,9 @@ namespace EvoV.AI
 
             bool maxElapsed = startedMs > 0 && nowMs >= startedMs && (nowMs - startedMs) >= ApproachMaxDurationMs;
             bool stalled = nowMs >= lastProgressMs && (nowMs - lastProgressMs) >= ApproachStallMs;
-            if (!maxElapsed && !stalled)
+            // EvaluateApproach keeps driving past ApproachMaxDurationMs while still making progress;
+            // only ShouldArriveAtSceneWithProgress treats the cap as an arrival.
+            if (!stalled && (!maxElapsed || !allowFarStallArrival))
             {
                 return ApproachOutcome.KeepDriving;
             }

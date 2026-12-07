@@ -83,12 +83,15 @@ namespace EvoV.AI
                 return;
             }
 
+            EvoVNatives.RequestCollisionAtCoord(spawnPos.X, spawnPos.Y, spawnPos.Z);
             int carHandle = EvoVNatives.CreateVehicle(_copCarModelHash, spawnPos.X, spawnPos.Y, spawnPos.Z, spawnHeading, true, true);
             if (carHandle == 0)
             {
                 ReleasePendingPatrolModels();
                 return;
             }
+
+            EvoVNatives.SetVehicleOnGroundProperly(carHandle);
 
             int driverHandle = EvoVNatives.CreatePed(6, _copModelHash, spawnPos.X, spawnPos.Y, spawnPos.Z, 0f);
             int passengerHandle = EvoVNatives.CreatePed(6, _copModelHash, spawnPos.X, spawnPos.Y, spawnPos.Z, 0f);
@@ -146,8 +149,9 @@ namespace EvoV.AI
                 parkY,
                 parkZ,
                 PatrolCarApproachSpeed,
-                PatrolCarDrivingStyle,
+                PursuitDrivingStyle,
                 PatrolCarParkRadius);
+            EvoVNatives.SetDriveTaskMaxCruiseSpeed(driverHandle, PatrolCarApproachSpeed, true);
 
             _spawnedPatrolCopHandles.Add(driverHandle);
             _spawnedPatrolCopHandles.Add(passengerHandle);

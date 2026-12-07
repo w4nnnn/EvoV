@@ -27,7 +27,7 @@ namespace EvoV.AI
         private const float CopSpawnDistanceMeters = 78f;
         private const uint CopPistolWeaponHash = 0x1B06D571u;
 
-        private const float PatrolCarApproachSpeed = 22f;
+        private const float PatrolCarApproachSpeed = 35f;
         private const int PatrolCarDrivingStyle = 786471;
         private const int PursuitDrivingStyle = 4 | 32 | 64 | 256 | 512 | 262144 | 524288 | 33554432;
         private const float PatrolCarParkRadius = 3.5f;
