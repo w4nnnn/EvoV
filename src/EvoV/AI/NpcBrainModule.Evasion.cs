@@ -62,25 +62,28 @@ namespace EvoV.AI
         {
             if (HasPatrolUnitClearSightToPlayer(unit, playerPed, playerPed.Position))
             {
-                // Re-acquired sight while stars are greyed: chase the live last-seen point at
-                // full pursuit speed without clearing tasks (the point moves every tick, so a
-                // ClearPedTasks reset here would stall the car).
+                // Re-acquired sight while stars are greyed: issue TASK_VEHICLE_CHASE once per LOS
+                // window (not every 200 ms) and keep the last-seen tracking synced to the target.
+                if (!_evasionChaseTaskActive)
+                {
+                    StartAggressiveVehicleChase(unit.DriverHandle, playerPed);
+                    _evasionChaseTaskActive = true;
+                }
+
                 _pursuitEvasionSearchActive = true;
                 _evasionOriginLastSeenX = frozenLastSeen.X;
                 _evasionOriginLastSeenY = frozenLastSeen.Y;
                 _evasionCarTargetX = frozenLastSeen.X;
                 _evasionCarTargetY = frozenLastSeen.Y;
                 _evasionCarLastDispatchedMs = nowMs;
-                EvoVNatives.TaskVehicleDriveToCoordLongrange(
-                    unit.DriverHandle,
-                    unit.CarHandle,
-                    frozenLastSeen.X,
-                    frozenLastSeen.Y,
-                    frozenLastSeen.Z,
-                    PatrolCarPursuitSpeed,
-                    PatrolCarDrivingStyle,
-                    PatrolCarParkRadius);
                 return;
+            }
+
+            if (_evasionChaseTaskActive)
+            {
+                _evasionChaseTaskActive = false;
+                _evasionCarWaypointIndex = 0;
+                _evasionCarLastDispatchedMs = 0;
             }
 
             if (!_pursuitEvasionSearchActive || HasLastSeenShifted(frozenLastSeen))
@@ -140,8 +143,9 @@ namespace EvoV.AI
                 destY,
                 destZ,
                 EvasionCarSearchSpeed,
-                PatrolCarDrivingStyle,
+                PursuitDrivingStyle,
                 PatrolCarParkRadius);
+            EvoVNatives.SetDriveTaskMaxCruiseSpeed(unit.DriverHandle, EvasionCarSearchSpeed, true);
         }
 
         private void DispatchFootEvasionSearch(long nowMs, PatrolCarUnit unit, Ped playerPed, Vector3 frozenLastSeen)

@@ -29,6 +29,7 @@ namespace EvoV.AI
 
         private const float PatrolCarApproachSpeed = 22f;
         private const int PatrolCarDrivingStyle = 786471;
+        private const int PursuitDrivingStyle = 4 | 32 | 64 | 256 | 512 | 262144 | 524288 | 33554432;
         private const float PatrolCarParkRadius = 3.5f;
         private const float InvestigationRadiusMeters = 60f;
         private const int MaxApproachRetries = 2;
@@ -37,9 +38,9 @@ namespace EvoV.AI
         private const float PatrolCarDespawnDistanceMeters = 120f;
         private const long PatrolCarBoardTimeoutMs = 10000;
         private const long PatrolCarExitTimeoutMs = 4000;
-        private const long PatrolCarPursuitGraceMs = 2500;
+        private const long PatrolCarPursuitGraceMs = 1000;
         private const long PatrolCarEnterReissueMs = 1500;
-        private const long PatrolCarPursuitSampleMs = 2000;
+        private const long PatrolCarPursuitSampleMs = 1000;
         private const float DpoPatrolRadiusMeters = DpoPatrolTuning.PatrolRadiusMeters;
         private const float DpoBlipRadiusMeters = DpoPatrolTuning.BlipRadiusMeters;
         private const int MaxDpoPatrolUnits = DpoPatrolTuning.MaxPatrolUnits;
@@ -47,8 +48,9 @@ namespace EvoV.AI
         private const long DpoRecruitScanIntervalMs = 2000;
         private const int DpoWaypointsPerSector = DpoPatrolTuning.WaypointsPerSector;
         private const float DpoStationSpawnSpacingMeters = 7f;
-        private const float DpoPatrolSpeed = 18f;
-        private const float PatrolCarPursuitSpeed = 30f;
+        private const float DpoPatrolSpeed = 22f;
+        private const float PatrolCarPursuitSpeed = 52f;
+        private const float PatrolCarChaseIdealDistanceMeters = 8.0f;
         private const int CombatAttrCanUseVehicles = 1;
         private const int CombatAttrCanDoDrivebys = 2;
         private const int CombatAttrAlwaysFight = 5;
@@ -61,7 +63,7 @@ namespace EvoV.AI
         private const float CopSeeingRangeMeters = 60f;
         private const float CopHearingRangeMeters = 15f;
         private const float CopVisualFieldHalfAngleDeg = 55f;
-        private const float EvasionCarSearchSpeed = 26f;
+        private const float EvasionCarSearchSpeed = 40f;
         private const float EvasionFootSearchSpeed = 2.6f;
         private const float SearchingFootSweepSpeed = 2.2f;
         private const float EvasionLastSeenResetMeters = 5.0f;
@@ -153,6 +155,8 @@ namespace EvoV.AI
         private float _evasionCarTargetY;
         private float _evasionOriginLastSeenX;
         private float _evasionOriginLastSeenY;
+        private bool _pursuitChaseTaskActive;
+        private bool _evasionChaseTaskActive;
         private int _patrolSpawnAngleIndex;
 
         public NpcBrainModule(
@@ -507,6 +511,8 @@ namespace EvoV.AI
             _syncedBoloBlipRadius = 0f;
             _evasionOriginLastSeenX = 0f;
             _evasionOriginLastSeenY = 0f;
+            _pursuitChaseTaskActive = false;
+            _evasionChaseTaskActive = false;
             _lastScanMs = 0;
         }
 

@@ -326,7 +326,7 @@ namespace EvoV.AI
 
             _hasInitializedHashes = true;
             _copModelHash = EvoVNatives.GetHashKey("s_m_y_cop_01");
-            _copCarModelHash = EvoVNatives.GetHashKey("police");
+            _copCarModelHash = EvoVNatives.GetHashKey("police3");
 
             _copRelHashes = new HashSet<uint>();
             for (int i = 0; i < CopGroupNames.Length; i++)

@@ -40,6 +40,8 @@ namespace EvoV.AI
             _evasionCarLastDispatchedMs = 0;
             _evasionCarTargetX = 0f;
             _evasionCarTargetY = 0f;
+            _pursuitChaseTaskActive = false;
+            _evasionChaseTaskActive = false;
         }
 
         private void ReleaseSpawnedPatrolUnits()

@@ -12,6 +12,21 @@ namespace EvoV.AI
 {
     public sealed partial class NpcBrainModule
     {
+        private static void StartAggressiveVehicleChase(int driverHandle, Ped targetPed)
+        {
+            if (targetPed == null || !targetPed.Exists())
+            {
+                return;
+            }
+
+            EvoVNatives.TaskVehicleChase(driverHandle, targetPed.Handle);
+            EvoVNatives.SetTaskVehicleChaseIdealPursuitDistance(driverHandle, PatrolCarChaseIdealDistanceMeters);
+            EvoVNatives.SetTaskVehicleChaseBehaviorFlag(driverHandle, 8, false);
+            EvoVNatives.SetTaskVehicleChaseBehaviorFlag(driverHandle, 32, false);
+            EvoVNatives.SetDriveTaskMaxCruiseSpeed(driverHandle, PatrolCarPursuitSpeed, true);
+            EvoVNatives.SetDriveTaskDrivingStyle(driverHandle, PursuitDrivingStyle);
+        }
+
         private void MaintainBoloPursuitUnits(long nowMs, Ped playerPed, int vanillaWanted, bool starsGreyed, Vector3 wantedCentre)
         {
             if (_patrolCarUnit == null ||
@@ -41,6 +56,7 @@ namespace EvoV.AI
             if (!livePursuit)
             {
                 _pursuitFallbackActive = false;
+                _pursuitChaseTaskActive = false;
                 _pursuitBoardedMs = 0;
                 _pursuitSampleMs = 0;
                 _pursuitSampleDistSq = -1f;
@@ -48,6 +64,7 @@ namespace EvoV.AI
             else
             {
                 _pursuitEvasionSearchActive = false;
+                _evasionChaseTaskActive = false;
                 _evasionCarWaypointIndex = 0;
                 _evasionCarLastDispatchedMs = 0;
                 _evasionCarTargetX = 0f;
@@ -59,6 +76,7 @@ namespace EvoV.AI
             if (!playerPed.IsInVehicle())
             {
                 _pursuitFallbackActive = false;
+                _pursuitChaseTaskActive = false;
                 _pursuitBoardedMs = 0;
                 _pursuitEnterDispatchedMs = 0;
                 _pursuitBoardingStartMs = 0;
@@ -151,16 +169,11 @@ namespace EvoV.AI
 
             if (_pursuitFallbackActive)
             {
-                Vector3 pursuitTarget = wantedCentre != Vector3.Zero ? wantedCentre : frozenLastSeen;
-                EvoVNatives.TaskVehicleDriveToCoordLongrange(
-                    unit.DriverHandle,
-                    unit.CarHandle,
-                    pursuitTarget.X,
-                    pursuitTarget.Y,
-                    pursuitTarget.Z,
-                    PatrolCarPursuitSpeed,
-                    PatrolCarDrivingStyle,
-                    PatrolCarParkRadius);
+                if (!_pursuitChaseTaskActive)
+                {
+                    StartAggressiveVehicleChase(unit.DriverHandle, playerPed);
+                    _pursuitChaseTaskActive = true;
+                }
             }
         }
 
