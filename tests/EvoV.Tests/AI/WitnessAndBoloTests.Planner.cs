@@ -284,5 +284,48 @@ namespace EvoV.Tests.AI
                 0f, 0f, 0f, dirX: 0f, dirY: 0f, speedMps: 0f, inVehicle: false, elapsedSeconds: 5f, waypointIndex: 0);
             Assert.InRange(Distance2D(0f, 0f, footRing0.X, footRing0.Y), 9.5f, 10.5f);
         }
+
+        [Fact]
+        public void BoloPatrolPlanner_EvaluateDpoCarStep_ReissuesOnEarlyStallAndAdvancesOnArrivalOrMaxStall()
+        {
+            float bestDistSq = -1f;
+            long lastProgressMs = 0;
+
+            // 1. Initial un-dispatched state -> AdvanceWaypoint and reset progress tracking
+            Assert.Equal(DpoCarStepAction.AdvanceWaypoint,
+                BoloPatrolPlanner.EvaluateDpoCarStep(0f, 0f, 100f, 0f, lastDispatchedMs: 0, ref bestDistSq, ref lastProgressMs, nowMs: 1000));
+            Assert.Equal(-1f, bestDistSq);
+            Assert.Equal(1000L, lastProgressMs);
+
+            // 2. First check at 100m -> initializes bestDistSq, KeepDriving
+            Assert.Equal(DpoCarStepAction.KeepDriving,
+                BoloPatrolPlanner.EvaluateDpoCarStep(0f, 0f, 100f, 0f, lastDispatchedMs: 1000, ref bestDistSq, ref lastProgressMs, nowMs: 1200));
+
+            // 3. Steady progress (moves 10m closer) -> KeepDriving and updates bestDistSq/lastProgressMs
+            Assert.Equal(DpoCarStepAction.KeepDriving,
+                BoloPatrolPlanner.EvaluateDpoCarStep(10f, 0f, 100f, 0f, lastDispatchedMs: 1000, ref bestDistSq, ref lastProgressMs, nowMs: 3000));
+            Assert.Equal(3000L, lastProgressMs);
+
+            // 4. Stalled (< 2.5m progress for >= 4500ms, still < 25s) -> ReissueTask & refreshes lastProgressMs
+            Assert.Equal(DpoCarStepAction.ReissueTask,
+                BoloPatrolPlanner.EvaluateDpoCarStep(11f, 0f, 100f, 0f, lastDispatchedMs: 1000, ref bestDistSq, ref lastProgressMs, nowMs: 7600));
+            Assert.Equal(7600L, lastProgressMs);
+
+            // 5. Immediately after reissue -> KeepDriving (does not spam ReissueTask)
+            Assert.Equal(DpoCarStepAction.KeepDriving,
+                BoloPatrolPlanner.EvaluateDpoCarStep(11f, 0f, 100f, 0f, lastDispatchedMs: 1000, ref bestDistSq, ref lastProgressMs, nowMs: 8000));
+
+            // 6. Clock safety (nowMs < lastProgressMs) -> KeepDriving
+            Assert.Equal(DpoCarStepAction.KeepDriving,
+                BoloPatrolPlanner.EvaluateDpoCarStep(11f, 0f, 100f, 0f, lastDispatchedMs: 1000, ref bestDistSq, ref lastProgressMs, nowMs: 5000));
+
+            // 7. Arrival within 18m -> AdvanceWaypoint
+            Assert.Equal(DpoCarStepAction.AdvanceWaypoint,
+                BoloPatrolPlanner.EvaluateDpoCarStep(85f, 0f, 100f, 0f, lastDispatchedMs: 1000, ref bestDistSq, ref lastProgressMs, nowMs: 9000));
+
+            // 8. Total stall >= 25000ms -> AdvanceWaypoint
+            Assert.Equal(DpoCarStepAction.AdvanceWaypoint,
+                BoloPatrolPlanner.EvaluateDpoCarStep(50f, 0f, 100f, 0f, lastDispatchedMs: 1000, ref bestDistSq, ref lastProgressMs, nowMs: 26001));
+        }
     }
 }

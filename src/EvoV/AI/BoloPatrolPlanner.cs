@@ -17,6 +17,13 @@ namespace EvoV.AI
         public float Z { get; }
     }
 
+    public enum DpoCarStepAction
+    {
+        KeepDriving = 0,
+        ReissueTask = 1,
+        AdvanceWaypoint = 2
+    }
+
     /// <summary>
     /// Pure-C# LKP perimeter patrol planner rotating police units around active BOLO search areas.
     /// </summary>
@@ -222,6 +229,8 @@ namespace EvoV.AI
 
         public const float DpoCarArrivalRadiusMeters = 18.0f;
         public const long DpoCarStallAdvanceMs = 25000;
+        public const long DpoCarStuckReissueMs = 4500;
+        public const float DpoCarProgressMinMeters = 2.5f;
 
         public const float DepartDespawnRadiusMeters = 8.0f;
         public const long DepartStallMs = 12000;
@@ -242,6 +251,49 @@ namespace EvoV.AI
             float dx = carX - targetX;
             float dy = carY - targetY;
             return (dx * dx + dy * dy) <= (DpoCarArrivalRadiusMeters * DpoCarArrivalRadiusMeters);
+        }
+
+        public static DpoCarStepAction EvaluateDpoCarStep(
+            float carX,
+            float carY,
+            float targetX,
+            float targetY,
+            long lastDispatchedMs,
+            ref float bestDistSq,
+            ref long lastProgressMs,
+            long nowMs)
+        {
+            if (ShouldAdvanceDpoCarWaypoint(carX, carY, targetX, targetY, lastDispatchedMs, nowMs))
+            {
+                bestDistSq = -1f;
+                lastProgressMs = nowMs;
+                return DpoCarStepAction.AdvanceWaypoint;
+            }
+
+            float dx = carX - targetX;
+            float dy = carY - targetY;
+            float distSq = (dx * dx) + (dy * dy);
+
+            if (bestDistSq < 0f || ((float)Math.Sqrt(bestDistSq) - (float)Math.Sqrt(distSq)) >= DpoCarProgressMinMeters)
+            {
+                bestDistSq = distSq;
+                lastProgressMs = nowMs;
+                return DpoCarStepAction.KeepDriving;
+            }
+
+            if (lastProgressMs <= 0)
+            {
+                lastProgressMs = nowMs;
+                return DpoCarStepAction.KeepDriving;
+            }
+
+            if (nowMs >= lastProgressMs && (nowMs - lastProgressMs) >= DpoCarStuckReissueMs)
+            {
+                lastProgressMs = nowMs;
+                return DpoCarStepAction.ReissueTask;
+            }
+
+            return DpoCarStepAction.KeepDriving;
         }
 
         public static bool ShouldArriveAtSceneWithProgress(
