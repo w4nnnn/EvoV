@@ -26,6 +26,15 @@ namespace EvoV.AI
         private const long SearchingDurationMs = 25000;
         private const long MaxTickDeltaMs = 120000;
 
+        private const float MinTrackedEscapeSpeedMps = 1.2f;
+        private const float MaxTrackedEscapeSpeedMps = 45.0f;
+        private const float TeleportSpikeSpeedMps = 60.0f;
+        private const float VectorEmaAlpha = 0.6f;
+        private const long MinVelocitySampleMs = 100;
+        private const long MaxVelocitySampleMs = 3000;
+        private const float FallbackFootSpeedMps = 3.5f;
+        private const float FallbackVehicleSpeedMps = 14.0f;
+
         private readonly HashSet<int> _notifiedMissedCopHandles = new HashSet<int>();
         private readonly Random _rng = new Random();
 
@@ -61,6 +70,93 @@ namespace EvoV.AI
         public float LastSeenX { get; private set; }
         public float LastSeenY { get; private set; }
         public float LastSeenZ { get; private set; }
+        public float LastSeenDirX { get; private set; }
+        public float LastSeenDirY { get; private set; }
+        public float LastSeenSpeedMps { get; private set; }
+        public bool LastSeenInVehicle { get; private set; }
+        public long LastSeenUpdatedMs { get; private set; }
+
+        private void InitLastSeenMotion(long nowMs, bool inVehicle)
+        {
+            LastSeenDirX = 0f;
+            LastSeenDirY = 0f;
+            LastSeenSpeedMps = 0f;
+            LastSeenInVehicle = inVehicle;
+            LastSeenUpdatedMs = nowMs;
+        }
+
+        private void ClearLastSeenMotion()
+        {
+            LastSeenDirX = 0f;
+            LastSeenDirY = 0f;
+            LastSeenSpeedMps = 0f;
+            LastSeenInVehicle = false;
+            LastSeenUpdatedMs = 0L;
+        }
+
+        private void UpdateLastSeenFromSighting(
+            long nowMs,
+            float newX,
+            float newY,
+            float newZ,
+            bool playerInVehicle,
+            float fallbackDirX,
+            float fallbackDirY)
+        {
+            float prevX = LastSeenX;
+            float prevY = LastSeenY;
+            long prevUpdatedMs = LastSeenUpdatedMs;
+            LastSeenX = newX;
+            LastSeenY = newY;
+            LastSeenZ = newZ;
+
+            long dtMs = prevUpdatedMs > 0 && nowMs >= prevUpdatedMs ? nowMs - prevUpdatedMs : 0L;
+            float dx = newX - prevX;
+            float dy = newY - prevY;
+            float dist = (float)Math.Sqrt(dx * dx + dy * dy);
+            float instSpeed = dtMs > 0 ? dist / (dtMs / 1000f) : 0f;
+
+            bool sampleValid = prevUpdatedMs > 0 && dtMs >= MinVelocitySampleMs && dtMs <= MaxVelocitySampleMs;
+            if (sampleValid && instSpeed <= TeleportSpikeSpeedMps)
+            {
+                if (instSpeed >= MinTrackedEscapeSpeedMps && dist > 0.01f)
+                {
+                    float nx = dx / dist;
+                    float ny = dy / dist;
+                    if (LastSeenDirX != 0f || LastSeenDirY != 0f)
+                    {
+                        nx = LastSeenDirX * (1f - VectorEmaAlpha) + nx * VectorEmaAlpha;
+                        ny = LastSeenDirY * (1f - VectorEmaAlpha) + ny * VectorEmaAlpha;
+                        float len = (float)Math.Sqrt(nx * nx + ny * ny);
+                        if (len > 0.01f)
+                        {
+                            nx /= len;
+                            ny /= len;
+                        }
+                    }
+
+                    LastSeenDirX = nx;
+                    LastSeenDirY = ny;
+                }
+
+                LastSeenSpeedMps = Math.Min(instSpeed, MaxTrackedEscapeSpeedMps);
+            }
+
+            if ((LastSeenDirX == 0f && LastSeenDirY == 0f) &&
+                (dtMs < MinVelocitySampleMs || prevUpdatedMs <= 0))
+            {
+                float fallbackLen = (float)Math.Sqrt(fallbackDirX * fallbackDirX + fallbackDirY * fallbackDirY);
+                if (fallbackLen > 0.5f)
+                {
+                    LastSeenDirX = fallbackDirX / fallbackLen;
+                    LastSeenDirY = fallbackDirY / fallbackLen;
+                    LastSeenSpeedMps = playerInVehicle ? FallbackVehicleSpeedMps : FallbackFootSpeedMps;
+                }
+            }
+
+            LastSeenInVehicle = playerInVehicle;
+            LastSeenUpdatedMs = nowMs;
+        }
 
         public bool ShouldAllowVanillaWanted(bool enableWanted)
         {
@@ -109,6 +205,7 @@ namespace EvoV.AI
                         LastSeenX = crimeX;
                         LastSeenY = crimeY;
                         LastSeenZ = crimeZ;
+                        InitLastSeenMotion(nowMs, suspect.WasInVehicle);
                         CurrentBoloPhase = BoloPhase.HotPursuit;
                         _hotPursuitStartedMs = nowMs;
                         _sawPositiveVanillaWanted = false;
@@ -182,7 +279,10 @@ namespace EvoV.AI
             bool policeCurrentlySeePlayer = true,
             float? policeSpottedX = null,
             float? policeSpottedY = null,
-            float? policeSpottedZ = null)
+            float? policeSpottedZ = null,
+            bool playerInVehicle = false,
+            float fallbackDirX = 0f,
+            float fallbackDirY = 0f)
         {
             long deltaMs = _lastUpdateMs > 0 && nowMs >= _lastUpdateMs
                 ? Math.Min(MaxTickDeltaMs, nowMs - _lastUpdateMs)
@@ -228,6 +328,7 @@ namespace EvoV.AI
                 _investigationRemainingMs = 0;
                 _pendingImmediateHotPursuitTrigger = false;
                 FastEscalationActive = false;
+                ClearLastSeenMotion();
                 if (ActiveDpo != null)
                 {
                     ActiveDpo = null;
@@ -271,6 +372,7 @@ namespace EvoV.AI
                             LastSeenX = playerX;
                             LastSeenY = playerY;
                             LastSeenZ = playerZ;
+                            InitLastSeenMotion(nowMs, currentAppearance.WasInVehicle);
                             FastEscalationActive = false;
                             triggerHotPursuit = true;
                             desiredWanted = _pendingCrimeKind == CrimeEventKind.Gunfire ? 2 : 1;
@@ -325,6 +427,7 @@ namespace EvoV.AI
                             LastSeenX = playerX;
                             LastSeenY = playerY;
                             LastSeenZ = playerZ;
+                            InitLastSeenMotion(nowMs, currentAppearance.WasInVehicle);
                             FastEscalationActive = false;
                             triggerHotPursuit = true;
                             desiredWanted = _pendingCrimeKind == CrimeEventKind.Gunfire ? 2 : 1;
@@ -341,6 +444,7 @@ namespace EvoV.AI
                     ActiveBolo = null;
                     FastEscalationActive = false;
                     clearUnits = true;
+                    ClearLastSeenMotion();
                     ActiveDpo = new DpoBulletin(dpoSnapshot, LastSeenX, LastSeenY, LastSeenZ, nowMs, isActive: true);
                     _dpoPatrolUntilMs = nowMs + DpoPatrolDurationMs;
                     dpoActivated = true;
@@ -361,15 +465,13 @@ namespace EvoV.AI
                     {
                         if (IsValidSpottedCoord(policeSpottedX, policeSpottedY, policeSpottedZ))
                         {
-                            LastSeenX = policeSpottedX.Value;
-                            LastSeenY = policeSpottedY.Value;
-                            LastSeenZ = policeSpottedZ.Value;
+                            UpdateLastSeenFromSighting(nowMs, policeSpottedX.Value, policeSpottedY.Value, policeSpottedZ.Value,
+                                playerInVehicle, fallbackDirX, fallbackDirY);
                         }
                         else
                         {
-                            LastSeenX = playerX;
-                            LastSeenY = playerY;
-                            LastSeenZ = playerZ;
+                            UpdateLastSeenFromSighting(nowMs, playerX, playerY, playerZ,
+                                playerInVehicle, fallbackDirX, fallbackDirY);
                         }
                     }
                 }
@@ -427,6 +529,7 @@ namespace EvoV.AI
                             LastSeenX = playerX;
                             LastSeenY = playerY;
                             LastSeenZ = playerZ;
+                            InitLastSeenMotion(nowMs, currentAppearance.WasInVehicle);
                             FastEscalationActive = false;
                             ActiveDpo = null;
                             _dpoPatrolUntilMs = 0;

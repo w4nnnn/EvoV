@@ -16,6 +16,7 @@ namespace EvoV.AI
             LastSeenX = 0f;
             LastSeenY = 0f;
             LastSeenZ = 0f;
+            ClearLastSeenMotion();
             _sawPositiveVanillaWanted = false;
             _pendingImmediateHotPursuitTrigger = false;
             _pendingWantedLevel = 1;
