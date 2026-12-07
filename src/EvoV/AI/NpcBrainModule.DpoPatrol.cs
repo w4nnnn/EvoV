@@ -50,6 +50,11 @@ namespace EvoV.AI
             if (!dpo.IsActive)
             {
                 // The record is still on file but no longer actively searched: let units leave.
+                if (_patrolCarUnit != null && _patrolCarUnit.Phase != PatrolCarPhase.Departing)
+                {
+                    BeginPatrolCarDeparture(nowMs, playerPos);
+                }
+
                 UpdateDpoPatrolTeardown(nowMs);
                 return;
             }
