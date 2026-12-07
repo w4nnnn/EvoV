@@ -60,18 +60,14 @@ namespace EvoV.AI
 
         private void DispatchCarEvasionSearch(long nowMs, PatrolCarUnit unit, Vehicle car, Ped playerPed, Vector3 frozenLastSeen)
         {
-            if (!_pursuitEvasionSearchActive || HasLastSeenShifted(frozenLastSeen))
-            {
-                _pursuitEvasionSearchActive = true;
-                _evasionCarWaypointIndex = 0;
-                _evasionCarLastDispatchedMs = 0;
-                _evasionOriginLastSeenX = frozenLastSeen.X;
-                _evasionOriginLastSeenY = frozenLastSeen.Y;
-                EvoVNatives.ClearPedTasks(unit.DriverHandle);
-            }
-
             if (HasPatrolUnitClearSightToPlayer(unit, playerPed, playerPed.Position))
             {
+                // Re-acquired sight while stars are greyed: chase the live last-seen point at
+                // full pursuit speed without clearing tasks (the point moves every tick, so a
+                // ClearPedTasks reset here would stall the car).
+                _pursuitEvasionSearchActive = true;
+                _evasionOriginLastSeenX = frozenLastSeen.X;
+                _evasionOriginLastSeenY = frozenLastSeen.Y;
                 _evasionCarTargetX = frozenLastSeen.X;
                 _evasionCarTargetY = frozenLastSeen.Y;
                 _evasionCarLastDispatchedMs = nowMs;
@@ -85,6 +81,16 @@ namespace EvoV.AI
                     PatrolCarDrivingStyle,
                     PatrolCarParkRadius);
                 return;
+            }
+
+            if (!_pursuitEvasionSearchActive || HasLastSeenShifted(frozenLastSeen))
+            {
+                _pursuitEvasionSearchActive = true;
+                _evasionCarWaypointIndex = 0;
+                _evasionCarLastDispatchedMs = 0;
+                _evasionOriginLastSeenX = frozenLastSeen.X;
+                _evasionOriginLastSeenY = frozenLastSeen.Y;
+                EvoVNatives.ClearPedTasks(unit.DriverHandle);
             }
 
             Vector3 carPos = car.Position;

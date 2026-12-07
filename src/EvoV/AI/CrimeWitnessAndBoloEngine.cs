@@ -495,6 +495,7 @@ namespace EvoV.AI
                         CurrentBoloPhase = BoloPhase.Idle;
                         ActiveBolo = null;
                         FastEscalationActive = false;
+                        ClearLastSeenMotion();
                         clearUnits = true;
                     }
                 }

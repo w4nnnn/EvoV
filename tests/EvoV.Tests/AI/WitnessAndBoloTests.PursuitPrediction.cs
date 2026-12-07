@@ -86,6 +86,7 @@ namespace EvoV.Tests.AI
                 policeCurrentlySeePlayer: true, policeSpottedX: 200f, policeSpottedY: 0f, policeSpottedZ: 0f,
                 playerInVehicle: false, fallbackDirX: 1f, fallbackDirY: 0f);
             Assert.InRange(engine.LastSeenDirY, 0.99f, 1.01f);
+            Assert.InRange(engine.LastSeenSpeedMps, 3.4f, 3.6f);
 
             // 3. Real run east at 5 m/s over 1000ms, then braking (< 1.2 m/s) preserves last direction
             engine.Update(2550, false, true, 1, 205f, 0f, 0f, false, footApp, default, Array.Empty<CopLosObservation>(),

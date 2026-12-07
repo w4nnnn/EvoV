@@ -61,7 +61,6 @@ namespace EvoV.AI
         private const float CopSeeingRangeMeters = 60f;
         private const float CopHearingRangeMeters = 15f;
         private const float CopVisualFieldHalfAngleDeg = 55f;
-        private const float EvasionCarPatrolRadiusMeters = 45f;
         private const float EvasionCarSearchSpeed = 26f;
         private const float EvasionFootSearchSpeed = 2.6f;
         private const float SearchingFootSweepSpeed = 2.2f;
