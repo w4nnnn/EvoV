@@ -33,6 +33,7 @@ namespace EvoV.GameBridge
         private const ulong HashGetVehicleNumberPlateText = 0x7CE1CCB9B293020EUL;
         private const ulong HashCreatePed = 0xD49F9B0955C367DEUL;
         private const ulong HashGetClosestVehicleNode = 0x240A18690AE96513UL;
+        private const ulong HashGetNthClosestVehicleNodeWithHeading = 0x80CA6A8B6C094CC4UL;
         private const ulong HashGetSafeCoordForPed = 0xB61C8E878A4199CAUL;
         private const ulong HashSetPlayerWantedLevel = 0x39FF19C64EF7DA5BUL;
         private const ulong HashSetPlayerWantedLevelNow = 0xE0A7D1E497FFCD6FUL;
@@ -232,12 +233,42 @@ namespace EvoV.GameBridge
             return Function.Call<int>((Hash)HashCreatePed, pedType, unchecked((int)modelHash), x, y, z, heading, false, false);
         }
 
-        public static bool TryGetClosestVehicleNode(float x, float y, float z, out Vector3 position)
+        public static bool TryGetClosestVehicleNode(float x, float y, float z, out Vector3 position, int nodeFlags = 0)
         {
             using (var outArg = new OutputArgument())
             {
-                bool ok = Function.Call<bool>((Hash)HashGetClosestVehicleNode, x, y, z, outArg, 1, 3.0f, 0f);
+                bool ok = Function.Call<bool>((Hash)HashGetClosestVehicleNode, x, y, z, outArg, nodeFlags, 3.0f, 0f);
                 position = ok ? outArg.GetResult<Vector3>() : Vector3.Zero;
+                return ok;
+            }
+        }
+
+        public static bool TryGetNthClosestActiveVehicleNodeWithHeading(
+            float x,
+            float y,
+            float z,
+            int nthClosest,
+            out Vector3 position,
+            out float heading)
+        {
+            using (var outPos = new OutputArgument())
+            using (var outHeading = new OutputArgument())
+            using (var outLanes = new OutputArgument())
+            {
+                bool ok = Function.Call<bool>(
+                    (Hash)HashGetNthClosestVehicleNodeWithHeading,
+                    x,
+                    y,
+                    z,
+                    Math.Max(1, nthClosest),
+                    outPos,
+                    outHeading,
+                    outLanes,
+                    0,
+                    3.0f,
+                    0f);
+                position = ok ? outPos.GetResult<Vector3>() : Vector3.Zero;
+                heading = ok ? outHeading.GetResult<float>() : 0f;
                 return ok;
             }
         }

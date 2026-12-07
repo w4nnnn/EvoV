@@ -14,6 +14,12 @@ namespace EvoV.GameBridge
         private const ulong HashIsPedInVehicle = 0xA3EE4A07279BB9DBUL;
         private const ulong HashSetVehicleSiren = 0xF4924635A19EB37DUL;
         private const ulong HashSetVehicleAsNoLongerNeeded = 0x629BFA74418D6239UL;
+        private const ulong HashTaskVehicleChase = 0x3C08A8E30363B353UL;
+        private const ulong HashSetTaskVehicleChaseBehaviorFlag = 0xCC665AAC360D31E7UL;
+        private const ulong HashSetTaskVehicleChaseIdealPursuitDistance = 0x639B642FACBE4EDDUL;
+        private const ulong HashSetDriveTaskMaxCruiseSpeed = 0x404A5AA9B9F0B746UL;
+        private const ulong HashSetDriveTaskDrivingStyle = 0xDACE1BE37D88AF67UL;
+        private const ulong HashSetVehicleOnGroundProperly = 0x49733E92263139D1UL;
 
         public static int CreateVehicle(uint modelHash, float x, float y, float z, float heading, bool isNetwork, bool netMissionEntity)
         {
@@ -85,6 +91,66 @@ namespace EvoV.GameBridge
             {
                 Function.Call((Hash)HashSetVehicleAsNoLongerNeeded, arg);
             }
+        }
+
+        public static void TaskVehicleChase(int driverHandle, int targetPedHandle)
+        {
+            if (driverHandle == 0 || targetPedHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashTaskVehicleChase, driverHandle, targetPedHandle);
+        }
+
+        public static void SetTaskVehicleChaseBehaviorFlag(int pedHandle, int flag, bool enabled)
+        {
+            if (pedHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashSetTaskVehicleChaseBehaviorFlag, pedHandle, flag, enabled);
+        }
+
+        public static void SetTaskVehicleChaseIdealPursuitDistance(int pedHandle, float distance)
+        {
+            if (pedHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashSetTaskVehicleChaseIdealPursuitDistance, pedHandle, distance);
+        }
+
+        public static void SetDriveTaskMaxCruiseSpeed(int pedHandle, float speed, bool updateBaseTask = true)
+        {
+            if (pedHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashSetDriveTaskMaxCruiseSpeed, pedHandle, speed, updateBaseTask);
+        }
+
+        public static void SetDriveTaskDrivingStyle(int pedHandle, int drivingStyle)
+        {
+            if (pedHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashSetDriveTaskDrivingStyle, pedHandle, drivingStyle);
+        }
+
+        public static bool SetVehicleOnGroundProperly(int vehicleHandle)
+        {
+            if (vehicleHandle == 0)
+            {
+                return false;
+            }
+
+            return Function.Call<bool>((Hash)HashSetVehicleOnGroundProperly, vehicleHandle, 5.0f);
         }
     }
 }

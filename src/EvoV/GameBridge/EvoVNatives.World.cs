@@ -20,6 +20,7 @@ namespace EvoV.GameBridge
         private const ulong HashResetPedVisibleDamage = 0x3AC1F7B898F30C05UL;
         private const ulong HashClearPedBloodDamage = 0x8FE22675A5A45817UL;
         private const ulong HashRequestCollisionAtCoord = 0x07503F7948F491A7UL;
+        private const ulong HashRequestPathNodesInAreaThisFrame = 0x07FB139B592FA687UL;
         private const ulong HashGiveWeaponComponentToPed = 0xD966D51AA5B28BB9UL;
         private const ulong HashDoesWeaponTakeWeaponComponent = 0x5CEE3DF569CECAB0UL;
         private const ulong HashSetPedAmmo = 0x14E56BC5B5DB6A19UL;
@@ -197,6 +198,15 @@ namespace EvoV.GameBridge
         public static void RequestCollisionAtCoord(float x, float y, float z)
         {
             Function.Call((Hash)HashRequestCollisionAtCoord, x, y, z);
+        }
+
+        public static bool RequestPathNodesInAreaThisFrame(float x1, float y1, float x2, float y2)
+        {
+            float minX = Math.Min(x1, x2);
+            float maxX = Math.Max(x1, x2);
+            float minY = Math.Min(y1, y2);
+            float maxY = Math.Max(y1, y2);
+            return Function.Call<bool>((Hash)HashRequestPathNodesInAreaThisFrame, minX, minY, maxX, maxY);
         }
 
         public static void GiveWeaponComponentToPed(int pedHandle, uint weaponHash, uint componentHash)
