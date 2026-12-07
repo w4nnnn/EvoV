@@ -157,21 +157,41 @@ namespace EvoV.AI
                 parkZ = parkPos.Z;
             }
 
-            double spawnAngle = 0.5 + ((_patrolSpawnAngleIndex % 4) * (Math.PI * 0.5));
-            _patrolSpawnAngleIndex = (_patrolSpawnAngleIndex + 1) % 4;
-            float targetX = _crimeEngine.LkpX + (float)Math.Cos(spawnAngle) * CopSpawnDistanceMeters;
-            float targetY = _crimeEngine.LkpY + (float)Math.Sin(spawnAngle) * CopSpawnDistanceMeters;
-            float targetZ = _crimeEngine.LkpZ;
+            PoliceStation station = PoliceStations.FindNearest(_crimeEngine.LkpX, _crimeEngine.LkpY, _crimeEngine.LkpZ);
+            bool usedFallbackRing = false;
+            Vector3 spawnPos = new Vector3(_crimeEngine.LkpX, _crimeEngine.LkpY, _crimeEngine.LkpZ);
+            float spawnHeading = 0f;
 
-            if (!(EvoVNatives.TryGetClosestVehicleNode(targetX, targetY, targetZ, out Vector3 spawnPos) ||
-                  EvoVNatives.TryGetSafeCoordForPed(targetX, targetY, targetZ, out spawnPos)) ||
-                Vector3.Distance(spawnPos, playerPos) < 35f)
+            bool haveStation = station != null &&
+                TryResolveStationSpawnPos(station, parkX, parkY, out spawnPos, out spawnHeading);
+
+            if (!haveStation)
+            {
+                // Fallback: the original 78 m ring around the LKP.
+                double spawnAngle = 0.5 + ((_patrolSpawnAngleIndex % 4) * (Math.PI * 0.5));
+                _patrolSpawnAngleIndex = (_patrolSpawnAngleIndex + 1) % 4;
+                float targetX = _crimeEngine.LkpX + (float)Math.Cos(spawnAngle) * CopSpawnDistanceMeters;
+                float targetY = _crimeEngine.LkpY + (float)Math.Sin(spawnAngle) * CopSpawnDistanceMeters;
+                float targetZ = _crimeEngine.LkpZ;
+
+                if (!(EvoVNatives.TryGetClosestVehicleNode(targetX, targetY, targetZ, out spawnPos) ||
+                      EvoVNatives.TryGetSafeCoordForPed(targetX, targetY, targetZ, out spawnPos)))
+                {
+                    ReleasePendingPatrolModels();
+                    return;
+                }
+
+                spawnHeading = (float)(Math.Atan2(-(parkX - spawnPos.X), parkY - spawnPos.Y) * (180.0 / Math.PI));
+                usedFallbackRing = true;
+            }
+
+            // The 35 m guard only protects the ring fallback; a station can legitimately sit near the player.
+            if (usedFallbackRing && Vector3.Distance(spawnPos, playerPos) < 35f)
             {
                 ReleasePendingPatrolModels();
                 return;
             }
 
-            float spawnHeading = (float)(Math.Atan2(-(parkX - spawnPos.X), parkY - spawnPos.Y) * (180.0 / Math.PI));
             int carHandle = EvoVNatives.CreateVehicle(_copCarModelHash, spawnPos.X, spawnPos.Y, spawnPos.Z, spawnHeading, true, true);
             if (carHandle == 0)
             {
@@ -478,6 +498,7 @@ namespace EvoV.AI
         private void ReleaseSpawnedPatrolUnits()
         {
             ReleasePatrolCarUnit();
+            ReleaseDpoPatrolUnits();
             _patrolUnitLostThisInvestigation = false;
 
             for (int i = 0; i < _spawnedPatrolCopHandles.Count; i++)

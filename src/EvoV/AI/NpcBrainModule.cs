@@ -45,6 +45,7 @@ namespace EvoV.AI
         private const int MaxDpoPatrolUnits = 3;
         private const float DpoRecruitRadiusMeters = 500f;
         private const long DpoRecruitScanIntervalMs = 2000;
+        private const int DpoWaypointsPerSector = 4;
         private const float DpoPatrolSpeed = 18f;
         private const float PatrolCarPursuitSpeed = 30f;
         private const int CombatAttrCanUseVehicles = 1;
@@ -141,10 +142,6 @@ namespace EvoV.AI
         private long _pursuitBoardingStartMs;
         private long _pursuitSampleMs;
         private float _pursuitSampleDistSq = -1f;
-        private int _dpoPatrolWaypointIndex;
-        private long _dpoPatrolLastDispatchedMs;
-        private float _dpoPatrolTargetX;
-        private float _dpoPatrolTargetY;
         private bool _pursuitEvasionSearchActive;
         private int _evasionCarWaypointIndex;
         private long _evasionCarLastDispatchedMs;
@@ -335,10 +332,6 @@ namespace EvoV.AI
 
             if (boloResult.DpoActivatedThisTick)
             {
-                _dpoPatrolWaypointIndex = 0;
-                _dpoPatrolLastDispatchedMs = 0;
-                _dpoPatrolTargetX = 0f;
-                _dpoPatrolTargetY = 0f;
                 _patrolUnitLostThisInvestigation = false;
             }
 
@@ -410,6 +403,11 @@ namespace EvoV.AI
                 UpdatePatrolCarDeparting(nowMs, playerPos);
             }
 
+            if (_crimeEngine.ActiveDpo == null && _dpoPatrolUnits.Count > 0)
+            {
+                UpdateDpoPatrolTeardown(nowMs);
+            }
+
             SyncWitnessAndBoloBlips();
         }
 
@@ -478,10 +476,7 @@ namespace EvoV.AI
             _hasSyncedBoloLkp = false;
             _syncedBoloBlipColour = 0;
             _syncedBoloBlipRadius = 0f;
-            _dpoPatrolWaypointIndex = 0;
-            _dpoPatrolLastDispatchedMs = 0;
-            _dpoPatrolTargetX = 0f;
-            _dpoPatrolTargetY = 0f;
+            ReleaseDpoPatrolUnits();
             _lastScanMs = 0;
         }
 
