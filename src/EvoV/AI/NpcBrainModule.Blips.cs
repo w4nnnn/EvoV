@@ -97,19 +97,8 @@ namespace EvoV.AI
 
         private void AttachPatrolCopBlip(int copHandle)
         {
-            if (copHandle == 0 || _spawnedCopBlips.ContainsKey(copHandle))
-            {
-                return;
-            }
-
-            int copBlip = EvoVNatives.AddBlipForEntity(copHandle);
-            if (copBlip != 0)
-            {
-                EvoVNatives.SetBlipSprite(copBlip, 3);
-                EvoVNatives.SetBlipColour(copBlip, 3);
-                _spawnedCopBlips[copHandle] = copBlip;
-                _protectedBlipHandles.Add(copBlip);
-            }
+            // Cops stay fully functional but hidden on the map to raise difficulty.
+            _ = copHandle;
         }
 
         private void RemoveCopBlip(int copHandle)
