@@ -76,21 +76,30 @@ namespace EvoV.AI
                 return false;
             }
 
-            // Unlike the investigation dispatch there is no ring fallback here: the raw station
-            // coordinates are the documented last resort, so the spawn proceeds either way.
-            TryResolveStationSpawnPos(
-                station,
-                _crimeEngine.LastSeenX,
-                _crimeEngine.LastSeenY,
-                out Vector3 spawnPos,
-                out float spawnHeading);
+            Ped playerPed = Game.Player?.Character;
+            Vector3 playerPos = playerPed != null && playerPed.Exists() ? playerPed.Position : Vector3.Zero;
 
-            // Every car resolves the same station node, so fan successive cars out along
-            // the road perpendicular to the approach direction instead of stacking them.
-            if (slotOffset > 0)
+            Vector3 spawnPos = Vector3.Zero;
+            float spawnHeading = 0f;
+            bool haveSpawn = false;
+            int firstNth = 1 + (slotOffset * 2);
+            for (int nth = firstNth; nth <= firstNth + 6 && !haveSpawn; nth++)
             {
-                float towardX = _crimeEngine.LastSeenX - spawnPos.X;
-                float towardY = _crimeEngine.LastSeenY - spawnPos.Y;
+                if (TryResolveStationSpawnPos(station, _crimeEngine.LastSeenX, _crimeEngine.LastSeenY, out Vector3 candidate, out float candidateHeading, nth) &&
+                    IsDpoSpawnClear(candidate, playerPos))
+                {
+                    spawnPos = candidate;
+                    spawnHeading = candidateHeading;
+                    haveSpawn = true;
+                }
+            }
+
+            if (!haveSpawn)
+            {
+                // Station may be outside the streamed path-node area: probe road nodes around a
+                // point StationRemoteFallbackMeters toward the station instead of spawning inside it.
+                float towardX = station.X - _crimeEngine.LastSeenX;
+                float towardY = station.Y - _crimeEngine.LastSeenY;
                 float len = (float)Math.Sqrt((towardX * towardX) + (towardY * towardY));
                 if (len < 0.5f)
                 {
@@ -99,53 +108,38 @@ namespace EvoV.AI
                     len = 1f;
                 }
 
-                float offset = slotOffset * DpoStationSpawnSpacingMeters;
-                float offsetX = spawnPos.X - ((towardY / len) * offset);
-                float offsetY = spawnPos.Y + ((towardX / len) * offset);
-                if (EvoVNatives.TryGetClosestVehicleNode(offsetX, offsetY, spawnPos.Z, out Vector3 offsetPos))
+                float remoteX = _crimeEngine.LastSeenX + ((towardX / len) * StationRemoteFallbackMeters);
+                float remoteY = _crimeEngine.LastSeenY + ((towardY / len) * StationRemoteFallbackMeters);
+                float remoteZ = _crimeEngine.LastSeenZ;
+                EvoVNatives.RequestPathNodesInAreaThisFrame(remoteX - 150f, remoteY - 150f, remoteX + 150f, remoteY + 150f);
+                for (int nth = firstNth; nth <= firstNth + 6 && !haveSpawn; nth++)
                 {
-                    spawnPos = offsetPos;
-                }
-                else
-                {
-                    spawnPos = new Vector3(offsetX, offsetY, spawnPos.Z);
+                    if (EvoVNatives.TryGetNthClosestActiveVehicleNodeWithHeading(
+                            remoteX, remoteY, remoteZ, nth, out Vector3 candidate, out float candidateHeading) &&
+                        IsDpoSpawnClear(candidate, playerPos))
+                    {
+                        spawnPos = candidate;
+                        spawnHeading = candidateHeading;
+                        haveSpawn = true;
+                    }
                 }
             }
 
-            // Never materialise a patrol car on top of the player: push it outward instead.
-            Ped playerPed = Game.Player?.Character;
-            if (playerPed != null && playerPed.Exists() &&
-                Vector3.Distance(spawnPos, playerPed.Position) < 35f)
+            if (!haveSpawn)
             {
-                Vector3 playerPos = playerPed.Position;
-                float dx = spawnPos.X - playerPos.X;
-                float dy = spawnPos.Y - playerPos.Y;
-                float len = (float)Math.Sqrt((dx * dx) + (dy * dy));
-                if (len < 0.5f)
-                {
-                    dx = 1f;
-                    dy = 0f;
-                    len = 1f;
-                }
-
-                float pushX = spawnPos.X + ((dx / len) * 45f);
-                float pushY = spawnPos.Y + ((dy / len) * 45f);
-                if (EvoVNatives.TryGetClosestVehicleNode(pushX, pushY, spawnPos.Z, out Vector3 pushedPos))
-                {
-                    spawnPos = pushedPos;
-                }
-                else
-                {
-                    spawnPos = new Vector3(pushX, pushY, spawnPos.Z);
-                }
+                // Retry on the next 2 s DPO scan rather than spawning stuck inside a building.
+                return false;
             }
 
+            EvoVNatives.RequestCollisionAtCoord(spawnPos.X, spawnPos.Y, spawnPos.Z);
             int carHandle = EvoVNatives.CreateVehicle(
                 _copCarModelHash, spawnPos.X, spawnPos.Y, spawnPos.Z, spawnHeading, true, true);
             if (carHandle == 0)
             {
                 return false;
             }
+
+            EvoVNatives.SetVehicleOnGroundProperly(carHandle);
 
             int driverHandle = EvoVNatives.CreatePed(6, _copModelHash, spawnPos.X, spawnPos.Y, spawnPos.Z, 0f);
             int passengerHandle = EvoVNatives.CreatePed(6, _copModelHash, spawnPos.X, spawnPos.Y, spawnPos.Z, 0f);
@@ -187,6 +181,7 @@ namespace EvoV.AI
                 WaypointIndex = 0,
                 TargetX = 0f,
                 TargetY = 0f,
+                TargetZ = 0f,
                 LastDispatchedMs = 0,
                 LastTickMs = 0
             });
@@ -225,6 +220,35 @@ namespace EvoV.AI
             return _copRelHashes != null && _copRelHashes.Contains(EvoVNatives.GetPedRelationshipGroupHash(handle));
         }
 
+        private bool IsDpoSpawnClear(Vector3 candidate, Vector3 playerPos)
+        {
+            if (playerPos != Vector3.Zero &&
+                Vector3.Distance(candidate, playerPos) < 35f)
+            {
+                return false;
+            }
+
+            float minSq = MinStationCarSpacingMeters * MinStationCarSpacingMeters;
+            for (int i = 0; i < _dpoPatrolUnits.Count; i++)
+            {
+                var car = Entity.FromHandle(_dpoPatrolUnits[i].CarHandle) as Vehicle;
+                if (car == null || !car.Exists())
+                {
+                    continue;
+                }
+
+                Vector3 pos = car.Position;
+                float dx = candidate.X - pos.X;
+                float dy = candidate.Y - pos.Y;
+                if ((dx * dx) + (dy * dy) < minSq)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         /// <summary>
         /// Resolves a drivable spawn point near the given police station, heading toward (towardX, towardY).
         /// </summary>
@@ -233,7 +257,8 @@ namespace EvoV.AI
             float towardX,
             float towardY,
             out Vector3 spawnPos,
-            out float heading)
+            out float heading,
+            int nthNode = 1)
         {
             if (station == null)
             {
@@ -242,30 +267,28 @@ namespace EvoV.AI
                 return false;
             }
 
-            spawnPos = new Vector3(station.X, station.Y, station.Z);
-            heading = station.Heading;
+            EvoVNatives.RequestPathNodesInAreaThisFrame(
+                station.X - 150f,
+                station.Y - 150f,
+                station.X + 150f,
+                station.Y + 150f);
 
-            // Returns false when no drivable node was found near the station, so callers can
-            // fall back (investigation: the 78 m ring; DPO: retry on a later tick).
-            bool resolved = EvoVNatives.TryGetClosestVehicleNode(station.X, station.Y, station.Z, out spawnPos) ||
-                            EvoVNatives.TryGetSafeCoordForPed(station.X, station.Y, station.Z, out spawnPos);
-            if (!resolved)
+            if (!EvoVNatives.TryGetNthClosestActiveVehicleNodeWithHeading(
+                    station.X,
+                    station.Y,
+                    station.Z,
+                    nthNode,
+                    out spawnPos,
+                    out heading))
             {
-                spawnPos = new Vector3(station.X, station.Y, station.Z);
+                // Never materialise a car at raw building coordinates.
+                spawnPos = Vector3.Zero;
+                heading = 0f;
+                return false;
             }
 
-            float dx = towardX - spawnPos.X;
-            float dy = towardY - spawnPos.Y;
-            if ((dx * dx) + (dy * dy) < 1.0f)
-            {
-                heading = station.Heading;
-            }
-            else
-            {
-                heading = (float)(Math.Atan2(-dx, dy) * (180.0 / Math.PI));
-            }
-
-            return resolved;
+            // Keep the road heading so spawned cars align with the lane instead of curbs.
+            return true;
         }
     }
 }

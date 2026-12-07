@@ -47,7 +47,8 @@ namespace EvoV.AI
         private const float DpoRecruitRadiusMeters = DpoPatrolTuning.RecruitRadiusMeters;
         private const long DpoRecruitScanIntervalMs = 2000;
         private const int DpoWaypointsPerSector = DpoPatrolTuning.WaypointsPerSector;
-        private const float DpoStationSpawnSpacingMeters = 7f;
+        private const float MinStationCarSpacingMeters = 12.0f;
+        private const float StationRemoteFallbackMeters = 220.0f;
         private const float DpoPatrolSpeed = 22f;
         private const float PatrolCarPursuitSpeed = 52f;
         private const float PatrolCarChaseIdealDistanceMeters = 8.0f;

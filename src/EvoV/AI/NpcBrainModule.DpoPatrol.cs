@@ -30,6 +30,9 @@ namespace EvoV.AI
             public int WaypointIndex;
             public float TargetX;
             public float TargetY;
+            public float TargetZ;
+            public float BestDistSq = -1f;
+            public long LastProgressMs;
             public long LastDispatchedMs;
             public float DespawnX;
             public float DespawnY;
@@ -121,17 +124,34 @@ namespace EvoV.AI
                 return;
             }
 
-            EvoVNatives.SetVehicleSirenOn(unit.CarHandle, true);
-
             Vector3 carPos = car.Position;
-            if (!BoloPatrolPlanner.ShouldAdvanceDpoCarWaypoint(
-                    carPos.X,
-                    carPos.Y,
+            DpoCarStepAction step = BoloPatrolPlanner.EvaluateDpoCarStep(
+                carPos.X,
+                carPos.Y,
+                unit.TargetX,
+                unit.TargetY,
+                unit.LastDispatchedMs,
+                ref unit.BestDistSq,
+                ref unit.LastProgressMs,
+                nowMs);
+
+            if (step == DpoCarStepAction.KeepDriving)
+            {
+                return;
+            }
+
+            if (step == DpoCarStepAction.ReissueTask)
+            {
+                EvoVNatives.TaskVehicleDriveToCoordLongrange(
+                    unit.DriverHandle,
+                    unit.CarHandle,
                     unit.TargetX,
                     unit.TargetY,
-                    unit.LastDispatchedMs,
-                    nowMs))
-            {
+                    unit.TargetZ,
+                    DpoPatrolSpeed,
+                    PatrolCarDrivingStyle,
+                    PatrolCarParkRadius);
+                EvoVNatives.SetDriveTaskMaxCruiseSpeed(unit.DriverHandle, DpoPatrolSpeed, true);
                 return;
             }
 
@@ -144,6 +164,7 @@ namespace EvoV.AI
                 MaxDpoPatrolUnits,
                 unit.WaypointIndex,
                 DpoWaypointsPerSector);
+            EvoVNatives.RequestPathNodesInAreaThisFrame(next.X - 100f, next.Y - 100f, next.X + 100f, next.Y + 100f);
 
             float destX = next.X;
             float destY = next.Y;
@@ -159,6 +180,7 @@ namespace EvoV.AI
             unit.WaypointIndex += 1;
             unit.TargetX = destX;
             unit.TargetY = destY;
+            unit.TargetZ = destZ;
             unit.LastDispatchedMs = nowMs;
             EvoVNatives.TaskVehicleDriveToCoordLongrange(
                 unit.DriverHandle,
@@ -169,6 +191,7 @@ namespace EvoV.AI
                 DpoPatrolSpeed,
                 PatrolCarDrivingStyle,
                 PatrolCarParkRadius);
+            EvoVNatives.SetDriveTaskMaxCruiseSpeed(unit.DriverHandle, DpoPatrolSpeed, true);
         }
 
         private void UpdateDpoDepartingUnit(DpoPatrolUnit unit, long nowMs)
@@ -263,11 +286,13 @@ namespace EvoV.AI
                     WaypointIndex = 0,
                     TargetX = 0f,
                     TargetY = 0f,
+                    TargetZ = 0f,
                     LastDispatchedMs = 0,
                     LastTickMs = 0
                 };
 
                 _dpoPatrolUnits.Add(unit);
+                EvoVNatives.SetVehicleSirenOn(unit.CarHandle, true);
                 AttachPatrolCopBlip(unit.DriverHandle);
                 if (unit.PassengerHandle != 0)
                 {
