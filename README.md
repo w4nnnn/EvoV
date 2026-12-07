@@ -1,8 +1,35 @@
 # EvoV
 
-**EvoV** is a modular C# gameplay framework for **Grand Theft Auto V Enhanced (Gen9 / Single-Player Story Mode only)**, designed to bring Red Dead Redemption 2 and GTA 6-inspired mechanics step-by-step inside a single unified script (`EvoV.dll`).
+**A living-world gameplay framework for Grand Theft Auto V Enhanced — chasing the depth of Red Dead Redemption 2, the freedom of a roleplay server, and the promise of GTA 6, one module at a time.**
+
+> [!WARNING]
+> **Work in Progress (WIP).** EvoV is under active development. Only **Step 1** (isolated freemode sandbox + hardcore survival) is functional today; everything else on the roadmap is planned, in progress, or experimental. Expect breaking changes, incomplete systems, and bugs. Use it on a backed-up save.
 
 > **Single-Player Only:** EvoV is strictly for GTA V Enhanced Story Mode / Single-Player. It contains no GTA Online hooks, bypasses, or multiplayer features.
+
+---
+
+## Vision
+
+EvoV is a **modular C# gameplay framework** for GTA V Enhanced (Gen9 / Single-Player) that aims to grow into a deep, systems-driven sandbox:
+
+- **RDR2-grade world reactivity** — living NPCs, believable witnesses, consequences.
+- **Roleplay-server depth** — profiles, economy, survival, and identity, without a server.
+- **A GTA 6-style "next-gen" feel** — smarter AI law enforcement and a world that remembers.
+
+None of that is finished. The goal is to build it **incrementally and in the open**, one tested step at a time, inside a single unified script (`EvoV.dll`).
+
+---
+
+## Current Status
+
+| Area | Status |
+|---|---|
+| Isolated freemode sandbox & story snapshot | ✅ Working (Step 1) |
+| Multi-slot freemode profiles & in-game character creator | ✅ Working (Step 1) |
+| Hardcore survival economy, auto-save, hospital respawn | ✅ Working (Step 1) |
+| NPC AI, witnesses, BOLO/DPO search & pursuit | 🚧 In progress |
+| Deeper world simulation / roleplay systems | 🗺️ Planned |
 
 ---
 
@@ -79,30 +106,10 @@ dotnet build src/EvoV/EvoV.csproj -c Release --no-restore
 
 ---
 
-## Open-Source Attribution & License Notice
+## License
+
+EvoV is released under the **MIT License** — see [LICENSE](LICENSE).
+
+### Open-Source Attribution
 
 EvoV's Step 1 architecture is a clean-room `.NET Framework 4.8` / GTA V Enhanced (Gen9) implementation inspired by the architectural patterns of **[KernelPryanic/FreemodeIdentity](https://github.com/KernelPryanic/FreemodeIdentity)** (MIT License) — specifically the isolated Freemode identity model, Story Mode state snapshot/restore lifecycle, separate wallet/loadout persistence, and `SET_PED_DEFAULT_COMPONENT_VARIATION` freemode initialization order.
-
-### MIT License Notice (FreemodeIdentity Inspiration)
-
-```text
-MIT License
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
