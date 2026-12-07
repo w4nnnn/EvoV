@@ -23,6 +23,8 @@ namespace EvoV.GameBridge
         private const ulong HashIsPedJacking = 0x4AE4FF911DFB61DAUL;
         private const ulong HashHasEntityClearLosToEntityInFront = 0x0267D00AF114F17AUL;
         private const ulong HashHasEntityClearLosToEntityAdjustForCover = 0x394BDE2A7BBA031EUL;
+        private const ulong HashHasEntityBeenDamagedByEntity = 0xC86D67D52A707CF8UL;
+        private const ulong HashClearEntityLastDamageEntity = 0xA72CD9CA74A5ECBAUL;
         private const ulong HashTaskHandsUp = 0xF2EAB31979A7F910UL;
         private const ulong HashTaskReactAndFleePed = 0x72C896464915D1B1UL;
         private const ulong HashTaskUseMobilePhoneTimed = 0x5EE02954A14C69DBUL;
@@ -141,6 +143,20 @@ namespace EvoV.GameBridge
         {
             return observerHandle != 0 && targetHandle != 0 &&
                    Function.Call<bool>((Hash)HashHasEntityClearLosToEntityAdjustForCover, observerHandle, targetHandle, traceType);
+        }
+
+        public static bool HasEntityBeenDamagedByEntity(int entityHandle, int damagerHandle, bool checkWeapon = true)
+        {
+            return entityHandle != 0 && damagerHandle != 0 &&
+                   Function.Call<bool>((Hash)HashHasEntityBeenDamagedByEntity, entityHandle, damagerHandle, checkWeapon);
+        }
+
+        public static void ClearEntityLastDamageEntity(int entityHandle)
+        {
+            if (entityHandle != 0)
+            {
+                Function.Call((Hash)HashClearEntityLastDamageEntity, entityHandle);
+            }
         }
 
         public static void TaskHandsUp(int pedHandle, int durationMs, int facingPedHandle = 0, int timeToFacePedMs = -1)

@@ -439,6 +439,7 @@ namespace EvoV.AI
 
         public const float CloseProximityBypassMeters = 3.5f;
         public const float MinVisionConeDot = 0.50f;
+        public const float InVehicleWitnessMinVisionConeDot = -0.15f;
         public const float ImmediateSightDistanceMeters = 6.0f;
         public const float MediumSightDistanceMeters = 16.0f;
         public const long MediumSightConfirmationMs = 600;
@@ -449,7 +450,8 @@ namespace EvoV.AI
             float forwardY,
             float toTargetX,
             float toTargetY,
-            float distanceMeters)
+            float distanceMeters,
+            float minDot = MinVisionConeDot)
         {
             if (distanceMeters <= CloseProximityBypassMeters)
             {
@@ -465,7 +467,7 @@ namespace EvoV.AI
 
             float invProd = 1.0f / (float)Math.Sqrt(fwdLenSq * tgtLenSq);
             float dot = ((forwardX * toTargetX) + (forwardY * toTargetY)) * invProd;
-            return dot >= MinVisionConeDot;
+            return dot >= minDot;
         }
 
         public static bool UpdateCopSightingStreak(

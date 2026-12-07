@@ -41,7 +41,9 @@ namespace EvoV.UI
             if (status.HasActiveWitness)
             {
                 int sec = Math.Max(0, (int)Math.Ceiling(status.WitnessRemainingSeconds));
-                return string.Format(CultureInfo.InvariantCulture, "WITNESS: Reporting ({0}s)", sec);
+                return status.ActiveWitnessCount > 1
+                    ? string.Format(CultureInfo.InvariantCulture, "WITNESSES: {0} Reporting ({1}s)", status.ActiveWitnessCount, sec)
+                    : string.Format(CultureInfo.InvariantCulture, "WITNESS: Reporting ({0}s)", sec);
             }
 
             if (status.Phase == BoloPhase.Investigating)

@@ -100,6 +100,7 @@ namespace EvoV.AI
         private readonly List<NpcObservation> _scanBuffer = new List<NpcObservation>(48);
         private readonly Dictionary<int, Ped> _pedByHandleBuffer = new Dictionary<int, Ped>(48);
         private readonly List<WitnessCandidate> _witnessBuffer = new List<WitnessCandidate>(48);
+        private readonly List<WitnessCandidate> _activeWitnessObsBuffer = new List<WitnessCandidate>(CrimeWitnessAndBoloEngine.MaxParallelWitnesses);
         private readonly List<CopLosObservation> _copLosBuffer = new List<CopLosObservation>(16);
 
 
@@ -129,8 +130,8 @@ namespace EvoV.AI
         private bool _jackCrimeQueued;
         private bool _assaultCrimeQueued;
         private bool _pendingCopSpawnModel;
-        private int _activeWitnessBlipHandle;
-        private int _activeWitnessPedBlipTarget;
+        private readonly Dictionary<int, int> _activeWitnessBlips = new Dictionary<int, int>(CrimeWitnessAndBoloEngine.MaxParallelWitnesses);
+        private readonly List<int> _witnessBlipStaleBuffer = new List<int>(CrimeWitnessAndBoloEngine.MaxParallelWitnesses);
         private int _boloRadiusBlipHandle;
         private bool _hasSyncedBoloLkp;
         private int _syncedBoloBlipColour;
@@ -238,7 +239,7 @@ namespace EvoV.AI
 
             if (playerPed.IsDead || Game.Player.IsDead)
             {
-                if (_crimeEngine.CurrentBoloPhase != BoloPhase.Idle || _crimeEngine.ActiveWitnessPedHandle != 0)
+                if (_crimeEngine.CurrentBoloPhase != BoloPhase.Idle || _crimeEngine.ActiveWitnessCount != 0)
                 {
                     ResetRuntimeState();
                 }
@@ -305,9 +306,10 @@ namespace EvoV.AI
             }
 
             DispatchPendingNpcTasks(nowMs, playerPed);
+            ProcessPendingPostSurrenderReports(nowMs, playerPed, playerPos);
 
             SuspectAppearanceSnapshot playerAppearance = CapturePlayerSnapshot(playerPed);
-            WitnessCandidate activeWitnessState = BuildActiveWitnessObservation(playerPos);
+            BuildActiveWitnessObservations(playerPos);
             int vanillaWanted = EvoVNatives.GetPlayerWantedLevel(playerId);
             bool starsGreyed = false;
             bool policeSeePlayer = false;
@@ -347,7 +349,7 @@ namespace EvoV.AI
                 playerZ: playerPos.Z,
                 playerHoldingFirearm: playerHoldingFirearm,
                 currentAppearance: playerAppearance,
-                currentWitnessState: activeWitnessState,
+                currentWitnessState: default,
                 nearbyCops: _copLosBuffer,
                 policeCurrentlySeePlayer: policeSeePlayer,
                 policeSpottedX: wantedCentre.X,
@@ -355,7 +357,8 @@ namespace EvoV.AI
                 policeSpottedZ: wantedCentre.Z,
                 playerInVehicle: playerInVehicle,
                 fallbackDirX: fallbackFwd.X,
-                fallbackDirY: fallbackFwd.Y);
+                fallbackDirY: fallbackFwd.Y,
+                currentWitnessStates: _activeWitnessObsBuffer);
 
             CurrentStatusSnapshot = boloResult.Status;
 
@@ -477,14 +480,14 @@ namespace EvoV.AI
 
         private void ResetRuntimeState()
         {
-            if (_activeWitnessBlipHandle != 0)
+            foreach (KeyValuePair<int, int> pair in _activeWitnessBlips)
             {
-                EvoVNatives.RemoveBlip(_activeWitnessBlipHandle);
-                _protectedBlipHandles.Remove(_activeWitnessBlipHandle);
-                _activeWitnessBlipHandle = 0;
+                EvoVNatives.RemoveBlip(pair.Value);
+                _protectedBlipHandles.Remove(pair.Value);
             }
 
-            _activeWitnessPedBlipTarget = 0;
+            _activeWitnessBlips.Clear();
+            _witnessBlipStaleBuffer.Clear();
 
             if (_boloRadiusBlipHandle != 0)
             {

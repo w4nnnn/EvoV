@@ -88,6 +88,9 @@ namespace EvoV.AI
         public bool TaskDispatched { get; set; }
         public long LastDispatchedAtMs { get; set; }
         public bool HasBeenExtorted { get; set; }
+        public bool IsSilencedWitness { get; set; }
+        public bool PendingPostSurrenderReport { get; set; }
+        public long WitnessIntimidateGraceUntilMs { get; set; }
         public bool CashDroppedForExtortion { get; set; }
         public int PendingExtortionDropAmount { get; set; }
         public long SurrenderedAtMs { get; set; }

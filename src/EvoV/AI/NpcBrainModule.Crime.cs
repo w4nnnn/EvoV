@@ -118,7 +118,7 @@ namespace EvoV.AI
             _registry.BeginScanFrame(nowMs, _scanBuffer, playerPos.X, playerPos.Y, playerPos.Z);
         }
 
-        private static bool HasPedClearSightToPlayer(Ped observerPed, Ped playerPed, float precomputedDist = -1f)
+        private static bool HasPedClearSightToPlayer(Ped observerPed, Ped playerPed, float precomputedDist = -1f, float minVisionConeDot = BoloPatrolPlanner.MinVisionConeDot)
         {
             if (observerPed == null || !observerPed.Exists() || playerPed == null || !playerPed.Exists())
             {
@@ -129,7 +129,7 @@ namespace EvoV.AI
             Vector3 plyPos = playerPed.Position;
             float dist = precomputedDist >= 0f ? precomputedDist : Vector3.Distance(obsPos, plyPos);
             Vector3 fwd = observerPed.ForwardVector;
-            if (!BoloPatrolPlanner.IsWithinVisionCone(fwd.X, fwd.Y, plyPos.X - obsPos.X, plyPos.Y - obsPos.Y, dist))
+            if (!BoloPatrolPlanner.IsWithinVisionCone(fwd.X, fwd.Y, plyPos.X - obsPos.X, plyPos.Y - obsPos.Y, dist, minVisionConeDot))
             {
                 return false;
             }
@@ -172,7 +172,7 @@ namespace EvoV.AI
                 isAimThreat = playerHoldingFirearm;
             }
 
-            int witnessCloseHandle = FindWitnessForIntimidation(playerPed, playerPos);
+            int witnessCloseHandle = FindWitnessForIntimidation(playerPed, playerPos, nowMs);
             int closeCandidateHandle = witnessCloseHandle != 0
                 ? witnessCloseHandle
                 : FindClosestEligibleExtortionTarget(playerPed, playerPos);
@@ -208,7 +208,7 @@ namespace EvoV.AI
                 return;
             }
 
-            bool targetingActiveWitness = target.PedHandle == _crimeEngine.ActiveWitnessPedHandle;
+            bool targetingActiveWitness = IsActiveWitness(target.PedHandle);
             float maxRange = targetingActiveWitness
                 ? WitnessIntimidateRangeMeters
                 : (isAimThreat && playerHoldingFirearm ? FirearmExtortionRangeMeters : UnarmedExtortionRangeMeters);
@@ -218,10 +218,12 @@ namespace EvoV.AI
                 return;
             }
 
-            // Active intimidation toward a reporting witness stops the witness report immediately.
-            if (targetingActiveWitness)
+            // Active intimidation toward a reporting witness stops that report immediately.
+            if (targetingActiveWitness && nowMs >= target.WitnessIntimidateGraceUntilMs)
             {
                 _registry.RequestStateTransition(target.PedHandle, NpcBehaviorState.Fleeing, nowMs, 7000, forceOverride: true);
+                target.IsSilencedWitness = true;
+                target.PendingPostSurrenderReport = false;
                 target.HasBeenExtorted = true;
                 Notification.PostTicker("~g~EvoV: Witness intimidated!", false);
                 return;
@@ -261,9 +263,10 @@ namespace EvoV.AI
             {
                 case ExtortionReaction.Surrender:
                     target.HasBeenExtorted = true;
+                    target.PendingPostSurrenderReport = true;
                     target.CashDroppedForExtortion = false;
                     target.PendingExtortionDropAmount = resolution.DropAmount;
-                    _registry.RequestStateTransition(target.PedHandle, NpcBehaviorState.Surrendered, nowMs, 9000);
+                    _registry.RequestStateTransition(target.PedHandle, NpcBehaviorState.Surrendered, nowMs, 9000, forceOverride: true);
                     break;
                 case ExtortionReaction.Retaliate:
                     target.HasBeenExtorted = true;
@@ -272,11 +275,54 @@ namespace EvoV.AI
                 case ExtortionReaction.Flee:
                 default:
                     target.HasBeenExtorted = true;
-                    _registry.RequestStateTransition(target.PedHandle, NpcBehaviorState.Fleeing, nowMs, 9000);
+                    target.WitnessIntimidateGraceUntilMs = nowMs + 1200;
+                    _registry.RequestStateTransition(target.PedHandle, NpcBehaviorState.ReportingCrime, nowMs, 8000, forceOverride: true);
+                    _crimeEngine.RegisterDirectWitness(
+                        nowMs,
+                        target.PedHandle,
+                        CrimeEventKind.Extortion,
+                        target.X,
+                        target.Y,
+                        target.Z,
+                        CapturePlayerSnapshot(playerPed),
+                        _config.EnableWanted);
                     break;
             }
 
             TriggerCrimeReport(nowMs, CrimeEventKind.Extortion, playerPed, targetPed.Position, excludedPedHandle: target.PedHandle);
+        }
+
+        private void ProcessPendingPostSurrenderReports(long nowMs, Ped playerPed, Vector3 playerPos)
+        {
+            foreach (KeyValuePair<int, NpcTrackedState> pair in _registry.States)
+            {
+                NpcTrackedState st = pair.Value;
+                if (!st.PendingPostSurrenderReport ||
+                    st.CurrentState != NpcBehaviorState.Idle ||
+                    st.IsDeadOrInjured ||
+                    st.IsSilencedWitness)
+                {
+                    continue;
+                }
+
+                st.PendingPostSurrenderReport = false;
+                st.WitnessIntimidateGraceUntilMs = nowMs + 1200;
+                _registry.RequestStateTransition(st.PedHandle, NpcBehaviorState.ReportingCrime, nowMs, 8000, forceOverride: true);
+
+                SuspectAppearanceSnapshot snapshot = _crimeEngine.ActiveBolo ?? CapturePlayerSnapshot(playerPed);
+                Vector3 crimePos = new Vector3(st.X, st.Y, st.Z);
+                _crimeEngine.RegisterDirectWitness(
+                    nowMs,
+                    st.PedHandle,
+                    CrimeEventKind.Extortion,
+                    crimePos.X,
+                    crimePos.Y,
+                    crimePos.Z,
+                    snapshot,
+                    _config.EnableWanted);
+
+                TriggerCrimeReport(nowMs, CrimeEventKind.Extortion, playerPed, crimePos, excludedPedHandle: st.PedHandle);
+            }
         }
 
         private void ProcessSurrenderedDropTimers(long nowMs, Ped playerPed, Vector3 playerPos)
@@ -329,6 +375,40 @@ namespace EvoV.AI
                 _lastAssaultCrimeMs = nowMs;
                 TriggerCrimeReport(nowMs, CrimeEventKind.Assault, playerPed, playerPos);
             }
+
+            DetectHitAndRun(nowMs, playerPed, playerPos);
+        }
+
+        private void DetectHitAndRun(long nowMs, Ped playerPed, Vector3 playerPos)
+        {
+            int playerHandle = playerPed.Handle;
+            Vehicle playerVehicle = playerPed.IsInVehicle() ? playerPed.CurrentVehicle : null;
+            int vehicleHandle = playerVehicle != null && playerVehicle.Exists() ? playerVehicle.Handle : 0;
+            if (vehicleHandle == 0)
+            {
+                return;
+            }
+
+            for (int i = 0; i < _scanBuffer.Count; i++)
+            {
+                NpcObservation obs = _scanBuffer[i];
+                if (obs.PedHandle == 0 || obs.IsCop || !obs.IsDeadOrInjured)
+                {
+                    continue;
+                }
+
+                bool damagedByPlayer = EvoVNatives.HasEntityBeenDamagedByEntity(obs.PedHandle, playerHandle) ||
+                                       EvoVNatives.HasEntityBeenDamagedByEntity(obs.PedHandle, vehicleHandle);
+                if (!damagedByPlayer)
+                {
+                    continue;
+                }
+
+                // Clear the damage record so one victim only reports the hit-and-run once.
+                EvoVNatives.ClearEntityLastDamageEntity(obs.PedHandle);
+                TriggerCrimeReport(nowMs, CrimeEventKind.VehicularAssault, playerPed, new Vector3(obs.X, obs.Y, obs.Z), excludedPedHandle: obs.PedHandle);
+                return;
+            }
         }
 
         private void TriggerCrimeReport(
@@ -351,15 +431,33 @@ namespace EvoV.AI
                 _witnessBuffer,
                 _config.EnableWanted);
 
-            if (_crimeEngine.ActiveWitnessPedHandle != 0)
+            if (_crimeEngine.ActiveWitnessCount > 0)
             {
-                _registry.RequestStateTransition(
-                    _crimeEngine.ActiveWitnessPedHandle,
-                    NpcBehaviorState.ReportingCrime,
-                    nowMs,
-                    8000,
-                    forceOverride: true);
+                IReadOnlyList<int> handles = _crimeEngine.ActiveWitnessPedHandles;
+                for (int i = 0; i < handles.Count; i++)
+                {
+                    _registry.RequestStateTransition(
+                        handles[i],
+                        NpcBehaviorState.ReportingCrime,
+                        nowMs,
+                        8000,
+                        forceOverride: true);
+                }
             }
+        }
+
+        private bool IsActiveWitness(int pedHandle)
+        {
+            IReadOnlyList<int> handles = _crimeEngine.ActiveWitnessPedHandles;
+            for (int i = 0; i < handles.Count; i++)
+            {
+                if (handles[i] == pedHandle)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private void BuildWitnessCandidates(Ped playerPed, Vector3 crimePos, CrimeEventKind kind, int excludedPedHandle)
@@ -382,9 +480,8 @@ namespace EvoV.AI
                     continue;
                 }
 
-                if (state.HasBeenExtorted ||
+                if (state.IsSilencedWitness ||
                     state.CurrentState == NpcBehaviorState.Surrendered ||
-                    state.CurrentState == NpcBehaviorState.Fleeing ||
                     state.CurrentState == NpcBehaviorState.Combat ||
                     state.CurrentState == NpcBehaviorState.ReportingCrime)
                 {
@@ -397,9 +494,15 @@ namespace EvoV.AI
                     continue;
                 }
 
-                bool hasLos = _pedByHandleBuffer.TryGetValue(obs.PedHandle, out Ped obsPed)
-                    ? HasPedClearSightToPlayer(obsPed, playerPed, dist)
-                    : EvoVNatives.HasEntityClearLosToEntityAdjustForCover(obs.PedHandle, playerPed.Handle, LosFlagsOnFoot);
+                bool isInVehicle = _pedByHandleBuffer.TryGetValue(obs.PedHandle, out Ped obsPed) && obsPed.IsInVehicle();
+                float minDot = isInVehicle
+                    ? BoloPatrolPlanner.InVehicleWitnessMinVisionConeDot
+                    : BoloPatrolPlanner.MinVisionConeDot;
+                int losFlags = isInVehicle ? LosFlagsInVehicle : LosFlagsOnFoot;
+
+                bool hasLos = _pedByHandleBuffer.TryGetValue(obs.PedHandle, out Ped losPed)
+                    ? HasPedClearSightToPlayer(losPed, playerPed, dist, minDot)
+                    : EvoVNatives.HasEntityClearLosToEntityAdjustForCover(obs.PedHandle, playerPed.Handle, losFlags);
                 _witnessBuffer.Add(new WitnessCandidate(
                     obs.PedHandle,
                     obs.X,

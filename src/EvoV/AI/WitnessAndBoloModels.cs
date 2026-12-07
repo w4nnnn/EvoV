@@ -5,7 +5,8 @@ namespace EvoV.AI
         Extortion = 0,
         Gunfire = 1,
         VehicleTheft = 2,
-        Assault = 3
+        Assault = 3,
+        VehicularAssault = 4
     }
 
     public enum BoloPhase
@@ -141,18 +142,21 @@ namespace EvoV.AI
             bool hasActiveWitness,
             float witnessRemainingSeconds,
             float investigationRemainingSeconds,
-            bool currentAppearanceMatchesBolo)
+            bool currentAppearanceMatchesBolo,
+            int activeWitnessCount = 0)
         {
             Phase = phase;
             HasActiveWitness = hasActiveWitness;
             WitnessRemainingSeconds = witnessRemainingSeconds;
             InvestigationRemainingSeconds = investigationRemainingSeconds;
             CurrentAppearanceMatchesBolo = currentAppearanceMatchesBolo;
+            ActiveWitnessCount = activeWitnessCount;
         }
 
         public BoloPhase Phase { get; }
         public bool HasActiveWitness { get; }
         public float WitnessRemainingSeconds { get; }
+        public int ActiveWitnessCount { get; }
         public float InvestigationRemainingSeconds { get; }
         public bool CurrentAppearanceMatchesBolo { get; }
     }

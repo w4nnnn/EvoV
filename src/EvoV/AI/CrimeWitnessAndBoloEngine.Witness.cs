@@ -8,7 +8,6 @@ namespace EvoV.AI
         public void Reset()
         {
             _lastUpdateMs = 0;
-            _witnessRemainingMs = 0;
             _investigationRemainingMs = 0;
             _hotPursuitStartedMs = 0;
             _searchingRemainingMs = 0;
@@ -21,7 +20,7 @@ namespace EvoV.AI
             _pendingImmediateHotPursuitTrigger = false;
             _pendingWantedLevel = 1;
             _pendingWitnessBolo = null;
-            ActiveWitnessPedHandle = 0;
+            _activeWitnesses.Clear();
             CurrentBoloPhase = BoloPhase.Idle;
             ActiveBolo = null;
             ActiveDpo = null;
@@ -32,17 +31,9 @@ namespace EvoV.AI
             LkpZ = 0f;
         }
 
-        private void CancelActiveWitness()
-        {
-            ActiveWitnessPedHandle = 0;
-            _witnessRemainingMs = 0;
-            _pendingWitnessBolo = null;
-        }
-
         private void CompleteActiveWitness(long nowMs, bool enableWanted)
         {
-            ActiveWitnessPedHandle = 0;
-            _witnessRemainingMs = 0;
+            _activeWitnesses.Clear();
 
             if (!enableWanted)
             {

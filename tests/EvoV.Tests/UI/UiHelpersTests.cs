@@ -375,6 +375,15 @@ namespace EvoV.Tests.UI
                 currentAppearanceMatchesBolo: false);
             Assert.Equal("WITNESS: Reporting (5s)", HudFormatter.FormatPoliceBoloHudLine(witness));
 
+            var multiWitness = new EvoV.AI.WitnessStatusSnapshot(
+                EvoV.AI.BoloPhase.Idle,
+                hasActiveWitness: true,
+                witnessRemainingSeconds: 4.2f,
+                investigationRemainingSeconds: 0f,
+                currentAppearanceMatchesBolo: false,
+                activeWitnessCount: 3);
+            Assert.Equal("WITNESSES: 3 Reporting (5s)", HudFormatter.FormatPoliceBoloHudLine(multiWitness));
+
             var boloMatch = new EvoV.AI.WitnessStatusSnapshot(
                 EvoV.AI.BoloPhase.Investigating,
                 hasActiveWitness: false,

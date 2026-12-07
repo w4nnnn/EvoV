@@ -20,7 +20,7 @@ namespace EvoV.Tests.AI
         }
 
         [Fact]
-        public void WitnessGraceWindow_CompletesToInvestigating_OrCancelsOnIntimidateEscapeOrDeath()
+        public void WitnessGraceWindow_CompletesToInvestigating_OrCancelsOnIntimidateDeath()
         {
             var engine = new CrimeWitnessAndBoloEngine();
             SuspectAppearanceSnapshot app = MakeFootAppearance(mask: 12);
@@ -35,14 +35,21 @@ namespace EvoV.Tests.AI
             Assert.Equal(0, engine.ActiveWitnessPedHandle);
             Assert.Equal(BoloPhase.Idle, engine.CurrentBoloPhase);
 
-            // 2. New report interrupted when player runs > 55m away from witness
+            // 2. Escaping > 55m away no longer cancels the report (witness keeps counting down)
             engine.ReportCrime(4000, CrimeEventKind.Assault, 10f, 20f, 30f, app, new[] { witness }, enableWanted: true);
             Assert.Equal(301, engine.ActiveWitnessPedHandle);
             engine.Update(6000, false, true, 0, 90f, 20f, 30f, false, app, witness, Array.Empty<CopLosObservation>());
+            Assert.Equal(301, engine.ActiveWitnessPedHandle);
+            Assert.InRange(engine.WitnessRemainingSeconds, 4.9f, 5.1f);
+            Assert.Equal(BoloPhase.Idle, engine.CurrentBoloPhase);
+
+            // 3. A dead witness still cancels the report
+            var deadWitness = new WitnessCandidate(301, 18f, 20f, 30f, isAlive: false, isCop: false, hasClearLos: true, distanceToCrimeMeters: 8f, isIntimidatedOrBroken: false);
+            engine.Update(7000, false, true, 0, 90f, 20f, 30f, false, app, deadWitness, Array.Empty<CopLosObservation>());
             Assert.Equal(0, engine.ActiveWitnessPedHandle);
             Assert.Equal(BoloPhase.Idle, engine.CurrentBoloPhase);
 
-            // 3. New report completes after 7.0s -> transitions to Investigating (90.0s)
+            // 4. New report completes after 7.0s -> transitions to Investigating (90.0s)
             engine.ReportCrime(10000, CrimeEventKind.Extortion, 10f, 20f, 30f, app, new[] { witness }, enableWanted: true);
             engine.Update(13500, false, true, 0, 22f, 20f, 30f, false, app, witness, Array.Empty<CopLosObservation>());
             Assert.Equal(301, engine.ActiveWitnessPedHandle);

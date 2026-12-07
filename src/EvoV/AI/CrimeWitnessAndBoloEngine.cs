@@ -13,9 +13,9 @@ namespace EvoV.AI
         public const float CloseRangeDriverCheckMeters = 10.0f;
         public const float GeneralBoloLosMeters = 150.0f;
         public const float OpenWeaponImmediateIdMeters = 18.0f;
-        public const float MaxWitnessCancelEscapeMeters = 55.0f;
         public const float MaxWitnessSightMeters = 32.0f;
         public const float MaxGunfireAudibleMeters = 18.0f;
+        public const int MaxParallelWitnesses = 5;
         public const float SearchingDurationSeconds = 50.0f;
         public const long DpoPatrolDurationMs = 300000;
         public const double DpoNpcReportChance = 0.08;
@@ -38,8 +38,22 @@ namespace EvoV.AI
         private readonly HashSet<int> _notifiedMissedCopHandles = new HashSet<int>();
         private readonly Random _rng = new Random();
 
+        private sealed class ActiveWitness
+        {
+            public int PedHandle;
+            public long RemainingMs;
+            public SuspectAppearanceSnapshot PendingBolo;
+            public float CrimeX;
+            public float CrimeY;
+            public float CrimeZ;
+            public CrimeEventKind CrimeKind;
+        }
+
+        private readonly List<ActiveWitness> _activeWitnesses = new List<ActiveWitness>(MaxParallelWitnesses);
+        private readonly List<int> _activeWitnessHandlesView = new List<int>(MaxParallelWitnesses);
+        private readonly List<WitnessCandidate> _witnessCandidateBuffer = new List<WitnessCandidate>(16);
+
         private long _lastUpdateMs;
-        private long _witnessRemainingMs;
         private long _investigationRemainingMs;
         private long _hotPursuitStartedMs;
         private long _searchingRemainingMs;
@@ -55,8 +69,55 @@ namespace EvoV.AI
         private CrimeEventKind _pendingCrimeKind;
 
         public BoloPhase CurrentBoloPhase { get; private set; }
-        public int ActiveWitnessPedHandle { get; private set; }
-        public float WitnessRemainingSeconds => Math.Max(0f, _witnessRemainingMs / 1000f);
+        public int ActiveWitnessPedHandle
+        {
+            get
+            {
+                int handle = 0;
+                long bestMs = long.MaxValue;
+                for (int i = 0; i < _activeWitnesses.Count; i++)
+                {
+                    ActiveWitness w = _activeWitnesses[i];
+                    if (w.RemainingMs < bestMs)
+                    {
+                        bestMs = w.RemainingMs;
+                        handle = w.PedHandle;
+                    }
+                }
+
+                return handle;
+            }
+        }
+        public IReadOnlyList<int> ActiveWitnessPedHandles
+        {
+            get
+            {
+                _activeWitnessHandlesView.Clear();
+                for (int i = 0; i < _activeWitnesses.Count; i++)
+                {
+                    _activeWitnessHandlesView.Add(_activeWitnesses[i].PedHandle);
+                }
+
+                return _activeWitnessHandlesView;
+            }
+        }
+        public int ActiveWitnessCount => _activeWitnesses.Count;
+        public float WitnessRemainingSeconds
+        {
+            get
+            {
+                long bestMs = long.MaxValue;
+                for (int i = 0; i < _activeWitnesses.Count; i++)
+                {
+                    if (_activeWitnesses[i].RemainingMs < bestMs)
+                    {
+                        bestMs = _activeWitnesses[i].RemainingMs;
+                    }
+                }
+
+                return bestMs == long.MaxValue ? 0f : Math.Max(0f, bestMs / 1000f);
+            }
+        }
         public float InvestigationRemainingSeconds => Math.Max(0f, _investigationRemainingMs / 1000f);
         public SuspectAppearanceSnapshot ActiveBolo { get; private set; }
         public DpoBulletin ActiveDpo { get; private set; }
@@ -158,6 +219,39 @@ namespace EvoV.AI
             LastSeenUpdatedMs = nowMs;
         }
 
+        private static bool TryResolveWitnessState(
+            int pedHandle,
+            IReadOnlyList<WitnessCandidate> list,
+            WitnessCandidate single,
+            out WitnessCandidate state)
+        {
+            if (list != null)
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if (list[i].PedHandle == pedHandle)
+                    {
+                        state = list[i];
+                        return true;
+                    }
+                }
+
+                state = default;
+                return false;
+            }
+
+            if (single.PedHandle > 0 && single.PedHandle == pedHandle)
+            {
+                state = single;
+                return true;
+            }
+
+            // Single-state callers (world scan) cannot report a missing ped: only death and
+            // intimidation invalidate a witness there.
+            state = single;
+            return true;
+        }
+
         public bool ShouldAllowVanillaWanted(bool enableWanted)
         {
             return enableWanted && CurrentBoloPhase == BoloPhase.HotPursuit;
@@ -196,8 +290,7 @@ namespace EvoV.AI
                     bool copDetects = c.HasClearLos || (kind == CrimeEventKind.Gunfire && c.DistanceToCrimeMeters <= MaxGunfireAudibleMeters);
                     if (copDetects)
                     {
-                        ActiveWitnessPedHandle = 0;
-                        _witnessRemainingMs = 0;
+                        _activeWitnesses.Clear();
                         ActiveBolo = suspect;
                         LkpX = crimeX;
                         LkpY = crimeY;
@@ -219,15 +312,13 @@ namespace EvoV.AI
                 }
             }
 
-            if (ActiveWitnessPedHandle != 0)
+            int capacity = MaxParallelWitnesses - _activeWitnesses.Count;
+            if (capacity <= 0)
             {
                 return;
             }
 
-            WitnessCandidate bestWitness = default;
-            bool found = false;
-            float bestDist = float.MaxValue;
-
+            _witnessCandidateBuffer.Clear();
             for (int i = 0; i < candidates.Count; i++)
             {
                 WitnessCandidate c = candidates[i];
@@ -238,30 +329,82 @@ namespace EvoV.AI
 
                 bool canNotice = (c.HasClearLos && c.DistanceToCrimeMeters <= MaxWitnessSightMeters) ||
                                  (kind == CrimeEventKind.Gunfire && c.DistanceToCrimeMeters <= MaxGunfireAudibleMeters);
-                if (!canNotice)
+                if (!canNotice || FindActiveWitnessIndex(c.PedHandle) >= 0)
                 {
                     continue;
                 }
 
-                if (c.DistanceToCrimeMeters < bestDist)
+                _witnessCandidateBuffer.Add(c);
+            }
+
+            _witnessCandidateBuffer.Sort((a, b) => a.DistanceToCrimeMeters.CompareTo(b.DistanceToCrimeMeters));
+            int added = 0;
+            for (int i = 0; i < _witnessCandidateBuffer.Count && added < capacity; i++)
+            {
+                AddActiveWitness(_witnessCandidateBuffer[i].PedHandle, kind, crimeX, crimeY, crimeZ, suspect);
+                added++;
+            }
+
+            if (added > 0)
+            {
+                _lastUpdateMs = nowMs;
+            }
+        }
+
+        /// <summary>
+        /// Registers a known victim/fleeing ped as a direct witness, bypassing the vision-cone scan.
+        /// </summary>
+        public void RegisterDirectWitness(
+            long nowMs,
+            int pedHandle,
+            CrimeEventKind kind,
+            float crimeX,
+            float crimeY,
+            float crimeZ,
+            SuspectAppearanceSnapshot suspect,
+            bool enableWanted)
+        {
+            if (pedHandle == 0 || FindActiveWitnessIndex(pedHandle) >= 0 ||
+                _activeWitnesses.Count >= MaxParallelWitnesses)
+            {
+                return;
+            }
+
+            AddActiveWitness(pedHandle, kind, crimeX, crimeY, crimeZ, suspect);
+            _lastUpdateMs = nowMs;
+        }
+
+        private int FindActiveWitnessIndex(int pedHandle)
+        {
+            for (int i = 0; i < _activeWitnesses.Count; i++)
+            {
+                if (_activeWitnesses[i].PedHandle == pedHandle)
                 {
-                    bestDist = c.DistanceToCrimeMeters;
-                    bestWitness = c;
-                    found = true;
+                    return i;
                 }
             }
 
-            if (found)
+            return -1;
+        }
+
+        private void AddActiveWitness(
+            int pedHandle,
+            CrimeEventKind kind,
+            float crimeX,
+            float crimeY,
+            float crimeZ,
+            SuspectAppearanceSnapshot suspect)
+        {
+            _activeWitnesses.Add(new ActiveWitness
             {
-                ActiveWitnessPedHandle = bestWitness.PedHandle;
-                _witnessRemainingMs = WitnessTimerMs;
-                _pendingWitnessBolo = suspect;
-                _pendingCrimeX = crimeX;
-                _pendingCrimeY = crimeY;
-                _pendingCrimeZ = crimeZ;
-                _pendingCrimeKind = kind;
-                _lastUpdateMs = nowMs;
-            }
+                PedHandle = pedHandle,
+                RemainingMs = WitnessTimerMs,
+                PendingBolo = suspect,
+                CrimeX = crimeX,
+                CrimeY = crimeY,
+                CrimeZ = crimeZ,
+                CrimeKind = kind
+            });
         }
 
         public BoloTickResult Update(
@@ -282,7 +425,8 @@ namespace EvoV.AI
             float? policeSpottedZ = null,
             bool playerInVehicle = false,
             float fallbackDirX = 0f,
-            float fallbackDirY = 0f)
+            float fallbackDirY = 0f,
+            IReadOnlyList<WitnessCandidate> currentWitnessStates = null)
         {
             long deltaMs = _lastUpdateMs > 0 && nowMs >= _lastUpdateMs
                 ? Math.Min(MaxTickDeltaMs, nowMs - _lastUpdateMs)
@@ -298,23 +442,46 @@ namespace EvoV.AI
             bool dpoCleared = false;
             bool startedOrRefreshedInvestigationThisTick = false;
 
-            if (ActiveWitnessPedHandle != 0)
+            if (_activeWitnesses.Count > 0)
             {
-                bool witnessInvalid = currentWitnessState.PedHandle != ActiveWitnessPedHandle ||
-                                      !currentWitnessState.IsAlive ||
-                                      currentWitnessState.IsIntimidatedOrBroken ||
-                                      DistanceSq(playerX, playerY, playerZ, currentWitnessState.X, currentWitnessState.Y, currentWitnessState.Z) >
-                                      (MaxWitnessCancelEscapeMeters * MaxWitnessCancelEscapeMeters);
-
-                if (witnessInvalid)
+                for (int i = _activeWitnesses.Count - 1; i >= 0; i--)
                 {
-                    CancelActiveWitness();
-                }
-                else if (!isCreatorOpen)
-                {
-                    _witnessRemainingMs -= deltaMs;
-                    if (_witnessRemainingMs <= 0)
+                    ActiveWitness w = _activeWitnesses[i];
+                    bool observed = TryResolveWitnessState(w.PedHandle, currentWitnessStates, currentWitnessState, out WitnessCandidate state);
+                    // Escaping far away no longer cancels the report; only death, loss of the
+                    // ped from the world scan, or intimidation.
+                    if (!observed || !state.IsAlive || state.IsIntimidatedOrBroken)
                     {
+                        _activeWitnesses.RemoveAt(i);
+                    }
+                }
+
+                if (_activeWitnesses.Count > 0 && !isCreatorOpen)
+                {
+                    for (int i = 0; i < _activeWitnesses.Count; i++)
+                    {
+                        _activeWitnesses[i].RemainingMs -= deltaMs;
+                    }
+
+                    int completedIndex = -1;
+                    long lowestMs = long.MaxValue;
+                    for (int i = 0; i < _activeWitnesses.Count; i++)
+                    {
+                        if (_activeWitnesses[i].RemainingMs <= 0 && _activeWitnesses[i].RemainingMs < lowestMs)
+                        {
+                            lowestMs = _activeWitnesses[i].RemainingMs;
+                            completedIndex = i;
+                        }
+                    }
+
+                    if (completedIndex >= 0)
+                    {
+                        ActiveWitness completed = _activeWitnesses[completedIndex];
+                        _pendingWitnessBolo = completed.PendingBolo;
+                        _pendingCrimeX = completed.CrimeX;
+                        _pendingCrimeY = completed.CrimeY;
+                        _pendingCrimeZ = completed.CrimeZ;
+                        _pendingCrimeKind = completed.CrimeKind;
                         CompleteActiveWitness(nowMs, enableWanted);
                         startedOrRefreshedInvestigationThisTick = enableWanted;
                     }
@@ -323,6 +490,7 @@ namespace EvoV.AI
 
             if (!enableWanted && (CurrentBoloPhase != BoloPhase.Idle || ActiveDpo != null))
             {
+                _activeWitnesses.Clear();
                 CurrentBoloPhase = BoloPhase.Idle;
                 ActiveBolo = null;
                 _investigationRemainingMs = 0;
@@ -555,10 +723,11 @@ namespace EvoV.AI
 
             var status = new WitnessStatusSnapshot(
                 CurrentBoloPhase,
-                ActiveWitnessPedHandle != 0,
+                _activeWitnesses.Count > 0,
                 WitnessRemainingSeconds,
                 InvestigationRemainingSeconds,
-                currentMatchesForHud);
+                currentMatchesForHud,
+                _activeWitnesses.Count);
 
             return new BoloTickResult(triggerHotPursuit, desiredWanted, clearUnits, copMissed, investigationExpired, dpoActivated, dpoCleared, status);
         }
