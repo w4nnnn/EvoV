@@ -215,5 +215,74 @@ namespace EvoV.Tests.AI
             Assert.InRange(Distance2D(100f, 200f, w2.X, w2.Y), 44f, 46f);
             Assert.True(Math.Abs(w0.X - w2.X) > 1f || Math.Abs(w0.Y - w2.Y) > 1f);
         }
+
+        [Fact]
+        public void BoloPatrolPlanner_ComputePredictedEvasionAnchor_ProjectsAndClampsCorrectly()
+        {
+            // Car heading east (unnormalized dir 3,0) at 20 m/s for 4s: effective=15 m/s -> 60m east
+            PatrolWaypoint carAnchor = BoloPatrolPlanner.ComputePredictedEvasionAnchor(
+                100f, 200f, 30f, dirX: 3f, dirY: 0f, speedMps: 20f, inVehicle: true, elapsedSeconds: 4f);
+            Assert.InRange(carAnchor.X, 159.5f, 160.5f);
+            Assert.InRange(carAnchor.Y, 199.9f, 200.1f);
+            Assert.Equal(30f, carAnchor.Z);
+
+            // Clamps elapsedSeconds < 0 to 0, and > 14s / max lead to MaxCarLeadMeters (160m)
+            PatrolWaypoint negAnchor = BoloPatrolPlanner.ComputePredictedEvasionAnchor(
+                100f, 200f, 30f, dirX: 1f, dirY: 0f, speedMps: 30f, inVehicle: true, elapsedSeconds: -5f);
+            Assert.InRange(negAnchor.X, 99.9f, 100.1f);
+
+            PatrolWaypoint maxCar = BoloPatrolPlanner.ComputePredictedEvasionAnchor(
+                100f, 200f, 30f, dirX: 1f, dirY: 0f, speedMps: 40f, inVehicle: true, elapsedSeconds: 30f);
+            Assert.InRange(maxCar.X, 259.5f, 260.5f);
+
+            // Foot clamps max lead to MaxFootLeadMeters (45m)
+            PatrolWaypoint maxFoot = BoloPatrolPlanner.ComputePredictedEvasionAnchor(
+                0f, 0f, 10f, dirX: 0f, dirY: 1f, speedMps: 8f, inVehicle: false, elapsedSeconds: 20f);
+            Assert.InRange(maxFoot.Y, 44.5f, 45.5f);
+
+            // Stationary (0,0) returns lastSeen without NaN
+            PatrolWaypoint still = BoloPatrolPlanner.ComputePredictedEvasionAnchor(
+                10f, 20f, 30f, dirX: 0f, dirY: 0f, speedMps: 0f, inVehicle: false, elapsedSeconds: 5f);
+            Assert.Equal(10f, still.X);
+            Assert.Equal(20f, still.Y);
+        }
+
+        [Fact]
+        public void BoloPatrolPlanner_ComputeEvasionSearchWaypoint_FansForwardOrSpiralsWhenStationary()
+        {
+            // Directed: wp0 equals anchor; wp1..wp4 spread forward and symmetrically left/right
+            PatrolWaypoint anchor = BoloPatrolPlanner.ComputePredictedEvasionAnchor(
+                0f, 0f, 0f, dirX: 1f, dirY: 0f, speedMps: 20f, inVehicle: true, elapsedSeconds: 4f);
+            PatrolWaypoint wp0 = BoloPatrolPlanner.ComputeEvasionSearchWaypoint(
+                0f, 0f, 0f, dirX: 1f, dirY: 0f, speedMps: 20f, inVehicle: true, elapsedSeconds: 4f, waypointIndex: 0);
+            Assert.Equal(anchor.X, wp0.X);
+            Assert.Equal(anchor.Y, wp0.Y);
+
+            PatrolWaypoint wp2 = BoloPatrolPlanner.ComputeEvasionSearchWaypoint(
+                0f, 0f, 0f, dirX: 1f, dirY: 0f, speedMps: 20f, inVehicle: true, elapsedSeconds: 4f, waypointIndex: 2); // +35 deg
+            PatrolWaypoint wp3 = BoloPatrolPlanner.ComputeEvasionSearchWaypoint(
+                0f, 0f, 0f, dirX: 1f, dirY: 0f, speedMps: 20f, inVehicle: true, elapsedSeconds: 4f, waypointIndex: 3); // -35 deg
+            Assert.True(wp2.X > anchor.X);
+            Assert.InRange(wp2.Y + wp3.Y, -0.1f, 0.1f);
+
+            // Cycle 1 (wp 9) has wider spread than cycle 0 (wp 1)
+            PatrolWaypoint wp1 = BoloPatrolPlanner.ComputeEvasionSearchWaypoint(
+                0f, 0f, 0f, dirX: 1f, dirY: 0f, speedMps: 20f, inVehicle: true, elapsedSeconds: 4f, waypointIndex: 1);
+            PatrolWaypoint wp9 = BoloPatrolPlanner.ComputeEvasionSearchWaypoint(
+                0f, 0f, 0f, dirX: 1f, dirY: 0f, speedMps: 20f, inVehicle: true, elapsedSeconds: 4f, waypointIndex: 9);
+            Assert.True(Distance2D(anchor.X, anchor.Y, wp9.X, wp9.Y) > Distance2D(anchor.X, anchor.Y, wp1.X, wp1.Y));
+
+            // Stationary: spiral starts at inner ring (~18m car / ~10m foot) and expands on ring 1 (~35m / ~22m)
+            PatrolWaypoint carRing0 = BoloPatrolPlanner.ComputeEvasionSearchWaypoint(
+                0f, 0f, 0f, dirX: 0f, dirY: 0f, speedMps: 0f, inVehicle: true, elapsedSeconds: 5f, waypointIndex: 0);
+            PatrolWaypoint carRing1 = BoloPatrolPlanner.ComputeEvasionSearchWaypoint(
+                0f, 0f, 0f, dirX: 0f, dirY: 0f, speedMps: 0f, inVehicle: true, elapsedSeconds: 5f, waypointIndex: 6);
+            Assert.InRange(Distance2D(0f, 0f, carRing0.X, carRing0.Y), 17.5f, 18.5f);
+            Assert.InRange(Distance2D(0f, 0f, carRing1.X, carRing1.Y), 34.5f, 35.5f);
+
+            PatrolWaypoint footRing0 = BoloPatrolPlanner.ComputeEvasionSearchWaypoint(
+                0f, 0f, 0f, dirX: 0f, dirY: 0f, speedMps: 0f, inVehicle: false, elapsedSeconds: 5f, waypointIndex: 0);
+            Assert.InRange(Distance2D(0f, 0f, footRing0.X, footRing0.Y), 9.5f, 10.5f);
+        }
     }
 }

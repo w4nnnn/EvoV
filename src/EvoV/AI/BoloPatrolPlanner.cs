@@ -25,6 +25,110 @@ namespace EvoV.AI
         public const float ArrivalRadiusMeters = 6.5f;
         public const long StallAdvanceMs = 8000;
 
+        public const float MaxPredictionWindowSeconds = 14.0f;
+        public const float CarLeadSpeedFactor = 0.75f;
+        public const float MinCarLeadSpeedMps = 12.0f;
+        public const float MaxCarLeadSpeedMps = 28.0f;
+        public const float MaxCarLeadMeters = 160.0f;
+        public const float FootLeadSpeedFactor = 0.85f;
+        public const float MinFootLeadSpeedMps = 2.4f;
+        public const float MaxFootLeadSpeedMps = 6.0f;
+        public const float MaxFootLeadMeters = 45.0f;
+
+        private static readonly float[] FanAngleDegrees = { 0f, 35f, -35f, 70f, -70f, 115f, -115f, 180f };
+        private static readonly float[] StationaryCarSweepRadii = { 18f, 35f, 55f };
+        private static readonly float[] StationaryFootSweepRadii = { 10f, 22f, 36f };
+
+        private static bool TryNormalizeDirection(float dx, float dy, out float nx, out float ny)
+        {
+            float lenSq = (dx * dx) + (dy * dy);
+            if (lenSq <= 0.25f)
+            {
+                nx = 0f;
+                ny = 0f;
+                return false;
+            }
+
+            float invLen = 1.0f / (float)Math.Sqrt(lenSq);
+            nx = dx * invLen;
+            ny = dy * invLen;
+            return true;
+        }
+
+        public static PatrolWaypoint ComputePredictedEvasionAnchor(
+            float lastSeenX,
+            float lastSeenY,
+            float lastSeenZ,
+            float dirX,
+            float dirY,
+            float speedMps,
+            bool inVehicle,
+            float elapsedSeconds)
+        {
+            if (!TryNormalizeDirection(dirX, dirY, out float nx, out float ny))
+            {
+                return new PatrolWaypoint(lastSeenX, lastSeenY, lastSeenZ);
+            }
+
+            float clampedSec = Math.Max(0f, Math.Min(elapsedSeconds, MaxPredictionWindowSeconds));
+            float speedFactor = inVehicle ? CarLeadSpeedFactor : FootLeadSpeedFactor;
+            float minSpeed = inVehicle ? MinCarLeadSpeedMps : MinFootLeadSpeedMps;
+            float maxSpeed = inVehicle ? MaxCarLeadSpeedMps : MaxFootLeadSpeedMps;
+            float maxLead = inVehicle ? MaxCarLeadMeters : MaxFootLeadMeters;
+
+            float effectiveSpeed = Math.Max(minSpeed, Math.Min(speedMps * speedFactor, maxSpeed));
+            float lead = Math.Max(0f, Math.Min(effectiveSpeed * clampedSec, maxLead));
+            return new PatrolWaypoint(lastSeenX + (nx * lead), lastSeenY + (ny * lead), lastSeenZ);
+        }
+
+        public static PatrolWaypoint ComputeEvasionSearchWaypoint(
+            float lastSeenX,
+            float lastSeenY,
+            float lastSeenZ,
+            float dirX,
+            float dirY,
+            float speedMps,
+            bool inVehicle,
+            float elapsedSeconds,
+            int waypointIndex)
+        {
+            int safeStep = Math.Max(0, waypointIndex);
+            PatrolWaypoint anchor = ComputePredictedEvasionAnchor(
+                lastSeenX, lastSeenY, lastSeenZ, dirX, dirY, speedMps, inVehicle, elapsedSeconds);
+
+            if (!TryNormalizeDirection(dirX, dirY, out float nx, out float ny))
+            {
+                float[] radii = inVehicle ? StationaryCarSweepRadii : StationaryFootSweepRadii;
+                int ring = Math.Min(radii.Length - 1, safeStep / 6);
+                int slot = safeStep % 6;
+                double spiralAngle = (slot * 60.0 + ring * 30.0) * (Math.PI / 180.0);
+                return new PatrolWaypoint(
+                    lastSeenX + (float)(Math.Cos(spiralAngle) * radii[ring]),
+                    lastSeenY + (float)(Math.Sin(spiralAngle) * radii[ring]),
+                    lastSeenZ);
+            }
+
+            if (safeStep == 0)
+            {
+                return anchor;
+            }
+
+            int cycle = (safeStep - 1) / FanAngleDegrees.Length;
+            int fanIndex = (safeStep - 1) % FanAngleDegrees.Length;
+            float baseSpread = inVehicle ? 32f : 16f;
+            float spreadPerCycle = inVehicle ? 20f : 10f;
+            float maxSpread = inVehicle ? 90f : 45f;
+            float spread = Math.Min(maxSpread, baseSpread + (cycle * spreadPerCycle));
+
+            double rotatedRad = FanAngleDegrees[fanIndex] * (Math.PI / 180.0);
+            float rotX = (float)((nx * Math.Cos(rotatedRad)) - (ny * Math.Sin(rotatedRad)));
+            float rotY = (float)((nx * Math.Sin(rotatedRad)) + (ny * Math.Cos(rotatedRad)));
+            return new PatrolWaypoint(
+                anchor.X + (rotX * spread),
+                anchor.Y + (rotY * spread),
+                anchor.Z);
+        }
+
         public static PatrolWaypoint ComputePatrolWaypoint(
             float lkpX,
             float lkpY,
