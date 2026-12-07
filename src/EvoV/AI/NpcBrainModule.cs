@@ -18,7 +18,7 @@ namespace EvoV.AI
     {
         private const string ModuleName = "NpcBrain";
         private const long ScanIntervalMs = 200;
-        private const float NpcScanRadiusMeters = 70f;
+        private const float NpcScanRadiusMeters = 210f;
         private const float FirearmExtortionRangeMeters = 14f;
         private const float UnarmedExtortionRangeMeters = 3.5f;
         private const float WitnessIntimidateRangeMeters = 10f;

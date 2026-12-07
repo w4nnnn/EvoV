@@ -105,7 +105,7 @@ namespace EvoV.AI
             int copBlip = EvoVNatives.AddBlipForEntity(copHandle);
             if (copBlip != 0)
             {
-                EvoVNatives.SetBlipSprite(copBlip, 60);
+                EvoVNatives.SetBlipSprite(copBlip, 3);
                 EvoVNatives.SetBlipColour(copBlip, 3);
                 _spawnedCopBlips[copHandle] = copBlip;
                 _protectedBlipHandles.Add(copBlip);

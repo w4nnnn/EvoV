@@ -5,7 +5,7 @@ namespace EvoV.AI
 {
     public sealed partial class CrimeWitnessAndBoloEngine
     {
-        public const float FastEscalationDistanceMeters = 65.0f;
+        public const float FastEscalationDistanceMeters = 195.0f;
 
         public static bool EvaluateAppearanceMatch(
             SuspectAppearanceSnapshot bolo,

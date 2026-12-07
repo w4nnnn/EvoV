@@ -243,8 +243,8 @@ namespace EvoV.Tests.AI
             Assert.Equal(BoloPhase.Investigating, engine.CurrentBoloPhase);
             Assert.True(engine.FastEscalationActive);
 
-            // A cop at 55 m (beyond the normal 50 m cap) recognizes because escalation widens the gate.
-            var farCop = new[] { new CopLosObservation(pedHandle: 902, distanceToPlayerMeters: 55f, hasClearLosToPlayer: true) };
+            // A cop at 170 m (beyond the normal 150 m cap) recognizes because escalation widens the gate.
+            var farCop = new[] { new CopLosObservation(pedHandle: 902, distanceToPlayerMeters: 170f, hasClearLosToPlayer: true) };
             var result = engine.Update(64100, false, true, 0, 40f, 50f, 30f, false, app, npcWitness, farCop);
             Assert.Equal(BoloPhase.HotPursuit, engine.CurrentBoloPhase);
             Assert.True(result.TriggerHotPursuitThisTick);

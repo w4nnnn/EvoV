@@ -223,10 +223,10 @@ namespace EvoV.Tests.AI
             SuspectAppearanceSnapshot bolo = MakeFootAppearance(mask: 12, top: 15, pants: 21);
             SuspectAppearanceSnapshot oneChanged = MakeFootAppearance(mask: 12, top: 77, pants: 21);
 
-            // 48 m: normal accepts (cap 50); 55 m: normal rejects, fast accepts (cap 65).
-            Assert.True(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(bolo, oneChanged, 48f, false));
-            Assert.False(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(bolo, oneChanged, 55f, false));
-            Assert.True(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(bolo, oneChanged, 55f, false, fastEscalation: true));
+            // 140 m: normal accepts (cap 150); 170 m: normal rejects, fast accepts (cap 195).
+            Assert.True(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(bolo, oneChanged, 140f, false));
+            Assert.False(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(bolo, oneChanged, 170f, false));
+            Assert.True(CrimeWitnessAndBoloEngine.EvaluateAppearanceMatch(bolo, oneChanged, 170f, false, fastEscalation: true));
         }
     }
 }

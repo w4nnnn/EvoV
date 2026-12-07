@@ -11,7 +11,7 @@ namespace EvoV.AI
         public const float WitnessTimerSeconds = 7.0f;
         public const float InvestigationDurationSeconds = 90.0f;
         public const float CloseRangeDriverCheckMeters = 10.0f;
-        public const float GeneralBoloLosMeters = 50.0f;
+        public const float GeneralBoloLosMeters = 150.0f;
         public const float OpenWeaponImmediateIdMeters = 18.0f;
         public const float MaxWitnessCancelEscapeMeters = 55.0f;
         public const float MaxWitnessSightMeters = 32.0f;
