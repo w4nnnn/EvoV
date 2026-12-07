@@ -52,6 +52,8 @@ namespace EvoV.AI
                 _evasionCarLastDispatchedMs = 0;
                 _evasionCarTargetX = 0f;
                 _evasionCarTargetY = 0f;
+                _evasionOriginLastSeenX = 0f;
+                _evasionOriginLastSeenY = 0f;
             }
 
             if (!playerPed.IsInVehicle())
@@ -108,7 +110,7 @@ namespace EvoV.AI
 
             if (!livePursuit)
             {
-                DispatchCarEvasionSearch(nowMs, unit, car, frozenLastSeen);
+                DispatchCarEvasionSearch(nowMs, unit, car, playerPed, frozenLastSeen);
                 return;
             }
 
@@ -253,16 +255,68 @@ namespace EvoV.AI
                     continue;
                 }
 
-                AdvanceAndDispatchFootWaypoint(
-                    nowMs,
-                    handle,
-                    copPed,
-                    tracker,
-                    _crimeEngine.LkpX,
-                    _crimeEngine.LkpY,
-                    _crimeEngine.LkpZ,
-                    1.65f);
+                if (_crimeEngine.CurrentBoloPhase == BoloPhase.Searching)
+                {
+                    AdvanceAndDispatchEvasionFootWaypoint(
+                        nowMs,
+                        handle,
+                        copPed,
+                        tracker,
+                        _crimeEngine.LkpX,
+                        _crimeEngine.LkpY,
+                        _crimeEngine.LkpZ,
+                        SearchingFootSweepSpeed);
+                }
+                else
+                {
+                    AdvanceAndDispatchFootWaypoint(
+                        nowMs,
+                        handle,
+                        copPed,
+                        tracker,
+                        _crimeEngine.LkpX,
+                        _crimeEngine.LkpY,
+                        _crimeEngine.LkpZ,
+                        1.65f);
+                }
             }
+        }
+
+        private void AdvanceAndDispatchEvasionFootWaypoint(
+            long nowMs,
+            int handle,
+            Ped copPed,
+            PatrolUnitTracker tracker,
+            float anchorX,
+            float anchorY,
+            float anchorZ,
+            float moveSpeed)
+        {
+            Vector3 copPos = copPed.Position;
+            if (!BoloPatrolPlanner.ShouldAdvanceWaypoint(
+                    copPos.X,
+                    copPos.Y,
+                    tracker.TargetX,
+                    tracker.TargetY,
+                    tracker.LastDispatchedMs,
+                    nowMs))
+            {
+                return;
+            }
+
+            tracker.WaypointIndex++;
+            PatrolWaypoint nextWp = BoloPatrolPlanner.ComputeEvasionSearchWaypoint(
+                anchorX,
+                anchorY,
+                anchorZ,
+                _crimeEngine.LastSeenDirX,
+                _crimeEngine.LastSeenDirY,
+                _crimeEngine.LastSeenSpeedMps,
+                _crimeEngine.LastSeenInVehicle,
+                Math.Max(0f, (nowMs - _crimeEngine.LastSeenUpdatedMs) / 1000f),
+                (tracker.WaypointIndex * 2) + tracker.UnitIndex);
+
+            DispatchResolvedFootWaypoint(nowMs, handle, copPed, tracker, nextWp, moveSpeed);
         }
 
         private static void AdvanceAndDispatchFootWaypoint(
@@ -295,6 +349,17 @@ namespace EvoV.AI
                 tracker.UnitIndex,
                 tracker.WaypointIndex);
 
+            DispatchResolvedFootWaypoint(nowMs, handle, copPed, tracker, nextWp, moveSpeed);
+        }
+
+        private static void DispatchResolvedFootWaypoint(
+            long nowMs,
+            int handle,
+            Ped copPed,
+            PatrolUnitTracker tracker,
+            PatrolWaypoint nextWp,
+            float moveSpeed)
+        {
             float destX = nextWp.X;
             float destY = nextWp.Y;
             float destZ = nextWp.Z;

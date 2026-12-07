@@ -62,6 +62,10 @@ namespace EvoV.AI
         private const float CopHearingRangeMeters = 15f;
         private const float CopVisualFieldHalfAngleDeg = 55f;
         private const float EvasionCarPatrolRadiusMeters = 45f;
+        private const float EvasionCarSearchSpeed = 26f;
+        private const float EvasionFootSearchSpeed = 2.6f;
+        private const float SearchingFootSweepSpeed = 2.2f;
+        private const float EvasionLastSeenResetMeters = 5.0f;
 
         private static readonly string[] CopGroupNames = { "COP", "ARMY" };
         private static readonly string[] GangOrSecurityGroupNames =
@@ -148,6 +152,8 @@ namespace EvoV.AI
         private long _evasionCarLastDispatchedMs;
         private float _evasionCarTargetX;
         private float _evasionCarTargetY;
+        private float _evasionOriginLastSeenX;
+        private float _evasionOriginLastSeenY;
         private int _patrolSpawnAngleIndex;
 
         public NpcBrainModule(
@@ -312,6 +318,21 @@ namespace EvoV.AI
                 }
             }
 
+            bool playerInVehicle = playerPed.IsInVehicle();
+            Vector3 fallbackFwd = playerInVehicle && playerPed.CurrentVehicle != null && playerPed.CurrentVehicle.Exists()
+                ? playerPed.CurrentVehicle.ForwardVector
+                : playerPed.ForwardVector;
+
+            // Honest LastSeen re-acquisition: the custom patrol unit can keep eyes on the
+            // player during the greyed-star escape phase, so refresh LastSeen from that sighting.
+            if (_crimeEngine.CurrentBoloPhase == BoloPhase.HotPursuit &&
+                vanillaWanted > 0 && starsGreyed && _patrolCarUnit != null &&
+                HasPatrolUnitClearSightToPlayer(_patrolCarUnit, playerPed, playerPos))
+            {
+                policeSeePlayer = true;
+                wantedCentre = playerPos;
+            }
+
             BoloTickResult boloResult = _crimeEngine.Update(
                 nowMs,
                 isCreatorOpen: false,
@@ -327,7 +348,10 @@ namespace EvoV.AI
                 policeCurrentlySeePlayer: policeSeePlayer,
                 policeSpottedX: wantedCentre.X,
                 policeSpottedY: wantedCentre.Y,
-                policeSpottedZ: wantedCentre.Z);
+                policeSpottedZ: wantedCentre.Z,
+                playerInVehicle: playerInVehicle,
+                fallbackDirX: fallbackFwd.X,
+                fallbackDirY: fallbackFwd.Y);
 
             CurrentStatusSnapshot = boloResult.Status;
 
@@ -482,6 +506,8 @@ namespace EvoV.AI
             _hasSyncedBoloLkp = false;
             _syncedBoloBlipColour = 0;
             _syncedBoloBlipRadius = 0f;
+            _evasionOriginLastSeenX = 0f;
+            _evasionOriginLastSeenY = 0f;
             _lastScanMs = 0;
         }
 

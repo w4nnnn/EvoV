@@ -31,14 +31,60 @@ namespace EvoV.AI
             }
         }
 
-        private void DispatchCarEvasionSearch(long nowMs, PatrolCarUnit unit, Vehicle car, Vector3 frozenLastSeen)
+        private bool HasPatrolUnitClearSightToPlayer(PatrolCarUnit unit, Ped playerPed, Vector3 playerPos)
         {
-            if (!_pursuitEvasionSearchActive)
+            foreach (int handle in new[] { unit.DriverHandle, unit.PassengerHandle })
+            {
+                var cop = Entity.FromHandle(handle) as Ped;
+                if (cop == null || !cop.Exists() || cop.IsDead)
+                {
+                    continue;
+                }
+
+                float dist = Vector3.Distance(cop.Position, playerPos);
+                if (dist <= CopSeeingRangeMeters && HasPedClearSightToPlayer(cop, playerPed, dist))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool HasLastSeenShifted(Vector3 frozenLastSeen)
+        {
+            float dx = frozenLastSeen.X - _evasionOriginLastSeenX;
+            float dy = frozenLastSeen.Y - _evasionOriginLastSeenY;
+            return (dx * dx) + (dy * dy) > (EvasionLastSeenResetMeters * EvasionLastSeenResetMeters);
+        }
+
+        private void DispatchCarEvasionSearch(long nowMs, PatrolCarUnit unit, Vehicle car, Ped playerPed, Vector3 frozenLastSeen)
+        {
+            if (!_pursuitEvasionSearchActive || HasLastSeenShifted(frozenLastSeen))
             {
                 _pursuitEvasionSearchActive = true;
                 _evasionCarWaypointIndex = 0;
                 _evasionCarLastDispatchedMs = 0;
+                _evasionOriginLastSeenX = frozenLastSeen.X;
+                _evasionOriginLastSeenY = frozenLastSeen.Y;
                 EvoVNatives.ClearPedTasks(unit.DriverHandle);
+            }
+
+            if (HasPatrolUnitClearSightToPlayer(unit, playerPed, playerPed.Position))
+            {
+                _evasionCarTargetX = frozenLastSeen.X;
+                _evasionCarTargetY = frozenLastSeen.Y;
+                _evasionCarLastDispatchedMs = nowMs;
+                EvoVNatives.TaskVehicleDriveToCoordLongrange(
+                    unit.DriverHandle,
+                    unit.CarHandle,
+                    frozenLastSeen.X,
+                    frozenLastSeen.Y,
+                    frozenLastSeen.Z,
+                    PatrolCarPursuitSpeed,
+                    PatrolCarDrivingStyle,
+                    PatrolCarParkRadius);
+                return;
             }
 
             Vector3 carPos = car.Position;
@@ -56,13 +102,17 @@ namespace EvoV.AI
                 return;
             }
 
-            _evasionCarWaypointIndex = (_evasionCarWaypointIndex + 1) % 8;
-            PatrolWaypoint next = BoloPatrolPlanner.ComputeRadiusPatrolWaypoint(
+            PatrolWaypoint next = BoloPatrolPlanner.ComputeEvasionSearchWaypoint(
                 frozenLastSeen.X,
                 frozenLastSeen.Y,
                 frozenLastSeen.Z,
-                EvasionCarPatrolRadiusMeters,
+                _crimeEngine.LastSeenDirX,
+                _crimeEngine.LastSeenDirY,
+                _crimeEngine.LastSeenSpeedMps,
+                _crimeEngine.LastSeenInVehicle,
+                Math.Max(0f, (nowMs - _crimeEngine.LastSeenUpdatedMs) / 1000f),
                 _evasionCarWaypointIndex);
+            _evasionCarWaypointIndex++;
 
             float destX = next.X;
             float destY = next.Y;
@@ -83,16 +133,18 @@ namespace EvoV.AI
                 destX,
                 destY,
                 destZ,
-                DpoPatrolSpeed,
+                EvasionCarSearchSpeed,
                 PatrolCarDrivingStyle,
                 PatrolCarParkRadius);
         }
 
         private void DispatchFootEvasionSearch(long nowMs, PatrolCarUnit unit, Ped playerPed, Vector3 frozenLastSeen)
         {
-            if (!_pursuitEvasionSearchActive)
+            if (!_pursuitEvasionSearchActive || HasLastSeenShifted(frozenLastSeen))
             {
                 _pursuitEvasionSearchActive = true;
+                _evasionOriginLastSeenX = frozenLastSeen.X;
+                _evasionOriginLastSeenY = frozenLastSeen.Y;
                 _patrolUnitTrackers.Clear();
                 _patrolUnitTrackers[unit.DriverHandle] = new PatrolUnitTracker { UnitIndex = 0 };
                 _patrolUnitTrackers[unit.PassengerHandle] = new PatrolUnitTracker { UnitIndex = 1 };
@@ -141,7 +193,7 @@ namespace EvoV.AI
                     _patrolUnitTrackers[handle] = tracker;
                 }
 
-                AdvanceAndDispatchFootWaypoint(
+                AdvanceAndDispatchEvasionFootWaypoint(
                     nowMs,
                     handle,
                     cop,
@@ -149,7 +201,7 @@ namespace EvoV.AI
                     frozenLastSeen.X,
                     frozenLastSeen.Y,
                     frozenLastSeen.Z,
-                    1.85f);
+                    EvasionFootSearchSpeed);
             }
         }
     }
