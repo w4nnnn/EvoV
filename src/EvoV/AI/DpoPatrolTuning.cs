@@ -20,5 +20,11 @@ namespace EvoV.AI
 
         /// <summary>Waypoints each car visits inside its own sector.</summary>
         public const int WaypointsPerSector = 4;
+
+        /// <summary>
+        /// A DPO record is only dropped when a cop is close enough for a positive face ID.
+        /// Far sightings never clear it, so the 5-minute search survives long-range LOS.
+        /// </summary>
+        public const float PositiveIdMeters = 20f;
     }
 }

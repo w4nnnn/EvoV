@@ -540,9 +540,10 @@ namespace EvoV.AI
                         }
 
                         if (CurrentBoloPhase == BoloPhase.Idle &&
+                            cop.DistanceToPlayerMeters <= DpoPatrolTuning.PositiveIdMeters &&
                             ActiveDpo.ShouldClear(currentAppearance, cop.DistanceToPlayerMeters, playerHoldingFirearm))
                         {
-                            // That's not them after all: drop the record.
+                            // Close enough for a positive ID and it's not them: drop the record.
                             ActiveDpo = null;
                             _dpoPatrolUntilMs = 0;
                             dpoCleared = true;
