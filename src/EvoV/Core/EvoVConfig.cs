@@ -33,6 +33,15 @@ namespace EvoV.Core
         public int ThreatAimDwellMs { get; set; } = 400;
 
         [DataMember]
+        public float NpcMaxHealthMultiplier { get; set; } = 2.0f;
+
+        [DataMember]
+        public float WoundedHealthFraction { get; set; } = 0.1f;
+
+        [DataMember]
+        public int WoundedSurrenderLockSeconds { get; set; } = 20;
+
+        [DataMember]
         public bool EnableDebugLog { get; set; }
 
         [DataMember]
@@ -59,6 +68,9 @@ namespace EvoV.Core
                 EnableWeaponIntimidation = true,
                 ThreatRadiusMeters = 15f,
                 ThreatAimDwellMs = 400,
+                NpcMaxHealthMultiplier = 2.0f,
+                WoundedHealthFraction = 0.1f,
+                WoundedSurrenderLockSeconds = 20,
                 EnableDebugLog = false,
                 ShowDebugOverlay = false,
                 MaxLogFileSizeKb = 1024,

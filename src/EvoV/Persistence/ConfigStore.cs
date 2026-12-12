@@ -96,6 +96,21 @@ namespace EvoV.Persistence
             {
                 config.ThreatAimDwellMs = 400;
             }
+
+            if (config.NpcMaxHealthMultiplier < 1f || config.NpcMaxHealthMultiplier > 10f)
+            {
+                config.NpcMaxHealthMultiplier = 2.0f;
+            }
+
+            if (config.WoundedHealthFraction < 0.01f || config.WoundedHealthFraction > 0.5f)
+            {
+                config.WoundedHealthFraction = 0.1f;
+            }
+
+            if (config.WoundedSurrenderLockSeconds < 1 || config.WoundedSurrenderLockSeconds > 120)
+            {
+                config.WoundedSurrenderLockSeconds = 20;
+            }
         }
     }
 }
