@@ -45,10 +45,11 @@ namespace EvoV.AI
         private readonly Func<bool> _isCreatorOpen;
         private readonly EvoVLogger _logger;
 
-        private readonly System.Collections.Generic.HashSet<string> _loggedMissingDicts =
-            new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly System.Collections.Generic.Dictionary<string, bool> _dictExistence =
+            new System.Collections.Generic.Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
 
         private int _carriedHandle;
+        private int _carriedModelHash;
         private CarryPose _pose = CarryPose.None;
         private bool _animApplied;
 
@@ -70,12 +71,11 @@ namespace EvoV.AI
 
         public int IntervalMs => 0;
 
-        /// <summary>True while the module owns an attached NPC body.</summary>
-        public bool IsCarrying => _carriedHandle != 0;
-
         public void OnSandboxEnter()
         {
-            _loggedMissingDicts.Clear();
+            // Entering a new sandbox must never inherit a stale attach from a previous session.
+            ForceDrop();
+            _dictExistence.Clear();
         }
 
         public void OnSandboxExit()
@@ -151,12 +151,14 @@ namespace EvoV.AI
                     // Body despawned or its handle was recycled; clear local state safely.
                     ReleaseRegistryFlag();
                     _carriedHandle = 0;
+                    _carriedModelHash = 0;
                     _pose = CarryPose.None;
                     _animApplied = false;
                     return;
                 }
 
-                if (!EvoVNatives.IsEntityAttachedToEntity(body.Handle, player.Handle))
+                if (!EvoVNatives.IsEntityAttached(body.Handle) ||
+                    !EvoVNatives.IsEntityAttachedToEntity(body.Handle, player.Handle))
                 {
                     ApplyAttachment(body, player);
                     _animApplied = false;
@@ -209,15 +211,17 @@ namespace EvoV.AI
                 bool isWounded = false;
                 bool isSurrendered = false;
                 bool isBeingCarried = false;
+                bool isCop = false;
 
                 if (_registry.TryGetState(handle, out NpcTrackedState state))
                 {
                     isWounded = state.IsWounded;
                     isSurrendered = state.CurrentState == NpcBehaviorState.Surrendered;
                     isBeingCarried = state.IsBeingCarried;
+                    isCop = state.IsCop;
                 }
 
-                CarryPose pose = NpcCarryEvaluator.ChoosePose(isAlive, isWounded, isSurrendered, isDead);
+                CarryPose pose = NpcCarryEvaluator.ChoosePose(isAlive, isWounded, isSurrendered, isDead, isCop);
                 float distance = Vector3.Distance(player.Position, candidate.Position);
 
                 bool eligible = NpcCarryEvaluator.CanCarry(
@@ -228,7 +232,8 @@ namespace EvoV.AI
                     isInVehicle: candidate.IsInVehicle(),
                     distanceMeters: distance,
                     hasValidPose: pose != CarryPose.None,
-                    maxDistanceMeters: maxDistance);
+                    maxDistanceMeters: maxDistance,
+                    isCop: isCop && !isDead);
 
                 if (!eligible || distance >= bestDistance)
                 {
@@ -257,6 +262,7 @@ namespace EvoV.AI
             EvoVNatives.SetPedCanRagdoll(handle, false);
 
             _carriedHandle = handle;
+            _carriedModelHash = target.Model.Hash;
             _pose = pose;
             _animApplied = false;
             _registry.SetBeingCarried(handle, true);
@@ -281,6 +287,9 @@ namespace EvoV.AI
             }
             else
             {
+                // Bone 0 is SKEL_ROOT. SHVDN's AttachTo treats -1 as the entity-origin
+                // pseudo-bone, which is not used here because the shoulder offset is authored
+                // against the root bone.
                 EvoVNatives.AttachEntityToEntity(body.Handle, player.Handle, 0, ShoulderOffset, ShoulderRotation);
             }
 
@@ -351,16 +360,19 @@ namespace EvoV.AI
                 return false;
             }
 
+            if (_dictExistence.TryGetValue(dict, out bool cachedExists))
+            {
+                // Missing dictionaries are cached negative so they are probed at most once.
+                return cachedExists;
+            }
+
             bool exists = EvoVNatives.DoesAnimDictExist(dict);
+            _dictExistence[dict] = exists;
             if (!exists)
             {
-                if (_loggedMissingDicts.Add(dict))
-                {
-                    _logger?.Warn(
-                        ModuleName,
-                        $"Animation dictionary '{dict}' (clip '{clip}') is unavailable; carrying attach-only.");
-                }
-
+                _logger?.Warn(
+                    ModuleName,
+                    $"Animation dictionary '{dict}' (clip '{clip}') is unavailable; carrying attach-only.");
                 return false;
             }
 
@@ -390,6 +402,11 @@ namespace EvoV.AI
                     {
                         EvoVNatives.SetPedToRagdoll(body.Handle, 2000, 3000, 0, false, false, false);
                     }
+
+                    // Release the mission-entity pin so the body can be reclaimed by the world
+                    // cleanup instead of persisting for the whole session. Dead bodies are not
+                    // explicitly deleted: another script may still own the corpse.
+                    EvoVNatives.SetEntityAsMissionEntity(body.Handle, false, false);
                 }
 
                 if (player != null && player.Exists())
@@ -409,12 +426,17 @@ namespace EvoV.AI
                 }
 
                 _carriedHandle = 0;
+                _carriedModelHash = 0;
                 _pose = CarryPose.None;
                 _animApplied = false;
             }
         }
 
-        private void ForceDrop()
+        /// <summary>
+        /// Drops any attached body immediately. Safe to call outside the scheduler tick, at
+        /// module abort, sandbox exit or a profile switch.
+        /// </summary>
+        public void ForceDrop()
         {
             if (_carriedHandle == 0)
             {
@@ -441,6 +463,12 @@ namespace EvoV.AI
 
             var body = Entity.FromHandle(_carriedHandle) as Ped;
             if (body == null || !body.Exists())
+            {
+                return null;
+            }
+
+            // A recycled handle can resolve to a different ped; only act on the original model.
+            if (!NpcCarryEvaluator.MatchesCarriedBody(true, _carriedModelHash, body.Model.Hash))
             {
                 return null;
             }

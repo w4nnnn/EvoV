@@ -255,9 +255,13 @@ namespace EvoV
 
                 if (wasSandboxActive)
                 {
+                    // Drop any carried body before the brain resets its registry, otherwise the
+                    // attach would survive while the IsBeingCarried flag is wiped.
+                    _npcCarryModule?.OnSandboxExit();
                     _npcBrainModule?.OnSandboxExit();
                     EvoVNatives.ClearPlayerWantedLevel();
                     _npcBrainModule?.OnSandboxEnter();
+                    _npcCarryModule?.OnSandboxEnter();
                     _walletService.PushProfileCash(profile.Cash);
                 }
 
