@@ -24,6 +24,15 @@ namespace EvoV.Core
         public bool EnableWanted { get; set; } = true;
 
         [DataMember]
+        public bool EnableWeaponIntimidation { get; set; } = true;
+
+        [DataMember]
+        public float ThreatRadiusMeters { get; set; } = 15f;
+
+        [DataMember]
+        public int ThreatAimDwellMs { get; set; } = 400;
+
+        [DataMember]
         public bool EnableDebugLog { get; set; }
 
         [DataMember]
@@ -47,6 +56,9 @@ namespace EvoV.Core
                 PedDensity = 0.7f,
                 VehicleDensity = 0.7f,
                 EnableWanted = true,
+                EnableWeaponIntimidation = true,
+                ThreatRadiusMeters = 15f,
+                ThreatAimDwellMs = 400,
                 EnableDebugLog = false,
                 ShowDebugOverlay = false,
                 MaxLogFileSizeKb = 1024,

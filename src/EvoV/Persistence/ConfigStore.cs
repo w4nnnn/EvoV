@@ -86,6 +86,16 @@ namespace EvoV.Persistence
             {
                 config.LastActiveProfileId = string.Empty;
             }
+
+            if (config.ThreatRadiusMeters < 1f || config.ThreatRadiusMeters > 100f)
+            {
+                config.ThreatRadiusMeters = 15f;
+            }
+
+            if (config.ThreatAimDwellMs < 0 || config.ThreatAimDwellMs > 5000)
+            {
+                config.ThreatAimDwellMs = 400;
+            }
         }
     }
 }
