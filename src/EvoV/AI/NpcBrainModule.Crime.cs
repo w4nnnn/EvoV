@@ -172,16 +172,9 @@ namespace EvoV.AI
                 isAimThreat = playerHoldingFirearm;
             }
 
-            int witnessCloseHandle = FindWitnessForIntimidation(playerPed, playerPos, nowMs);
-            int closeCandidateHandle = witnessCloseHandle != 0
-                ? witnessCloseHandle
-                : FindClosestEligibleExtortionTarget(playerPed, playerPos);
+            int closeCandidateHandle = FindClosestEligibleExtortionTarget(playerPed, playerPos);
 
-            if (witnessCloseHandle != 0)
-            {
-                CurrentContextPrompt = "[E] Intimidate Witness";
-            }
-            else if (!playerHoldingFirearm && closeCandidateHandle != 0)
+            if (!playerHoldingFirearm && closeCandidateHandle != 0)
             {
                 CurrentContextPrompt = "[E] Intimidate Target";
             }
@@ -195,9 +188,9 @@ namespace EvoV.AI
             {
                 triggerHandle = aimedHandle;
             }
-            else if (_contextIntimidateQueued && (aimedHandle != 0 || closeCandidateHandle != 0))
+            else if (_contextIntimidateQueued && closeCandidateHandle != 0)
             {
-                triggerHandle = aimedHandle != 0 ? aimedHandle : closeCandidateHandle;
+                triggerHandle = closeCandidateHandle;
             }
 
             if (triggerHandle == 0 ||
@@ -208,24 +201,19 @@ namespace EvoV.AI
                 return;
             }
 
-            bool targetingActiveWitness = IsActiveWitness(target.PedHandle);
-            float maxRange = targetingActiveWitness
-                ? WitnessIntimidateRangeMeters
-                : (isAimThreat && playerHoldingFirearm ? FirearmExtortionRangeMeters : UnarmedExtortionRangeMeters);
-            float dist = Vector3.Distance(playerPos, targetPed.Position);
-            if (dist > maxRange)
+            // Witness intimidation is automatic now (HandleWeaponThreat silences a witness that
+            // surrenders to a drawn weapon); this flow only handles cash extortion.
+            if (IsActiveWitness(target.PedHandle))
             {
                 return;
             }
 
-            // Active intimidation toward a reporting witness stops that report immediately.
-            if (targetingActiveWitness && nowMs >= target.WitnessIntimidateGraceUntilMs)
+            float maxRange = isAimThreat && playerHoldingFirearm
+                ? FirearmExtortionRangeMeters
+                : UnarmedExtortionRangeMeters;
+            float dist = Vector3.Distance(playerPos, targetPed.Position);
+            if (dist > maxRange)
             {
-                _registry.RequestStateTransition(target.PedHandle, NpcBehaviorState.Fleeing, nowMs, 7000, forceOverride: true);
-                target.IsSilencedWitness = true;
-                target.PendingPostSurrenderReport = false;
-                target.HasBeenExtorted = true;
-                Notification.PostTicker("~g~EvoV: Witness intimidated!", false);
                 return;
             }
 

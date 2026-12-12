@@ -231,37 +231,6 @@ namespace EvoV.AI
             return new WitnessCandidate(wHandle, 0f, 0f, 0f, isAlive: false, false, false, 999f, isIntimidatedOrBroken: false);
         }
 
-        private int FindWitnessForIntimidation(Ped playerPed, Vector3 playerPos, long nowMs)
-        {
-            IReadOnlyList<int> activeHandles = _crimeEngine.ActiveWitnessPedHandles;
-            int bestHandle = 0;
-            float bestDist = WitnessIntimidateRangeMeters;
-            for (int i = 0; i < activeHandles.Count; i++)
-            {
-                int wHandle = activeHandles[i];
-                if (!_pedByHandleBuffer.TryGetValue(wHandle, out Ped wPed) || !wPed.Exists() || wPed.IsDead)
-                {
-                    continue;
-                }
-
-                if (_registry.TryGetState(wHandle, out NpcTrackedState wState) &&
-                    nowMs < wState.WitnessIntimidateGraceUntilMs)
-                {
-                    continue;
-                }
-
-                float dist = Vector3.Distance(playerPos, wPed.Position);
-                if (dist <= bestDist &&
-                    EvoVNatives.HasEntityClearLosToEntityInFront(playerPed.Handle, wHandle))
-                {
-                    bestDist = dist;
-                    bestHandle = wHandle;
-                }
-            }
-
-            return bestHandle;
-        }
-
         private int FindClosestEligibleExtortionTarget(Ped playerPed, Vector3 playerPos)
         {
             int bestHandle = 0;

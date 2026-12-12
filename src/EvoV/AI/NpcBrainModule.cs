@@ -21,7 +21,6 @@ namespace EvoV.AI
         private const float NpcScanRadiusMeters = 210f;
         private const float FirearmExtortionRangeMeters = 14f;
         private const float UnarmedExtortionRangeMeters = 3.5f;
-        private const float WitnessIntimidateRangeMeters = 10f;
         private const float SurrenderDropDelayMs = 1000f;
         private const int MaxSpawnedPatrolCops = 2;
         private const float CopSpawnDistanceMeters = 78f;
@@ -200,6 +199,7 @@ namespace EvoV.AI
             _crimeEngine.NotifyCreatorOpenTick(nowMs);
             _lastScanMs = nowMs;
             _contextIntimidateQueued = false;
+            ClearThreatDwell();
             _gunfireCrimeQueued = false;
             _jackCrimeQueued = false;
             _assaultCrimeQueued = false;
@@ -297,12 +297,14 @@ namespace EvoV.AI
             if (!menuOpen)
             {
                 ProcessSurrenderedDropTimers(nowMs, playerPed, playerPos);
+                HandleWeaponThreat(nowMs, playerPed, playerId, playerPos);
                 HandleExtortionAndPrompt(nowMs, playerPed, playerId, playerPos, playerHoldingFirearm);
                 DetectDirectPlayerCrimes(nowMs, playerPed, playerId, playerPos);
             }
             else
             {
                 CurrentContextPrompt = string.Empty;
+                ClearThreatDwell();
             }
 
             DispatchPendingNpcTasks(nowMs, playerPed);
@@ -502,6 +504,7 @@ namespace EvoV.AI
             _copSightingStartedMs.Clear();
             _seenCopHandlesBuffer.Clear();
             _staleCopSightingBuffer.Clear();
+            ClearThreatDwell();
             _registry.Reset();
             _crimeEngine.Reset();
             CurrentStatusSnapshot = WitnessStatusSnapshot.Empty;
