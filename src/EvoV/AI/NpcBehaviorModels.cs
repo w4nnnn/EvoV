@@ -41,13 +41,15 @@ namespace EvoV.AI
             bool hasWeapon,
             int pedType,
             int pedMoney,
-            string zoneCode)
+            string zoneCode,
+            bool isDead = false)
         {
             PedHandle = pedHandle;
             X = x;
             Y = y;
             Z = z;
             IsDeadOrInjured = isDeadOrInjured;
+            IsDead = isDead;
             IsCop = isCop;
             IsGangOrSecurity = isGangOrSecurity;
             HasWeapon = hasWeapon;
@@ -61,6 +63,7 @@ namespace EvoV.AI
         public float Y { get; }
         public float Z { get; }
         public bool IsDeadOrInjured { get; }
+        public bool IsDead { get; }
         public bool IsCop { get; }
         public bool IsGangOrSecurity { get; }
         public bool HasWeapon { get; }
@@ -104,6 +107,12 @@ namespace EvoV.AI
         public long SurrenderLockedUntilMs { get; set; }
         public bool HealthScaled { get; set; }
         public int BaseMaxHealth { get; set; }
+
+        /// <summary>
+        /// True while a player is carrying this NPC. Carried NPCs are excluded from brain
+        /// task dispatch, wound upkeep, threat reactions and witness/crime dispatch.
+        /// </summary>
+        public bool IsBeingCarried { get; set; }
 
         /// <summary>
         /// True while the NPC must remain surrendered because the player is still aiming at it.
@@ -172,6 +181,13 @@ namespace EvoV.AI
                     entry.Y = SanitizeCoord(obs.Y);
                     entry.Z = SanitizeCoord(obs.Z);
                     entry.IsDeadOrInjured = obs.IsDeadOrInjured;
+                    if (obs.IsDead)
+                    {
+                        // A dead ped is no longer carried through the registry: the carry module
+                        // owns the body by handle and the flag would otherwise pin stale state.
+                        entry.IsBeingCarried = false;
+                    }
+
                     entry.IsCop = obs.IsCop;
                     entry.IsGangOrSecurity = obs.IsGangOrSecurity;
                     entry.HasWeapon = obs.HasWeapon;
@@ -215,6 +231,25 @@ namespace EvoV.AI
         public bool TryGetState(int pedHandle, out NpcTrackedState state)
         {
             return _states.TryGetValue(pedHandle, out state);
+        }
+
+        /// <summary>
+        /// Marks or clears the carry flag for a tracked NPC. No-ops when the ped is not tracked.
+        /// </summary>
+        public void SetBeingCarried(int pedHandle, bool isBeingCarried)
+        {
+            if (_states.TryGetValue(pedHandle, out NpcTrackedState state))
+            {
+                state.IsBeingCarried = isBeingCarried;
+            }
+        }
+
+        /// <summary>
+        /// Returns true when the NPC is tracked and currently carried by a player.
+        /// </summary>
+        public bool IsBeingCarried(int pedHandle)
+        {
+            return _states.TryGetValue(pedHandle, out NpcTrackedState state) && state.IsBeingCarried;
         }
 
         public bool RequestStateTransition(
@@ -269,6 +304,7 @@ namespace EvoV.AI
         {
             if (_states.TryGetValue(pedHandle, out NpcTrackedState entry) &&
                 !entry.TaskDispatched &&
+                !entry.IsBeingCarried &&
                 entry.CurrentState != NpcBehaviorState.Idle)
             {
                 state = entry.CurrentState;

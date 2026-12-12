@@ -20,6 +20,7 @@
     <Compile Include="..\..\src\EvoV\AI\NpcExtortionEvaluator.cs" Link="AI\NpcExtortionEvaluator.cs" />
     <Compile Include="..\..\src\EvoV\AI\NpcThreatEvaluator.cs" Link="AI\NpcThreatEvaluator.cs" />
     <Compile Include="..\..\src\EvoV\AI\NpcWoundEvaluator.cs" Link="AI\NpcWoundEvaluator.cs" />
+    <Compile Include="..\..\src\EvoV\AI\NpcCarryEvaluator.cs" Link="AI\NpcCarryEvaluator.cs" />
     <Compile Include="..\..\src\EvoV\AI\WitnessAndBoloModels.cs" Link="AI\WitnessAndBoloModels.cs" />
     <Compile Include="..\..\src\EvoV\AI\CrimeWitnessAndBoloEngine.cs" Link="AI\CrimeWitnessAndBoloEngine.cs" />
     <Compile Include="..\..\src\EvoV\AI\BoloPatrolPlanner.cs" Link="AI\BoloPatrolPlanner.cs" />

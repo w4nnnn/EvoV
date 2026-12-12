@@ -42,6 +42,15 @@ namespace EvoV.Core
         public int WoundedSurrenderLockSeconds { get; set; } = 20;
 
         [DataMember]
+        public bool EnableBodyCarry { get; set; } = true;
+
+        [DataMember]
+        public string CarryBodyKey { get; set; } = "G";
+
+        [DataMember]
+        public float CarryDistanceMeters { get; set; } = 1.8f;
+
+        [DataMember]
         public bool EnableDebugLog { get; set; }
 
         [DataMember]
@@ -71,6 +80,9 @@ namespace EvoV.Core
                 NpcMaxHealthMultiplier = 2.0f,
                 WoundedHealthFraction = 0.1f,
                 WoundedSurrenderLockSeconds = 20,
+                EnableBodyCarry = true,
+                CarryBodyKey = "G",
+                CarryDistanceMeters = 1.8f,
                 EnableDebugLog = false,
                 ShowDebugOverlay = false,
                 MaxLogFileSizeKb = 1024,

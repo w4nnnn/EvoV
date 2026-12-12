@@ -111,6 +111,16 @@ namespace EvoV.Persistence
             {
                 config.WoundedSurrenderLockSeconds = 20;
             }
+
+            if (string.IsNullOrWhiteSpace(config.CarryBodyKey))
+            {
+                config.CarryBodyKey = "G";
+            }
+
+            if (config.CarryDistanceMeters < 0.5f || config.CarryDistanceMeters > 5f)
+            {
+                config.CarryDistanceMeters = 1.8f;
+            }
         }
     }
 }

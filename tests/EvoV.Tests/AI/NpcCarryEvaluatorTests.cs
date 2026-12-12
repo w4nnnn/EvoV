@@ -1,0 +1,165 @@
+using EvoV.AI;
+using Xunit;
+
+namespace EvoV.Tests.AI
+{
+    public class NpcCarryEvaluatorTests
+    {
+        [Theory]
+        [InlineData(true, false, true, false, CarryPose.Shoulder)]  // live + surrendered
+        [InlineData(true, true, false, false, CarryPose.Shoulder)]  // live + wounded
+        [InlineData(true, true, true, false, CarryPose.Shoulder)]   // live + wounded + surrendered
+        [InlineData(false, false, false, true, CarryPose.Drag)]     // dead
+        [InlineData(false, true, false, true, CarryPose.Drag)]      // dead dominates stale wound flag
+        [InlineData(false, false, true, true, CarryPose.Drag)]      // dead dominates stale surrender flag
+        [InlineData(true, false, false, false, CarryPose.None)]     // live but neither surrendered nor wounded
+        [InlineData(false, false, false, false, CarryPose.None)]    // not alive and not dead
+        [InlineData(true, true, true, true, CarryPose.None)]        // contradictory alive + dead
+        public void ChoosePose_ReturnsExpectedPose(
+            bool isAlive,
+            bool isWounded,
+            bool isSurrendered,
+            bool isDead,
+            CarryPose expected)
+        {
+            Assert.Equal(
+                expected,
+                NpcCarryEvaluator.ChoosePose(isAlive, isWounded, isSurrendered, isDead));
+        }
+
+        [Fact]
+        public void CanCarry_AcceptsFullyEligiblePed()
+        {
+            Assert.True(NpcCarryEvaluator.CanCarry(
+                pedExists: true,
+                isPlayerDriving: false,
+                alreadyCarrying: false,
+                isBeingCarried: false,
+                isInVehicle: false,
+                distanceMeters: 1.0f,
+                hasValidPose: true,
+                maxDistanceMeters: 1.8f));
+        }
+
+        [Theory]
+        [InlineData(false, false, false, false, false, 1.0f, true, 1.8f)]   // ped missing
+        [InlineData(true, true, false, false, false, 1.0f, true, 1.8f)]     // player driving
+        [InlineData(true, false, true, false, false, 1.0f, true, 1.8f)]     // already carrying
+        [InlineData(true, false, false, true, false, 1.0f, true, 1.8f)]     // already being carried
+        [InlineData(true, false, false, false, true, 1.0f, true, 1.8f)]     // target in vehicle
+        [InlineData(true, false, false, false, false, 1.0f, false, 1.8f)]   // no valid pose
+        public void CanCarry_RejectsEachIneligibleFlag(
+            bool pedExists,
+            bool isPlayerDriving,
+            bool alreadyCarrying,
+            bool isBeingCarried,
+            bool isInVehicle,
+            float distanceMeters,
+            bool hasValidPose,
+            float maxDistanceMeters)
+        {
+            Assert.False(NpcCarryEvaluator.CanCarry(
+                pedExists,
+                isPlayerDriving,
+                alreadyCarrying,
+                isBeingCarried,
+                isInVehicle,
+                distanceMeters,
+                hasValidPose,
+                maxDistanceMeters));
+        }
+
+        [Theory]
+        [InlineData(1.79f, true)]
+        [InlineData(1.8f, true)]    // inclusive boundary
+        [InlineData(1.81f, false)]
+        [InlineData(-0.1f, false)]  // invalid negative distance
+        [InlineData(float.NaN, false)]
+        [InlineData(float.PositiveInfinity, false)]
+        public void CanCarry_EnforcesDistanceBoundary(float distanceMeters, bool expected)
+        {
+            Assert.Equal(
+                expected,
+                NpcCarryEvaluator.CanCarry(
+                    pedExists: true,
+                    isPlayerDriving: false,
+                    alreadyCarrying: false,
+                    isBeingCarried: false,
+                    isInVehicle: false,
+                    distanceMeters: distanceMeters,
+                    hasValidPose: true,
+                    maxDistanceMeters: 1.8f));
+        }
+
+        [Fact]
+        public void CanCarry_RejectsNonPositiveMaxDistance()
+        {
+            Assert.False(NpcCarryEvaluator.CanCarry(
+                pedExists: true,
+                isPlayerDriving: false,
+                alreadyCarrying: false,
+                isBeingCarried: false,
+                isInVehicle: false,
+                distanceMeters: 0.5f,
+                hasValidPose: true,
+                maxDistanceMeters: 0f));
+        }
+
+        [Fact]
+        public void NpcRegistry_BeingCarriedSuppressesTaskDispatchUntilCleared()
+        {
+            var registry = new NpcRegistry();
+            var observations = new[]
+            {
+                new NpcObservation(701, 1f, 0f, 0f, false, false, false, false, 4, 10, "DOWNT")
+            };
+
+            registry.BeginScanFrame(1000, observations, 0f, 0f, 0f);
+            Assert.True(
+                registry.RequestStateTransition(
+                    701,
+                    NpcBehaviorState.Surrendered,
+                    1000,
+                    9000,
+                    forceOverride: true));
+
+            // Fresh state needs a task before carry begins.
+            Assert.True(registry.NeedsTaskDispatch(701, out NpcBehaviorState pending));
+            Assert.Equal(NpcBehaviorState.Surrendered, pending);
+
+            registry.SetBeingCarried(701, true);
+            Assert.True(registry.IsBeingCarried(701));
+            Assert.False(registry.NeedsTaskDispatch(701, out _));
+
+            registry.SetBeingCarried(701, false);
+            Assert.False(registry.IsBeingCarried(701));
+            Assert.True(registry.NeedsTaskDispatch(701, out _));
+        }
+
+        [Fact]
+        public void NpcRegistry_BeingCarriedIsClearedWhenPedDiesOrIsPruned()
+        {
+            var registry = new NpcRegistry();
+            var alive = new[]
+            {
+                new NpcObservation(801, 1f, 0f, 0f, false, false, false, false, 4, 10, "DOWNT")
+            };
+            registry.BeginScanFrame(1000, alive, 0f, 0f, 0f);
+            registry.SetBeingCarried(801, true);
+            Assert.True(registry.IsBeingCarried(801));
+
+            // A dead observation clears the flag and then prunes the tracked entry.
+            var dead = new[]
+            {
+                new NpcObservation(801, 1f, 0f, 0f, true, false, false, false, 4, 10, "DOWNT", isDead: true)
+            };
+            registry.BeginScanFrame(1200, dead, 0f, 0f, 0f);
+
+            // A dead observation clears the carry flag; the tracked entry may persist until
+            // the next unseen scan, but it must no longer report as carried.
+            Assert.True(registry.TryGetState(801, out NpcTrackedState deadState));
+            Assert.False(deadState.IsBeingCarried);
+            Assert.False(registry.IsBeingCarried(801));
+        }
+    }
+}
