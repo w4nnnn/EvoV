@@ -60,7 +60,10 @@ namespace EvoV.AI
 
                 // A target that already surrendered/retaliated through cash extortion keeps that
                 // outcome; the threat tick must not replace a pending cash-drop with a bare surrender.
-                if (state.HasBeenExtorted)
+                // Wounded or already-surrendered NPCs still need the sticky surrender lock below.
+                if (state.HasBeenExtorted &&
+                    state.CurrentState != NpcBehaviorState.Surrendered &&
+                    !state.IsWounded)
                 {
                     ClearThreatDwell();
                     return;
@@ -90,6 +93,14 @@ namespace EvoV.AI
                     return;
                 }
 
+                // Wounded or surrendered NPCs stay surrendered while the player keeps aiming.
+                // The lock is refreshed every aim tick and survives ambient task overrides.
+                if (state.IsWounded || state.CurrentState == NpcBehaviorState.Surrendered)
+                {
+                    ApplyWoundedSurrenderLock(nowMs, state);
+                    return;
+                }
+
                 if (state.LastThreatResponseMs > 0 &&
                     nowMs - state.LastThreatResponseMs < ThreatReevaluateMs)
                 {
@@ -98,7 +109,8 @@ namespace EvoV.AI
 
                 Weapon currentWeapon = playerPed.Weapons.Current;
                 WeaponThreat threat = NpcThreatEvaluator.Classify(currentWeapon.Group);
-                bool isWounded = targetPed.IsInjured ||
+                bool isWounded = state.IsWounded ||
+                                 targetPed.IsInjured ||
                                  targetPed.Health <= targetPed.MaxHealth * WoundedHealthFraction;
                 ThreatResponse response = NpcThreatEvaluator.Decide(
                     state.SocioTier,
@@ -119,6 +131,32 @@ namespace EvoV.AI
             {
                 _logger?.Debug(ModuleName, "Weapon threat evaluation failed: " + ex.Message);
             }
+        }
+
+        /// <summary>
+        /// Pins an aimed-at wounded/surrendered NPC to Surrendered and refreshes the sticky
+        /// lock. The hands-up task is reissued once per second so ambient task churn cannot
+        /// pull the ped out of the surrender pose.
+        /// </summary>
+        private void ApplyWoundedSurrenderLock(long nowMs, NpcTrackedState state)
+        {
+            long lockMs = Math.Max(1000L, _config.WoundedSurrenderLockSeconds * 1000L);
+            state.SurrenderLockedUntilMs = nowMs + lockMs;
+            state.LastThreatResponseMs = nowMs;
+
+            _registry.RequestStateTransition(
+                state.PedHandle,
+                NpcBehaviorState.Surrendered,
+                nowMs,
+                ThreatSurrenderDurationMs,
+                forceOverride: true);
+
+            if (nowMs - state.LastDispatchedAtMs > 1000)
+            {
+                state.TaskDispatched = false;
+            }
+
+            SilenceActiveWitness(state, nowMs);
         }
 
         private void ApplyThreatResponse(long nowMs, NpcTrackedState state, ThreatResponse response)

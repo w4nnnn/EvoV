@@ -116,6 +116,7 @@ namespace EvoV.AI
             }
 
             _registry.BeginScanFrame(nowMs, _scanBuffer, playerPos.X, playerPos.Y, playerPos.Z);
+            ApplyNpcHealthScaling();
         }
 
         private static bool HasPedClearSightToPlayer(Ped observerPed, Ped playerPed, float precomputedDist = -1f, float minVisionConeDot = BoloPatrolPlanner.MinVisionConeDot)
@@ -558,6 +559,15 @@ namespace EvoV.AI
 
                 if (!_pedByHandleBuffer.TryGetValue(handle, out Ped ped) || !ped.Exists() || ped.IsDead)
                 {
+                    continue;
+                }
+
+                // Sticky surrender: while the lock is active only the hands-up task may be dispatched.
+                if (_registry.TryGetState(handle, out NpcTrackedState tracked) &&
+                    tracked.IsSurrenderLocked(nowMs))
+                {
+                    EvoVNatives.TaskHandsUp(handle, 9000, playerHandle, 9000);
+                    _registry.MarkTaskDispatched(handle, nowMs);
                     continue;
                 }
 

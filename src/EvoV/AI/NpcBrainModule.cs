@@ -239,6 +239,7 @@ namespace EvoV.AI
 
             if (playerPed.IsDead || Game.Player.IsDead)
             {
+                ResetSurrenderLocksForPlayerDeath();
                 if (_crimeEngine.CurrentBoloPhase != BoloPhase.Idle || _crimeEngine.ActiveWitnessCount != 0)
                 {
                     ResetRuntimeState();
@@ -293,6 +294,7 @@ namespace EvoV.AI
             _preTickBoloPhase = _crimeEngine.CurrentBoloPhase;
 
             ScanNearbyPeds(nowMs, playerPed, playerPos, playerHoldingFirearm);
+            UpdateWoundedNpcs(nowMs, playerPed, playerPos);
 
             if (!menuOpen)
             {
@@ -505,6 +507,7 @@ namespace EvoV.AI
             _seenCopHandlesBuffer.Clear();
             _staleCopSightingBuffer.Clear();
             ClearThreatDwell();
+            ResetWoundRuntimeState();
             _registry.Reset();
             _crimeEngine.Reset();
             CurrentStatusSnapshot = WitnessStatusSnapshot.Empty;
