@@ -97,6 +97,21 @@ namespace EvoV.AI
         public long LastSeenMs { get; set; }
         public long ThreatAimSinceMs { get; set; }
         public long LastThreatResponseMs { get; set; }
+        public bool IsWounded { get; set; }
+        public long WoundedAtMs { get; set; }
+        public int LastDamageBone { get; set; }
+        public int LastHealthSeen { get; set; }
+        public long SurrenderLockedUntilMs { get; set; }
+        public bool HealthScaled { get; set; }
+        public int BaseMaxHealth { get; set; }
+
+        /// <summary>
+        /// True while the NPC must remain surrendered because the player is still aiming at it.
+        /// </summary>
+        public bool IsSurrenderLocked(long nowMs)
+        {
+            return SurrenderLockedUntilMs > nowMs;
+        }
     }
 
     /// <summary>
@@ -216,6 +231,20 @@ namespace EvoV.AI
 
             ExpireStateIfElapsed(state, nowMs);
 
+            // A surrender lock keeps an aimed-at NPC on its hands-up state even when an
+            // ambient or hotel-priority task tries to force a lower-priority transition.
+            if (state.IsSurrenderLocked(nowMs) && desiredState != NpcBehaviorState.Surrendered)
+            {
+                return false;
+            }
+
+            // A wounded NPC never re-enters combat, even when ambient gang/crime logic
+            // force-overrides the state ladder.
+            if (state.IsWounded && desiredState == NpcBehaviorState.Combat)
+            {
+                return false;
+            }
+
             if (!forceOverride && (int)desiredState < (int)state.CurrentState)
             {
                 return false;
@@ -278,6 +307,11 @@ namespace EvoV.AI
 
         private static void ExpireStateIfElapsed(NpcTrackedState state, long nowMs)
         {
+            if (state.IsSurrenderLocked(nowMs))
+            {
+                return;
+            }
+
             if (state.CurrentState != NpcBehaviorState.Idle &&
                 state.StateExpiresAtMs > 0 &&
                 nowMs >= state.StateExpiresAtMs)

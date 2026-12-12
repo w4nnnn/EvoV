@@ -1,0 +1,164 @@
+using System;
+
+namespace EvoV.AI
+{
+    /// <summary>
+    /// Pure decision helpers for the ambient NPC wounded/limping state. This type owns no
+    /// native state so it can be exercised by the managed test project.
+    /// </summary>
+    public static class NpcWoundEvaluator
+    {
+        // Verified against context/scripthookvdotnet/source/scripting_v2/GTA/Entities/Peds/Bone.cs
+        // (eAnimBoneTag values).
+        public const int SkelLThigh = 58271;   // SKEL_L_Thigh (0xE39F)
+        public const int SkelRThigh = 51826;   // SKEL_R_Thigh (0xCA72)
+        public const int SkelLCalf = 63931;    // SKEL_L_Calf (0xF9BB)
+        public const int SkelRCalf = 36864;    // SKEL_R_Calf (0x9000)
+        public const int SkelLFoot = 14201;    // SKEL_L_Foot (0x3779)
+        public const int SkelRFoot = 52301;    // SKEL_R_Foot (0xCC4D)
+        public const int SkelLUpperArm = 45509; // SKEL_L_UpperArm (0xB1C5)
+        public const int SkelRUpperArm = 40269; // SKEL_R_UpperArm (0x9D4D)
+        public const int SkelLForearm = 61163;  // SKEL_L_Forearm (0xEEEB)
+        public const int SkelRForearm = 28252;  // SKEL_R_Forearm (0x6E5C)
+        public const int SkelLHand = 18905;     // SKEL_L_Hand (0x49D9)
+        public const int SkelRHand = 57005;     // SKEL_R_Hand (0xDEAD)
+
+        // Not present in the bundled bone table. Kept for parity with the legacy arm-bone
+        // list; the evaluator still falls back to the health-fraction rule for non-limb hits.
+        public const int UnverifiedArmBoneA = 49681;
+        public const int UnverifiedArmBoneB = 54187;
+
+        private static readonly int[] LimbBoneTags =
+        {
+            SkelLThigh,
+            SkelRThigh,
+            SkelLCalf,
+            SkelRCalf,
+            SkelLFoot,
+            SkelRFoot,
+            SkelLUpperArm,
+            SkelRUpperArm,
+            SkelLForearm,
+            SkelRForearm,
+            SkelLHand,
+            SkelRHand,
+            UnverifiedArmBoneA,
+            UnverifiedArmBoneB
+        };
+
+        /// <summary>
+        /// Returns true when the supplied eAnimBoneTag belongs to a leg or arm bone.
+        /// Bone tag 0 (no last damage bone) never counts as a limb.
+        /// </summary>
+        public static bool IsLimbBone(int boneTag)
+        {
+            if (boneTag == 0)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < LimbBoneTags.Length; i++)
+            {
+                if (LimbBoneTags[i] == boneTag)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Decides whether an NPC should enter the wounded state. Only living, non-cop NPCs
+        /// that are not already wounded can transition. A low health fraction or a fresh
+        /// limb hit qualifies.
+        /// </summary>
+        public static bool ShouldBecomeWounded(
+            bool alive,
+            bool isCop,
+            float healthFraction,
+            int lastDamageBone,
+            bool alreadyWounded,
+            float woundedHealthFloor)
+        {
+            if (!alive || isCop || alreadyWounded)
+            {
+                return false;
+            }
+
+            float safeFloor = SanitizeFraction(woundedHealthFloor);
+            float safeFraction = float.IsNaN(healthFraction) || float.IsInfinity(healthFraction)
+                ? 1f
+                : healthFraction;
+
+            if (safeFraction <= safeFloor)
+            {
+                return true;
+            }
+
+            return IsLimbBone(lastDamageBone);
+        }
+
+        /// <summary>
+        /// Returns true while the NPC's health remains at or below the wounded floor, so
+        /// healing the NPC above the floor releases the wounded state.
+        /// </summary>
+        public static bool ShouldStayWounded(float healthFraction, float woundedHealthFloor)
+        {
+            float safeFloor = SanitizeFraction(woundedHealthFloor);
+            float safeFraction = float.IsNaN(healthFraction) || float.IsInfinity(healthFraction)
+                ? 1f
+                : healthFraction;
+
+            return safeFraction <= safeFloor;
+        }
+
+        /// <summary>
+        /// Clamps a wounded NPC's health to the configured floor. The result is always at
+        /// least 1.0 so bleeding can never zero the ped, and never exceeds the max health.
+        /// </summary>
+        public static float ClampWoundedHealth(float currentHealth, float maxHealth, float woundedHealthFloor)
+        {
+            float safeMax = float.IsNaN(maxHealth) || float.IsInfinity(maxHealth) || maxHealth < 1f
+                ? 1f
+                : maxHealth;
+
+            float floor = (float)Math.Ceiling(safeMax * SanitizeFraction(woundedHealthFloor));
+            if (floor < 1f)
+            {
+                floor = 1f;
+            }
+
+            if (floor > safeMax)
+            {
+                floor = safeMax;
+            }
+
+            float safeCurrent = float.IsNaN(currentHealth) || float.IsInfinity(currentHealth)
+                ? floor
+                : currentHealth;
+
+            if (safeCurrent < floor)
+            {
+                return floor;
+            }
+
+            return safeCurrent > safeMax ? safeMax : safeCurrent;
+        }
+
+        private static float SanitizeFraction(float value)
+        {
+            if (float.IsNaN(value) || float.IsInfinity(value))
+            {
+                return 0.1f;
+            }
+
+            if (value < 0f)
+            {
+                return 0f;
+            }
+
+            return value > 1f ? 1f : value;
+        }
+    }
+}
