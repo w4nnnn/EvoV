@@ -13,7 +13,7 @@ namespace EvoV.AI
         private const int ThreatFleeDurationMs = 6000;
         private const int ThreatCombatDurationMs = 9000;
         private const long ThreatWitnessGraceMs = 1200;
-        private const float WoundedHealthFraction = 0.5f;
+        private const long ThreatSilenceAfterResponseMs = 4000;
 
         private int _threatAimHandle;
 
@@ -59,12 +59,12 @@ namespace EvoV.AI
                     return;
                 }
 
-                // A target that already surrendered/retaliated through cash extortion keeps that
-                // outcome; the threat tick must not replace a pending cash-drop with a bare surrender.
-                // Wounded or already-surrendered NPCs still need the sticky surrender lock below.
-                if (state.HasBeenExtorted &&
+                // Time-windowed suppression replaces the old permanent HasBeenExtorted latch.
+                // A target that surrendered/retaliated through cash extortion is ignored only
+                // for the suppression window; wounded or surrendered NPCs still get the lock.
+                if (!state.IsWounded &&
                     state.CurrentState != NpcBehaviorState.Surrendered &&
-                    !state.IsWounded)
+                    NpcThreatEvaluator.IsThreatSuppressed(state.ThreatSilencedUntilMs, nowMs))
                 {
                     ClearThreatDwell();
                     return;
@@ -110,9 +110,7 @@ namespace EvoV.AI
 
                 Weapon currentWeapon = playerPed.Weapons.Current;
                 WeaponThreat threat = NpcThreatEvaluator.Classify(currentWeapon.Group);
-                bool isWounded = state.IsWounded ||
-                                 targetPed.IsInjured ||
-                                 targetPed.Health <= targetPed.MaxHealth * WoundedHealthFraction;
+                bool isWounded = state.IsWounded;
                 ThreatResponse response = NpcThreatEvaluator.Decide(
                     state.SocioTier,
                     threat,
@@ -143,7 +141,9 @@ namespace EvoV.AI
         {
             long lockMs = Math.Max(1000L, _config.WoundedSurrenderLockSeconds * 1000L);
             state.SurrenderLockedUntilMs = nowMs + lockMs;
+            state.ThreatSilencedUntilMs = nowMs + ThreatSilenceAfterResponseMs;
             state.LastThreatResponseMs = nowMs;
+            state.PendingPostSurrenderReport = false;
 
             _registry.RequestStateTransition(
                 state.PedHandle,
@@ -162,9 +162,17 @@ namespace EvoV.AI
 
         private void ApplyThreatResponse(long nowMs, NpcTrackedState state, ThreatResponse response)
         {
+            if (response == ThreatResponse.Ignore)
+            {
+                return;
+            }
+
+            state.ThreatSilencedUntilMs = nowMs + ThreatSilenceAfterResponseMs;
+
             switch (response)
             {
                 case ThreatResponse.Surrender:
+                    state.PendingPostSurrenderReport = false;
                     _registry.RequestStateTransition(
                         state.PedHandle,
                         NpcBehaviorState.Surrendered,

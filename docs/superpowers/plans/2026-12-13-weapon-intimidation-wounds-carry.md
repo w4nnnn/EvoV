@@ -163,3 +163,9 @@ dotnet build src/EvoV/EvoV.csproj
 
 - [x] **Task 11:** Add pure "can carry" predicate (dead/incapacitated, not active cop) + attach/detach simulation with fallback. Test: `dotnet test tests/EvoV.Tests/EvoV.Tests.csproj`.
 - [x] **Task 12:** Wire carry input/task, reject trunk-seat assumptions. Test: `dotnet build src/EvoV/EvoV.csproj`.
+
+## Repair round — reviewer findings (complete)
+
+- [x] **Task 13:** Legacy `config.json` defaults (OnDeserializing), `ThreatAimDwellMs` 50 ms lower clamp, and proportional/idempotent NPC max-health scaling. Tests: legacy JSON defaults + dwell clamp.
+- [x] **Task 14:** Clamp-only wound entry (never drains health), limb-wound persistence, full native teardown on prune/reset/sandbox exit, 200 ms wound cadence with cached `OutputArgument`. Tests: evaluator clamp/scale/teardown helpers.
+- [x] **Task 15:** Time-windowed `ThreatSilencedUntilMs`, surrender clears `PendingPostSurrenderReport`, wounded cop stays on police handling, single `IsWounded` threshold, spec updated to the shipped binary wound model.

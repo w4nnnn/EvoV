@@ -1,7 +1,7 @@
 # Weapon Intimidation, Wounds & Carry — Design
 
 **Date:** 2026-12-13
-**Status:** Draft — Phase 1 disetujui untuk implementasi
+**Status:** Implemented — Phase 1–3 shipped; Phase 2 uses the binary wounded model (see Phase 2)
 **Scope:** 3 fase berurutan (intimidasi senjata otomatis, luka tembak, mengangkat tubuh)
 **Touches:** `src/EvoV/AI/NpcThreatEvaluator.cs`, `src/EvoV/AI/NpcBrainModule*.cs`, `src/EvoV/AI/NpcBehaviorModels.cs`, `src/EvoV/GameBridge/EvoVNatives.PedTasks.cs`, `src/EvoV/Core/EvoVConfig.cs`, `src/EvoV/Persistence/ConfigStore.cs`, `tests/EvoV.Tests/AI/NpcThreatEvaluatorTests.cs`
 
@@ -75,15 +75,44 @@ itu `Ignore` (modul polisi tetap pemilik perilaku cop).
 Semua hash di atas diverifikasi di `context/gta5-nativedb-data/natives_gen9.json`
 sebelum dipakai.
 
-## Phase 2 — Wounds (belum diimplementasikan)
+## Phase 2 — Wounds (implemented: binary wounded model)
 
-Tujuan: NPC yang tertembak menampilkan luka yang konsisten (limp, darah,
-perubahan kecepatan) tanpa menyentuh damage model vanilla.
+Tujuan: NPC yang terkena luka anggota badan atau turun ke health floor menampilkan
+status wounded yang konsisten (limp, knockdown singkat, gerak lambat) tanpa
+menulis damage tambahan ke ped.
 
-Pendekatan yang disetujui: baca `GET_PED_LAST_DAMAGE_BONE`/health ratio dan
-status `IsInjured`, lalu turunkan satu `WoundLevel` (None/Light/Heavy/Critical).
-`WoundLevel` memengaruhi kecepatan lari, kemungkinan `Surrender`, dan durasi
-`Fleeing`. Tidak ada damage tambahan yang ditulis ke ped.
+Model yang dikirim (bukan empat level `WoundLevel`):
+
+- Status biner `IsWounded` disimpan di `NpcTrackedState`, bukan slot prioritas
+  `NpcBehaviorState` (angka enum tidak berubah).
+- `NpcWoundEvaluator.ShouldBecomeWounded` menyalakan wounded bila health fraction
+  `<= WoundedHealthFraction` (default 0.1) **atau** bone damage terakhir adalah
+  bone lengan/kaki. Cop dikecualikan; police module tetap pemilik perilaku cop.
+- **Health-floor semantics.** Saat masuk wounded, health hanya di-*clamp*:
+  `ClampWoundedHealth` tidak pernah menurunkan health di atas floor dan tidak
+  pernah mengembalikan `<= 0.5`. Limb graze pada ped sehat tidak menghapus
+  health-nya. Setiap tick wounded, clamp yang sama mencegah bleeding menembus
+  floor.
+- Wounded karena limb tetap wounded selama bone limb terakhir masih tercatat;
+  wounded karena health floor pulih saat health naik di atas floor. Keduanya
+  di-teardown penuh ketika ped keluar registry, modul reset, atau sandbox exit.
+- `NpcMaxHealthMultiplier` (default 2.0) diterapkan sekali per ped non-cop;
+  base max disimpan sebelum penulisan pertama dan health saat ini diskalakan
+  proporsional, bukan di-reset ke full.
+- Wounded tidak pernah memilih `Combat`; mereka memakai `Fleeing` lambat
+  (`SET_PED_MOVE_RATE_OVERRIDE` 0.9) dan `Surrendered` saat dibidik. Surrender
+  mengunci status selama `WoundedSurrenderLockSeconds` (default 20 s) dan
+  me-refresh lock selama pemain tetap membidik.
+- `GetPedLastDamageBone` dibaca pada pass wounded ber-cadence `ScanIntervalMs`;
+  `OutputArgument` di-cache, tidak dialokasikan per ped per frame.
+- Teardown mengembalikan movement clipset, move-rate, blocking events,
+  critical-hits flag, max health, dan flag wounded/lock.
+
+Tidak ada `WoundLevel` empat tingkat dan tidak ada damage per-bone: Gen9 tidak
+menyediakan native damage per-bone. Perbedaan dari draft awal ini dicatat di
+ledger sebagai deviasi yang disengaja. `HasBeenExtorted` bukan lagi latch
+permanen untuk mengabaikan senjata; dipakai `ThreatSilencedUntilMs` yang
+time-windowed dan expired otomatis.
 
 ## Phase 3 — Carry (implemented)
 
@@ -152,10 +181,17 @@ ms + cooldown evaluasi 1000 ms + `forceOverride:false`.
 
 ### Phase 2
 
-- `WoundLevel` terklasifikasi dari health ratio + `IsInjured` tanpa menulis
-  damage.
-- NPC wounded tidak pernah `Combat`; kecepatan lari turun sesuai level.
-- Test unit untuk ambang health dan interaksi dengan `Decide`.
+- Model wounded biner dari `IsWounded` (health floor + limb bone), bukan
+  `WoundLevel` empat tingkat; tidak ada damage per-bone.
+- Entry wounded tidak pernah mengurangi health; hanya clamp ke floor bila di
+  bawahnya, dan clamp per tick mencegah bleeding menembus floor.
+- NPC wounded tidak pernah `Combat`; cop wounded tetap di police handling.
+- Tidak ada inferensi health-ratio kedua di threat path; `IsWounded` adalah
+  satu-satunya sumber kebenaran.
+- Teardown penuh pada prune/reset/sandbox exit; scaling health proporsional dan
+  idempoten.
+- Test unit untuk matriks wounded, clamp, skala health, window suppression,
+  cop exclusion, dan default config legacy.
 
 ### Phase 3
 
