@@ -153,12 +153,13 @@ dotnet build src/EvoV/EvoV.csproj
 
 ---
 
-## Phase 2 — Wounds (future, not in this pass)
+## Phase 2 — Wounds (complete)
 
-- [ ] **Task 8:** Add pure `WoundLevel` classifier from health ratio + `IsInjured`; feed it into `Decide` and flee speed. Test: `dotnet test tests/EvoV.Tests/EvoV.Tests.csproj`.
-- [ ] **Task 9:** Module wiring for limp/drip visuals without writing bone damage. Test: `dotnet build src/EvoV/EvoV.csproj`.
+- [x] **Task 8:** Add pure `NpcWoundEvaluator` (limb bone detection, wounded decision matrix, wound-floor clamp) plus `NpcTrackedState` wound/lock fields and registry-level surrender-lock guards. Tests: `dotnet test tests/EvoV.Tests/EvoV.Tests.csproj`.
+- [x] **Task 9:** Add `NpcMaxHealthMultiplier` / `WoundedHealthFraction` / `WoundedSurrenderLockSeconds` config and verified Gen9 native wrappers for max health, last damage bone, critical hits, movement clipset, move rate, ragdoll and blocking events. Test: `dotnet build src/EvoV/EvoV.csproj`.
+- [x] **Task 10:** Wire `NpcBrainModule.Wounds.cs`: health scaling on registry entry, per-tick damage detection, wounded floor pinning, limp clipset/knockdown, slow flee and sticky surrender while aimed. Test: `dotnet build src/EvoV/EvoV.csproj` + `dotnet test tests/EvoV.Tests/EvoV.Tests.csproj`.
 
 ## Phase 3 — Carry (future, not in this pass)
 
-- [ ] **Task 10:** Add pure "can carry" predicate (dead/incapacitated, not active cop) + attach/detach simulation with fallback. Test: `dotnet test tests/EvoV.Tests/EvoV.Tests.csproj`.
-- [ ] **Task 11:** Wire carry input/task, reject trunk-seat assumptions. Test: `dotnet build src/EvoV/EvoV.csproj`.
+- [ ] **Task 11:** Add pure "can carry" predicate (dead/incapacitated, not active cop) + attach/detach simulation with fallback. Test: `dotnet test tests/EvoV.Tests/EvoV.Tests.csproj`.
+- [ ] **Task 12:** Wire carry input/task, reject trunk-seat assumptions. Test: `dotnet build src/EvoV/EvoV.csproj`.
