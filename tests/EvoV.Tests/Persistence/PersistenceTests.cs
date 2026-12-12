@@ -195,5 +195,53 @@ namespace EvoV.Tests.Persistence
             string resolved = StoragePathResolver.ResolveStorageRoot(string.Empty, assemblyLocation);
             Assert.Equal(Path.Combine("/tmp/custom/scripts", "EvoV"), resolved);
         }
+
+        [Fact]
+        public void JsonCodec_LegacyConfigWithoutNewMembersUsesEnabledDefaults()
+        {
+            const string legacyJson =
+                "{\"ToggleMenuKey\":\"F8\",\"AutoSaveIntervalSeconds\":10,\"PedDensity\":0.5," +
+                "\"VehicleDensity\":0.4,\"EnableWanted\":false,\"ThreatRadiusMeters\":20," +
+                "\"EnableDebugLog\":true,\"ShowDebugOverlay\":false,\"MaxLogFileSizeKb\":512," +
+                "\"LastActiveProfileId\":\"legacy\"}";
+
+            EvoVConfig loaded = JsonCodec.Deserialize<EvoVConfig>(legacyJson);
+
+            Assert.NotNull(loaded);
+            Assert.Equal("F8", loaded.ToggleMenuKey);
+            Assert.False(loaded.EnableWanted);
+            Assert.True(loaded.EnableWeaponIntimidation);
+            Assert.True(loaded.EnableBodyCarry);
+            Assert.Equal(2.0f, loaded.NpcMaxHealthMultiplier);
+            Assert.Equal(0.1f, loaded.WoundedHealthFraction);
+            Assert.Equal(20, loaded.WoundedSurrenderLockSeconds);
+            Assert.Equal("G", loaded.CarryBodyKey);
+            Assert.Equal(1.8f, loaded.CarryDistanceMeters);
+            Assert.Equal(400, loaded.ThreatAimDwellMs);
+        }
+
+        [Fact]
+        public void JsonCodec_ExplicitFalseBooleanIsNotOverwrittenByDefaults()
+        {
+            const string json = "{\"EnableWeaponIntimidation\":false,\"EnableBodyCarry\":false}";
+
+            EvoVConfig loaded = JsonCodec.Deserialize<EvoVConfig>(json);
+
+            Assert.NotNull(loaded);
+            Assert.False(loaded.EnableWeaponIntimidation);
+            Assert.False(loaded.EnableBodyCarry);
+        }
+
+        [Fact]
+        public void ConfigStore_NormalizeClampsThreatAimDwellToFiftyMilliseconds()
+        {
+            string path = Path.Combine(_tempDir, "config.json");
+            File.WriteAllText(path, "{\"ThreatAimDwellMs\":0}");
+
+            var store = new ConfigStore(path);
+            EvoVConfig loaded = store.LoadOrCreate();
+
+            Assert.Equal(50, loaded.ThreatAimDwellMs);
+        }
     }
 }

@@ -92,9 +92,13 @@ namespace EvoV.Persistence
                 config.ThreatRadiusMeters = 15f;
             }
 
-            if (config.ThreatAimDwellMs < 0 || config.ThreatAimDwellMs > 5000)
+            if (config.ThreatAimDwellMs < 50)
             {
-                config.ThreatAimDwellMs = 400;
+                config.ThreatAimDwellMs = 50;
+            }
+            else if (config.ThreatAimDwellMs > 5000)
+            {
+                config.ThreatAimDwellMs = 5000;
             }
 
             if (config.NpcMaxHealthMultiplier < 1f || config.NpcMaxHealthMultiplier > 10f)

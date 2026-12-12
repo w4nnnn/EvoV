@@ -7,8 +7,7 @@ namespace EvoV.Core
     /// </summary>
     [DataContract]
     public class EvoVConfig
-    {
-        [DataMember]
+    {        [DataMember]
         public string ToggleMenuKey { get; set; } = "F7";
 
         [DataMember]
@@ -67,27 +66,42 @@ namespace EvoV.Core
         /// </summary>
         public static EvoVConfig CreateDefault()
         {
-            return new EvoVConfig
-            {
-                ToggleMenuKey = "F7",
-                AutoSaveIntervalSeconds = 30,
-                PedDensity = 0.7f,
-                VehicleDensity = 0.7f,
-                EnableWanted = true,
-                EnableWeaponIntimidation = true,
-                ThreatRadiusMeters = 15f,
-                ThreatAimDwellMs = 400,
-                NpcMaxHealthMultiplier = 2.0f,
-                WoundedHealthFraction = 0.1f,
-                WoundedSurrenderLockSeconds = 20,
-                EnableBodyCarry = true,
-                CarryBodyKey = "G",
-                CarryDistanceMeters = 1.8f,
-                EnableDebugLog = false,
-                ShowDebugOverlay = false,
-                MaxLogFileSizeKb = 1024,
-                LastActiveProfileId = string.Empty
-            };
+            var config = new EvoVConfig();
+            config.ApplyDefaults();
+            return config;
+        }
+
+        /// <summary>
+        /// Applies every default value. Called both for new configs and before deserialization so
+        /// legacy config.json files that predate a member keep the intended default instead of
+        /// the CLR default (DataContractJsonSerializer does not run constructors or initializers).
+        /// </summary>
+        [OnDeserializing]
+        private void OnDeserializing(StreamingContext context)
+        {
+            ApplyDefaults();
+        }
+
+        private void ApplyDefaults()
+        {
+            ToggleMenuKey = "F7";
+            AutoSaveIntervalSeconds = 30;
+            PedDensity = 0.7f;
+            VehicleDensity = 0.7f;
+            EnableWanted = true;
+            EnableWeaponIntimidation = true;
+            ThreatRadiusMeters = 15f;
+            ThreatAimDwellMs = 400;
+            NpcMaxHealthMultiplier = 2.0f;
+            WoundedHealthFraction = 0.1f;
+            WoundedSurrenderLockSeconds = 20;
+            EnableBodyCarry = true;
+            CarryBodyKey = "G";
+            CarryDistanceMeters = 1.8f;
+            EnableDebugLog = false;
+            ShowDebugOverlay = false;
+            MaxLogFileSizeKb = 1024;
+            LastActiveProfileId = string.Empty;
         }
     }
 }
