@@ -360,16 +360,17 @@ namespace EvoV.AI
                 return false;
             }
 
-            if (_dictExistence.TryGetValue(dict, out bool cachedExists))
+            if (_dictExistence.TryGetValue(dict, out bool knownMissing))
             {
-                // Missing dictionaries are cached negative so they are probed at most once.
-                return cachedExists;
+                // Only a negative verdict is cached: a dictionary that does not exist at all is
+                // never probed again, but a known-positive one is re-checked for load each call.
+                return !knownMissing;
             }
 
             bool exists = EvoVNatives.DoesAnimDictExist(dict);
-            _dictExistence[dict] = exists;
             if (!exists)
             {
+                _dictExistence[dict] = false;
                 _logger?.Warn(
                     ModuleName,
                     $"Animation dictionary '{dict}' (clip '{clip}') is unavailable; carrying attach-only.");
