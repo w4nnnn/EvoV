@@ -40,6 +40,7 @@ namespace EvoV
         private readonly WalletIsolationService _walletService;
         private readonly SurvivalStateService _survivalState;
         private readonly NpcBrainModule _npcBrainModule;
+        private readonly NpcCarryModule _npcCarryModule;
         private readonly ObjectPool _pool;
         private readonly CreatorCameraController _cameraController;
         private readonly CharacterCreatorMenu _creatorMenu;
@@ -53,6 +54,8 @@ namespace EvoV
         private Action _pendingPostMenuAction;
         private string _cachedToggleKeyRaw;
         private Keys _cachedToggleKey = Keys.F7;
+        private string _cachedCarryKeyRaw;
+        private Keys _cachedCarryKey = Keys.G;
 
         public EvoVScript()
         {
@@ -74,6 +77,8 @@ namespace EvoV
             _config = _configStore.LoadOrCreate();
             _cachedToggleKeyRaw = _config.ToggleMenuKey;
             _cachedToggleKey = ParseToggleMenuKey(_config.ToggleMenuKey);
+            _cachedCarryKeyRaw = _config.CarryBodyKey;
+            _cachedCarryKey = ParseCarryKey(_config.CarryBodyKey);
 
             _profileStore = new ProfileStore(profilesDir, _logger);
             _storySnapshot = new StorySnapshot();
@@ -106,6 +111,14 @@ namespace EvoV
             _scheduler.Register(_survivalState);
             _scheduler.Register(cashPickupModule);
             _scheduler.Register(_npcBrainModule);
+
+            _npcCarryModule = new NpcCarryModule(
+                _config,
+                _npcBrainModule.Registry,
+                isMenuOpen: () => _mainMenu != null && _mainMenu.IsOpen,
+                isCreatorOpen: () => _creatorMenu != null && _creatorMenu.IsOpen,
+                _logger);
+            _scheduler.Register(_npcCarryModule);
 
             _pool = new ObjectPool();
             _cameraController = new CreatorCameraController(_logger);
@@ -205,6 +218,14 @@ namespace EvoV
             try
             {
                 Keys toggleKey = GetToggleMenuKey();
+                Keys carryKey = GetCarryKey();
+
+                if (e.KeyCode == carryKey)
+                {
+                    _npcCarryModule?.ToggleCarry();
+                    return;
+                }
+
                 if (e.KeyCode != toggleKey)
                 {
                     return;
@@ -254,6 +275,15 @@ namespace EvoV
             catch (Exception ex)
             {
                 _logger.Error(ComponentName, "Error cleaning up NpcBrainModule during abort.", ex);
+            }
+
+            try
+            {
+                _npcCarryModule?.OnSandboxExit();
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ComponentName, "Error cleaning up NpcCarryModule during abort.", ex);
             }
 
             try

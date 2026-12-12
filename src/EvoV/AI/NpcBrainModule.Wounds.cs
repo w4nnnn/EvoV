@@ -99,6 +99,11 @@ namespace EvoV.AI
                     NpcTrackedState state = pair.Value;
                     int handle = pair.Key;
 
+                    if (state.IsBeingCarried)
+                    {
+                        continue;
+                    }
+
                     if (!_pedByHandleBuffer.TryGetValue(handle, out Ped ped) ||
                         ped == null || !ped.Exists())
                     {

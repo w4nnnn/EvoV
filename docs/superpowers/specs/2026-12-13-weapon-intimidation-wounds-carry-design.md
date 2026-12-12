@@ -85,7 +85,7 @@ status `IsInjured`, lalu turunkan satu `WoundLevel` (None/Light/Heavy/Critical).
 `WoundLevel` memengaruhi kecepatan lari, kemungkinan `Surrender`, dan durasi
 `Fleeing`. Tidak ada damage tambahan yang ditulis ke ped.
 
-## Phase 3 — Carry (belum diimplementasikan)
+## Phase 3 — Carry (implemented)
 
 Tujuan: pemain dapat mengangkat tubuh NPC yang pingsan/mati dan memindahkannya
 pendek.
@@ -93,6 +93,32 @@ pendek.
 Pendekatan yang disetujui: simulasikan carry dengan `TASK_ENTER_VEHICLE` tidak
 dipakai; gunakan kombinasi attach/ragdoll dan task jalan pemain. Tubuh
 di-detach saat pemain melepas. Tidak ada kursi bagasi khusus.
+
+### Phase 3 Implementation Notes
+
+- **Pose selection.** Living, surrendered or wounded NPCs use the `Shoulder`
+  pose; dead NPCs use `Drag`. Contradictory liveness flags fall back to
+  `None` (no carry). Pure logic lives in `NpcCarryEvaluator`.
+- **Attach offsets (shoulder).** The carried body is attached to the carrier
+  root/pelvis bone (`boneIndex 0`) with position `(0.27, 0.15, 0.63)` and
+  rotation `(0.5, 0.5, 180)`. These are the tuned shoulder-carry values.
+- **Attach offsets (drag).** The body is attached to `SKEL_Pelvis`
+  (bone tag `11816`) with the derived offset `(0.0, 0.45, -0.55)` and rotation
+  `(0.0, 0.0, 0.0)`. There is no reference clip for this combination, so the
+  drag offset is documented as untuned and should be adjusted in-game.
+- **Animation dictionaries.** Shoulder: carrier `missfinale_c2mcs_1` /
+  `fin_c2_mcs_1_camman`, carried `nm` / `firemans_carry`. Drag: carrier and
+  carried both `combat@drag_ped@` (`injured_drag_plyr` / `injured_drag_ped`).
+  Each dictionary is checked with `DOES_ANIM_DICT_EXIST`; if missing or not yet
+  streamed, the module runs attach-only (no animation) and logs the missing
+  dictionary once. No crash path depends on animation content.
+- **Kinematic attach only.** Bodies are attached kinematically with collision
+  disabled and ragdoll off; the carrier does not receive a physics impulse and
+  the body does not collide with the world while carried.
+- **Known caveats.** Camera clipping through the carried body is possible in
+  tight spaces; there is no trunk/vehicle seat integration in this phase (no
+  trunk seat exists, so it stays future work); per-tick reattach only reacts to
+  detached entities, not to mid-clip animation cancellation.
 
 ## Risiko & Batasan Keras
 

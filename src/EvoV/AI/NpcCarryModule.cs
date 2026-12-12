@@ -1,0 +1,461 @@
+using System;
+using EvoV.Core;
+using EvoV.Diagnostics;
+using EvoV.GameBridge;
+using GTA;
+using GTA.Math;
+
+namespace EvoV.AI
+{
+    /// <summary>
+    /// Phase 3 body-carry module. Picks up, carries and drops a surrendered, wounded or dead
+    /// NPC on the configured key. Shoulder carry handles live NPCs; dead bodies are dragged.
+    /// </summary>
+    public sealed class NpcCarryModule : IEvoVModule
+    {
+        private const string ModuleName = "NpcCarry";
+
+        // Shoulder carry: target attached to the carrier root/pelvis with a fireman-carry pose.
+        private static readonly Vector3 ShoulderOffset = new Vector3(0.27f, 0.15f, 0.63f);
+        private static readonly Vector3 ShoulderRotation = new Vector3(0.5f, 0.5f, 180f);
+
+        // Drag carry: attach the body to the carrier pelvis (SKEL_Pelvis bone tag 11816) and
+        // offset it behind/below the player. Values are a derived approximation; there is no
+        // in-game reference clip for this combination, so they are documented as untuned.
+        private const int DragAttachBoneTag = 11816;
+        private static readonly Vector3 DragOffset = new Vector3(0.0f, 0.45f, -0.55f);
+        private static readonly Vector3 DragRotation = new Vector3(0f, 0f, 0f);
+
+        // Animation dictionaries (game content, not natives). Verified by existence check at runtime.
+        private const string ShoulderCarrierDict = "missfinale_c2mcs_1";
+        private const string ShoulderCarrierClip = "fin_c2_mcs_1_camman";
+        private const string ShoulderCarriedDict = "nm";
+        private const string ShoulderCarriedClip = "firemans_carry";
+        private const string DragCarrierDict = "combat@drag_ped@";
+        private const string DragCarrierClip = "injured_drag_plyr";
+        private const string DragCarriedDict = "combat@drag_ped@";
+        private const string DragCarriedClip = "injured_drag_ped";
+
+        private const float AnimBlendIn = 8.0f;
+        private const float AnimBlendOut = -8.0f;
+
+        private readonly EvoVConfig _config;
+        private readonly NpcRegistry _registry;
+        private readonly Func<bool> _isMenuOpen;
+        private readonly Func<bool> _isCreatorOpen;
+        private readonly EvoVLogger _logger;
+
+        private readonly System.Collections.Generic.HashSet<string> _loggedMissingDicts =
+            new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        private int _carriedHandle;
+        private CarryPose _pose = CarryPose.None;
+        private bool _animApplied;
+
+        public NpcCarryModule(
+            EvoVConfig config,
+            NpcRegistry registry,
+            Func<bool> isMenuOpen,
+            Func<bool> isCreatorOpen,
+            EvoVLogger logger)
+        {
+            _config = config ?? throw new ArgumentNullException(nameof(config));
+            _registry = registry ?? throw new ArgumentNullException(nameof(registry));
+            _isMenuOpen = isMenuOpen;
+            _isCreatorOpen = isCreatorOpen;
+            _logger = logger;
+        }
+
+        public string Name => ModuleName;
+
+        public int IntervalMs => 0;
+
+        /// <summary>True while the module owns an attached NPC body.</summary>
+        public bool IsCarrying => _carriedHandle != 0;
+
+        public void OnSandboxEnter()
+        {
+            _loggedMissingDicts.Clear();
+        }
+
+        public void OnSandboxExit()
+        {
+            ForceDrop();
+        }
+
+        /// <summary>
+        /// Handles a carry-key press. Callers already filtered the key; menu guards are
+        /// re-checked here so a menu opening mid-tick can never start a carry.
+        /// </summary>
+        public void ToggleCarry()
+        {
+            try
+            {
+                if (!_config.EnableBodyCarry)
+                {
+                    return;
+                }
+
+                if (IsBlockingUiOpen())
+                {
+                    return;
+                }
+
+                Ped player = Game.Player?.Character;
+                if (player == null || !player.Exists() || player.IsDead)
+                {
+                    return;
+                }
+
+                if (_carriedHandle != 0)
+                {
+                    Drop(player);
+                    return;
+                }
+
+                Ped target = FindBestCarryTarget(player, out CarryPose pose);
+                if (target == null)
+                {
+                    return;
+                }
+
+                StartCarry(player, target, pose);
+            }
+            catch (Exception ex)
+            {
+                _logger?.Error(ModuleName, "Carry toggle failed.", ex);
+            }
+        }
+
+        public void Update(long nowMs)
+        {
+            if (_carriedHandle == 0)
+            {
+                return;
+            }
+
+            try
+            {
+                Ped player = Game.Player?.Character;
+                if (player == null || !player.Exists() || player.IsDead ||
+                    (Game.Player != null && Game.Player.IsDead) ||
+                    player.IsInVehicle())
+                {
+                    ForceDrop();
+                    return;
+                }
+
+                Ped body = ResolveBody();
+                if (body == null)
+                {
+                    // Body despawned or its handle was recycled; clear local state safely.
+                    ReleaseRegistryFlag();
+                    _carriedHandle = 0;
+                    _pose = CarryPose.None;
+                    _animApplied = false;
+                    return;
+                }
+
+                if (!EvoVNatives.IsEntityAttachedToEntity(body.Handle, player.Handle))
+                {
+                    ApplyAttachment(body, player);
+                    _animApplied = false;
+                }
+
+                if (!_animApplied)
+                {
+                    _animApplied = TryPlayPoseAnimations(player, body);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger?.Error(ModuleName, "Carry tick failed.", ex);
+                ForceDrop();
+            }
+        }
+
+        private bool IsBlockingUiOpen()
+        {
+            return (_isMenuOpen != null && _isMenuOpen()) ||
+                   (_isCreatorOpen != null && _isCreatorOpen());
+        }
+
+        private Ped FindBestCarryTarget(Ped player, out CarryPose bestPose)
+        {
+            bestPose = CarryPose.None;
+            float maxDistance = ClampDistance(_config.CarryDistanceMeters);
+
+            Ped[] nearby = World.GetNearbyPeds(player, maxDistance);
+            if (nearby == null)
+            {
+                return null;
+            }
+
+            Ped best = null;
+            float bestDistance = maxDistance + 0.001f;
+            bool playerDriving = player.IsInVehicle();
+
+            for (int i = 0; i < nearby.Length; i++)
+            {
+                Ped candidate = nearby[i];
+                if (candidate == null || !candidate.Exists() || candidate.IsPlayer || !candidate.IsHuman)
+                {
+                    continue;
+                }
+
+                int handle = candidate.Handle;
+                bool isDead = candidate.IsDead;
+                bool isAlive = !isDead;
+                bool isWounded = false;
+                bool isSurrendered = false;
+                bool isBeingCarried = false;
+
+                if (_registry.TryGetState(handle, out NpcTrackedState state))
+                {
+                    isWounded = state.IsWounded;
+                    isSurrendered = state.CurrentState == NpcBehaviorState.Surrendered;
+                    isBeingCarried = state.IsBeingCarried;
+                }
+
+                CarryPose pose = NpcCarryEvaluator.ChoosePose(isAlive, isWounded, isSurrendered, isDead);
+                float distance = Vector3.Distance(player.Position, candidate.Position);
+
+                bool eligible = NpcCarryEvaluator.CanCarry(
+                    pedExists: true,
+                    isPlayerDriving: playerDriving,
+                    alreadyCarrying: _carriedHandle != 0,
+                    isBeingCarried: isBeingCarried,
+                    isInVehicle: candidate.IsInVehicle(),
+                    distanceMeters: distance,
+                    hasValidPose: pose != CarryPose.None,
+                    maxDistanceMeters: maxDistance);
+
+                if (!eligible || distance >= bestDistance)
+                {
+                    continue;
+                }
+
+                best = candidate;
+                bestDistance = distance;
+                bestPose = pose;
+            }
+
+            return best;
+        }
+
+        private void StartCarry(Ped player, Ped target, CarryPose pose)
+        {
+            if (!target.Exists() || target.IsInVehicle())
+            {
+                return;
+            }
+
+            int handle = target.Handle;
+            EvoVNatives.ClearPedTasksImmediately(handle);
+            EvoVNatives.SetEntityAsMissionEntity(handle, true, true);
+            EvoVNatives.SetEntityCollision(handle, false, true);
+            EvoVNatives.SetPedCanRagdoll(handle, false);
+
+            _carriedHandle = handle;
+            _pose = pose;
+            _animApplied = false;
+            _registry.SetBeingCarried(handle, true);
+
+            ApplyAttachment(target, player);
+            _animApplied = TryPlayPoseAnimations(player, target);
+
+            _logger?.Debug(ModuleName, $"Started {pose} carry for ped {handle}.");
+        }
+
+        private void ApplyAttachment(Ped body, Ped player)
+        {
+            if (_pose == CarryPose.Drag)
+            {
+                int boneIndex = EvoVNatives.GetPedBoneIndex(player.Handle, DragAttachBoneTag);
+                if (boneIndex < 0)
+                {
+                    boneIndex = 0;
+                }
+
+                EvoVNatives.AttachEntityToEntity(body.Handle, player.Handle, boneIndex, DragOffset, DragRotation);
+            }
+            else
+            {
+                EvoVNatives.AttachEntityToEntity(body.Handle, player.Handle, 0, ShoulderOffset, ShoulderRotation);
+            }
+
+            // Re-assert kinematic-free collision state after every attach refresh.
+            EvoVNatives.SetEntityCollision(body.Handle, false, true);
+            EvoVNatives.SetPedCanRagdoll(body.Handle, false);
+        }
+
+        private bool TryPlayPoseAnimations(Ped player, Ped body)
+        {
+            string carrierDict;
+            string carrierClip;
+            string carriedDict;
+            string carriedClip;
+
+            if (_pose == CarryPose.Drag)
+            {
+                carrierDict = DragCarrierDict;
+                carrierClip = DragCarrierClip;
+                carriedDict = DragCarriedDict;
+                carriedClip = DragCarriedClip;
+            }
+            else
+            {
+                carrierDict = ShoulderCarrierDict;
+                carrierClip = ShoulderCarrierClip;
+                carriedDict = ShoulderCarriedDict;
+                carriedClip = ShoulderCarriedClip;
+            }
+
+            bool carrierOk = EnsureDict(carrierDict, carrierClip);
+            bool carriedOk = EnsureDict(carriedDict, carriedClip);
+
+            bool carrierReady = EvoVNatives.HasAnimDictLoaded(carrierDict);
+            bool carriedReady = EvoVNatives.HasAnimDictLoaded(carriedDict);
+
+            if (carrierOk && carrierReady)
+            {
+                player.Task.PlayAnimation(
+                    carrierDict,
+                    carrierClip,
+                    AnimBlendIn,
+                    AnimBlendOut,
+                    -1,
+                    AnimationFlags.Loop,
+                    1.0f);
+            }
+
+            if (carriedOk && carriedReady)
+            {
+                body.Task.PlayAnimation(
+                    carriedDict,
+                    carriedClip,
+                    AnimBlendIn,
+                    AnimBlendOut,
+                    -1,
+                    AnimationFlags.Loop,
+                    1.0f);
+            }
+
+            return carrierReady && carriedReady;
+        }
+
+        private bool EnsureDict(string dict, string clip)
+        {
+            if (string.IsNullOrEmpty(dict))
+            {
+                return false;
+            }
+
+            bool exists = EvoVNatives.DoesAnimDictExist(dict);
+            if (!exists)
+            {
+                if (_loggedMissingDicts.Add(dict))
+                {
+                    _logger?.Warn(
+                        ModuleName,
+                        $"Animation dictionary '{dict}' (clip '{clip}') is unavailable; carrying attach-only.");
+                }
+
+                return false;
+            }
+
+            if (!EvoVNatives.HasAnimDictLoaded(dict))
+            {
+                EvoVNatives.RequestAnimDict(dict);
+            }
+
+            return true;
+        }
+
+        private void Drop(Ped player)
+        {
+            Ped body = ResolveBody();
+            int carriedHandle = _carriedHandle;
+
+            try
+            {
+                if (body != null)
+                {
+                    EvoVNatives.DetachEntity(body.Handle, true, true);
+                    EvoVNatives.SetEntityCollision(body.Handle, true, true);
+                    EvoVNatives.SetPedCanRagdoll(body.Handle, true);
+                    EvoVNatives.ClearPedTasksImmediately(body.Handle);
+
+                    if (!body.IsDead)
+                    {
+                        EvoVNatives.SetPedToRagdoll(body.Handle, 2000, 3000, 0, false, false, false);
+                    }
+                }
+
+                if (player != null && player.Exists())
+                {
+                    EvoVNatives.ClearPedTasksImmediately(player.Handle);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger?.Error(ModuleName, "Carry drop failed.", ex);
+            }
+            finally
+            {
+                if (carriedHandle != 0)
+                {
+                    _registry.SetBeingCarried(carriedHandle, false);
+                }
+
+                _carriedHandle = 0;
+                _pose = CarryPose.None;
+                _animApplied = false;
+            }
+        }
+
+        private void ForceDrop()
+        {
+            if (_carriedHandle == 0)
+            {
+                return;
+            }
+
+            Drop(Game.Player?.Character);
+        }
+
+        private void ReleaseRegistryFlag()
+        {
+            if (_carriedHandle != 0)
+            {
+                _registry.SetBeingCarried(_carriedHandle, false);
+            }
+        }
+
+        private Ped ResolveBody()
+        {
+            if (_carriedHandle == 0)
+            {
+                return null;
+            }
+
+            var body = Entity.FromHandle(_carriedHandle) as Ped;
+            if (body == null || !body.Exists())
+            {
+                return null;
+            }
+
+            return body;
+        }
+
+        private static float ClampDistance(float value)
+        {
+            if (float.IsNaN(value) || float.IsInfinity(value) || value < 0.5f)
+            {
+                return 1.8f;
+            }
+
+            return value > 5f ? 5f : value;
+        }
+    }
+}

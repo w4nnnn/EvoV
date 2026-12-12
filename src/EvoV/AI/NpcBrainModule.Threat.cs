@@ -45,7 +45,8 @@ namespace EvoV.AI
                     targetPed.IsDead ||
                     targetPed.IsPlayer ||
                     targetPed.IsInVehicle() ||
-                    !_registry.TryGetState(aimedHandle, out NpcTrackedState state))
+                    !_registry.TryGetState(aimedHandle, out NpcTrackedState state) ||
+                    state.IsBeingCarried)
                 {
                     ClearThreatDwell();
                     return;

@@ -66,9 +66,10 @@ namespace EvoV.AI
                         hasWeapon,
                         pedType,
                         money,
-                        zone));
+                        zone,
+                        isDead: p.IsDead));
 
-                    if (isCop && !isDeadOrInjured && evaluateCopLos)
+                    if (isCop && !isDeadOrInjured && evaluateCopLos && !_registry.IsBeingCarried(handle))
                     {
                         float dist = Vector3.Distance(playerPos, pos);
                         if (dist <= copLosAdmitMeters)
@@ -218,7 +219,7 @@ namespace EvoV.AI
                 return;
             }
 
-            if (target.HasBeenExtorted || target.CurrentState != NpcBehaviorState.Idle)
+            if (target.HasBeenExtorted || target.IsBeingCarried || target.CurrentState != NpcBehaviorState.Idle)
             {
                 return;
             }
@@ -289,6 +290,7 @@ namespace EvoV.AI
                 if (!st.PendingPostSurrenderReport ||
                     st.CurrentState != NpcBehaviorState.Idle ||
                     st.IsDeadOrInjured ||
+                    st.IsBeingCarried ||
                     st.IsSilencedWitness)
                 {
                     continue;
@@ -322,6 +324,7 @@ namespace EvoV.AI
                 if (st.CurrentState != NpcBehaviorState.Surrendered ||
                     st.CashDroppedForExtortion ||
                     st.PendingExtortionDropAmount <= 0 ||
+                    st.IsBeingCarried ||
                     st.IsDeadOrInjured)
                 {
                     continue;

@@ -178,6 +178,8 @@ namespace EvoV.AI
 
         public string Name => ModuleName;
 
+        internal NpcRegistry Registry => _registry;
+
         public int IntervalMs => 0;
 
         public WitnessStatusSnapshot CurrentStatusSnapshot { get; private set; } = WitnessStatusSnapshot.Empty;

@@ -203,5 +203,29 @@ namespace EvoV
 
             return Keys.F7;
         }
+
+        private Keys GetCarryKey()
+        {
+            string configured = _config?.CarryBodyKey;
+            if (!string.Equals(configured, _cachedCarryKeyRaw, StringComparison.Ordinal))
+            {
+                _cachedCarryKeyRaw = configured;
+                _cachedCarryKey = ParseCarryKey(configured);
+            }
+
+            return _cachedCarryKey;
+        }
+
+        private static Keys ParseCarryKey(string rawKey)
+        {
+            if (!string.IsNullOrWhiteSpace(rawKey)
+                && Enum.TryParse(rawKey.Trim(), ignoreCase: true, out Keys parsed)
+                && parsed != Keys.None)
+            {
+                return parsed;
+            }
+
+            return Keys.G;
+        }
     }
 }
