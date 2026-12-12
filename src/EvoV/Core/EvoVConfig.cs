@@ -7,47 +7,48 @@ namespace EvoV.Core
     /// </summary>
     [DataContract]
     public class EvoVConfig
-    {        [DataMember]
-        public string ToggleMenuKey { get; set; } = "F7";
+    {
+        [DataMember]
+        public string ToggleMenuKey { get; set; }
 
         [DataMember]
-        public int AutoSaveIntervalSeconds { get; set; } = 30;
+        public int AutoSaveIntervalSeconds { get; set; }
 
         [DataMember]
-        public float PedDensity { get; set; } = 0.7f;
+        public float PedDensity { get; set; }
 
         [DataMember]
-        public float VehicleDensity { get; set; } = 0.7f;
+        public float VehicleDensity { get; set; }
 
         [DataMember]
-        public bool EnableWanted { get; set; } = true;
+        public bool EnableWanted { get; set; }
 
         [DataMember]
-        public bool EnableWeaponIntimidation { get; set; } = true;
+        public bool EnableWeaponIntimidation { get; set; }
 
         [DataMember]
-        public float ThreatRadiusMeters { get; set; } = 15f;
+        public float ThreatRadiusMeters { get; set; }
 
         [DataMember]
-        public int ThreatAimDwellMs { get; set; } = 400;
+        public int ThreatAimDwellMs { get; set; }
 
         [DataMember]
-        public float NpcMaxHealthMultiplier { get; set; } = 2.0f;
+        public float NpcMaxHealthMultiplier { get; set; }
 
         [DataMember]
-        public float WoundedHealthFraction { get; set; } = 0.1f;
+        public float WoundedHealthFraction { get; set; }
 
         [DataMember]
-        public int WoundedSurrenderLockSeconds { get; set; } = 20;
+        public int WoundedSurrenderLockSeconds { get; set; }
 
         [DataMember]
-        public bool EnableBodyCarry { get; set; } = true;
+        public bool EnableBodyCarry { get; set; }
 
         [DataMember]
-        public string CarryBodyKey { get; set; } = "G";
+        public string CarryBodyKey { get; set; }
 
         [DataMember]
-        public float CarryDistanceMeters { get; set; } = 1.8f;
+        public float CarryDistanceMeters { get; set; }
 
         [DataMember]
         public bool EnableDebugLog { get; set; }
@@ -56,10 +57,10 @@ namespace EvoV.Core
         public bool ShowDebugOverlay { get; set; }
 
         [DataMember]
-        public int MaxLogFileSizeKb { get; set; } = 1024;
+        public int MaxLogFileSizeKb { get; set; }
 
         [DataMember]
-        public string LastActiveProfileId { get; set; } = string.Empty;
+        public string LastActiveProfileId { get; set; }
 
         /// <summary>
         /// Creates a new configuration populated with EvoV Step 1 defaults tuned for GTX 1650 / i3-12100F hardware.

@@ -28,25 +28,27 @@ namespace EvoV.AI
         /// </summary>
         private void TeardownWoundedPed(int handle, NpcTrackedState state, int baseMaxHealth)
         {
+            int expectedModelHash = 0;
+            _woundedAppliedHandles.TryGetValue(handle, out expectedModelHash);
             _woundedAppliedHandles.Remove(handle);
 
-            if (state != null)
-            {
-                state.IsWounded = false;
-                state.WoundedAtMs = 0;
-                state.SurrenderLockedUntilMs = 0;
-                state.LastHealthSeen = 0;
-                state.LastDamageBone = 0;
-                if (state.CurrentState == NpcBehaviorState.Fleeing)
-                {
-                    _registry.ClearStateToIdle(handle);
-                }
-            }
+            var ped = handle != 0 ? Entity.FromHandle(handle) as Ped : null;
+            bool exists = ped != null && ped.Exists();
+            int currentModelHash = exists ? ped.Model.Hash : 0;
 
-            if (handle == 0)
+            if (!NpcWoundEvaluator.MatchesWoundedPed(exists, expectedModelHash, currentModelHash))
             {
+                _scaledNpcBaseMaxHealth.Remove(handle);
+                if (!exists)
+                {
+                    // The ped despawned; clear stale model flags but never touch a recycled handle.
+                    ClearWoundFlags(state);
+                }
+
                 return;
             }
+
+            ClearWoundFlags(state);
 
             try
             {
@@ -62,8 +64,7 @@ namespace EvoV.AI
 
                 RestoreMaxHealth(handle, baseMaxHealth);
 
-                var ped = Entity.FromHandle(handle) as Ped;
-                if (ped != null && ped.Exists() && !ped.IsDead && ped.Health < 1)
+                if (!ped.IsDead && ped.Health < 1)
                 {
                     EvoVNatives.SetEntityHealth(handle, 1);
                 }
@@ -71,6 +72,24 @@ namespace EvoV.AI
             catch (Exception ex)
             {
                 _logger?.Debug(ModuleName, "NPC wound teardown failed: " + ex.Message);
+            }
+        }
+
+        private void ClearWoundFlags(NpcTrackedState state)
+        {
+            if (state == null)
+            {
+                return;
+            }
+
+            state.IsWounded = false;
+            state.WoundedAtMs = 0;
+            state.SurrenderLockedUntilMs = 0;
+            state.LastHealthSeen = 0;
+            state.LastDamageBone = 0;
+            if (state.CurrentState == NpcBehaviorState.Fleeing)
+            {
+                _registry.ClearStateToIdle(state.PedHandle);
             }
         }
 
@@ -82,7 +101,7 @@ namespace EvoV.AI
             }
 
             _woundTeardownBuffer.Clear();
-            foreach (int handle in _woundedAppliedHandles)
+            foreach (int handle in _woundedAppliedHandles.Keys)
             {
                 if (NpcWoundEvaluator.ShouldTeardownWounded(
                         woundsApplied: true,
@@ -168,7 +187,7 @@ namespace EvoV.AI
         private void ResetWoundRuntimeState()
         {
             _woundTeardownBuffer.Clear();
-            foreach (int handle in _woundedAppliedHandles)
+            foreach (int handle in _woundedAppliedHandles.Keys)
             {
                 _woundTeardownBuffer.Add(handle);
             }
@@ -203,7 +222,6 @@ namespace EvoV.AI
             _scaledNpcBaseMaxHealth.Clear();
             _injuredClipsetRequested = false;
             _healthScalingRequested = false;
-            _lastWoundPassMs = 0;
 
             foreach (KeyValuePair<int, NpcTrackedState> pair in _registry.States)
             {

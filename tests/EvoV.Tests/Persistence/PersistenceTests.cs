@@ -243,5 +243,25 @@ namespace EvoV.Tests.Persistence
 
             Assert.Equal(50, loaded.ThreatAimDwellMs);
         }
+
+        [Fact]
+        public void CreateDefault_StillAppliesAllDefaultsWithoutPropertyInitializers()
+        {
+            EvoVConfig config = EvoVConfig.CreateDefault();
+
+            Assert.Equal("F7", config.ToggleMenuKey);
+            Assert.True(config.EnableWanted);
+            Assert.True(config.EnableWeaponIntimidation);
+            Assert.Equal(15f, config.ThreatRadiusMeters);
+            Assert.Equal(400, config.ThreatAimDwellMs);
+            Assert.Equal(2.0f, config.NpcMaxHealthMultiplier);
+            Assert.Equal(0.1f, config.WoundedHealthFraction);
+            Assert.Equal(20, config.WoundedSurrenderLockSeconds);
+            Assert.True(config.EnableBodyCarry);
+            Assert.Equal("G", config.CarryBodyKey);
+            Assert.Equal(1.8f, config.CarryDistanceMeters);
+            Assert.Equal(1024, config.MaxLogFileSizeKb);
+            Assert.Equal(string.Empty, config.LastActiveProfileId);
+        }
     }
 }

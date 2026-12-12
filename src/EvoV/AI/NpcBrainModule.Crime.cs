@@ -12,6 +12,8 @@ namespace EvoV.AI
 {
     public sealed partial class NpcBrainModule
     {
+        private const long ExtortionThreatSilenceMs = 9000;
+
         private void ScanNearbyPeds(long nowMs, Ped playerPed, Vector3 playerPos, bool playerHoldingFirearm)
         {
             _scanBuffer.Clear();
@@ -253,6 +255,7 @@ namespace EvoV.AI
             {
                 case ExtortionReaction.Surrender:
                     target.HasBeenExtorted = true;
+                    target.ThreatSilencedUntilMs = nowMs + ExtortionThreatSilenceMs;
                     target.PendingPostSurrenderReport = true;
                     target.CashDroppedForExtortion = false;
                     target.PendingExtortionDropAmount = resolution.DropAmount;
@@ -260,11 +263,13 @@ namespace EvoV.AI
                     break;
                 case ExtortionReaction.Retaliate:
                     target.HasBeenExtorted = true;
+                    target.ThreatSilencedUntilMs = nowMs + ExtortionThreatSilenceMs;
                     _registry.RequestStateTransition(target.PedHandle, NpcBehaviorState.Combat, nowMs, 15000);
                     break;
                 case ExtortionReaction.Flee:
                 default:
                     target.HasBeenExtorted = true;
+                    target.ThreatSilencedUntilMs = nowMs + ExtortionThreatSilenceMs;
                     target.WitnessIntimidateGraceUntilMs = nowMs + 1200;
                     _registry.RequestStateTransition(target.PedHandle, NpcBehaviorState.ReportingCrime, nowMs, 8000, forceOverride: true);
                     _crimeEngine.RegisterDirectWitness(

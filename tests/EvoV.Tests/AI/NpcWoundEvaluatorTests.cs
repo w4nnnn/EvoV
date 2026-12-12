@@ -168,6 +168,32 @@ namespace EvoV.Tests.AI
         }
 
         [Theory]
+        [InlineData(true, 12345, 12345, true)]
+        [InlineData(true, 12345, 99999, false)] // handle recycled to another model
+        [InlineData(false, 12345, 12345, false)]
+        public void MatchesWoundedPed_DetectsRecycledHandles(
+            bool exists,
+            int expectedModelHash,
+            int currentModelHash,
+            bool expected)
+        {
+            Assert.Equal(
+                expected,
+                NpcWoundEvaluator.MatchesWoundedPed(exists, expectedModelHash, currentModelHash));
+        }
+
+        [Fact]
+        public void ExtortionSuppressionWindow_BlocksThreatReevaluation()
+        {
+            long nowMs = 10000;
+            long silencedUntilMs = nowMs + 9000;
+            var state = new NpcTrackedState { ThreatSilencedUntilMs = silencedUntilMs };
+
+            Assert.True(NpcThreatEvaluator.IsThreatSuppressed(state.ThreatSilencedUntilMs, nowMs));
+            Assert.False(NpcThreatEvaluator.IsThreatSuppressed(state.ThreatSilencedUntilMs, silencedUntilMs));
+        }
+
+        [Theory]
         [InlineData(20000L, 19999L, true)]
         [InlineData(20000L, 20000L, false)]
         [InlineData(20000L, 20001L, false)]

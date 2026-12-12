@@ -16,12 +16,10 @@ namespace EvoV.AI
         private const int WoundedRagdollTime2Ms = 1800;
         private const int WoundedRagdollType = 0;
         private const int WoundedFleeDurationMs = 20000;
-        private const long WoundPassIntervalMs = ScanIntervalMs;
 
         private readonly Dictionary<int, int> _scaledNpcBaseMaxHealth = new Dictionary<int, int>(64);
-        private readonly HashSet<int> _woundedAppliedHandles = new HashSet<int>();
+        private readonly Dictionary<int, int> _woundedAppliedHandles = new Dictionary<int, int>(16);
         private readonly List<int> _woundTeardownBuffer = new List<int>(16);
-        private long _lastWoundPassMs;
         private bool _injuredClipsetRequested;
         private bool _healthScalingRequested;
 
@@ -109,17 +107,12 @@ namespace EvoV.AI
         }
 
         /// <summary>
-        /// Per-tick wounded detection, visual state and surrender lock maintenance.
+        /// Per-scan wounded detection, visual state and surrender lock maintenance.
+        /// Cadence is guaranteed by the caller's RunNpcTick scan gate; there is no
+        /// second timer here.
         /// </summary>
         private void UpdateWoundedNpcs(long nowMs, Ped playerPed, Vector3 playerPos)
         {
-            if (_lastWoundPassMs > 0 && nowMs - _lastWoundPassMs < WoundPassIntervalMs)
-            {
-                return;
-            }
-
-            _lastWoundPassMs = nowMs;
-
             try
             {
                 if (_healthScalingRequested)
@@ -234,7 +227,7 @@ namespace EvoV.AI
             int handle = state.PedHandle;
             state.IsWounded = true;
             state.WoundedAtMs = nowMs;
-            _woundedAppliedHandles.Add(handle);
+            _woundedAppliedHandles[handle] = ped.Model.Hash;
 
             int maxHealth = Math.Max(1, ped.MaxHealth);
             float clamped = NpcWoundEvaluator.ClampWoundedHealth(

@@ -143,7 +143,10 @@ namespace EvoV.AI
             state.SurrenderLockedUntilMs = nowMs + lockMs;
             state.ThreatSilencedUntilMs = nowMs + ThreatSilenceAfterResponseMs;
             state.LastThreatResponseMs = nowMs;
-            state.PendingPostSurrenderReport = false;
+            if (IsActiveWitness(state.PedHandle))
+            {
+                state.PendingPostSurrenderReport = false;
+            }
 
             _registry.RequestStateTransition(
                 state.PedHandle,
@@ -172,7 +175,10 @@ namespace EvoV.AI
             switch (response)
             {
                 case ThreatResponse.Surrender:
-                    state.PendingPostSurrenderReport = false;
+                    if (IsActiveWitness(state.PedHandle))
+                    {
+                        state.PendingPostSurrenderReport = false;
+                    }
                     _registry.RequestStateTransition(
                         state.PedHandle,
                         NpcBehaviorState.Surrendered,

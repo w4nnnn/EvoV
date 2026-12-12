@@ -146,6 +146,20 @@ namespace EvoV.AI
         }
 
         /// <summary>
+        /// Guards against acting on a recycled handle: the stored wounded model hash must still
+        /// match the current entity model before clipset/max-health teardown is applied.
+        /// </summary>
+        public static bool MatchesWoundedPed(bool exists, int expectedModelHash, int currentModelHash)
+        {
+            if (!exists)
+            {
+                return false;
+            }
+
+            return expectedModelHash == currentModelHash;
+        }
+
+        /// <summary>
         /// True when a wound-native handle was applied but the NPC is no longer tracked, so
         /// the module must run full teardown (clipset, move rate, blocking, health).
         /// </summary>
