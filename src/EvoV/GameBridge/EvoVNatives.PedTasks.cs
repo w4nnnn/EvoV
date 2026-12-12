@@ -22,6 +22,7 @@ namespace EvoV.GameBridge
         private const ulong HashIsPedShooting = 0x34616828CD07F1A1UL;
         private const ulong HashIsPedJacking = 0x4AE4FF911DFB61DAUL;
         private const ulong HashHasEntityClearLosToEntityInFront = 0x0267D00AF114F17AUL;
+        private const ulong HashHasEntityClearLosToEntity = 0xFCDFF7B72D23A1ACUL;
         private const ulong HashHasEntityClearLosToEntityAdjustForCover = 0x394BDE2A7BBA031EUL;
         private const ulong HashHasEntityBeenDamagedByEntity = 0xC86D67D52A707CF8UL;
         private const ulong HashClearEntityLastDamageEntity = 0xA72CD9CA74A5ECBAUL;
@@ -143,6 +144,12 @@ namespace EvoV.GameBridge
         {
             return observerHandle != 0 && targetHandle != 0 &&
                    Function.Call<bool>((Hash)HashHasEntityClearLosToEntityAdjustForCover, observerHandle, targetHandle, traceType);
+        }
+
+        public static bool HasEntityClearLosToEntity(int observerHandle, int targetHandle, int traceType = 17)
+        {
+            return observerHandle != 0 && targetHandle != 0 &&
+                   Function.Call<bool>((Hash)HashHasEntityClearLosToEntity, observerHandle, targetHandle, traceType);
         }
 
         public static bool HasEntityBeenDamagedByEntity(int entityHandle, int damagerHandle, bool checkWeapon = true)
