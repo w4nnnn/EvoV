@@ -219,10 +219,24 @@ namespace EvoV
             {
                 Keys toggleKey = GetToggleMenuKey();
                 Keys carryKey = GetCarryKey();
+                if (carryKey == toggleKey)
+                {
+                    // Never shadow the menu key; fall back to the documented default.
+                    carryKey = Keys.G;
+                }
 
                 if (e.KeyCode == carryKey)
                 {
-                    _npcCarryModule?.ToggleCarry();
+                    if (_isSandboxActive)
+                    {
+                        _npcCarryModule?.ToggleCarry();
+                    }
+                    else
+                    {
+                        // Outside sandbox the per-tick safety net never runs; drop immediately.
+                        _npcCarryModule?.ForceDrop();
+                    }
+
                     return;
                 }
 

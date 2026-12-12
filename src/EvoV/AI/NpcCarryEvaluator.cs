@@ -27,8 +27,14 @@ namespace EvoV.AI
         /// Chooses the carry pose for an NPC. Live NPCs are shouldered while surrendered or
         /// wounded; dead NPCs are dragged. Contradictory inputs (alive and dead, dead but not
         /// flagged dead, alive but neither surrendered nor wounded) yield <see cref="CarryPose.None"/>.
+        /// Active cops are never shouldered; a dead cop may still be dragged.
         /// </summary>
-        public static CarryPose ChoosePose(bool isAlive, bool isWounded, bool isSurrendered, bool isDead)
+        public static CarryPose ChoosePose(
+            bool isAlive,
+            bool isWounded,
+            bool isSurrendered,
+            bool isDead,
+            bool isCop = false)
         {
             if (isAlive && isDead)
             {
@@ -39,6 +45,12 @@ namespace EvoV.AI
             if (!isAlive)
             {
                 return isDead ? CarryPose.Drag : CarryPose.None;
+            }
+
+            if (isCop)
+            {
+                // An active/live cop is never picked up; only their body may be dragged.
+                return CarryPose.None;
             }
 
             if (isSurrendered || isWounded)
@@ -61,10 +73,18 @@ namespace EvoV.AI
             bool isInVehicle,
             float distanceMeters,
             bool hasValidPose,
-            float maxDistanceMeters)
+            float maxDistanceMeters,
+            bool isCop = false)
         {
             if (!pedExists)
             {
+                return false;
+            }
+
+            if (isCop)
+            {
+                // Caller passes true for an active (live) cop; their body may still be dragged
+                // by passing false here once the ped is dead.
                 return false;
             }
 
@@ -103,6 +123,20 @@ namespace EvoV.AI
                 : maxDistanceMeters;
 
             return distanceMeters <= safeMax;
+        }
+
+        /// <summary>
+        /// Guards against acting on a recycled handle: the stored pickup model hash must still
+        /// match the current entity model before a carry detach or collision restore is applied.
+        /// </summary>
+        public static bool MatchesCarriedBody(bool exists, int expectedModelHash, int currentModelHash)
+        {
+            if (!exists)
+            {
+                return false;
+            }
+
+            return expectedModelHash == currentModelHash;
         }
     }
 }

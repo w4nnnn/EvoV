@@ -106,6 +106,52 @@ namespace EvoV.Tests.AI
         }
 
         [Fact]
+        public void ChoosePose_RejectsLiveCopEvenWhenSurrendered()
+        {
+            Assert.Equal(
+                CarryPose.None,
+                NpcCarryEvaluator.ChoosePose(true, false, true, false, isCop: true));
+        }
+
+        [Fact]
+        public void ChoosePose_AllowsDeadCopToBeDragged()
+        {
+            Assert.Equal(
+                CarryPose.Drag,
+                NpcCarryEvaluator.ChoosePose(false, false, false, true, isCop: true));
+        }
+
+        [Fact]
+        public void CanCarry_RejectsActiveCop()
+        {
+            Assert.False(NpcCarryEvaluator.CanCarry(
+                pedExists: true,
+                isPlayerDriving: false,
+                alreadyCarrying: false,
+                isBeingCarried: false,
+                isInVehicle: false,
+                distanceMeters: 1.0f,
+                hasValidPose: true,
+                maxDistanceMeters: 1.8f,
+                isCop: true));
+        }
+
+        [Theory]
+        [InlineData(true, 12345, 12345, true)]   // same model still carried
+        [InlineData(true, 12345, 99999, false)]  // handle recycled to another model
+        [InlineData(false, 12345, 12345, false)] // ped despawned
+        public void MatchesCarriedBody_DetectsRecycledHandles(
+            bool exists,
+            int expectedModelHash,
+            int currentModelHash,
+            bool expected)
+        {
+            Assert.Equal(
+                expected,
+                NpcCarryEvaluator.MatchesCarriedBody(exists, expectedModelHash, currentModelHash));
+        }
+
+        [Fact]
         public void NpcRegistry_BeingCarriedSuppressesTaskDispatchUntilCleared()
         {
             var registry = new NpcRegistry();
