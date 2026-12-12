@@ -1,0 +1,145 @@
+# Weapon Intimidation, Wounds & Carry — Design
+
+**Date:** 2026-12-13
+**Status:** Draft — Phase 1 disetujui untuk implementasi
+**Scope:** 3 fase berurutan (intimidasi senjata otomatis, luka tembak, mengangkat tubuh)
+**Touches:** `src/EvoV/AI/NpcThreatEvaluator.cs`, `src/EvoV/AI/NpcBrainModule*.cs`, `src/EvoV/AI/NpcBehaviorModels.cs`, `src/EvoV/GameBridge/EvoVNatives.PedTasks.cs`, `src/EvoV/Core/EvoVConfig.cs`, `src/EvoV/Persistence/ConfigStore.cs`, `tests/EvoV.Tests/AI/NpcThreatEvaluatorTests.cs`
+
+## Tujuan
+
+Membuat NPC bereaksi otomatis saat pemain membidik mereka dengan senjata, lalu
+menutup dua celah imersi setelahnya: NPC yang tertembak terlihat terluka
+(Phase 2), dan pemain bisa mengangkat/evakuasi tubuh NPC (Phase 3).
+
+Phase 1 menggantikan keypress `[E] Intimidate Witness`: selama pemain free-aim
+ke NPC, NPC menilai ancaman senjata dan langsung menyerah, kabur, atau melawan.
+Tidak ada prompt teks dan tidak ada tombol untuk intimidasi.
+
+## Non-Goals
+
+- Tidak mengubah penomoran `NpcBehaviorState` yang sudah ada.
+- Tidak menyentuh alur DPO, BOLO, patroli, atau extortion uang tunai (cash-drop).
+- Tidak menambah native yang tidak terverifikasi di `natives_gen9.json`.
+- Phase 1 tidak menambah damage, ragdoll, atau animasi baru.
+
+## Dampak Priority Ladder
+
+Ladder tetap: `Idle=0 < PoliceInvestigating=1 < Fleeing=2 < Combat=3 <
+ReportingCrime=4 < Surrendered=5`. `NpcRegistry.RequestStateTransition`
+menolak transisi turun kecuali `forceOverride`.
+
+- Phase 1 memakai `forceOverride: false`, jadi bidikan tidak pernah menurunkan
+  status yang lebih tinggi (mis. NPC yang sedang `ReportingCrime` tidak
+  dipaksa menyerah).
+- `Surrendered` adalah level tertinggi; serah diri otomatis menang atas
+  `Combat`/`Fleeing` yang sedang berjalan.
+- Witness yang menyerah karena senjata langsung dianggap `IsSilencedWitness`
+  dan `PendingPostSurrenderReport=false`, mempertahankan semantik
+  `WitnessIntimidateGraceUntilMs` (grace 1200 ms).
+
+## Perilaku Pemain (Phase 1)
+
+1. Pemain menahan free-aim pada NPC dalam radius `ThreatRadiusMeters` (default 15 m).
+2. NPC harus hidup, di luar kendaraan, dan punya LOS bersih ke pemain.
+3. Setelah dwell `ThreatAimDwellMs` (default 400 ms), NPC bereaksi sesuai
+   matriks. Evaluasi ulang dibatasi 1000 ms agar tidak berkedip.
+4. Reaksi dipetakan ke state: `Surrender → Surrendered`, `Flee → Fleeing`,
+   `Combat → Combat`.
+5. Membidik warga sipil tanpa senjata (grup `Unarmed`) tidak memicu apa pun.
+
+### Matriks Keputusan
+
+| Ancaman | Low | Mid | High | HostileGang |
+|---|---|---|---|---|
+| Unarmed | Ignore | Ignore | Ignore | Ignore |
+| Melee | Flee | Flee | Flee | Combat ≤ 4 m, else Flee |
+| Pistol | Flee ≤ 5 m, Surrender > 5 m | sama | Combat ≤ 6 m, else Surrender | Combat ≤ 6 m, else Surrender |
+| Submachine | Surrender | Surrender | Combat ≤ 8 m, else Surrender | Combat ≤ 8 m, else Surrender |
+| LongGun | Surrender | Surrender | Surrender | Combat |
+
+Aturan tambahan: NPC wounded tidak pernah `Combat`; hasil `Combat` berubah
+menjadi `Surrender`. Cop hanya `Combat` untuk Submachine+ dalam 10 m, selain
+itu `Ignore` (modul polisi tetap pemilik perilaku cop).
+
+## Tabel Native
+
+| Native | Hash | Dipakai |
+|---|---|---|
+| `IS_PLAYER_FREE_AIMING` | `0x2E397FD2ECD37C87` | cek free-aim tiap tick |
+| `GET_ENTITY_PLAYER_IS_FREE_AIMING_AT` | `0x2975C866E6713290` | ambil entity yang dibidik |
+| `HAS_ENTITY_CLEAR_LOS_TO_ENTITY` | `0xFCDFF7B72D23A1AC` | validasi LOS (baru Phase 1) |
+| `TASK_HANDS_UP` | `0xF2EAB31979A7F910` | animasi menyerah (sudah ada) |
+| `TASK_REACT_AND_FLEE_PED` | `0x72C896464915D1B1` | kabur (sudah ada) |
+| `TASK_COMBAT_PED` | `0xF166E48407BAC484` | melawan (sudah ada) |
+
+Semua hash di atas diverifikasi di `context/gta5-nativedb-data/natives_gen9.json`
+sebelum dipakai.
+
+## Phase 2 — Wounds (belum diimplementasikan)
+
+Tujuan: NPC yang tertembak menampilkan luka yang konsisten (limp, darah,
+perubahan kecepatan) tanpa menyentuh damage model vanilla.
+
+Pendekatan yang disetujui: baca `GET_PED_LAST_DAMAGE_BONE`/health ratio dan
+status `IsInjured`, lalu turunkan satu `WoundLevel` (None/Light/Heavy/Critical).
+`WoundLevel` memengaruhi kecepatan lari, kemungkinan `Surrender`, dan durasi
+`Fleeing`. Tidak ada damage tambahan yang ditulis ke ped.
+
+## Phase 3 — Carry (belum diimplementasikan)
+
+Tujuan: pemain dapat mengangkat tubuh NPC yang pingsan/mati dan memindahkannya
+pendek.
+
+Pendekatan yang disetujui: simulasikan carry dengan `TASK_ENTER_VEHICLE` tidak
+dipakai; gunakan kombinasi attach/ragdoll dan task jalan pemain. Tubuh
+di-detach saat pemain melepas. Tidak ada kursi bagasi khusus.
+
+## Risiko & Batasan Keras
+
+1. **Tidak ada native damage per-bone.** Tidak ada API yang menulis damage ke
+   tulang tertentu di Gen9. Phase 2 hanya membaca kondisi dan memvisualkan
+   status, tidak mengubah hitbox.
+2. **Tidak ada native carry.** Tidak ada native "pick up body". Phase 3 harus
+   mensimulasikan dengan attach/ragdoll dan berisiko clipping; perlu fallback
+   bila attach gagal.
+3. **Tidak ada kursi bagasi/trunk.** Kendaraan tidak punya seat trunk yang bisa
+   dipakai task masuk. Phase 3 tidak boleh mengandalkan kursi bagasi; bila
+   pemain memasukkan tubuh ke kendaraan, gunakan kursi penumpang biasa atau
+   tolak aksi.
+
+Risiko lain: spam bidik dapat membuat NPC berkedip status. Mitigasi: dwell 400
+ms + cooldown evaluasi 1000 ms + `forceOverride:false`.
+
+## Kriteria Penerimaan
+
+### Phase 1
+
+- `NpcThreatEvaluator.Classify` memetakan seluruh `WeaponGroup` sesuai tabel.
+- `Decide` cocok dengan matriks, termasuk batas jarak (`≤` vs `>`), aturan
+  wounded, dan aturan cop.
+- Prompt `[E] Intimidate Witness` dan keypress witness hilang; tidak ada
+  regresi pada cash-drop setelah surrender.
+- `EnableWeaponIntimidation=false` mematikan seluruh jalur.
+- `dotnet build` 0 error/0 warning; seluruh test lama + test baru lulus.
+- Verifikasi in-game: bidik warga sipil dengan pistol dari >5 m → menyerah;
+  bidik gang hostile dari dekat → melawan; bidik cop dengan pistol → abaikan.
+
+### Phase 2
+
+- `WoundLevel` terklasifikasi dari health ratio + `IsInjured` tanpa menulis
+  damage.
+- NPC wounded tidak pernah `Combat`; kecepatan lari turun sesuai level.
+- Test unit untuk ambang health dan interaksi dengan `Decide`.
+
+### Phase 3
+
+- Tubuh bisa diangkat, dibawa, dan dilepas tanpa crash; fallback bila attach
+  gagal.
+- Tidak ada penggunaan kursi bagasi atau native carry yang tidak ada.
+- Test unit untuk aturan "boleh diangkat" (mati/pingsan, bukan cop aktif).
+
+## Testing
+
+Phase 1: `dotnet test tests/EvoV.Tests/EvoV.Tests.csproj` dan
+`dotnet build src/EvoV/EvoV.csproj`. Perilaku modul/native diverifikasi manual
+in-game karena test project hanya mengompilasi file C# murni.
