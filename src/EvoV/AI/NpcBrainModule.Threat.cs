@@ -58,6 +58,14 @@ namespace EvoV.AI
                     return;
                 }
 
+                // A target that already surrendered/retaliated through cash extortion keeps that
+                // outcome; the threat tick must not replace a pending cash-drop with a bare surrender.
+                if (state.HasBeenExtorted)
+                {
+                    ClearThreatDwell();
+                    return;
+                }
+
                 int traceType = playerPed.IsInVehicle() ? LosFlagsInVehicle : LosFlagsOnFoot;
                 if (!EvoVNatives.HasEntityClearLosToEntity(playerPed.Handle, aimedHandle, traceType))
                 {

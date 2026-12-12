@@ -297,8 +297,8 @@ namespace EvoV.AI
             if (!menuOpen)
             {
                 ProcessSurrenderedDropTimers(nowMs, playerPed, playerPos);
-                HandleWeaponThreat(nowMs, playerPed, playerId, playerPos);
                 HandleExtortionAndPrompt(nowMs, playerPed, playerId, playerPos, playerHoldingFirearm);
+                HandleWeaponThreat(nowMs, playerPed, playerId, playerPos);
                 DetectDirectPlayerCrimes(nowMs, playerPed, playerId, playerPos);
             }
             else
