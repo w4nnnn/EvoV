@@ -114,6 +114,99 @@ namespace EvoV.Tests.AI
         }
 
         [Fact]
+        public void EnterWounded_HealthyPedHitInLimbKeepsItsHealth()
+        {
+            // A limb graze on a full-health ped must not delete 90% of its health.
+            Assert.True(
+                NpcWoundEvaluator.ShouldBecomeWounded(
+                    alive: true,
+                    isCop: false,
+                    healthFraction: 1.0f,
+                    lastDamageBone: NpcWoundEvaluator.SkelLThigh,
+                    alreadyWounded: false,
+                    woundedHealthFloor: 0.1f));
+
+            Assert.Equal(
+                100f,
+                NpcWoundEvaluator.ClampWoundedHealth(
+                    currentHealth: 100f,
+                    maxHealth: 100f,
+                    woundedHealthFloor: 0.1f));
+        }
+
+        [Theory]
+        [InlineData(100, 100, 200, 200)]
+        [InlineData(50, 100, 200, 100)]
+        [InlineData(25, 100, 200, 50)]
+        [InlineData(0, 100, 200, 1)]
+        [InlineData(100, 100, 1, 1)]
+        [InlineData(500, 100, 200, 200)]
+        public void ScaleHealth_PreservesDamageFraction(
+            int current,
+            int currentMax,
+            int targetMax,
+            int expected)
+        {
+            Assert.Equal(
+                expected,
+                NpcWoundEvaluator.ScaleHealth(current, currentMax, targetMax));
+        }
+
+        [Theory]
+        [InlineData(true, false, true)]
+        [InlineData(true, true, false)]
+        [InlineData(false, false, false)]
+        [InlineData(false, true, false)]
+        public void ShouldTeardownWounded_OnlyWhenAppliedButNoLongerTracked(
+            bool woundsApplied,
+            bool stillTracked,
+            bool expected)
+        {
+            Assert.Equal(
+                expected,
+                NpcWoundEvaluator.ShouldTeardownWounded(woundsApplied, stillTracked));
+        }
+
+        [Theory]
+        [InlineData(20000L, 19999L, true)]
+        [InlineData(20000L, 20000L, false)]
+        [InlineData(20000L, 20001L, false)]
+        [InlineData(0L, 5000L, false)]
+        public void IsThreatSuppressed_IsTimeWindowed(
+            long silencedUntilMs,
+            long nowMs,
+            bool expected)
+        {
+            Assert.Equal(
+                expected,
+                NpcThreatEvaluator.IsThreatSuppressed(silencedUntilMs, nowMs));
+        }
+
+        [Fact]
+        public void Decide_WoundedDowngradeUsesRegistryFlagOnly()
+        {
+            // Non-wounded hostile NPCs still fight even if they look hurt;
+            // the single source of truth is the explicit wound flag.
+            Assert.Equal(
+                ThreatResponse.Combat,
+                NpcThreatEvaluator.Decide(
+                    NpcSocioTier.HostileGang,
+                    WeaponThreat.Pistol,
+                    3f,
+                    isWounded: false,
+                    isCop: false));
+
+            Assert.Equal(
+                ThreatResponse.Surrender,
+                NpcThreatEvaluator.Decide(
+                    NpcSocioTier.HostileGang,
+                    WeaponThreat.Pistol,
+                    3f,
+                    isWounded: true,
+                    isCop: false));
+        }
+
+        [Fact]
         public void NpcRegistry_WoundedNpcRejectsCombatEvenWhenForced()
         {
             var registry = new NpcRegistry();

@@ -143,6 +143,8 @@ namespace EvoV.GameBridge
             Function.Call((Hash)HashSetPedMaxHealth, pedHandle, maxHealth < 1 ? 1 : maxHealth);
         }
 
+        private static readonly OutputArgument LastDamageBoneArg = new OutputArgument();
+
         public static int GetPedLastDamageBone(int pedHandle)
         {
             if (pedHandle == 0)
@@ -150,11 +152,8 @@ namespace EvoV.GameBridge
                 return 0;
             }
 
-            using (var outArg = new OutputArgument())
-            {
-                Function.Call((Hash)HashGetPedLastDamageBone, pedHandle, outArg);
-                return outArg.GetResult<int>();
-            }
+            Function.Call((Hash)HashGetPedLastDamageBone, pedHandle, LastDamageBoneArg);
+            return LastDamageBoneArg.GetResult<int>();
         }
 
         public static void SetPedSuffersCriticalHits(int pedHandle, bool toggle)

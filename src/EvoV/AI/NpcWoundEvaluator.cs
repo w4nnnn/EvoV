@@ -51,8 +51,7 @@ namespace EvoV.AI
         /// Bone tag 0 (no last damage bone) never counts as a limb.
         /// </summary>
         public static bool IsLimbBone(int boneTag)
-        {
-            if (boneTag == 0)
+        {            if (boneTag == 0)
             {
                 return false;
             }
@@ -144,6 +143,51 @@ namespace EvoV.AI
             }
 
             return safeCurrent > safeMax ? safeMax : safeCurrent;
+        }
+
+        /// <summary>
+        /// True when a wound-native handle was applied but the NPC is no longer tracked, so
+        /// the module must run full teardown (clipset, move rate, blocking, health).
+        /// </summary>
+        public static bool ShouldTeardownWounded(bool woundsApplied, bool stillTracked)
+        {
+            return woundsApplied && !stillTracked;
+        }
+
+        /// <summary>
+        /// Scales current health by the same ratio as a max-health change. A ped at full health
+        /// stays at full health; a damaged ped keeps its damage fraction instead of being healed.
+        /// </summary>
+        public static int ScaleHealth(int currentHealth, int currentMaxHealth, int targetMaxHealth)
+        {
+            int targetMax = targetMaxHealth < 1 ? 1 : targetMaxHealth;
+            if (currentMaxHealth < 1)
+            {
+                return targetMax;
+            }
+
+            if (currentHealth <= 0)
+            {
+                return 1;
+            }
+
+            double ratio = currentHealth / (double)currentMaxHealth;
+            if (ratio < 0d)
+            {
+                ratio = 0d;
+            }
+            else if (ratio > 1d)
+            {
+                ratio = 1d;
+            }
+
+            int scaled = (int)Math.Round(targetMax * ratio);
+            if (scaled < 1)
+            {
+                return 1;
+            }
+
+            return scaled > targetMax ? targetMax : scaled;
         }
 
         private static float SanitizeFraction(float value)

@@ -116,13 +116,24 @@ namespace EvoV.Tests.AI
         }
 
         [Fact]
-        public void Decide_WoundedCopNeverFights()
+        public void Decide_WoundedCopStaysUnderPoliceHandling()
         {
+            // Cops are owned by the police module: a wounded cop keeps its heavy-weapon
+            // combat response instead of being downgraded to surrender.
             Assert.Equal(
-                ThreatResponse.Surrender,
+                ThreatResponse.Combat,
                 NpcThreatEvaluator.Decide(
                     NpcSocioTier.Mid,
                     WeaponThreat.Submachine,
+                    5f,
+                    isWounded: true,
+                    isCop: true));
+
+            Assert.Equal(
+                ThreatResponse.Ignore,
+                NpcThreatEvaluator.Decide(
+                    NpcSocioTier.Mid,
+                    WeaponThreat.Pistol,
                     5f,
                     isWounded: true,
                     isCop: true));

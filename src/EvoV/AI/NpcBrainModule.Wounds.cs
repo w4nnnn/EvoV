@@ -16,16 +16,30 @@ namespace EvoV.AI
         private const int WoundedRagdollTime2Ms = 1800;
         private const int WoundedRagdollType = 0;
         private const int WoundedFleeDurationMs = 20000;
+        private const long WoundPassIntervalMs = ScanIntervalMs;
 
         private readonly Dictionary<int, int> _scaledNpcBaseMaxHealth = new Dictionary<int, int>(64);
+        private readonly HashSet<int> _woundedAppliedHandles = new HashSet<int>();
+        private readonly List<int> _woundTeardownBuffer = new List<int>(16);
+        private long _lastWoundPassMs;
         private bool _injuredClipsetRequested;
+        private bool _healthScalingRequested;
 
         /// <summary>
-        /// Applies the configured max-health multiplier to non-cop ambient NPCs the first
-        /// time they appear in the registry. Cops are deliberately left untouched so the
-        /// police/pursuit balance stays identical to Phase 1.
+        /// Requests the throttled health-scaling pass. The actual work runs from the dedicated
+        /// wound cadence so registry entry never forces per-frame native work.
         /// </summary>
         private void ApplyNpcHealthScaling()
+        {
+            _healthScalingRequested = true;
+        }
+
+        /// <summary>
+        /// Scales non-cop ambient NPC max health once. The base max is stored before the first
+        /// write so a re-scan can never compound the multiplier, and current health is scaled
+        /// proportionally instead of being reset to full.
+        /// </summary>
+        private void RunNpcHealthScaling()
         {
             try
             {
@@ -60,22 +74,32 @@ namespace EvoV.AI
                         continue;
                     }
 
-                    int baseMax = ped.MaxHealth;
-                    if (baseMax < 1)
+                    if (!_scaledNpcBaseMaxHealth.TryGetValue(handle, out int baseMax))
                     {
-                        continue;
+                        baseMax = state.BaseMaxHealth > 0 ? state.BaseMaxHealth : ped.MaxHealth;
+                        if (baseMax < 1)
+                        {
+                            continue;
+                        }
+
+                        state.BaseMaxHealth = baseMax;
+                        _scaledNpcBaseMaxHealth[handle] = baseMax;
+                    }
+                    else
+                    {
+                        state.BaseMaxHealth = baseMax;
                     }
 
-                    state.BaseMaxHealth = baseMax;
                     int targetMax = (int)Math.Round(baseMax * (double)multiplier);
-                    if (targetMax <= baseMax)
+                    if (targetMax <= baseMax || ped.MaxHealth >= targetMax)
                     {
+                        // Already at (or above) the target: never re-derive from the scaled ped.
                         continue;
                     }
 
+                    int scaledHealth = NpcWoundEvaluator.ScaleHealth(ped.Health, ped.MaxHealth, targetMax);
                     EvoVNatives.SetPedMaxHealth(handle, targetMax);
-                    EvoVNatives.SetEntityHealth(handle, targetMax);
-                    _scaledNpcBaseMaxHealth[handle] = baseMax;
+                    EvoVNatives.SetEntityHealth(handle, scaledHealth);
                 }
             }
             catch (Exception ex)
@@ -89,8 +113,22 @@ namespace EvoV.AI
         /// </summary>
         private void UpdateWoundedNpcs(long nowMs, Ped playerPed, Vector3 playerPos)
         {
+            if (_lastWoundPassMs > 0 && nowMs - _lastWoundPassMs < WoundPassIntervalMs)
+            {
+                return;
+            }
+
+            _lastWoundPassMs = nowMs;
+
             try
             {
+                if (_healthScalingRequested)
+                {
+                    _healthScalingRequested = false;
+                    RunNpcHealthScaling();
+                }
+
+                TeardownWoundedPedsNoLongerTracked();
                 RestoreScaledPedsNoLongerTracked();
                 EnsureInjuredClipsetRequested();
 
@@ -98,6 +136,11 @@ namespace EvoV.AI
                 {
                     NpcTrackedState state = pair.Value;
                     int handle = pair.Key;
+
+                    if (state.ThreatSilencedUntilMs != 0 && state.ThreatSilencedUntilMs <= nowMs)
+                    {
+                        state.ThreatSilencedUntilMs = 0;
+                    }
 
                     if (state.IsBeingCarried)
                     {
@@ -170,7 +213,9 @@ namespace EvoV.AI
 
             if (state.IsWounded && !justEntered)
             {
-                if (!NpcWoundEvaluator.ShouldStayWounded(safeFraction, floor))
+                bool staysWounded = NpcWoundEvaluator.ShouldStayWounded(safeFraction, floor) ||
+                                    NpcWoundEvaluator.IsLimbBone(state.LastDamageBone);
+                if (!staysWounded)
                 {
                     ExitWounded(state, ped);
                 }
@@ -189,20 +234,26 @@ namespace EvoV.AI
             int handle = state.PedHandle;
             state.IsWounded = true;
             state.WoundedAtMs = nowMs;
+            _woundedAppliedHandles.Add(handle);
 
             int maxHealth = Math.Max(1, ped.MaxHealth);
-            int floorHealth = (int)Math.Ceiling(maxHealth * _config.WoundedHealthFraction);
-            if (floorHealth < 1)
+            float clamped = NpcWoundEvaluator.ClampWoundedHealth(
+                ped.Health,
+                maxHealth,
+                _config.WoundedHealthFraction);
+            int targetHealth = (int)Math.Ceiling(clamped);
+            if (targetHealth < 1)
             {
-                floorHealth = 1;
+                targetHealth = 1;
             }
 
-            if (floorHealth > maxHealth)
+            // Clamp-only semantics: never delete a healthy ped's health on a limb graze,
+            // only prevent bleeding from dropping it below the floor.
+            if (targetHealth > ped.Health)
             {
-                floorHealth = maxHealth;
+                EvoVNatives.SetEntityHealth(handle, targetHealth);
             }
 
-            EvoVNatives.SetEntityHealth(handle, floorHealth);
             EvoVNatives.SetPedSuffersCriticalHits(handle, false);
             EvoVNatives.SetPedMoveRateOverride(handle, WoundedMoveRate);
             EvoVNatives.SetBlockingOfNonTemporaryEvents(handle, true);
@@ -250,85 +301,6 @@ namespace EvoV.AI
             }
         }
 
-        private void ExitWounded(NpcTrackedState state, Ped ped)
-        {
-            int handle = state.PedHandle;
-            state.IsWounded = false;
-            state.WoundedAtMs = 0;
-            state.SurrenderLockedUntilMs = 0;
-
-            EvoVNatives.ResetPedMovementClipset(handle, 0f);
-            EvoVNatives.SetPedMoveRateOverride(handle, 1f);
-            EvoVNatives.SetBlockingOfNonTemporaryEvents(handle, false);
-            EvoVNatives.SetPedSuffersCriticalHits(handle, true);
-            RestoreMaxHealth(handle, state.BaseMaxHealth);
-
-            if (state.CurrentState == NpcBehaviorState.Fleeing)
-            {
-                _registry.ClearStateToIdle(handle);
-            }
-        }
-
-        private void ClearWoundedOnDeath(NpcTrackedState state, int handle)
-        {
-            state.IsWounded = false;
-            state.WoundedAtMs = 0;
-            state.SurrenderLockedUntilMs = 0;
-            state.LastHealthSeen = 0;
-            _scaledNpcBaseMaxHealth.Remove(handle);
-        }
-
-        private void RestoreMaxHealth(int handle, int baseMaxHealth)
-        {
-            _scaledNpcBaseMaxHealth.Remove(handle);
-            if (handle == 0 || baseMaxHealth < 1)
-            {
-                return;
-            }
-
-            try
-            {
-                EvoVNatives.SetPedMaxHealth(handle, baseMaxHealth);
-                var ped = Entity.FromHandle(handle) as Ped;
-                if (ped != null && ped.Exists() && !ped.IsDead && ped.Health > baseMaxHealth)
-                {
-                    EvoVNatives.SetEntityHealth(handle, baseMaxHealth);
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger?.Debug(ModuleName, "NPC max-health restore failed: " + ex.Message);
-            }
-        }
-
-        private void RestoreScaledPedsNoLongerTracked()
-        {
-            if (_scaledNpcBaseMaxHealth.Count == 0)
-            {
-                return;
-            }
-
-            _scaledRestoreBuffer.Clear();
-            foreach (KeyValuePair<int, int> pair in _scaledNpcBaseMaxHealth)
-            {
-                if (!_registry.States.ContainsKey(pair.Key))
-                {
-                    _scaledRestoreBuffer.Add(pair.Key);
-                }
-            }
-
-            for (int i = 0; i < _scaledRestoreBuffer.Count; i++)
-            {
-                int handle = _scaledRestoreBuffer[i];
-                if (_scaledNpcBaseMaxHealth.TryGetValue(handle, out int baseMax))
-                {
-                    RestoreMaxHealth(handle, baseMax);
-                }
-            }
-        }
-
-        private readonly List<int> _scaledRestoreBuffer = new List<int>(16);
-
         private void EnsureInjuredClipsetRequested()
         {
             if (_injuredClipsetRequested)
@@ -345,52 +317,6 @@ namespace EvoV.AI
             if (EvoVNatives.HasAnimSetLoaded(InjuredMovementClipset))
             {
                 EvoVNatives.SetPedMovementClipset(handle, InjuredMovementClipset, 0.2f);
-            }
-        }
-
-        /// <summary>
-        /// Clears surrender locks when the player dies or respawns so stale locks never
-        /// linger on peds after the threat is gone.
-        /// </summary>
-        private void ResetSurrenderLocksForPlayerDeath()
-        {
-            foreach (KeyValuePair<int, NpcTrackedState> pair in _registry.States)
-            {
-                pair.Value.SurrenderLockedUntilMs = 0;
-            }
-        }
-
-        /// <summary>
-        /// Restores scaled NPC health and clears wound/lock fields when the module resets.
-        /// </summary>
-        private void ResetWoundRuntimeState()
-        {
-            _scaledRestoreBuffer.Clear();
-            foreach (KeyValuePair<int, int> pair in _scaledNpcBaseMaxHealth)
-            {
-                _scaledRestoreBuffer.Add(pair.Key);
-            }
-
-            for (int i = 0; i < _scaledRestoreBuffer.Count; i++)
-            {
-                int handle = _scaledRestoreBuffer[i];
-                if (_scaledNpcBaseMaxHealth.TryGetValue(handle, out int baseMax))
-                {
-                    RestoreMaxHealth(handle, baseMax);
-                }
-            }
-
-            _scaledNpcBaseMaxHealth.Clear();
-            _injuredClipsetRequested = false;
-
-            foreach (KeyValuePair<int, NpcTrackedState> pair in _registry.States)
-            {
-                NpcTrackedState state = pair.Value;
-                state.IsWounded = false;
-                state.WoundedAtMs = 0;
-                state.SurrenderLockedUntilMs = 0;
-                state.LastDamageBone = 0;
-                state.LastHealthSeen = 0;
             }
         }
     }

@@ -80,8 +80,18 @@ namespace EvoV.AI
         }
 
         /// <summary>
-        /// Picks the NPC's automatic response to the aim threat. Wounded NPCs never fight;
-        /// cops stay under the police module's control and only answer heavy weapons.
+        /// True while a time-windowed threat suppression is still active. This replaces the
+        /// old permanent "already extorted" latch; once the window lapses the NPC can react
+        /// to a drawn weapon again.
+        /// </summary>
+        public static bool IsThreatSuppressed(long silencedUntilMs, long nowMs)
+        {
+            return silencedUntilMs > nowMs;
+        }
+
+        /// <summary>
+        /// Picks the NPC's automatic response to the aim threat. Wounded civilians never fight;
+        /// wounded cops stay under the police module's control, which only answers heavy weapons.
         /// </summary>
         public static ThreatResponse Decide(
             NpcSocioTier tier,
@@ -91,7 +101,10 @@ namespace EvoV.AI
             bool isCop)
         {
             ThreatResponse response = DecideBase(tier, threat, distanceMeters, isCop);
-            if (isWounded && response == ThreatResponse.Combat)
+
+            // Wounded downgrade applies to civilians only. Cops remain under the police
+            // module's control, so their heavy-weapon response is left untouched.
+            if (isWounded && !isCop && response == ThreatResponse.Combat)
             {
                 return ThreatResponse.Surrender;
             }
