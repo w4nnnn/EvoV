@@ -113,7 +113,7 @@ namespace EvoV.AI
         /// <summary>IntersectFlags.Everything: first-pass world probe flags.</summary>
         public const int IntersectFlagsEverything = 511;
 
-        /// <summary>Entity-only retry flags (Vehicles | Ragdolls | Objects), skipping map and glass.</summary>
+        /// <summary>Entity-only retry flags (Vehicles | PedCapsules | Ragdolls | Objects).</summary>
         public const int IntersectFlagsRetry = 26;
 
         /// <summary>ShapeTestOptions.Default (IgnoreGlass | IgnoreSeeThrough | IgnoreNoCollision).</summary>
@@ -170,13 +170,16 @@ namespace EvoV.AI
         /// <summary>
         /// Filters the option list for one targeted NPC, in display order. Rampas requires an
         /// alive, non-cop, non-carried, non-wounded NPC in Idle or Surrendered state with an
-        /// expired robbery latch; Ancam requires an alive idle NPC; Gendong requires a valid
-        /// carry pose (surrendered, wounded or dead). Each option is also distance-gated.
+        /// expired robbery latch; Ancam requires an alive idle NPC that is also not robbery
+        /// latched (ThreatenPed rejects latched targets, so the option would be a silent
+        /// no-op); Gendong requires a valid carry pose (surrendered, wounded or dead) and the
+        /// body-carry feature enabled. Each option is also distance-gated.
         /// </summary>
         public static List<ThirdEyeOptionKind> BuildOptions(
             ThirdEyeTargetSnapshot target,
             long nowMs,
-            float gendongDistanceMeters)
+            float gendongDistanceMeters,
+            bool isCarryEnabled = true)
         {
             var options = new List<ThirdEyeOptionKind>(3);
             if (target.Handle == 0)
@@ -200,14 +203,14 @@ namespace EvoV.AI
                 options.Add(ThirdEyeOptionKind.Extort);
             }
 
-            if (alive && !target.IsCop && !target.IsWounded && !target.IsBeingCarried &&
+            if (alive && !target.IsCop && !target.IsWounded && !target.IsBeingCarried && !latchActive &&
                 distance <= OptionDistanceMeters &&
                 target.State == NpcBehaviorState.Idle)
             {
                 options.Add(ThirdEyeOptionKind.Threaten);
             }
 
-            if (!target.IsBeingCarried &&
+            if (isCarryEnabled && !target.IsBeingCarried &&
                 distance <= gendongLimit &&
                 NpcCarryEvaluator.ChoosePose(
                     alive,

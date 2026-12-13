@@ -89,14 +89,33 @@ namespace EvoV.Tests.AI
         }
 
         [Fact]
-        public void BuildOptions_ActiveRobberyLatch_HidesRampas()
+        public void BuildOptions_ActiveRobberyLatch_HidesRampasAndAncam()
         {
             List<ThirdEyeOptionKind> options = ThirdEyeSpec.BuildOptions(
                 Snapshot(recentRobberyUntilMs: 5000, distance: 1.0f),
                 nowMs: 1000,
                 gendongDistanceMeters: 1.8f);
 
-            Assert.Equal(new[] { ThirdEyeOptionKind.Threaten }, options);
+            // ThreatenPed rejects latched targets, so Ancam must be hidden too.
+            Assert.Empty(options);
+        }
+
+        [Fact]
+        public void BuildOptions_CarryDisabled_HidesGendong()
+        {
+            List<ThirdEyeOptionKind> surrendered = ThirdEyeSpec.BuildOptions(
+                Snapshot(state: NpcBehaviorState.Surrendered, isSurrendered: true, distance: 1.0f),
+                nowMs: 1000,
+                gendongDistanceMeters: 1.8f,
+                isCarryEnabled: false);
+            Assert.Equal(new[] { ThirdEyeOptionKind.Extort }, surrendered);
+
+            List<ThirdEyeOptionKind> dead = ThirdEyeSpec.BuildOptions(
+                Snapshot(isDead: true, distance: 1.0f),
+                nowMs: 1000,
+                gendongDistanceMeters: 1.8f,
+                isCarryEnabled: false);
+            Assert.Empty(dead);
         }
 
         [Fact]
