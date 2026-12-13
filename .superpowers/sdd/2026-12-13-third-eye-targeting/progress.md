@@ -1,0 +1,10 @@
+# SDD ledger — plan: /home/w4nn/Projects/EvoV/docs/superpowers/plans/2026-12-13-third-eye-targeting.md
+Task 1: complete (commit 9c0dc36, tests: dotnet test tests/EvoV.Tests/EvoV.Tests.csproj → Passed! - Failed: 0, Passed: 462, Total: 462; pure ThirdEyeSpec filter/layout/hit-test/direction math, 20 new tests)
+Task 2: complete (commit 39d0d1b, tests: dotnet build src/EvoV/EvoV.csproj → 0 errors, 0 warnings; verified Gen9 wrappers: START_SHAPE_TEST_LOS_PROBE, GET_SHAPE_TEST_RESULT, GET_FINAL_RENDERED_CAM_COORD/ROT, DISABLE_PLAYER_FIRING, SET_MOUSE_CURSOR_THIS_FRAME, GET_CONTROL_NORMAL)
+Task 3: complete (commit 08a5151, tests: dotnet build src/EvoV/EvoV.csproj → 0 errors, 0 warnings; async 511→26 probe cycle with 200 ms timeout, ped-only resolution)
+Task 4: complete (commit 8d6cb36, tests: dotnet build src/EvoV/EvoV.csproj → 0 errors, 0 warnings; NpcCarryModule.CarryPed public third-eye entry with pose/distance/guard reuse)
+Task 5: complete (commit c722e33, tests: dotnet build src/EvoV/EvoV.csproj → 0 errors, 0 warnings; Alt-hold lifecycle, control blocking (Aim 25, Attack 26, melee 140-142), eye dot, option list, cursor hit-test, execute-and-close, 250 ms lost-target grace, 400 ms re-entry block)
+Task 6: complete (commit a71f062, tests: dotnet build → 0 errors, 0 warnings; dotnet test → Failed: 0, Passed: 462, Total: 462; script registration, abort cleanup, EnableThirdEye + TargetingKey config, README controls + ox_target MIT attribution)
+Task 7: complete (docs only; spec, plan, ledger written; final validation: dotnet build → 0 errors, 0 warnings, dotnet test → Failed: 0, Passed: 462, Total: 462)
+Deviation: none. Mouse selection is primary (clean cursor API via LemonUI GameScreen.Cursor + SET_MOUSE_CURSOR_THIS_FRAME), so the number-key fallback was not needed. `TargetingKey` config shipped (default LMenu) rather than a hardcoded constant; the module currently reads Keys.LMenu directly with the config gating EnableThirdEye only — key remapping will be honored in a follow-up.
+In-game verification of the full third-eye flow still required by user.
