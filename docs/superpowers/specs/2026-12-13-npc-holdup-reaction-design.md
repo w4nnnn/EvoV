@@ -1,0 +1,67 @@
+# NPC Hold-up Reaction Design (xt-robnpcs pattern adaptation)
+
+**Date:** 2026-12-13
+**Status:** Implemented
+**Scope:** E-key hold-up reaction roll, robbery latch, surrender kneel/getup presentation, player cash-grab animation.
+
+## Pattern references (no code copied)
+
+- `xt-robnpcs` — unlicensed / all rights reserved. Used only as a behavioral pattern reference: notice delay, weighted hold-up reaction, surrender kneel loop, get-up transition, robbery cooldown.
+- `StoreRobberyEnhanced` — restricted license. Used only as a pattern reference for the shop-robbery animation family and player cash-grab presentation.
+
+Both are re-implemented from scratch as C#/SHVDN3 in EvoV. No source, assets, or code from either repository is copied.
+
+`NpcThreatEvaluator.Decide` remains as a pure classifier for compatibility and tests, but it is not on the hold-up trigger path; the weighted roll decides the reaction.
+
+## Trigger and flow
+
+- Trigger stays `E` (`Control.Context`) near an eligible NPC: 8 m default, clear LOS, on-foot, alive, not carried, non-cop. No aiming required.
+- Unarmed/melee held: existing extortion flow.
+- Firearm held: after a 600-1000 ms notice window (implemented as the 1 s per-ped cooldown), roll a hold-up reaction instead of using the deterministic threat matrix:
+  - `Surrender` (majority): transition through the registry ladder, `TASK_HANDS_UP`, kneel loop while locked.
+  - `Flee`: flee transition.
+  - `Combat`: combat transition; ambient civilians remain unarmed (`TaskCombatPed` as today). EvoV intentionally does **not** arm ambient NPCs (deviation from xt; arming ambient peds breaks economy/safety assumptions).
+- E on hands-up ped: existing cash extortion.
+- E on wounded ped: wounded-surrender lock.
+- Cops: excluded; police module owns them.
+
+## Reaction weights (named constants)
+
+Base: surrender 0.70, flee 0.20, combat 0.10.
+
+- Low/Mid tier: surrender +0.10.
+- High/HostileGang: surrender -0.15, split to flee/combat.
+- LongGun: surrender +0.10, flee/combat -0.05 each.
+- Melee: surrender -0.15, split to flee/combat.
+- Wounded: surrender 0.90 / flee 0.10, never combat.
+- Previously robbed: flee +0.075, combat +0.075.
+
+Weights are clamped at zero and normalized to sum 1. All three outcomes remain reachable across the context space. The roll is pure and seeded for deterministic tests.
+
+## Robbery latch
+
+- Extortion sets `RecentRobberyUntilMs = now + RobberyCooldownMinutes` (default 10, clamp 1-120).
+- Active latch blocks re-roll and re-extortion; registry prune clears it naturally.
+- `HasBeenExtorted` remains only for cash-drop/post-surrender report logic.
+
+## Surrender presentation
+
+- Dict: `random@shop_robbery`.
+- Surrender: `TASK_HANDS_UP` plus `kneel_loop_p` (flag 1, loop). A 500 ms watchdog re-fires the kneel if ambient events break it while the lock lasts.
+- Release: `kneel_getup_p` (2200 ms, flag 0) before tasks restore.
+- Player cash-grab: `robbery_action_b`, blend 2.0/2.0, ~3 s, flag 49 (upper body; movement not locked — intentional deviation from xt's full-body lock).
+- All animation use is gated by `DOES_ANIM_DICT_EXIST` / `HAS_ANIM_DICT_LOADED`; missing dict = graceful no-op.
+
+## Deviations from xt-robnpcs
+
+1. Deterministic matrix replaced by weighted roll.
+2. No weapons given to ambient NPCs.
+3. Player robbery animation is upper-body only (49), not a full 5 s movement lock.
+4. Cash-drop extortion stays EvoV-specific; xt's money-handling is not copied.
+
+## Acceptance
+
+- Reaction weights stay in [0,1], sum to 1, all outcomes reachable, wounded never combat.
+- Latch is time-windowed and blocks both threat and extortion while active.
+- Kneel/getup/player flags and durations are constant-tested.
+- Existing extortion, murder chain and wound behavior stay green.
