@@ -35,7 +35,8 @@ Base: surrender 0.70, flee 0.20, combat 0.10.
 - High/HostileGang: surrender -0.15, split to flee/combat.
 - LongGun: surrender +0.10, flee/combat -0.05 each.
 - Melee: surrender -0.15, split to flee/combat.
-- Wounded: surrender 0.90 / flee 0.10, never combat.
+- Wounded: surrender 0.90 / flee 0.10, never combat; wounded peds always take the dedicated wounded lock, never the generic `SurrenderLockSeconds` lock.
+- The 6 s long-gun escalation clears the surrender lock before the forced flee; the lock otherwise lasts `SurrenderLockSeconds` (default 15, clamp 3-60).
 - Previously robbed: flee +0.075, combat +0.075.
 
 Weights are clamped at zero and normalized to sum 1. All three outcomes remain reachable across the context space. The roll is pure and seeded for deterministic tests.

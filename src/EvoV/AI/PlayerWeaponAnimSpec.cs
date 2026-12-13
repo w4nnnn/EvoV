@@ -76,6 +76,29 @@ namespace EvoV.AI
                    IsPistolHash(weaponHash);
         }
 
+        /// <summary>
+        /// True while the player is mid-clip from any known shared upper-body dict
+        /// (extortion robbery, draw, aim). Used to defer weapon draw/aim so the clips
+        /// do not fight for the same scripted upper-body slot. The actual detection is
+        /// runtime-side (IS_ENTITY_PLAYING_ANIM per known dict); this predicate is the
+        /// pure decision so it is testable.
+        /// </summary>
+        public static bool IsPlayerScriptedAnimBusy(bool playerExists, bool anyKnownClipPlaying)
+        {
+            return playerExists && anyKnownClipPlaying;
+        }
+
+        /// <summary>
+        /// Dicts that hold the player's upper-body scripted slot alongside the weapon
+        /// clips. Runtime checks each of these before starting a draw/aim.
+        /// </summary>
+        public static readonly string[] ScriptedAnimDicts =
+        {
+            "random@shop_robbery",
+            "combat@combat_reactions@pistol_1h_gang",
+            "combat@aim_variations@1h@gang"
+        };
+
         /// <summary>WeaponHash.Unarmed (0xA2719263) as a plain uint for the pure core.</summary>
         public const uint UnarmedHash = 0xA2719263u;
 

@@ -21,6 +21,11 @@ namespace EvoV.AI
     {
         private const string ModuleName = "PlayerWeaponAnim";
 
+        // Dicts that occupy the same player upper-body scripted slot as the draw/aim
+        // clips (extortion robbery grab, robbed-held pose). While any of these are
+        // playing, the weapon module must not start or hold its own clip.
+        private static readonly string[] PlayerScriptedAnimDicts = PlayerWeaponAnimSpec.ScriptedAnimDicts;
+
         private readonly EvoVLogger _logger;
         private readonly Func<bool> _isPlayerBusy;
 
@@ -72,18 +77,22 @@ namespace EvoV.AI
 
             uint currentHash = GetCurrentWeaponHash(player);
             bool busy = _isPlayerBusy != null && _isPlayerBusy();
+            bool scriptedBusy = !busy && IsPlayerScriptedAnimBusy(player);
 
-            if (!busy && PlayerWeaponAnimSpec.ShouldPlayDraw(_lastWeaponHash, currentHash))
+            if (!busy && !scriptedBusy &&
+                PlayerWeaponAnimSpec.ShouldPlayDraw(_lastWeaponHash, currentHash))
             {
                 StartDraw(player, nowMs);
             }
 
             if (_drawPlaying)
             {
+                // Reveal runs regardless of later busy state so the weapon is never
+                // left invisible after a draw attempt.
                 UpdateDrawReveal(player, nowMs);
             }
 
-            if (busy)
+            if (busy || scriptedBusy)
             {
                 StopAimHold(player);
             }
@@ -103,22 +112,39 @@ namespace EvoV.AI
                 return;
             }
 
+            // Flag the draw as playing before hiding so the +100 ms reveal always runs,
+            // even if PlayAnimation throws or is skipped this tick.
+            _drawStartedAtMs = nowMs;
+            _drawPlaying = true;
+
             // Hide the weapon for the first ~100 ms so the pistol appears to be pulled
             // from the holster instead of snapping into the hand.
             EvoVNatives.SetPedCurrentWeaponVisible(player.Handle, false, true, false, false);
             _weaponHiddenForDraw = true;
 
-            player.Task.PlayAnimation(
-                PlayerWeaponAnimSpec.DrawAnimDict,
-                PlayerWeaponAnimSpec.DrawAnimClip,
-                PlayerWeaponAnimSpec.DrawBlendIn,
-                PlayerWeaponAnimSpec.DrawBlendOut,
-                PlayerWeaponAnimSpec.DrawDurationMs,
-                (AnimationFlags)PlayerWeaponAnimSpec.DrawAnimFlag,
-                PlayerWeaponAnimSpec.DrawPlaybackRate);
+            try
+            {
+                player.Task.PlayAnimation(
+                    PlayerWeaponAnimSpec.DrawAnimDict,
+                    PlayerWeaponAnimSpec.DrawAnimClip,
+                    PlayerWeaponAnimSpec.DrawBlendIn,
+                    PlayerWeaponAnimSpec.DrawBlendOut,
+                    PlayerWeaponAnimSpec.DrawDurationMs,
+                    (AnimationFlags)PlayerWeaponAnimSpec.DrawAnimFlag,
+                    PlayerWeaponAnimSpec.DrawPlaybackRate);
+            }
+            catch (Exception ex)
+            {
+                // Never leave the pistol invisible if the draw could not fire.
+                _logger?.Warn(ModuleName, "Weapon draw animation failed; revealing weapon. " + ex.Message);
+                RevealWeapon(player);
+            }
+        }
 
-            _drawStartedAtMs = nowMs;
-            _drawPlaying = true;
+        private void RevealWeapon(Ped player)
+        {
+            EvoVNatives.SetPedCurrentWeaponVisible(player.Handle, true, false, false, false);
+            _weaponHiddenForDraw = false;
         }
 
         private void UpdateDrawReveal(Ped player, long nowMs)
@@ -126,8 +152,7 @@ namespace EvoV.AI
             if (_weaponHiddenForDraw &&
                 nowMs - _drawStartedAtMs >= PlayerWeaponAnimSpec.WeaponRevealDelayMs)
             {
-                EvoVNatives.SetPedCurrentWeaponVisible(player.Handle, true, false, false, false);
-                _weaponHiddenForDraw = false;
+                RevealWeapon(player);
             }
 
             // One-shot: the draw plays once per equip. Once the ~400-600 ms window has
@@ -142,7 +167,11 @@ namespace EvoV.AI
         {
             if (PlayerWeaponAnimSpec.ShouldPlayAimHold(aiming, weaponHash))
             {
-                if (!_aimPlaying &&
+                // While a shared upper-body clip is playing (robbery grab, draw), do not
+                // re-fire the aim-hold. _aimPlaying stays false so once the slot frees the
+                // next tick re-fires cleanly; if the aim pose was replaced mid-hold the
+                // same check re-fires it here.
+                if ((!_aimPlaying || !IsAimClipPlaying(player)) &&
                     EnsureDictLoaded(PlayerWeaponAnimSpec.AimAnimDict, PlayerWeaponAnimSpec.AimAnimClip))
                 {
                     player.Task.PlayAnimation(
@@ -160,6 +189,14 @@ namespace EvoV.AI
             {
                 StopAimHold(player);
             }
+        }
+
+        private bool IsAimClipPlaying(Ped player)
+        {
+            return player != null && player.Exists() &&
+                   EvoVNatives.IsAnyClipInDictPlaying(
+                       player.Handle,
+                       PlayerWeaponAnimSpec.AimAnimDict);
         }
 
         private void StopAimHold(Ped player)
@@ -196,6 +233,31 @@ namespace EvoV.AI
             }
         }
 
+        /// <summary>
+        /// Returns true when the ped is currently playing a scripted upper-body clip from
+        /// any known shared dict (extortion robbery, draw, aim). Used to avoid slot
+        /// contention with the weapon draw/aim clips.
+        /// </summary>
+        private static bool IsPlayerScriptedAnimBusy(Ped player)
+        {
+            if (player == null || !player.Exists())
+            {
+                return false;
+            }
+
+            bool anyPlaying = false;
+            for (int i = 0; i < PlayerScriptedAnimDicts.Length; i++)
+            {
+                if (EvoVNatives.IsAnyClipInDictPlaying(player.Handle, PlayerScriptedAnimDicts[i]))
+                {
+                    anyPlaying = true;
+                    break;
+                }
+            }
+
+            return PlayerWeaponAnimSpec.IsPlayerScriptedAnimBusy(true, anyPlaying);
+        }
+
         private static uint GetCurrentWeaponHash(Ped player)
         {
             Weapon current = player.Weapons?.Current;
@@ -221,29 +283,41 @@ namespace EvoV.AI
 
             if (_dictExistence.TryGetValue(dict, out bool knownMissing))
             {
-                return !knownMissing;
-            }
-
-            bool exists = EvoVNatives.DoesAnimDictExist(dict);
-            if (!exists)
-            {
-                _dictExistence[dict] = false;
-                if (!_dictMissingLogged.ContainsKey(dict))
+                // Missing dicts never load; known-existing dicts still need a per-call
+                // streamed check below, so fall through rather than returning early.
+                if (knownMissing)
                 {
-                    _dictMissingLogged[dict] = true;
-                    _logger?.Warn(
-                        ModuleName,
-                        $"Animation dictionary '{dict}' (clip '{clip}') is unavailable; weapon draw/aim anims disabled.");
+                    return false;
+                }
+            }
+            else
+            {
+                bool exists = EvoVNatives.DoesAnimDictExist(dict);
+                if (!exists)
+                {
+                    _dictExistence[dict] = false;
+                    if (!_dictMissingLogged.ContainsKey(dict))
+                    {
+                        _dictMissingLogged[dict] = true;
+                        _logger?.Warn(
+                            ModuleName,
+                            $"Animation dictionary '{dict}' (clip '{clip}') is unavailable; weapon draw/aim anims disabled.");
+                    }
+
+                    return false;
                 }
 
-                return false;
+                _dictExistence[dict] = true;
             }
 
-            _dictExistence[dict] = true;
-
+            // Only report loaded when the dict has actually streamed. While it is still
+            // streaming, request it again and return false so this tick skips the draw
+            // instead of blocking the shared script thread inside PlayAnimation's
+            // internal wait loop. The next 100 ms tick retries.
             if (!EvoVNatives.HasAnimDictLoaded(dict))
             {
                 EvoVNatives.RequestAnimDict(dict);
+                return false;
             }
 
             return true;

@@ -119,5 +119,24 @@ namespace EvoV.Tests.AI
         {
             Assert.Equal(100, PlayerWeaponAnimSpec.WeaponRevealDelayMs);
         }
+
+        [Fact]
+        public void ScriptedAnimBusy_DetectsKnownDictsOnly()
+        {
+            // The shared upper-body slot guard: busy only when the player exists AND a
+            // known scripted clip is playing.
+            Assert.True(PlayerWeaponAnimSpec.IsPlayerScriptedAnimBusy(true, true));
+            Assert.False(PlayerWeaponAnimSpec.IsPlayerScriptedAnimBusy(true, false));
+            Assert.False(PlayerWeaponAnimSpec.IsPlayerScriptedAnimBusy(false, true));
+            Assert.False(PlayerWeaponAnimSpec.IsPlayerScriptedAnimBusy(false, false));
+        }
+
+        [Fact]
+        public void ScriptedAnimDicts_IncludeExtortionAndWeaponDicts()
+        {
+            Assert.Contains("random@shop_robbery", PlayerWeaponAnimSpec.ScriptedAnimDicts);
+            Assert.Contains("combat@combat_reactions@pistol_1h_gang", PlayerWeaponAnimSpec.ScriptedAnimDicts);
+            Assert.Contains("combat@aim_variations@1h@gang", PlayerWeaponAnimSpec.ScriptedAnimDicts);
+        }
     }
 }

@@ -70,5 +70,26 @@ namespace EvoV.GameBridge
 
             Function.Call((Hash)HashStopAnimTask, pedHandle, animDict, animName, blendDelta);
         }
+
+        /// <summary>
+        /// Returns true when the ped is playing any clip from the given dictionary.
+        /// Uses IS_ENTITY_PLAYING_ANIM with a taskFlag of 3 (any scripted upper-body
+        /// clip in the dict) so shared upper-body slot holders are detected regardless
+        /// of which exact clip is playing.
+        /// </summary>
+        public static bool IsAnyClipInDictPlaying(int pedHandle, string animDict)
+        {
+            if (pedHandle == 0 || string.IsNullOrEmpty(animDict))
+            {
+                return false;
+            }
+
+            return Function.Call<bool>(
+                (Hash)HashIsEntityPlayingAnim,
+                pedHandle,
+                animDict,
+                animDict,
+                3);
+        }
     }
 }
