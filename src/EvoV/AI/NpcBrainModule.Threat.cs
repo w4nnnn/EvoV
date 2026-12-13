@@ -14,6 +14,7 @@ namespace EvoV.AI
         private const int ThreatCombatDurationMs = 9000;
         private const long ThreatWitnessGraceMs = 1200;
         private const long ThreatSilenceAfterResponseMs = 4000;
+        private const long SurrenderEscalateToFleeAfterMs = 6000;
 
         private int _threatAimHandle;
 
@@ -92,6 +93,21 @@ namespace EvoV.AI
                 if (nowMs - state.ThreatAimSinceMs < _config.ThreatAimDwellMs)
                 {
                     return;
+                }
+
+                // A surrendered NPC hands up first. Only a long, sustained aim with a long gun
+                // escalates the outcome to fleeing.
+                if (state.CurrentState == NpcBehaviorState.Surrendered && !state.IsWounded &&
+                    nowMs - state.SurrenderedAtMs > SurrenderEscalateToFleeAfterMs)
+                {
+                    Weapon escalateWeapon = playerPed.Weapons.Current;
+                    if (NpcThreatEvaluator.Classify(escalateWeapon.Group) == WeaponThreat.LongGun)
+                    {
+                        state.ThreatSilencedUntilMs = nowMs + ThreatSilenceAfterResponseMs;
+                        state.LastThreatResponseMs = nowMs;
+                        ApplyThreatResponse(nowMs, state, ThreatResponse.Flee);
+                        return;
+                    }
                 }
 
                 // Wounded or surrendered NPCs stay surrendered while the player keeps aiming.

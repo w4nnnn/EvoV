@@ -66,6 +66,15 @@ namespace EvoV.AI
     /// </summary>
     public static class NpcExtortionEvaluator
     {
+        /// <summary>
+        /// True only when the explicit context key was pressed and a candidate exists.
+        /// Aiming alone never starts extortion; HandleWeaponThreat owns aimed outcomes.
+        /// </summary>
+        public static bool ShouldTriggerExtortion(bool contextIntimidateQueued, bool hasCandidateHandle)
+        {
+            return contextIntimidateQueued && hasCandidateHandle;
+        }
+
         public static ExtortionResolution EvaluateExtortion(
             NpcTrackedState target,
             NpcSocioTier tier,

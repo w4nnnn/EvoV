@@ -35,7 +35,7 @@ namespace EvoV.Tests.AI
         [InlineData(NpcSocioTier.High, WeaponThreat.Melee, 2f, ThreatResponse.Flee)]
         [InlineData(NpcSocioTier.HostileGang, WeaponThreat.Melee, 4f, ThreatResponse.Combat)]
         [InlineData(NpcSocioTier.HostileGang, WeaponThreat.Melee, 4.01f, ThreatResponse.Flee)]
-        [InlineData(NpcSocioTier.Low, WeaponThreat.Pistol, 5f, ThreatResponse.Flee)]
+        [InlineData(NpcSocioTier.Low, WeaponThreat.Pistol, 5f, ThreatResponse.Surrender)]
         [InlineData(NpcSocioTier.Low, WeaponThreat.Pistol, 5.01f, ThreatResponse.Surrender)]
         [InlineData(NpcSocioTier.Mid, WeaponThreat.Pistol, 10f, ThreatResponse.Surrender)]
         [InlineData(NpcSocioTier.High, WeaponThreat.Pistol, 6f, ThreatResponse.Combat)]
@@ -82,7 +82,7 @@ namespace EvoV.Tests.AI
         public void Decide_WoundedNpcKeepsNonCombatResponse()
         {
             Assert.Equal(
-                ThreatResponse.Flee,
+                ThreatResponse.Surrender,
                 NpcThreatEvaluator.Decide(
                     NpcSocioTier.Low,
                     WeaponThreat.Pistol,
@@ -113,6 +113,41 @@ namespace EvoV.Tests.AI
                     distanceMeters,
                     isWounded: false,
                     isCop: true));
+        }
+
+        [Theory]
+        [InlineData(1f)]
+        [InlineData(4.99f)]
+        [InlineData(5f)]
+        [InlineData(20f)]
+        public void Decide_PistolLowTier_AnyRange_Surrenders(float distanceMeters)
+        {
+            Assert.Equal(
+                ThreatResponse.Surrender,
+                NpcThreatEvaluator.Decide(
+                    NpcSocioTier.Low,
+                    WeaponThreat.Pistol,
+                    distanceMeters,
+                    isWounded: false,
+                    isCop: false));
+        }
+
+        [Fact]
+        public void ExtortionTrigger_RequiresKeypressNotAimAlone()
+        {
+            // Aiming alone must never trigger the extortion resolution; the E-key context is
+            // the only extortion trigger, so the threat tick owns aimed outcomes.
+            Assert.False(NpcExtortionEvaluator.ShouldTriggerExtortion(
+                contextIntimidateQueued: false,
+                hasCandidateHandle: true));
+
+            Assert.True(NpcExtortionEvaluator.ShouldTriggerExtortion(
+                contextIntimidateQueued: true,
+                hasCandidateHandle: true));
+
+            Assert.False(NpcExtortionEvaluator.ShouldTriggerExtortion(
+                contextIntimidateQueued: true,
+                hasCandidateHandle: false));
         }
 
         [Fact]

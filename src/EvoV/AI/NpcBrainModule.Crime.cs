@@ -157,25 +157,6 @@ namespace EvoV.AI
                 return;
             }
 
-            int aimedHandle = 0;
-            bool isAimThreat = false;
-            if (playerHoldingFirearm && EvoVNatives.IsPlayerFreeAiming(playerId) &&
-                EvoVNatives.TryGetEntityPlayerIsFreeAimingAt(playerId, out int freeAimHandle))
-            {
-                aimedHandle = freeAimHandle;
-                isAimThreat = true;
-            }
-            else if (Game.Player.TargetedEntity is Ped targetedPed && targetedPed.Exists() && !targetedPed.IsPlayer)
-            {
-                aimedHandle = targetedPed.Handle;
-                isAimThreat = playerHoldingFirearm || EvoVNatives.IsPlayerFreeAiming(playerId);
-            }
-            else if (Game.Player.LockedOnEntity is Ped lockedPed && lockedPed.Exists() && !lockedPed.IsPlayer)
-            {
-                aimedHandle = lockedPed.Handle;
-                isAimThreat = playerHoldingFirearm;
-            }
-
             int closeCandidateHandle = FindClosestEligibleExtortionTarget(playerPed, playerPos);
 
             if (!playerHoldingFirearm && closeCandidateHandle != 0)
@@ -187,15 +168,13 @@ namespace EvoV.AI
                 CurrentContextPrompt = string.Empty;
             }
 
-            int triggerHandle = 0;
-            if (isAimThreat && aimedHandle != 0)
-            {
-                triggerHandle = aimedHandle;
-            }
-            else if (_contextIntimidateQueued && closeCandidateHandle != 0)
-            {
-                triggerHandle = closeCandidateHandle;
-            }
+            // Aiming never triggers extortion: HandleWeaponThreat exclusively owns aimed
+            // outcomes, so this flow only fires from the explicit context key.
+            int triggerHandle = NpcExtortionEvaluator.ShouldTriggerExtortion(
+                _contextIntimidateQueued,
+                closeCandidateHandle != 0)
+                ? closeCandidateHandle
+                : 0;
 
             if (triggerHandle == 0 ||
                 !_registry.TryGetState(triggerHandle, out NpcTrackedState target) ||
@@ -212,9 +191,7 @@ namespace EvoV.AI
                 return;
             }
 
-            float maxRange = isAimThreat && playerHoldingFirearm
-                ? FirearmExtortionRangeMeters
-                : UnarmedExtortionRangeMeters;
+            float maxRange = UnarmedExtortionRangeMeters;
             float dist = Vector3.Distance(playerPos, targetPed.Position);
             if (dist > maxRange)
             {

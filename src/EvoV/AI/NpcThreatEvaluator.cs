@@ -34,9 +34,6 @@ namespace EvoV.AI
         /// <summary>Hostile gang members charge a melee threat inside this range.</summary>
         public const float MeleeCombatRangeMeters = 4f;
 
-        /// <summary>Low/mid-tier NPCs surrender to a pistol only beyond this range.</summary>
-        public const float PistolSurrenderDistanceMeters = 5f;
-
         /// <summary>High-tier and hostile gang NPCs fight a pistol inside this range.</summary>
         public const float PistolCombatRangeMeters = 6f;
 
@@ -143,9 +140,9 @@ namespace EvoV.AI
                             : ThreatResponse.Surrender;
                     }
 
-                    return distanceMeters > PistolSurrenderDistanceMeters
-                        ? ThreatResponse.Surrender
-                        : ThreatResponse.Flee;
+                    // Point-blank pistol aim still produces hands-up first; fleeing only comes
+                    // from the sustained-aim escalation path.
+                    return ThreatResponse.Surrender;
 
                 case WeaponThreat.Submachine:
                     if (tier == NpcSocioTier.High || tier == NpcSocioTier.HostileGang)
