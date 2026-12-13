@@ -110,6 +110,14 @@ namespace EvoV.AI
                     }
                 }
 
+                // Once a non-wounded ped has been escalated to fleeing, keep it fleeing while
+                // the aim continues instead of bouncing back to hands-up on re-evaluation.
+                if (!state.IsWounded && state.CurrentState == NpcBehaviorState.Fleeing)
+                {
+                    state.ThreatSilencedUntilMs = nowMs + ThreatSilenceAfterResponseMs;
+                    return;
+                }
+
                 // Wounded or surrendered NPCs stay surrendered while the player keeps aiming.
                 // The lock is refreshed every aim tick and survives ambient task overrides.
                 if (state.IsWounded || state.CurrentState == NpcBehaviorState.Surrendered)
