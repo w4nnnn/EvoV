@@ -41,6 +41,7 @@ namespace EvoV.AI
         private const int AnimDurationMs = 100000;
         private const float AnimPlaybackRate = 0f;
         private const int AnimPlayingFlag = 3;
+        private const int AnimLoadTimeoutMs = 2000;
 
         private readonly EvoVConfig _config;
         private readonly NpcRegistry _registry;
@@ -54,6 +55,10 @@ namespace EvoV.AI
         private int _carriedHandle;
         private int _carriedModelHash;
         private CarryPose _pose = CarryPose.None;
+        private bool _loadStartPending;
+        private bool _loadFailed;
+        private bool _loadFailureLogged;
+        private readonly CarryLoadTracker _loadTracker = new CarryLoadTracker();
 
         public NpcCarryModule(
             EvoVConfig config,
@@ -78,6 +83,10 @@ namespace EvoV.AI
             // Entering a new sandbox must never inherit a stale attach from a previous session.
             ForceDrop();
             _dictExistence.Clear();
+            _loadTracker.Reset();
+            _loadStartPending = false;
+            _loadFailed = false;
+            _loadFailureLogged = false;
         }
 
         public void OnSandboxExit()
@@ -109,8 +118,15 @@ namespace EvoV.AI
                     return;
                 }
 
-                if (_carriedHandle != 0)
+                if (_carriedHandle != 0 || _loadStartPending)
                 {
+                    // While the animation dictionaries stream, a second press would either
+                    // re-trigger a half-started carry or drop nothing; ignore it instead.
+                    if (_loadStartPending)
+                    {
+                        return;
+                    }
+
                     Drop(player);
                     return;
                 }
@@ -158,6 +174,20 @@ namespace EvoV.AI
                     return;
                 }
 
+                if (_loadStartPending)
+                {
+                    // Streaming dictionaries: wait across ticks, do not attach yet.
+                    WaitForAnimationLoad(nowMs, player, body);
+                    return;
+                }
+
+                if (HasAnimLoadFailed())
+                {
+                    // Attach-only carry leaves a stiff frozen body; drop cleanly instead.
+                    Drop(player);
+                    return;
+                }
+
                 if (!EvoVNatives.IsEntityAttached(body.Handle) ||
                     !EvoVNatives.IsEntityAttachedToEntity(body.Handle, player.Handle))
                 {
@@ -173,6 +203,69 @@ namespace EvoV.AI
                 _logger?.Error(ModuleName, "Carry tick failed.", ex);
                 ForceDrop();
             }
+        }
+
+        /// <summary>
+        /// Waits across ticks for both dictionaries to stream. Attaches only after the pair is
+        /// ready; on timeout drops cleanly instead of carrying a frozen body.
+        /// </summary>
+        private void WaitForAnimationLoad(long nowMs, Ped player, Ped body)
+        {
+            GetPoseAnimationSet(
+                out string carrierDict,
+                out string carrierClip,
+                out string carriedDict,
+                out string carriedClip);
+
+            if (EnsureDict(carrierDict, carrierClip) &&
+                EvoVNatives.HasAnimDictLoaded(carrierDict))
+            {
+                _loadTracker.MarkLoaded(carrierDict);
+            }
+
+            if (EnsureDict(carriedDict, carriedClip) &&
+                EvoVNatives.HasAnimDictLoaded(carriedDict))
+            {
+                _loadTracker.MarkLoaded(carriedDict);
+            }
+
+            if (_loadTracker.AllLoaded)
+            {
+                _loadStartPending = false;
+                _loadFailed = false;
+                _logger?.Debug(
+                    ModuleName,
+                    $"Carry anim dictionaries loaded: '{carrierDict}'=loaded, '{carriedDict}'=loaded.");
+
+                ApplyAttachment(body, player);
+                PlayPoseAnimations(player, body);
+                return;
+            }
+
+            if (_loadTracker.HasExpired(nowMs))
+            {
+                _loadStartPending = false;
+                _loadFailed = true;
+                if (!_loadFailureLogged)
+                {
+                    _loadFailureLogged = true;
+                    foreach (string dict in _loadTracker.GetUnloadedDicts())
+                    {
+                        _logger?.Warn(
+                            ModuleName,
+                            $"Carry anim dictionary '{dict}' did not load within {AnimLoadTimeoutMs} ms; dropping body.");
+                    }
+                }
+
+                GTA.UI.Notification.PostTicker("~r~EvoV: Body animation failed to load.", false);
+                Drop(player);
+            }
+            // Still streaming: no attach yet, so the body never floats as a stiff mannequin.
+        }
+
+        private bool HasAnimLoadFailed()
+        {
+            return _loadFailed;
         }
 
         private bool IsBlockingUiOpen()
@@ -265,10 +358,21 @@ namespace EvoV.AI
             _pose = pose;
             _registry.SetBeingCarried(handle, true);
 
-            ApplyAttachment(target, player);
-            PlayPoseAnimations(player, target);
+            // Request both dictionaries now and wait across ticks (bounded). The attach only
+            // happens once the pair is loaded, so the body never floats in a stiff pose.
+            GetPoseAnimationSet(
+                out string carrierDict,
+                out string carrierClip,
+                out string carriedDict,
+                out string carriedClip);
+            _loadTracker.Begin(Game.GameTime, AnimLoadTimeoutMs, new[] { carrierDict, carriedDict });
+            EnsureDict(carrierDict, carrierClip);
+            EnsureDict(carriedDict, carriedClip);
+            _loadStartPending = true;
+            _loadFailed = false;
+            _loadFailureLogged = false;
 
-            _logger?.Debug(ModuleName, $"Started {pose} carry for ped {handle}.");
+            _logger?.Debug(ModuleName, $"Started {pose} carry for ped {handle}; waiting for anim dictionaries.");
         }
 
         private void ApplyAttachment(Ped body, Ped player)
