@@ -42,6 +42,7 @@ namespace EvoV
         private readonly NpcBrainModule _npcBrainModule;
         private readonly NpcCarryModule _npcCarryModule;
         private readonly PlayerWeaponAnimModule _playerWeaponAnimModule;
+        private readonly ThirdEyeTargetingModule _thirdEyeModule;
         private readonly ObjectPool _pool;
         private readonly CreatorCameraController _cameraController;
         private readonly CharacterCreatorMenu _creatorMenu;
@@ -125,6 +126,14 @@ namespace EvoV
                 _logger,
                 isPlayerBusy: IsPlayerBusyForWeaponAnims);
             _scheduler.Register(_playerWeaponAnimModule);
+
+            _thirdEyeModule = new ThirdEyeTargetingModule(
+                _logger,
+                _npcBrainModule,
+                _npcCarryModule,
+                isSandboxActive: () => _isSandboxActive,
+                isEnabled: () => _config.EnableThirdEye);
+            _scheduler.Register(_thirdEyeModule);
 
             _pool = new ObjectPool();
             _cameraController = new CreatorCameraController(_logger);
@@ -304,6 +313,15 @@ namespace EvoV
             catch (Exception ex)
             {
                 _logger.Error(ComponentName, "Error cleaning up NpcCarryModule during abort.", ex);
+            }
+
+            try
+            {
+                _thirdEyeModule?.CloseMode(restoreControls: true);
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ComponentName, "Error closing ThirdEyeTargetingModule during abort.", ex);
             }
 
             try

@@ -43,6 +43,7 @@ namespace EvoV.AI
         private readonly NpcBrainModule _npcBrainModule;
         private readonly NpcCarryModule _npcCarryModule;
         private readonly Func<bool> _isSandboxActive;
+        private readonly Func<bool> _isEnabled;
         private readonly ThirdEyeRaycaster _raycaster;
         private readonly EvoVUiCanvas _canvas = new EvoVUiCanvas();
 
@@ -67,12 +68,14 @@ namespace EvoV.AI
             EvoVLogger logger,
             NpcBrainModule npcBrainModule,
             NpcCarryModule npcCarryModule,
-            Func<bool> isSandboxActive)
+            Func<bool> isSandboxActive,
+            Func<bool> isEnabled = null)
         {
             _logger = logger;
             _npcBrainModule = npcBrainModule ?? throw new ArgumentNullException(nameof(npcBrainModule));
             _npcCarryModule = npcCarryModule ?? throw new ArgumentNullException(nameof(npcCarryModule));
             _isSandboxActive = isSandboxActive ?? throw new ArgumentNullException(nameof(isSandboxActive));
+            _isEnabled = isEnabled;
             _raycaster = new ThirdEyeRaycaster(logger);
         }
 
@@ -121,11 +124,12 @@ namespace EvoV.AI
             {
                 _playerId = Game.Player.Handle;
                 bool altHeld = Game.IsKeyPressed(System.Windows.Forms.Keys.LMenu);
+                bool enabled = _isEnabled == null || _isEnabled();
                 bool sandboxActive = _isSandboxActive();
 
                 if (_isActive)
                 {
-                    if (!altHeld || !sandboxActive)
+                    if (!altHeld || !sandboxActive || !enabled)
                     {
                         CloseMode(restoreControls: true);
                         return;
@@ -135,7 +139,7 @@ namespace EvoV.AI
                     return;
                 }
 
-                if (altHeld && sandboxActive && nowMs >= _reenterBlockUntilMs)
+                if (altHeld && sandboxActive && enabled && nowMs >= _reenterBlockUntilMs)
                 {
                     OpenMode(nowMs);
                 }

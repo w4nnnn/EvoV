@@ -57,6 +57,12 @@ namespace EvoV.Core
         public float CarryDistanceMeters { get; set; }
 
         [DataMember]
+        public bool EnableThirdEye { get; set; }
+
+        [DataMember]
+        public string TargetingKey { get; set; }
+
+        [DataMember]
         public bool EnableDebugLog { get; set; }
 
         [DataMember]
@@ -107,6 +113,8 @@ namespace EvoV.Core
             EnableBodyCarry = true;
             CarryBodyKey = "G";
             CarryDistanceMeters = 1.8f;
+            EnableThirdEye = true;
+            TargetingKey = "LMenu";
             EnableDebugLog = false;
             ShowDebugOverlay = false;
             MaxLogFileSizeKb = 1024;

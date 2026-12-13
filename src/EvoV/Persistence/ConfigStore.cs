@@ -139,6 +139,11 @@ namespace EvoV.Persistence
             {
                 config.CarryDistanceMeters = 1.8f;
             }
+
+            if (string.IsNullOrWhiteSpace(config.TargetingKey))
+            {
+                config.TargetingKey = "LMenu";
+            }
         }
     }
 }
