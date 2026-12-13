@@ -122,7 +122,6 @@ namespace EvoV.AI
         private bool _hasInitializedHashes;
 
         private long _lastScanMs;
-        private bool _contextIntimidateQueued;
         private bool _gunfireCrimeQueued;
         private bool _jackCrimeQueued;
         private bool _assaultCrimeQueued;
@@ -198,7 +197,6 @@ namespace EvoV.AI
         {
             _crimeEngine.NotifyCreatorOpenTick(nowMs);
             _lastScanMs = nowMs;
-            _contextIntimidateQueued = false;
             _gunfireCrimeQueued = false;
             _jackCrimeQueued = false;
             _assaultCrimeQueued = false;
@@ -251,11 +249,6 @@ namespace EvoV.AI
 
             if (!menuOpen)
             {
-                if (Game.IsControlJustPressed(Control.Context))
-                {
-                    _contextIntimidateQueued = true;
-                }
-
                 if (EvoVNatives.IsPedShooting(playerPed.Handle))
                 {
                     _gunfireCrimeQueued = true;
@@ -279,7 +272,6 @@ namespace EvoV.AI
 
             _lastScanMs = nowMs;
             RunNpcTick(nowMs, playerPed, menuOpen);
-            _contextIntimidateQueued = false;
             _gunfireCrimeQueued = false;
             _jackCrimeQueued = false;
             _assaultCrimeQueued = false;
@@ -299,8 +291,7 @@ namespace EvoV.AI
             if (!menuOpen)
             {
                 ProcessSurrenderedDropTimers(nowMs, playerPed, playerPos);
-                HandleExtortionAndPrompt(nowMs, playerPed, playerId, playerPos, playerHoldingFirearm);
-                HandleWeaponThreat(nowMs, playerPed, playerId, playerPos);
+                HandleProximityViewReaction(nowMs, playerPed, playerPos);
                 DetectDirectPlayerCrimes(nowMs, playerPed, playerId, playerPos);
             }
             else
@@ -512,7 +503,6 @@ namespace EvoV.AI
             _crimeEngine.Reset();
             CurrentStatusSnapshot = WitnessStatusSnapshot.Empty;
             CurrentContextPrompt = string.Empty;
-            _contextIntimidateQueued = false;
             _gunfireCrimeQueued = false;
             _jackCrimeQueued = false;
             _assaultCrimeQueued = false;

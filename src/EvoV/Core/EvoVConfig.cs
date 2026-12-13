@@ -30,6 +30,9 @@ namespace EvoV.Core
         public float ThreatRadiusMeters { get; set; }
 
         [DataMember]
+        public float ProximityViewRadiusMeters { get; set; }
+
+        [DataMember]
         public float NpcMaxHealthMultiplier { get; set; }
 
         [DataMember]
@@ -95,6 +98,7 @@ namespace EvoV.Core
             EnableWanted = true;
             EnableWeaponIntimidation = true;
             ThreatRadiusMeters = 2.0f;
+            ProximityViewRadiusMeters = 1.5f;
             NpcMaxHealthMultiplier = 2.0f;
             WoundedHealthFraction = 0.1f;
             WoundedSurrenderLockSeconds = 20;

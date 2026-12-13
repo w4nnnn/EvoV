@@ -92,6 +92,11 @@ namespace EvoV.Persistence
                 config.ThreatRadiusMeters = 2.0f;
             }
 
+            if (config.ProximityViewRadiusMeters < 1f || config.ProximityViewRadiusMeters > 15f)
+            {
+                config.ProximityViewRadiusMeters = 1.5f;
+            }
+
             if (config.NpcMaxHealthMultiplier < 1f || config.NpcMaxHealthMultiplier > 10f)
             {
                 config.NpcMaxHealthMultiplier = 2.0f;

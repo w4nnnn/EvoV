@@ -15,7 +15,9 @@ Both are re-implemented from scratch as C#/SHVDN3 in EvoV. No source, assets, or
 
 ## Trigger and flow
 
-- Trigger stays `E` (`Control.Context`) near an eligible NPC: 4.5 m default (clamp 1-15), clear LOS, on-foot, alive, not carried, non-cop. No aiming required.
+- Proximity view reaction: NPCs within `ProximityViewRadiusMeters` (default 1.5, clamp 1-15) with clear LOS automatically turn to the player, startle briefly and play a scared line once per approach (2.5 s per-ped cooldown). No E press, no roll, no kneel from proximity alone.
+- Reaction roll / kneel / cash extortion are triggered only by the third-eye options module through the public API: `ThreatenPed(int handle, long nowMs)` and `ExtortPed(int handle, long nowMs)`.
+- The old E-keypress trigger and `FindClosest*` tick selectors are removed from the proximity flow.
 - Startle sequence fires immediately on E: `TASK_TURN_PED_TO_FACE_ENTITY` to the player, a short 1500 ms `TASK_HANDS_UP`, and `PLAY_PED_AMBIENT_SPEECH_NATIVE` with `GENERIC_CURSE_MED` / `SPEECH_PARAMS_FORCE` (speech name marked for in-game confirmation; failure degrades to no audio). The 1 s notice/roll then resolves into kneel/flee/combat.
 - Cash is dropped only by an explicit E extortion press on an already hands-up/kneeling ped. Surrender by itself never drops money.
 - Unarmed/melee held: existing extortion flow.

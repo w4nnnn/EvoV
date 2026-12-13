@@ -148,57 +148,39 @@ namespace EvoV.AI
             return EvoVNatives.HasEntityClearLosToEntityAdjustForCover(observerPed.Handle, playerPed.Handle, traceType);
         }
 
-        private void HandleExtortionAndPrompt(
-            long nowMs,
-            Ped playerPed,
-            int playerId,
-            Vector3 playerPos,
-            bool playerHoldingFirearm)
+        /// <summary>
+        /// Public third-eye entry: extorts a specific ped (cash drop, reaction, latch).
+        /// Only a hands-up/surrendered or idle unarmed target is eligible.
+        /// </summary>
+        public void ExtortPed(int handle, long nowMs)
         {
-            if (playerPed.IsInVehicle())
-            {
-                CurrentContextPrompt = string.Empty;
-                return;
-            }
-
-            int closeCandidateHandle = FindClosestEligibleExtortionTarget(playerPed, playerPos);
-
-            if (closeCandidateHandle != 0)
-            {
-                CurrentContextPrompt = "[E] Intimidate Target";
-            }
-            else
-            {
-                CurrentContextPrompt = string.Empty;
-            }
-
-            // Aiming never triggers extortion: HandleWeaponThreat exclusively owns aimed
-            // outcomes, so this flow only fires from the explicit context key.
-            int triggerHandle = NpcExtortionEvaluator.ShouldTriggerExtortion(
-                _contextIntimidateQueued,
-                closeCandidateHandle != 0)
-                ? closeCandidateHandle
-                : 0;
-
-            if (triggerHandle == 0 ||
-                !_registry.TryGetState(triggerHandle, out NpcTrackedState target) ||
-                !_pedByHandleBuffer.TryGetValue(triggerHandle, out Ped targetPed) ||
-                !targetPed.Exists())
+            if (handle == 0 || !_registry.TryGetState(handle, out NpcTrackedState target))
             {
                 return;
             }
 
-            // Witness intimidation is automatic now; wounded peds stay in the wound flow, and
-            // with a firearm only a hands-up ped goes through extortion.
-            if (target.IsWounded)
+            if (!_pedByHandleBuffer.TryGetValue(handle, out Ped targetPed) ||
+                targetPed == null || !targetPed.Exists())
             {
-                CurrentContextPrompt = string.Empty;
                 return;
             }
 
-            if (playerHoldingFirearm && target.CurrentState != NpcBehaviorState.Surrendered)
+            Ped playerPed = Game.Player?.Character;
+            if (playerPed == null || !playerPed.Exists() || playerPed.IsInVehicle())
             {
-                CurrentContextPrompt = string.Empty;
+                return;
+            }
+
+            if (target.IsWounded || target.IsBeingCarried ||
+                target.HasBeenExtorted ||
+                NpcThreatEvaluator.IsRobberyLatchActive(target.RecentRobberyUntilMs, nowMs))
+            {
+                return;
+            }
+
+            if (target.CurrentState != NpcBehaviorState.Idle &&
+                target.CurrentState != NpcBehaviorState.Surrendered)
+            {
                 return;
             }
 
@@ -207,17 +189,8 @@ namespace EvoV.AI
                 return;
             }
 
-            float maxRange = UnarmedExtortionRangeMeters;
-            float dist = Vector3.Distance(playerPos, targetPed.Position);
-            if (dist > maxRange)
-            {
-                return;
-            }
-
-            if (target.HasBeenExtorted || target.IsBeingCarried ||
-                NpcThreatEvaluator.IsRobberyLatchActive(target.RecentRobberyUntilMs, nowMs) ||
-                (target.CurrentState != NpcBehaviorState.Idle &&
-                 target.CurrentState != NpcBehaviorState.Surrendered))
+            float dist = Vector3.Distance(playerPed.Position, targetPed.Position);
+            if (dist > UnarmedExtortionRangeMeters)
             {
                 return;
             }
@@ -238,7 +211,7 @@ namespace EvoV.AI
             ExtortionResolution resolution = NpcExtortionEvaluator.EvaluateExtortion(
                 target,
                 target.SocioTier,
-                playerHoldingFirearm,
+                playerHasFirearm: IsHoldingFirearm(playerPed),
                 alliesOrCopsNear,
                 seed: (int)(nowMs / 250));
 

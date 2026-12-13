@@ -133,24 +133,6 @@ namespace EvoV.Tests.AI
         }
 
         [Fact]
-        public void ExtortionTrigger_RequiresKeypressNotAimAlone()
-        {
-            // Aiming alone must never trigger the extortion resolution; the E-key context is
-            // the only extortion trigger, so the threat tick owns aimed outcomes.
-            Assert.False(NpcExtortionEvaluator.ShouldTriggerExtortion(
-                contextIntimidateQueued: false,
-                hasCandidateHandle: true));
-
-            Assert.True(NpcExtortionEvaluator.ShouldTriggerExtortion(
-                contextIntimidateQueued: true,
-                hasCandidateHandle: true));
-
-            Assert.False(NpcExtortionEvaluator.ShouldTriggerExtortion(
-                contextIntimidateQueued: true,
-                hasCandidateHandle: false));
-        }
-
-        [Fact]
         public void ETrigger_PistolLowTier_AnyRange_SurrendersAndUnarmedRoutesToExtortion()
         {
             // Firearm E: the matrix decides immediately; no aiming or dwell is required.

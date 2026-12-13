@@ -14,21 +14,32 @@ namespace EvoV.AI
         private const int ThreatFleeDurationMs = 6000;
         private const int ThreatCombatDurationMs = 9000;
         private const long ThreatWitnessGraceMs = 1200;
-        private const long ThreatSilenceAfterResponseMs = 4000;
         private const long SurrenderEscalateToFleeAfterMs = 6000;
         private const long ThreatIntimidateCooldownMs = 1000;
         public const int StartleHandsUpMs = 1500;
         public const string StartleSpeechName = "GENERIC_CURSE_MED";
         public const string StartleSpeechParam = "SPEECH_PARAMS_FORCE";
+        public const long ProximityViewCooldownMs = 2500;
+        public const string ProximityViewPrompt = "Warga memperhatikanmu";
 
+        private readonly Dictionary<int, long> _proximityViewLastMs = new Dictionary<int, long>(16);
         private readonly Dictionary<int, long> _threatIntimidateCooldowns = new Dictionary<int, long>(16);
         private readonly Random _reactionRollRandom = new Random();
 
         /// <summary>
-        /// Explicit E-key intimidation. A firearm applies the weighted reaction roll after a
-        /// short notice window; the roll runs automatically once the notice elapses.
+        /// Pure cooldown check for the proximity view reaction: a ped reacts once per approach
+        /// and does not loop while the player stands next to them.
         /// </summary>
-        private void HandleWeaponThreat(long nowMs, Ped playerPed, int playerId, Vector3 playerPos)
+        public static bool ShouldPlayProximityView(long lastViewMs, long nowMs, long cooldownMs)
+        {
+            return lastViewMs == 0 || nowMs - lastViewMs >= cooldownMs;
+        }
+
+        /// <summary>
+        /// Proximity view reaction: nearby NPCs with clear LOS turn to the player, startle
+        /// briefly and play a scared line once per approach. No roll, no kneel, no E press.
+        /// </summary>
+        private void HandleProximityViewReaction(long nowMs, Ped playerPed, Vector3 playerPos)
         {
             if (!_config.EnableWeaponIntimidation)
             {
@@ -37,122 +48,151 @@ namespace EvoV.AI
 
             try
             {
-                bool holdingFirearm = IsHoldingFirearm(playerPed);
-                if (!FindClosestThreatTarget(
-                        playerPed,
-                        playerPos,
-                        out int targetHandle,
-                        out Ped targetPed,
-                        out NpcTrackedState state,
-                        out float distance))
+                float radius = _config.ProximityViewRadiusMeters;
+                int traceType = playerPed.IsInVehicle() ? LosFlagsInVehicle : LosFlagsOnFoot;
+                bool promptShown = false;
+
+                for (int i = 0; i < _scanBuffer.Count; i++)
                 {
-                    if (holdingFirearm)
+                    NpcObservation obs = _scanBuffer[i];
+                    if (obs.PedHandle == 0 || obs.IsCop || obs.IsDeadOrInjured)
                     {
-                        CurrentContextPrompt = string.Empty;
+                        continue;
                     }
 
-                    return;
-                }
-
-                // A hands-up ped belongs to the extortion/cash-drop flow, even with a firearm.
-                // Without E, surrendered peds remain eligible for the free-aim escalation.
-                bool eQueued = _contextIntimidateQueued && holdingFirearm;
-                bool previouslyRobbed = NpcThreatEvaluator.IsRobberyLatchActive(
-                    state.RecentRobberyUntilMs,
-                    nowMs);
-
-                if (state.CurrentState == NpcBehaviorState.Surrendered)
-                {
-                    // Always robbable within the interaction radius, regardless of weapon
-                    // or robbery latch.
-                    CurrentContextPrompt = "[E] Rampas";
-                    if (eQueued)
+                    if (!_registry.TryGetState(obs.PedHandle, out NpcTrackedState state) ||
+                        state.IsBeingCarried ||
+                        state.CurrentState == NpcBehaviorState.Surrendered)
                     {
-                        return;
+                        continue;
                     }
 
-                    HandleSurrenderEscalation(nowMs, playerPed, playerId, targetHandle, state);
-                    return;
-                }
-
-                // A wounded ped must take the dedicated wounded lock, never the generic
-                // 15 s surrender lock.
-                if (state.IsWounded)
-                {
-                    CurrentContextPrompt = "[E] Threaten";
-                    if (eQueued)
+                    if (!_pedByHandleBuffer.TryGetValue(obs.PedHandle, out Ped ped) ||
+                        ped == null || !ped.Exists() || ped.IsPlayer || ped.IsInVehicle())
                     {
-                        ApplyWoundedSurrenderLock(nowMs, state);
+                        continue;
                     }
 
-                    return;
+                    float distance = Vector3.Distance(playerPos, ped.Position);
+                    if (distance > radius)
+                    {
+                        continue;
+                    }
+
+                    if (!EvoVNatives.HasEntityClearLosToEntity(playerPed.Handle, obs.PedHandle, traceType))
+                    {
+                        continue;
+                    }
+
+                    long lastViewMs = _proximityViewLastMs.TryGetValue(obs.PedHandle, out long stored)
+                        ? stored
+                        : 0L;
+                    if (!ShouldPlayProximityView(lastViewMs, nowMs, ProximityViewCooldownMs))
+                    {
+                        continue;
+                    }
+
+                    _proximityViewLastMs[obs.PedHandle] = nowMs;
+                    PlayStartleReaction(playerPed, ped);
+                    if (!promptShown)
+                    {
+                        CurrentContextPrompt = ProximityViewPrompt;
+                        promptShown = true;
+                    }
                 }
 
-                if (previouslyRobbed)
+                if (!promptShown && CurrentContextPrompt == ProximityViewPrompt)
                 {
-                    // A recently robbed ped cannot be re-rolled or re-extorted until the latch expires.
-                    return;
+                    CurrentContextPrompt = string.Empty;
                 }
-
-                if (holdingFirearm)
-                {
-                    CurrentContextPrompt = "[E] Threaten";
-                }
-
-                HandleSurrenderEscalation(nowMs, playerPed, playerId, targetHandle, state);
-
-                long cooldownUntilMs = _threatIntimidateCooldowns.TryGetValue(targetHandle, out long cooldown)
-                    ? cooldown
-                    : 0L;
-                ThreatTriggerAction triggerAction = ThreatTriggerEvaluator.ResolveThreatTrigger(
-                    state.ThreatNoticeUntilMs,
-                    nowMs,
-                    eQueued,
-                    cooldownUntilMs);
-
-                if (triggerAction == ThreatTriggerAction.OnCooldown ||
-                    triggerAction == ThreatTriggerAction.AwaitNotice)
-                {
-                    return;
-                }
-
-                if (triggerAction == ThreatTriggerAction.StartNotice)
-                {
-                    state.ThreatNoticeUntilMs = nowMs + ThreatIntimidateCooldownMs;
-                    _threatIntimidateCooldowns[targetHandle] = nowMs + ThreatIntimidateCooldownMs;
-                    PlayStartleReaction(playerPed, targetPed);
-                    return;
-                }
-
-                // Notice elapsed: the roll runs automatically, no second E press required.
-                state.ThreatNoticeUntilMs = 0;
-                _threatIntimidateCooldowns[targetHandle] = nowMs + ThreatIntimidateCooldownMs;
-
-                Weapon currentWeapon = playerPed.Weapons.Current;
-                WeaponThreat threat = NpcThreatEvaluator.Classify(currentWeapon.Group);
-                NpcReactionRollOutcome outcome = NpcReactionRoll.Roll(
-                    state.SocioTier,
-                    threat,
-                    wounded: false,
-                    previouslyRobbed,
-                    _reactionRollRandom);
-                ThreatResponse response = outcome == NpcReactionRollOutcome.Surrender
-                    ? ThreatResponse.Surrender
-                    : outcome == NpcReactionRollOutcome.Flee
-                        ? ThreatResponse.Flee
-                        : ThreatResponse.Combat;
-
-                if (response == ThreatResponse.Surrender)
-                {
-                    ApplySurrenderLock(nowMs, state, _config.SurrenderLockSeconds);
-                }
-
-                ApplyThreatResponse(nowMs, state, response);
             }
             catch (Exception ex)
             {
-                _logger?.Debug(ModuleName, "E-key intimidation failed: " + ex.Message);
+                _logger?.Debug(ModuleName, "Proximity view reaction failed: " + ex.Message);
             }
+        }
+
+        /// <summary>
+        /// Public third-eye entry: runs the hold-up reaction roll (startle + notice +
+        /// surrender/flee/combat) on a specific ped. Wounded peds take the wounded lock.
+        /// </summary>
+        public void ThreatenPed(int handle, long nowMs)
+        {
+            if (handle == 0 || !_registry.TryGetState(handle, out NpcTrackedState state))
+            {
+                return;
+            }
+
+            if (!_pedByHandleBuffer.TryGetValue(handle, out Ped ped) ||
+                ped == null || !ped.Exists() || ped.IsDead)
+            {
+                return;
+            }
+
+            if (state.IsCop || state.IsBeingCarried)
+            {
+                return;
+            }
+
+            if (NpcThreatEvaluator.IsRobberyLatchActive(state.RecentRobberyUntilMs, nowMs))
+            {
+                return;
+            }
+
+            Ped playerPed = Game.Player?.Character;
+            if (playerPed == null || !playerPed.Exists())
+            {
+                return;
+            }
+
+            if (state.IsWounded)
+            {
+                ApplyWoundedSurrenderLock(nowMs, state);
+                return;
+            }
+
+            if (_threatIntimidateCooldowns.TryGetValue(handle, out long cooldownUntil) &&
+                nowMs < cooldownUntil)
+            {
+                return;
+            }
+
+            if (state.ThreatNoticeUntilMs > nowMs)
+            {
+                return;
+            }
+
+            if (state.ThreatNoticeUntilMs == 0)
+            {
+                state.ThreatNoticeUntilMs = nowMs + ThreatIntimidateCooldownMs;
+                _threatIntimidateCooldowns[handle] = nowMs + ThreatIntimidateCooldownMs;
+                PlayStartleReaction(playerPed, ped);
+                return;
+            }
+
+            state.ThreatNoticeUntilMs = 0;
+            _threatIntimidateCooldowns[handle] = nowMs + ThreatIntimidateCooldownMs;
+
+            Weapon currentWeapon = playerPed.Weapons.Current;
+            WeaponThreat threat = NpcThreatEvaluator.Classify(currentWeapon.Group);
+            NpcReactionRollOutcome outcome = NpcReactionRoll.Roll(
+                state.SocioTier,
+                threat,
+                wounded: false,
+                previouslyRobbed: false,
+                _reactionRollRandom);
+            ThreatResponse response = outcome == NpcReactionRollOutcome.Surrender
+                ? ThreatResponse.Surrender
+                : outcome == NpcReactionRollOutcome.Flee
+                    ? ThreatResponse.Flee
+                    : ThreatResponse.Combat;
+
+            if (response == ThreatResponse.Surrender)
+            {
+                ApplySurrenderLock(nowMs, state, _config.SurrenderLockSeconds);
+            }
+
+            ApplyThreatResponse(nowMs, state, response);
         }
 
         /// <summary>
@@ -174,122 +214,6 @@ namespace EvoV.AI
                 targetPed.Handle,
                 StartleSpeechName,
                 StartleSpeechParam);
-        }
-
-        /// <summary>
-        /// Finds the closest eligible on-foot NPC inside the interaction radius with clear LOS.
-        /// Cops are excluded: the police module owns their behavior.
-        /// </summary>
-        private bool FindClosestThreatTarget(
-            Ped playerPed,
-            Vector3 playerPos,
-            out int targetHandle,
-            out Ped targetPed,
-            out NpcTrackedState state,
-            out float distance)
-        {
-            targetHandle = 0;
-            targetPed = null;
-            state = null;
-            distance = -1f;
-
-            int bestHandle = 0;
-            float bestDistance = _config.ThreatRadiusMeters;
-            Ped bestPed = null;
-            NpcTrackedState bestState = null;
-            int traceType = playerPed.IsInVehicle() ? LosFlagsInVehicle : LosFlagsOnFoot;
-
-            for (int i = 0; i < _scanBuffer.Count; i++)
-            {
-                NpcObservation obs = _scanBuffer[i];
-                if (obs.PedHandle == 0 || obs.IsCop || obs.IsDeadOrInjured)
-                {
-                    continue;
-                }
-
-                if (!_registry.TryGetState(obs.PedHandle, out NpcTrackedState candidateState) ||
-                    candidateState.IsBeingCarried)
-                {
-                    continue;
-                }
-
-                if (!_pedByHandleBuffer.TryGetValue(obs.PedHandle, out Ped candidatePed) ||
-                    candidatePed == null || !candidatePed.Exists() ||
-                    candidatePed.IsPlayer || candidatePed.IsInVehicle())
-                {
-                    continue;
-                }
-
-                float candidateDistance = Vector3.Distance(playerPos, candidatePed.Position);
-                if (candidateDistance > bestDistance)
-                {
-                    continue;
-                }
-
-                if (!EvoVNatives.HasEntityClearLosToEntity(
-                        playerPed.Handle,
-                        obs.PedHandle,
-                        traceType))
-                {
-                    continue;
-                }
-
-                bestHandle = obs.PedHandle;
-                bestPed = candidatePed;
-                bestState = candidateState;
-                bestDistance = candidateDistance;
-            }
-
-            if (bestHandle == 0)
-            {
-                return false;
-            }
-
-            targetHandle = bestHandle;
-            targetPed = bestPed;
-            state = bestState;
-            distance = bestDistance;
-            return true;
-        }
-
-        /// <summary>
-        /// Free-aim is no longer the trigger, but it remains the escalation check: a ped that
-        /// has stayed surrendered under a long-gun aim for the configured time breaks and flees.
-        /// </summary>
-        private void HandleSurrenderEscalation(
-            long nowMs,
-            Ped playerPed,
-            int playerId,
-            int targetHandle,
-            NpcTrackedState state)
-        {
-            if (state.IsWounded || state.CurrentState != NpcBehaviorState.Surrendered)
-            {
-                return;
-            }
-
-            if (!EvoVNatives.IsPlayerFreeAiming(playerId) ||
-                !EvoVNatives.TryGetEntityPlayerIsFreeAimingAt(playerId, out int aimedHandle) ||
-                aimedHandle != targetHandle)
-            {
-                return;
-            }
-
-            if (nowMs - state.SurrenderedAtMs <= SurrenderEscalateToFleeAfterMs)
-            {
-                return;
-            }
-
-            Weapon escalateWeapon = playerPed.Weapons.Current;
-            if (NpcThreatEvaluator.Classify(escalateWeapon.Group) != WeaponThreat.LongGun)
-            {
-                return;
-            }
-
-            // The 6 s escalation window sits inside the surrender lock, so the lock must be
-            // released before the forced flee; otherwise the registry rejects the transition.
-            state.SurrenderLockedUntilMs = 0;
-            ApplyThreatResponse(nowMs, state, ThreatResponse.Flee, forceOverride: true);
         }
 
         /// <summary>
