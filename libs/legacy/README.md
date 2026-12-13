@@ -14,10 +14,50 @@ and `libs/LemonUI.SHVDN3.dll`.
 
 | File | Required version / source |
 |---|---|
-| `libs/legacy/ScriptHookVDotNet3.dll` | **ScriptHookVDotNet (nightly) `v3.7.0-nightly.212` or newer.** Get the SHVDN3 build from the official `scripthookvdotnet-nightly` releases: <https://github.com/scripthookvdotnet/scripthookvdotnet-nightly/releases>. Use the `ScriptHookVDotNet3.dll` from that package. |
-| `libs/legacy/LemonUI.SHVDN3.dll` | **LemonUI `v2.2` SHVDN3 build.** Get it from the official LemonUI releases: <https://github.com/LemonUIbyLemon/LemonUI/releases>. Use the `LemonUI.SHVDN3.dll` from the SHVDN3 package. |
+| `libs/legacy/ScriptHookVDotNet3.dll` | ScriptHookVDotNet (nightly) `v3.7.0-nightly.212`. |
+| `libs/legacy/LemonUI.SHVDN3.dll` | LemonUI `v2.2` SHVDN3 build. |
 
 Both files must be placed exactly at the paths above (same folder as this README).
+
+## Pinned provenance (verified 2026-12-13)
+
+### ScriptHookVDotNet3 (nightly)
+
+- Version: **`v3.7.0-nightly.212`**
+- Source: <https://github.com/scripthookvdotnet/scripthookvdotnet-nightly/releases/download/v3.7.0-nightly.212/ScriptHookVDotNet-v3.7.0-nightly.212.zip>
+- Zip size: `15,205,941` bytes
+- Zip sha256: `551aa6a077394d6cbc900329f4d263ded8097fdfeb0ecfe079bcbc5c72b7b92b`
+- `ScriptHookVDotNet3.dll` size: `1,437,184` bytes
+- `ScriptHookVDotNet3.dll` sha256: `3794044faa153a6f963f06974025ac16cfe66e61539131df6c875b5280b37751`
+
+### LemonUI (SHVDN3)
+
+- Version: **`v2.2`**
+- Source: <https://github.com/LemonUIbyLemon/LemonUI/releases/download/v2.2/LemonUI.zip>
+- Zip size: `1,403,792` bytes
+- Zip sha256: `ef95724eaa3389f02d44a4c87bd9b21e4626ebf34201167b0abeba84ef810ed6`
+- `SHVDN3/LemonUI.SHVDN3.dll` size: `103,936` bytes
+- `SHVDN3/LemonUI.SHVDN3.dll` sha256: `b52ef80136152ed7afdf335bd4ff16183977c8e27223aaf5c94a8c16e62e1aeb`
+
+Upstream docs saved under `context/legacy/` (`SHVDN3-README.md`, `LemonUI-README.md`,
+`ScriptHookV.md`).
+
+## Runtime file list (not committed — deployment only)
+
+Reference assembles above are compile-time only (`<Private>false</Private>` in the csproj).
+At runtime the game needs the following, split by location:
+
+**Game root** (where `GTA5.exe` lives), from the SHVDN nightly zip:
+- `ScriptHookV.dll` (from the ScriptHookV package, not the SHVDN zip)
+- `dinput8.dll` (ASI loader, from the ScriptHookV package)
+- `ScriptHookVDotNet.asi` (loader)
+- `ScriptHookVDotNet.dll`
+- `ScriptHookVDotNet.ini`
+- `ScriptHookVDotNet3.dll`
+
+**`scripts/` folder** (next to the game root):
+- `LemonUI.SHVDN3.dll`
+- `EvoV.dll` (built by `./tools/build.sh legacy`)
 
 ## Why the Legacy build fails until these exist
 
