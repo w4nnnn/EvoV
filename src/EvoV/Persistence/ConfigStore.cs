@@ -89,7 +89,7 @@ namespace EvoV.Persistence
 
             if (config.ThreatRadiusMeters < 1f || config.ThreatRadiusMeters > 15f)
             {
-                config.ThreatRadiusMeters = 4.5f;
+                config.ThreatRadiusMeters = 2.0f;
             }
 
             if (config.NpcMaxHealthMultiplier < 1f || config.NpcMaxHealthMultiplier > 10f)

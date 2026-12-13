@@ -264,7 +264,7 @@ namespace EvoV.Tests.Persistence
             Assert.Equal("F7", config.ToggleMenuKey);
             Assert.True(config.EnableWanted);
             Assert.True(config.EnableWeaponIntimidation);
-            Assert.Equal(4.5f, config.ThreatRadiusMeters);
+            Assert.Equal(2.0f, config.ThreatRadiusMeters);
             Assert.Equal(2.0f, config.NpcMaxHealthMultiplier);
             Assert.Equal(0.1f, config.WoundedHealthFraction);
             Assert.Equal(20, config.WoundedSurrenderLockSeconds);
