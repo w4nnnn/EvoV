@@ -254,11 +254,6 @@ namespace EvoV
                         // Outside sandbox the per-tick safety net never runs; drop immediately.
                         _npcCarryModule?.ForceDrop();
                     }
-                    else if (_thirdEyeModule != null && _thirdEyeModule.IsActive)
-                    {
-                        // Third-eye owns the click this frame; a carry toggle here would fight
-                        // the targeting mode's own execute-and-close path.
-                    }
                     else
                     {
                         _npcCarryModule?.ToggleCarry();
