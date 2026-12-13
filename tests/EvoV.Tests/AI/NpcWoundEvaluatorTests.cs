@@ -116,21 +116,48 @@ namespace EvoV.Tests.AI
         [Fact]
         public void EnterWounded_DisablesDiesWhenInjured_AndPinsHealthAboveFloor()
         {
-            // A 100 hp leg shot on a 200 hp ped would clamp to 20; the entry pin must lift it
-            // to the 25 hp survival minimum so the ped survives to become wounded.
+            // A near-death ped is lifted to the 25 hp survival minimum on wound entry.
             Assert.Equal(
                 25,
-                NpcWoundEvaluator.GetWoundedEntryHealth(100, 200, 0.1f));
+                NpcWoundEvaluator.GetWoundedEntryWriteHealth(1, 200, 0.1f));
 
             Assert.Equal(
                 25,
-                NpcWoundEvaluator.GetWoundedEntryHealth(1, 200, 0.1f));
+                NpcWoundEvaluator.GetWoundedEntryWriteHealth(20, 200, 0.1f));
+        }
 
-            // A healthy ped hit in a limb is pinned into the wounded window too; the entry
-            // health is max(floor, 25), not the ped's pre-shot health.
+        [Fact]
+        public void EnterWounded_NeverReducesAHealthyPedsHealth()
+        {
+            // Entry never deletes a healthy ped's health; a limb graze keeps the pre-shot HP.
+            Assert.Equal(
+                100,
+                NpcWoundEvaluator.GetWoundedEntryWriteHealth(100, 200, 0.1f));
+
             Assert.Equal(
                 25,
-                NpcWoundEvaluator.GetWoundedEntryHealth(100, 200, 0.1f));
+                NpcWoundEvaluator.GetWoundedEntryWriteHealth(25, 200, 0.1f));
+
+            Assert.Equal(
+                200,
+                NpcWoundEvaluator.GetWoundedEntryWriteHealth(500, 200, 0.1f));
+        }
+
+        [Fact]
+        public void MaintainWounded_ClampOnly_NeverReducesHealth()
+        {
+            // The maintain clamp only lifts a wounded ped to the floor; it never lowers one.
+            Assert.Equal(
+                100f,
+                NpcWoundEvaluator.ClampWoundedHealth(100, 200, 0.1f));
+
+            Assert.Equal(
+                20f,
+                NpcWoundEvaluator.ClampWoundedHealth(20, 200, 0.1f));
+
+            Assert.Equal(
+                20f,
+                NpcWoundEvaluator.ClampWoundedHealth(0, 200, 0.1f));
         }
 
         [Fact]
@@ -166,27 +193,6 @@ namespace EvoV.Tests.AI
             Assert.Equal(
                 expected,
                 NpcWoundEvaluator.ShouldEnterWoundedOnHealthDrop(healthDropped, healthFraction, floor));
-        }
-
-        [Fact]
-        public void EnterWounded_HealthyPedHitInLimbKeepsItsHealth()
-        {
-            // A limb graze on a full-health ped must not delete 90% of its health.
-            Assert.True(
-                NpcWoundEvaluator.ShouldBecomeWounded(
-                    alive: true,
-                    isCop: false,
-                    healthFraction: 1.0f,
-                    lastDamageBone: NpcWoundEvaluator.SkelLThigh,
-                    alreadyWounded: false,
-                    woundedHealthFloor: 0.1f));
-
-            Assert.Equal(
-                100f,
-                NpcWoundEvaluator.ClampWoundedHealth(
-                    currentHealth: 100f,
-                    maxHealth: 100f,
-                    woundedHealthFloor: 0.1f));
         }
 
         [Theory]
@@ -285,6 +291,35 @@ namespace EvoV.Tests.AI
                     3f,
                     isWounded: true,
                     isCop: false));
+        }
+
+        [Fact]
+        public void NpcRegistry_SurrenderedPedEscalatesToFleeingWhenForced()
+        {
+            var registry = new NpcRegistry();
+            var observations = new[]
+            {
+                new NpcObservation(601, 5f, 0f, 0f, false, false, false, false, 4, 20, "DOWNT")
+            };
+            registry.BeginScanFrame(1000, observations, 0f, 0f, 0f);
+
+            Assert.True(
+                registry.RequestStateTransition(601, NpcBehaviorState.Surrendered, 1000, 60000));
+            registry.MarkTaskDispatched(601, 1000);
+
+            // The sustained-aim escalation is the documented surrender -> flee downgrade.
+            Assert.False(
+                registry.RequestStateTransition(601, NpcBehaviorState.Fleeing, 11000, 6000));
+            Assert.True(
+                registry.RequestStateTransition(
+                    601,
+                    NpcBehaviorState.Fleeing,
+                    11000,
+                    6000,
+                    forceOverride: true));
+
+            Assert.True(registry.TryGetState(601, out NpcTrackedState state));
+            Assert.Equal(NpcBehaviorState.Fleeing, state.CurrentState);
         }
 
         [Fact]

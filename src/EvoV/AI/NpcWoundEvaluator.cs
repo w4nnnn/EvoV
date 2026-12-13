@@ -204,6 +204,17 @@ namespace EvoV.AI
         }
 
         /// <summary>
+        /// Final health written on wound entry: a near-death ped is lifted to the 25 hp floor,
+        /// a healthy ped is never pushed down, and the result is capped at max health.
+        /// </summary>
+        public static int GetWoundedEntryWriteHealth(int currentHealth, int maxHealth, float woundedHealthFloor)
+        {
+            int pinHealth = GetWoundedEntryHealth(currentHealth, maxHealth, woundedHealthFloor);
+            int safeMax = maxHealth < 1 ? 1 : maxHealth;
+            return Math.Min(safeMax, Math.Max(currentHealth, pinHealth));
+        }
+
+        /// <summary>
         /// Scales current health by the same ratio as a max-health change. A ped at full health
         /// stays at full health; a damaged ped keeps its damage fraction instead of being healed.
         /// </summary>

@@ -237,14 +237,13 @@ namespace EvoV.AI
             EvoVNatives.SetPedSuffersCriticalHits(handle, false);
 
             int maxHealth = Math.Max(1, ped.MaxHealth);
-            int pinHealth = NpcWoundEvaluator.GetWoundedEntryHealth(
+            int entryHealth = NpcWoundEvaluator.GetWoundedEntryWriteHealth(
                 ped.Health,
                 maxHealth,
                 _config.WoundedHealthFraction);
 
-            // Set unconditionally: a leg-shot ped must land in the wounded window instead of
-            // dying while waiting for the next pass to raise its health.
-            EvoVNatives.SetEntityHealth(handle, pinHealth);
+            // Lift a near-death ped to the survival floor, but never push a healthy ped down.
+            EvoVNatives.SetEntityHealth(handle, entryHealth);
 
             EvoVNatives.SetPedMoveRateOverride(handle, WoundedMoveRate);
             EvoVNatives.SetBlockingOfNonTemporaryEvents(handle, true);
