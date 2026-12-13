@@ -17,6 +17,9 @@ namespace EvoV.AI
         private const long ThreatSilenceAfterResponseMs = 4000;
         private const long SurrenderEscalateToFleeAfterMs = 6000;
         private const long ThreatIntimidateCooldownMs = 1000;
+        public const int StartleHandsUpMs = 1500;
+        public const string StartleSpeechName = "GENERIC_CURSE_MED";
+        public const string StartleSpeechParam = "SPEECH_PARAMS_FORCE";
 
         private readonly Dictionary<int, long> _threatIntimidateCooldowns = new Dictionary<int, long>(16);
         private readonly Random _reactionRollRandom = new Random();
@@ -94,6 +97,7 @@ namespace EvoV.AI
                 {
                     state.ThreatNoticeUntilMs = nowMs + ThreatIntimidateCooldownMs;
                     _threatIntimidateCooldowns[targetHandle] = nowMs + ThreatIntimidateCooldownMs;
+                    PlayStartleReaction(playerPed, targetPed);
                     return;
                 }
 
@@ -135,6 +139,27 @@ namespace EvoV.AI
             {
                 _logger?.Debug(ModuleName, "E-key intimidation failed: " + ex.Message);
             }
+        }
+
+        /// <summary>
+        /// Immediate visible/audio startle on E: turn to the player, short hands-up, and a
+        /// scared ambient line. The delayed roll then replaces this pose with the outcome.
+        /// </summary>
+        private void PlayStartleReaction(Ped playerPed, Ped targetPed)
+        {
+            EvoVNatives.TaskTurnPedToFaceEntity(
+                targetPed.Handle,
+                playerPed.Handle,
+                StartleHandsUpMs);
+            EvoVNatives.TaskHandsUp(
+                targetPed.Handle,
+                StartleHandsUpMs,
+                playerPed.Handle,
+                StartleHandsUpMs);
+            EvoVNatives.PlayPedAmbientSpeechNative(
+                targetPed.Handle,
+                StartleSpeechName,
+                StartleSpeechParam);
         }
 
         /// <summary>

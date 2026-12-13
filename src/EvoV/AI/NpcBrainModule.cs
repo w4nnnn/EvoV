@@ -20,7 +20,6 @@ namespace EvoV.AI
         private const long ScanIntervalMs = 200;
         private const float NpcScanRadiusMeters = 210f;
         private const float UnarmedExtortionRangeMeters = 3.5f;
-        private const float SurrenderDropDelayMs = 1000f;
         private const int MaxSpawnedPatrolCops = 2;
         private const float CopSpawnDistanceMeters = 78f;
         private const uint CopPistolWeaponHash = 0x1B06D571u;

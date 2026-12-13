@@ -32,6 +32,8 @@ namespace EvoV.GameBridge
         private const ulong HashTaskGoToCoordAnyMeans = 0x5BC448CB78FA3E88UL;
         private const ulong HashTaskFollowNavMeshToCoord = 0x15D3A79D4E44B913UL;
         private const ulong HashTaskCombatPed = 0xF166E48407BAC484UL;
+        private const ulong HashTaskTurnPedToFaceEntity = 0x5AD23D40115353ACUL;
+        private const ulong HashPlayPedAmbientSpeechNative = 0x8E04FEDD28D42462UL;
         private const ulong HashTaskPlayAnim = 0xEA47FE3719165B94UL;
         private const ulong HashGetVehicleColours = 0xA19435F193E081ACUL;
         private const ulong HashGetVehicleNumberPlateText = 0x7CE1CCB9B293020EUL;
@@ -225,6 +227,31 @@ namespace EvoV.GameBridge
             }
 
             Function.Call((Hash)HashTaskCombatPed, pedHandle, targetPedHandle, 0, 16);
+        }
+
+        public static void TaskTurnPedToFaceEntity(int pedHandle, int entityHandle, int durationMs)
+        {
+            if (pedHandle == 0 || entityHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashTaskTurnPedToFaceEntity, pedHandle, entityHandle, durationMs);
+        }
+
+        public static void PlayPedAmbientSpeechNative(int pedHandle, string speechName, string speechParam)
+        {
+            if (pedHandle == 0 || string.IsNullOrEmpty(speechName))
+            {
+                return;
+            }
+
+            Function.Call(
+                (Hash)HashPlayPedAmbientSpeechNative,
+                pedHandle,
+                speechName,
+                speechParam ?? string.Empty,
+                false);
         }
 
         public static void GetVehicleColours(int vehicleHandle, out int primaryColor, out int secondaryColor)

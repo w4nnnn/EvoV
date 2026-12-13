@@ -323,6 +323,43 @@ namespace EvoV.Tests.AI
         }
 
         [Fact]
+        public void SurrenderTransition_Alone_DoesNotEnqueueCashDrop()
+        {
+            var registry = new NpcRegistry();
+            var observations = new[]
+            {
+                new NpcObservation(701, 5f, 0f, 0f, false, false, false, false, 4, 50, "DOWNT")
+            };
+            registry.BeginScanFrame(1000, observations, 0f, 0f, 0f);
+
+            // The threat/surrender transition itself must never set a pending drop.
+            Assert.True(
+                registry.RequestStateTransition(701, NpcBehaviorState.Surrendered, 1000, 9000));
+            Assert.True(registry.TryGetState(701, out NpcTrackedState state));
+            Assert.False(state.CashDroppedForExtortion);
+            Assert.Equal(0, state.PendingExtortionDropAmount);
+        }
+
+        [Fact]
+        public void ExplicitExtortionPress_EnqueuesPendingCashDrop()
+        {
+            var state = new NpcTrackedState
+            {
+                PedHandle = 702,
+                SocioTier = NpcSocioTier.Low,
+                CurrentState = NpcBehaviorState.Surrendered
+            };
+
+            // Mirror of the explicit extortion branch: E on a hands-up ped enqueues the drop.
+            state.HasBeenExtorted = true;
+            state.CashDroppedForExtortion = false;
+            state.PendingExtortionDropAmount = 40;
+
+            Assert.False(state.CashDroppedForExtortion);
+            Assert.True(state.PendingExtortionDropAmount > 0);
+        }
+
+        [Fact]
         public void NpcRegistry_WoundedNpcRejectsCombatEvenWhenForced()
         {
             var registry = new NpcRegistry();

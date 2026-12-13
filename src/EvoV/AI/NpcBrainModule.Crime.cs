@@ -338,8 +338,8 @@ namespace EvoV.AI
                 }
 
                 float dist = Vector3.Distance(playerPos, new Vector3(st.X, st.Y, st.Z));
-                bool readyByTime = (nowMs - st.SurrenderedAtMs) >= SurrenderDropDelayMs;
-                if (!readyByTime && dist > UnarmedExtortionRangeMeters && !_contextIntimidateQueued)
+                bool withinExtortionRange = dist <= UnarmedExtortionRangeMeters;
+                if (!withinExtortionRange)
                 {
                     continue;
                 }

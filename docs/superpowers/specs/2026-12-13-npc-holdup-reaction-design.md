@@ -16,6 +16,8 @@ Both are re-implemented from scratch as C#/SHVDN3 in EvoV. No source, assets, or
 ## Trigger and flow
 
 - Trigger stays `E` (`Control.Context`) near an eligible NPC: 8 m default, clear LOS, on-foot, alive, not carried, non-cop. No aiming required.
+- Startle sequence fires immediately on E: `TASK_TURN_PED_TO_FACE_ENTITY` to the player, a short 1500 ms `TASK_HANDS_UP`, and `PLAY_PED_AMBIENT_SPEECH_NATIVE` with `GENERIC_CURSE_MED` / `SPEECH_PARAMS_FORCE` (speech name marked for in-game confirmation; failure degrades to no audio). The 1 s notice/roll then resolves into kneel/flee/combat.
+- Cash is dropped only by an explicit E extortion press on an already hands-up/kneeling ped. Surrender by itself never drops money.
 - Unarmed/melee held: existing extortion flow.
 - Firearm held: after a 600-1000 ms notice window (implemented as the 1 s per-ped cooldown), roll a hold-up reaction instead of using the deterministic threat matrix:
   - `Surrender` (majority): transition through the registry ladder, `TASK_HANDS_UP`, kneel loop while locked.
