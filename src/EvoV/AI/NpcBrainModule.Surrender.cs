@@ -48,11 +48,11 @@ namespace EvoV.AI
                                   state.IsSurrenderLocked(nowMs);
                     if (locked)
                     {
-                        TryPlaySurrenderKneel(handle, nowMs);
+                        TryPlaySurrenderKneel(handle, nowMs, ped);
                     }
                     else if (_surrenderKneelLastMs.ContainsKey(handle))
                     {
-                        TryPlaySurrenderGetup(handle);
+                        TryPlaySurrenderGetup(handle, ped);
                         _surrenderKneelLastMs.Remove(handle);
                     }
                 }
@@ -77,15 +77,26 @@ namespace EvoV.AI
             }
         }
 
-        private bool TryPlaySurrenderKneel(int handle, long nowMs)
+        private bool TryPlaySurrenderKneel(int handle, long nowMs, Ped ped)
         {
             if (!EvoVNatives.HasAnimDictLoaded(NpcSurrenderAnimSpec.SurrenderAnimDict))
             {
                 return false;
             }
 
-            if (_surrenderKneelLastMs.TryGetValue(handle, out long lastMs) &&
-                nowMs - lastMs < NpcSurrenderAnimSpec.SurrenderKneelWatchdogMs)
+            bool isPlaying = EvoVNatives.IsEntityPlayingAnim(
+                handle,
+                NpcSurrenderAnimSpec.SurrenderAnimDict,
+                NpcSurrenderAnimSpec.SurrenderKneelAnim,
+                NpcSurrenderAnimSpec.SurrenderKneelAnimFlag);
+            long lastMs = _surrenderKneelLastMs.TryGetValue(handle, out long stored)
+                ? stored
+                : 0L;
+            if (!NpcWoundEvaluator.ShouldRefireSurrenderAnim(
+                    isPlaying,
+                    lastMs,
+                    nowMs,
+                    NpcSurrenderAnimSpec.SurrenderKneelWatchdogMs))
             {
                 return true;
             }
@@ -95,16 +106,26 @@ namespace EvoV.AI
                 NpcSurrenderAnimSpec.SurrenderAnimDict,
                 NpcSurrenderAnimSpec.SurrenderKneelAnim,
                 NpcSurrenderAnimSpec.SurrenderAnimBlend,
-                NpcSurrenderAnimSpec.SurrenderAnimBlend,
-                durationMs: (int)NpcSurrenderAnimSpec.SurrenderKneelWatchdogMs + 1,
+                NpcSurrenderAnimSpec.SurrenderKneelBlendOut,
+                durationMs: -1,
                 flag: NpcSurrenderAnimSpec.SurrenderKneelAnimFlag);
             _surrenderKneelLastMs[handle] = nowMs;
             return true;
         }
 
-        private void TryPlaySurrenderGetup(int handle)
+        private void TryPlaySurrenderGetup(int handle, Ped ped)
         {
             if (!EvoVNatives.HasAnimDictLoaded(NpcSurrenderAnimSpec.SurrenderAnimDict))
+            {
+                return;
+            }
+
+            bool isPlaying = EvoVNatives.IsEntityPlayingAnim(
+                handle,
+                NpcSurrenderAnimSpec.SurrenderAnimDict,
+                NpcSurrenderAnimSpec.SurrenderGetupAnim,
+                NpcSurrenderAnimSpec.SurrenderGetupAnimFlag);
+            if (isPlaying)
             {
                 return;
             }
@@ -114,7 +135,7 @@ namespace EvoV.AI
                 NpcSurrenderAnimSpec.SurrenderAnimDict,
                 NpcSurrenderAnimSpec.SurrenderGetupAnim,
                 NpcSurrenderAnimSpec.SurrenderAnimBlend,
-                NpcSurrenderAnimSpec.SurrenderAnimBlend,
+                NpcSurrenderAnimSpec.SurrenderGetupBlendOut,
                 NpcSurrenderAnimSpec.SurrenderGetupDurationMs,
                 NpcSurrenderAnimSpec.SurrenderGetupAnimFlag);
         }

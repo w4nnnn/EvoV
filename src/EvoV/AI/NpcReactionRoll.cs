@@ -143,4 +143,45 @@ namespace EvoV.AI
             return NpcReactionRollOutcome.Combat;
         }
     }
+
+
+    /// <summary>
+    /// Pure trigger state machine for the E-holdup notice. The reaction roll runs
+    /// automatically on the first tick after the notice elapses, with or without a
+    /// second E press.
+    /// </summary>
+    public enum ThreatTriggerAction
+    {
+        OnCooldown = 0,
+        AwaitNotice = 1,
+        StartNotice = 2,
+        Roll = 3
+    }
+
+    public static class ThreatTriggerEvaluator
+    {
+        public static ThreatTriggerAction ResolveThreatTrigger(
+            long noticeUntilMs,
+            long nowMs,
+            bool eQueued,
+            long cooldownUntilMs)
+        {
+            if (nowMs < cooldownUntilMs)
+            {
+                return ThreatTriggerAction.OnCooldown;
+            }
+
+            if (noticeUntilMs > nowMs)
+            {
+                return ThreatTriggerAction.AwaitNotice;
+            }
+
+            if (noticeUntilMs == 0)
+            {
+                return eQueued ? ThreatTriggerAction.StartNotice : ThreatTriggerAction.OnCooldown;
+            }
+
+            return ThreatTriggerAction.Roll;
+        }
+    }
 }

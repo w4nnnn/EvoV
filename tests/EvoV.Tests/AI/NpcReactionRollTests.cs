@@ -158,6 +158,41 @@ namespace EvoV.Tests.AI
                 NpcThreatEvaluator.IsRobberyLatchActive(recentUntilMs, nowMs));
         }
 
+        [Theory]
+        [InlineData(true, 0L, 500L, 500L, false)]
+        [InlineData(false, 0L, 500L, 500L, true)]
+        [InlineData(false, 0L, 400L, 500L, false)]
+        [InlineData(true, 400L, 900L, 500L, false)]
+        public void ShouldRefireSurrenderAnim_OnlyWhenNotPlaying(
+            bool isPlaying,
+            long lastMs,
+            long nowMs,
+            long watchdogMs,
+            bool expected)
+        {
+            Assert.Equal(
+                expected,
+                NpcWoundEvaluator.ShouldRefireSurrenderAnim(isPlaying, lastMs, nowMs, watchdogMs));
+        }
+
+        [Theory]
+        [InlineData(0L, 1000L, true, 0L, ThreatTriggerAction.StartNotice)]
+        [InlineData(1500L, 1000L, false, 1000L, ThreatTriggerAction.AwaitNotice)]
+        [InlineData(500L, 1000L, false, 0L, ThreatTriggerAction.Roll)]
+        [InlineData(1500L, 1000L, true, 2000L, ThreatTriggerAction.OnCooldown)]
+        [InlineData(0L, 1000L, false, 0L, ThreatTriggerAction.OnCooldown)]
+        public void ResolveThreatTrigger_RunsRollWithoutSecondPress(
+            long noticeUntilMs,
+            long nowMs,
+            bool eQueued,
+            long cooldownUntilMs,
+            ThreatTriggerAction expected)
+        {
+            Assert.Equal(
+                expected,
+                ThreatTriggerEvaluator.ResolveThreatTrigger(noticeUntilMs, nowMs, eQueued, cooldownUntilMs));
+        }
+
         [Fact]
         public void SurrenderPresentation_UsesDocumentedFlagsAndDurations()
         {
@@ -168,6 +203,8 @@ namespace EvoV.Tests.AI
             Assert.Equal(0, NpcSurrenderAnimSpec.SurrenderGetupAnimFlag);
             Assert.Equal(500L, NpcSurrenderAnimSpec.SurrenderKneelWatchdogMs);
             Assert.Equal(2200, NpcSurrenderAnimSpec.SurrenderGetupDurationMs);
+            Assert.Equal(0f, NpcSurrenderAnimSpec.SurrenderKneelBlendOut);
+            Assert.Equal(0f, NpcSurrenderAnimSpec.SurrenderGetupBlendOut);
 
             Assert.Equal("robbery_action_b", NpcSurrenderAnimSpec.PlayerRobberyAnim);
             Assert.Equal(49, NpcSurrenderAnimSpec.PlayerRobberyAnimFlag);

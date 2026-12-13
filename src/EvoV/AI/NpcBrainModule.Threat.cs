@@ -25,8 +25,8 @@ namespace EvoV.AI
         private readonly Random _reactionRollRandom = new Random();
 
         /// <summary>
-        /// Explicit E-key intimidation. A firearm applies the weapon/tier/distance matrix
-        /// immediately; unarmed play keeps the extortion keypress flow. Aiming is never required.
+        /// Explicit E-key intimidation. A firearm applies the weighted reaction roll after a
+        /// short notice window; the roll runs automatically once the notice elapses.
         /// </summary>
         private void HandleWeaponThreat(long nowMs, Ped playerPed, int playerId, Vector3 playerPos)
         {
@@ -101,20 +101,22 @@ namespace EvoV.AI
 
                 HandleSurrenderEscalation(nowMs, playerPed, playerId, targetHandle, state);
 
-                if (!eQueued)
+                long cooldownUntilMs = _threatIntimidateCooldowns.TryGetValue(targetHandle, out long cooldown)
+                    ? cooldown
+                    : 0L;
+                ThreatTriggerAction triggerAction = ThreatTriggerEvaluator.ResolveThreatTrigger(
+                    state.ThreatNoticeUntilMs,
+                    nowMs,
+                    eQueued,
+                    cooldownUntilMs);
+
+                if (triggerAction == ThreatTriggerAction.OnCooldown ||
+                    triggerAction == ThreatTriggerAction.AwaitNotice)
                 {
                     return;
                 }
 
-                if (_threatIntimidateCooldowns.TryGetValue(targetHandle, out long cooldownUntil) &&
-                    nowMs < cooldownUntil)
-                {
-                    return;
-                }
-
-                // 600-1000 ms notice window: the first press starts the notice; the reaction
-                // rolls automatically when it elapses, so the player presses E once.
-                if (state.ThreatNoticeUntilMs == 0)
+                if (triggerAction == ThreatTriggerAction.StartNotice)
                 {
                     state.ThreatNoticeUntilMs = nowMs + ThreatIntimidateCooldownMs;
                     _threatIntimidateCooldowns[targetHandle] = nowMs + ThreatIntimidateCooldownMs;
@@ -122,11 +124,7 @@ namespace EvoV.AI
                     return;
                 }
 
-                if (state.ThreatNoticeUntilMs > nowMs)
-                {
-                    return;
-                }
-
+                // Notice elapsed: the roll runs automatically, no second E press required.
                 state.ThreatNoticeUntilMs = 0;
                 _threatIntimidateCooldowns[targetHandle] = nowMs + ThreatIntimidateCooldownMs;
 
@@ -324,7 +322,7 @@ namespace EvoV.AI
                 nowMs,
                 ThreatSurrenderDurationMs,
                 forceOverride: true);
-            TryPlaySurrenderKneel(state.PedHandle, nowMs);
+            TryPlaySurrenderKneel(state.PedHandle, nowMs, null);
 
             if (nowMs - state.LastDispatchedAtMs > 1000)
             {
@@ -356,7 +354,7 @@ namespace EvoV.AI
                         ThreatSurrenderDurationMs,
                         forceOverride: false);
                     ApplySurrenderLock(nowMs, state, _config.SurrenderLockSeconds);
-                    TryPlaySurrenderKneel(state.PedHandle, nowMs);
+                    TryPlaySurrenderKneel(state.PedHandle, nowMs, null);
                     SilenceActiveWitness(state, nowMs);
                     break;
 

@@ -186,6 +186,20 @@ namespace EvoV.AI
         }
 
         /// <summary>
+        /// True only when a surrender clip must be re-fired: it is not already playing and
+        /// the watchdog interval has elapsed since the last fire.
+        /// </summary>
+        public static bool ShouldRefireSurrenderAnim(bool isPlaying, long lastMs, long nowMs, long watchdogMs)
+        {
+            if (isPlaying)
+            {
+                return false;
+            }
+
+            return nowMs - lastMs >= watchdogMs;
+        }
+
+        /// <summary>
         /// Computes the wounded entry health: max(floor, 25), capped to max health. Entry sets
         /// this unconditionally so a leg shot lands in the wounded window instead of dying.
         /// </summary>

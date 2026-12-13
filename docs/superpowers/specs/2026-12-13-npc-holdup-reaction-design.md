@@ -50,7 +50,7 @@ Weights are clamped at zero and normalized to sum 1. All three outcomes remain r
 ## Surrender presentation
 
 - Dict: `random@shop_robbery`.
-- Surrender: `TASK_HANDS_UP` plus `kneel_loop_p` (flag 1, loop). A 500 ms watchdog re-fires the kneel if ambient events break it while the lock lasts.
+- Surrender: `TASK_HANDS_UP` plus `kneel_loop_p` (flag 1, duration -1, blendOut 0). A 500 ms watchdog refires the kneel only when `IS_ENTITY_PLAYING_ANIM` reports it is not playing.
 - Release: `kneel_getup_p` (2200 ms, flag 0) before tasks restore.
 - Player cash-grab: `robbery_action_b`, blend 2.0/2.0, ~3 s, flag 49 (upper body; movement not locked — intentional deviation from xt's full-body lock).
 - All animation use is gated by `DOES_ANIM_DICT_EXIST` / `HAS_ANIM_DICT_LOADED`; missing dict = graceful no-op.
