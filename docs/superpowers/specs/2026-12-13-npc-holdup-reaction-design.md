@@ -67,3 +67,28 @@ Weights are clamped at zero and normalized to sum 1. All three outcomes remain r
 - Latch is time-windowed and blocks both threat and extortion while active.
 - Kneel/getup/player flags and durations are constant-tested.
 - Existing extortion, murder chain and wound behavior stay green.
+
+## Player weapon draw + aim-hold animations (WeaponAnimationMenuV2 pattern adaptation)
+
+**Added:** 2026-12-13. Pattern reference: Andyyy7666/WeaponAnimationMenuV2 (FiveM Lua);
+patterns only, no code copied. Touches: `src/EvoV/AI/PlayerWeaponAnimModule.cs`,
+`src/EvoV/AI/PlayerWeaponAnimSpec.cs`, `src/EvoV/GameBridge/EvoVNatives.PlayerWeaponAnim.cs`,
+`src/EvoV/EvoVScript.cs`, `tests/EvoV.Tests/AI/PlayerWeaponAnimModuleTests.cs`.
+
+| Purpose | Dict | Clip | Blend in/out | Duration | Flag | Rate |
+|---|---|---|---|---|---|---|
+| Pistol draw (one-shot) | `combat@combat_reactions@pistol_1h_gang` | `0` | 8.0 / 2.0 | -1 | 50 | 1.0 |
+| Aim hold (looped) | `combat@aim_variations@1h@gang` | `aim_variation_a` | 8.0 / -8.0 | -1 | 49 | 0 |
+
+- Poll `Game.Player.Character.Weapons.Current.Hash` on a 100 ms cadence via `TickScheduler`.
+- Draw fires only on unarmed/none -> pistol transitions (once per equip); the weapon is
+  hidden for the first ~100 ms then revealed (SET_PED_CURRENT_WEAPON_VISIBLE, verified
+  hash 0x0725A4CCFDED9A70).
+- Aim-hold plays only while `IS_PLAYER_FREE_AIMING` (0x2E397FD2ECD37C87) with a pistol;
+  exit blends out only that task (STOP_ANIM_TASK 0x97FF36A1D40EA00A), never ClearPedTasks.
+- Busy guard (skip everything): in vehicle, swimming, climbing, ragdoll, in/melee combat,
+  carrying a tracked body (registry IsBeingCarried + IS_ENTITY_ATTACHED_TO_ENTITY), or a
+  menu open.
+- All dicts gated by DOES_ANIM_DICT_EXIST / HAS_ANIM_DICT_LOADED with request; missing
+  dict = no animation, logged once. Rifles/long guns are excluded (reference dicts are
+  1h-only). Holster outro is deferred (v1 plays nothing on holstering).

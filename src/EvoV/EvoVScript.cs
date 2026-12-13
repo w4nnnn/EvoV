@@ -41,6 +41,7 @@ namespace EvoV
         private readonly SurvivalStateService _survivalState;
         private readonly NpcBrainModule _npcBrainModule;
         private readonly NpcCarryModule _npcCarryModule;
+        private readonly PlayerWeaponAnimModule _playerWeaponAnimModule;
         private readonly ObjectPool _pool;
         private readonly CreatorCameraController _cameraController;
         private readonly CharacterCreatorMenu _creatorMenu;
@@ -119,6 +120,11 @@ namespace EvoV
                 isCreatorOpen: () => _creatorMenu != null && _creatorMenu.IsOpen,
                 _logger);
             _scheduler.Register(_npcCarryModule);
+
+            _playerWeaponAnimModule = new PlayerWeaponAnimModule(
+                _logger,
+                isPlayerBusy: IsPlayerBusyForWeaponAnims);
+            _scheduler.Register(_playerWeaponAnimModule);
 
             _pool = new ObjectPool();
             _cameraController = new CreatorCameraController(_logger);
@@ -378,9 +384,69 @@ namespace EvoV
             }
         }
 
-        private string BuildDiagnosticContext()
+        /// <summary>
+        /// Guard for the player weapon animation module: animation tasks are only touched
+        /// when the player is not busy with a state whose tasks must not be interrupted
+        /// (vehicle, swimming, climbing, ragdoll, combat, carrying a body, menus open).
+        /// </summary>
+        private bool IsPlayerBusyForWeaponAnims()
         {
-            string profileId = _survivalState?.ActiveProfile?.Id ?? "none";
+            Ped ped = Game.Player?.Character;
+            if (ped == null || !ped.Exists())
+            {
+                return true;
+            }
+
+            try
+            {
+                // Carrying a body: scan tracked NPCs for one attached to the player. The
+                // NpcCarryModule owns its state; the registry flag is the read-only signal.
+                if (_npcBrainModule != null && IsPlayerCarryingTrackedBody(ped))
+                {
+                    return true;
+                }
+
+                return ped.IsInVehicle() ||
+                       ped.IsSwimming ||
+                       ped.IsSwimmingUnderWater ||
+                       ped.IsClimbing ||
+                       ped.IsRagdoll ||
+                       ped.IsInCombat ||
+                       ped.IsInMeleeCombat ||
+                       (_creatorMenu != null && _creatorMenu.IsOpen) ||
+                       (_mainMenu != null && _mainMenu.IsOpen);
+            }
+            catch
+            {
+                // If the busy probe fails, treat the player as busy so no task is touched.
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// True when any tracked NPC is flagged as carried and physically attached to the
+        /// player (registry flag + entity attach check; read-only on both sides).
+        /// </summary>
+        private bool IsPlayerCarryingTrackedBody(Ped player)
+        {
+            foreach (KeyValuePair<int, NpcTrackedState> entry in _npcBrainModule.Registry.States)
+            {
+                if (!entry.Value.IsBeingCarried)
+                {
+                    continue;
+                }
+
+                if (EvoVNatives.IsEntityAttachedToEntity(entry.Key, player.Handle))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private string BuildDiagnosticContext()
+        {            string profileId = _survivalState?.ActiveProfile?.Id ?? "none";
             bool creatorOpen = _creatorMenu != null && _creatorMenu.IsOpen;
             bool cameraOpen = _cameraController != null && _cameraController.IsOpen;
             bool snapshotCaptured = _storySnapshot != null && _storySnapshot.IsCaptured;
