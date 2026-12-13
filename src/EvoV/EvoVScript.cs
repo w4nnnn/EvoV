@@ -251,7 +251,6 @@ namespace EvoV
 
                     if (!_isSandboxActive)
                     {
-                        // Outside sandbox the per-tick safety net never runs; drop immediately.
                         _npcCarryModule?.ForceDrop();
                     }
                     else
