@@ -169,6 +169,41 @@ namespace EvoV.AI
         }
 
         /// <summary>
+        /// Widened damage-drop entry: a health drop that lands at or below the floor wounds
+        /// the ped even when the engine reports no limb bone (graze-entry keeps the limb rule).
+        /// </summary>
+        public static bool ShouldEnterWoundedOnHealthDrop(
+            bool healthDropped,
+            float healthFraction,
+            float woundedHealthFloor)
+        {
+            if (!healthDropped)
+            {
+                return false;
+            }
+
+            return ShouldStayWounded(healthFraction, woundedHealthFloor);
+        }
+
+        /// <summary>
+        /// Computes the wounded entry health: max(floor, 25), capped to max health. Entry sets
+        /// this unconditionally so a leg shot lands in the wounded window instead of dying.
+        /// </summary>
+        public static int GetWoundedEntryHealth(int currentHealth, int maxHealth, float woundedHealthFloor)
+        {
+            int safeMax = maxHealth < 1 ? 1 : maxHealth;
+            float fraction = SanitizeFraction(woundedHealthFloor);
+            int floor = (int)Math.Ceiling(safeMax * fraction);
+            if (floor < 1)
+            {
+                floor = 1;
+            }
+
+            int pin = floor < 25 ? 25 : floor;
+            return pin > safeMax ? safeMax : pin;
+        }
+
+        /// <summary>
         /// Scales current health by the same ratio as a max-health change. A ped at full health
         /// stays at full health; a damaged ped keeps its damage fraction instead of being healed.
         /// </summary>

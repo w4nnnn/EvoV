@@ -114,6 +114,61 @@ namespace EvoV.Tests.AI
         }
 
         [Fact]
+        public void EnterWounded_DisablesDiesWhenInjured_AndPinsHealthAboveFloor()
+        {
+            // A 100 hp leg shot on a 200 hp ped would clamp to 20; the entry pin must lift it
+            // to the 25 hp survival minimum so the ped survives to become wounded.
+            Assert.Equal(
+                25,
+                NpcWoundEvaluator.GetWoundedEntryHealth(100, 200, 0.1f));
+
+            Assert.Equal(
+                25,
+                NpcWoundEvaluator.GetWoundedEntryHealth(1, 200, 0.1f));
+
+            // A healthy ped hit in a limb is pinned into the wounded window too; the entry
+            // health is max(floor, 25), not the ped's pre-shot health.
+            Assert.Equal(
+                25,
+                NpcWoundEvaluator.GetWoundedEntryHealth(100, 200, 0.1f));
+        }
+
+        [Fact]
+        public void MaintainWounded_RePinsAfterNonLimbDamage()
+        {
+            // A later torso hit that drops health back below the floor is raised again on the
+            // next pass; the clamp is the re-arming source for wounded peds.
+            Assert.Equal(
+                20f,
+                NpcWoundEvaluator.ClampWoundedHealth(0, 200, 0.1f));
+
+            Assert.Equal(
+                20f,
+                NpcWoundEvaluator.ClampWoundedHealth(3, 200, 0.1f));
+
+            // A ped already at the floor stays there.
+            Assert.Equal(
+                20f,
+                NpcWoundEvaluator.ClampWoundedHealth(20, 200, 0.1f));
+        }
+
+        [Theory]
+        [InlineData(true, 0.05f, 0.1f, true)]
+        [InlineData(true, 0.1f, 0.1f, true)]
+        [InlineData(true, 0.5f, 0.1f, false)]
+        [InlineData(false, 0.05f, 0.1f, false)]
+        public void ShouldEnterWoundedOnHealthDrop_WidensNonLimbDamageEntry(
+            bool healthDropped,
+            float healthFraction,
+            float floor,
+            bool expected)
+        {
+            Assert.Equal(
+                expected,
+                NpcWoundEvaluator.ShouldEnterWoundedOnHealthDrop(healthDropped, healthFraction, floor));
+        }
+
+        [Fact]
         public void EnterWounded_HealthyPedHitInLimbKeepsItsHealth()
         {
             // A limb graze on a full-health ped must not delete 90% of its health.

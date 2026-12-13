@@ -56,6 +56,7 @@ namespace EvoV.AI
                 EvoVNatives.SetPedMoveRateOverride(handle, 1f);
                 EvoVNatives.SetBlockingOfNonTemporaryEvents(handle, false);
                 EvoVNatives.SetPedSuffersCriticalHits(handle, true);
+                EvoVNatives.SetPedDiesWhenInjured(handle, true);
 
                 if (baseMaxHealth < 1 && _scaledNpcBaseMaxHealth.TryGetValue(handle, out int storedBase))
                 {

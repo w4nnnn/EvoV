@@ -190,8 +190,12 @@ namespace EvoV.AI
             bool newLimbBone = lastBone != 0 && lastBone != state.LastDamageBone;
 
             bool justEntered = false;
+            bool lowHealthDamageDrop = NpcWoundEvaluator.ShouldEnterWoundedOnHealthDrop(
+                healthDropped,
+                safeFraction,
+                floor);
             if (!state.IsWounded &&
-                (healthDropped || newLimbBone || (firstSeen && safeFraction <= floor)) &&
+                (lowHealthDamageDrop || newLimbBone || (firstSeen && safeFraction <= floor)) &&
                 NpcWoundEvaluator.ShouldBecomeWounded(
                     alive: true,
                     isCop: state.IsCop,
@@ -229,25 +233,19 @@ namespace EvoV.AI
             state.WoundedAtMs = nowMs;
             _woundedAppliedHandles[handle] = ped.Model.Hash;
 
+            EvoVNatives.SetPedDiesWhenInjured(handle, false);
+            EvoVNatives.SetPedSuffersCriticalHits(handle, false);
+
             int maxHealth = Math.Max(1, ped.MaxHealth);
-            float clamped = NpcWoundEvaluator.ClampWoundedHealth(
+            int pinHealth = NpcWoundEvaluator.GetWoundedEntryHealth(
                 ped.Health,
                 maxHealth,
                 _config.WoundedHealthFraction);
-            int targetHealth = (int)Math.Ceiling(clamped);
-            if (targetHealth < 1)
-            {
-                targetHealth = 1;
-            }
 
-            // Clamp-only semantics: never delete a healthy ped's health on a limb graze,
-            // only prevent bleeding from dropping it below the floor.
-            if (targetHealth > ped.Health)
-            {
-                EvoVNatives.SetEntityHealth(handle, targetHealth);
-            }
+            // Set unconditionally: a leg-shot ped must land in the wounded window instead of
+            // dying while waiting for the next pass to raise its health.
+            EvoVNatives.SetEntityHealth(handle, pinHealth);
 
-            EvoVNatives.SetPedSuffersCriticalHits(handle, false);
             EvoVNatives.SetPedMoveRateOverride(handle, WoundedMoveRate);
             EvoVNatives.SetBlockingOfNonTemporaryEvents(handle, true);
             TryApplyInjuredMovementClipset(handle);
@@ -283,10 +281,15 @@ namespace EvoV.AI
                 targetHealth = 1;
             }
 
-            if (targetHealth > ped.Health)
+            // Re-arm every pass: later damage can re-zero health, and the die-on-injured
+            // flag can be reset by other scripts, so both are refreshed unconditionally.
+            if (targetHealth >= ped.Health)
             {
                 EvoVNatives.SetEntityHealth(handle, targetHealth);
             }
+
+            EvoVNatives.SetPedDiesWhenInjured(handle, false);
+            EvoVNatives.SetPedSuffersCriticalHits(handle, false);
 
             if (EvoVNatives.HasAnimSetLoaded(InjuredMovementClipset))
             {

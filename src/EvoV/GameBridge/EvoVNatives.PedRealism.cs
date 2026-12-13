@@ -24,6 +24,7 @@ namespace EvoV.GameBridge
         private const ulong HashSetPedMaxHealth = 0xF5F6378C4F3419D3UL;
         private const ulong HashGetPedLastDamageBone = 0xD75960F6BD9EA49CUL;
         private const ulong HashSetPedSuffersCriticalHits = 0xEBD76F2359F190ACUL;
+        private const ulong HashSetPedDiesWhenInjured = 0x5BA7919BED300023UL;
         private const ulong HashSetPedMovementClipset = 0xAF8A94EDE7712BEFUL;
         private const ulong HashResetPedMovementClipset = 0xAA74EC0CB0AAEA2CUL;
         private const ulong HashSetPedMoveRateOverride = 0x085BF80FA50A39D1UL;
@@ -161,6 +162,14 @@ namespace EvoV.GameBridge
             if (pedHandle != 0)
             {
                 Function.Call((Hash)HashSetPedSuffersCriticalHits, pedHandle, toggle);
+            }
+        }
+
+        public static void SetPedDiesWhenInjured(int pedHandle, bool toggle)
+        {
+            if (pedHandle != 0)
+            {
+                Function.Call((Hash)HashSetPedDiesWhenInjured, pedHandle, toggle);
             }
         }
 
