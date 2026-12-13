@@ -18,6 +18,8 @@ namespace EvoV.GameBridge
         private const ulong HashDoesAnimDictExist = 0x2DA49C3B79856961UL;
         private const ulong HashRequestAnimDict = 0xD3BD40951412FEF6UL;
         private const ulong HashHasAnimDictLoaded = 0xD031A9162D01088CUL;
+        private const ulong HashIsEntityPlayingAnim = 0x1F0B79228E461EC9UL;
+        private const ulong HashClearPedSecondaryTask = 0x176CECF6F920D707UL;
 
         /// <summary>
         /// Attaches <paramref name="targetHandle"/> to a bone on <paramref name="carrierHandle"/>
@@ -51,7 +53,7 @@ namespace EvoV.GameBridge
                 0,
                 0,
                 2,
-                1,
+                0,
                 0);
         }
 
@@ -149,6 +151,26 @@ namespace EvoV.GameBridge
         {
             return !string.IsNullOrEmpty(animDict) &&
                    Function.Call<bool>((Hash)HashHasAnimDictLoaded, animDict);
+        }
+
+        /// <summary>
+        /// Returns true when the ped is currently playing the named animation.
+        /// </summary>
+        public static bool IsEntityPlayingAnim(int pedHandle, string animDict, string animName, int taskFlag)
+        {
+            return pedHandle != 0 && !string.IsNullOrEmpty(animDict) && !string.IsNullOrEmpty(animName) &&
+                   Function.Call<bool>((Hash)HashIsEntityPlayingAnim, pedHandle, animDict, animName, taskFlag);
+        }
+
+        /// <summary>
+        /// Clears only a ped's secondary task, leaving primary movement tasks intact.
+        /// </summary>
+        public static void ClearPedSecondaryTask(int pedHandle)
+        {
+            if (pedHandle != 0)
+            {
+                Function.Call((Hash)HashClearPedSecondaryTask, pedHandle);
+            }
         }
     }
 }

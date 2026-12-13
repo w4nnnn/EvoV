@@ -38,6 +38,9 @@ namespace EvoV.AI
 
         private const float AnimBlendIn = 8.0f;
         private const float AnimBlendOut = -8.0f;
+        private const int AnimDurationMs = 100000;
+        private const float AnimPlaybackRate = 0f;
+        private const int AnimPlayingFlag = 3;
 
         private readonly EvoVConfig _config;
         private readonly NpcRegistry _registry;
@@ -51,7 +54,6 @@ namespace EvoV.AI
         private int _carriedHandle;
         private int _carriedModelHash;
         private CarryPose _pose = CarryPose.None;
-        private bool _animApplied;
 
         public NpcCarryModule(
             EvoVConfig config,
@@ -153,7 +155,6 @@ namespace EvoV.AI
                     _carriedHandle = 0;
                     _carriedModelHash = 0;
                     _pose = CarryPose.None;
-                    _animApplied = false;
                     return;
                 }
 
@@ -161,13 +162,11 @@ namespace EvoV.AI
                     !EvoVNatives.IsEntityAttachedToEntity(body.Handle, player.Handle))
                 {
                     ApplyAttachment(body, player);
-                    _animApplied = false;
                 }
 
-                if (!_animApplied)
-                {
-                    _animApplied = TryPlayPoseAnimations(player, body);
-                }
+                // Reference-faithful retry: re-fire TASK_PLAY_ANIM only when
+                // IS_ENTITY_PLAYING_ANIM(..., 3) reports the clip is no longer running.
+                PlayPoseAnimations(player, body);
             }
             catch (Exception ex)
             {
@@ -264,11 +263,10 @@ namespace EvoV.AI
             _carriedHandle = handle;
             _carriedModelHash = target.Model.Hash;
             _pose = pose;
-            _animApplied = false;
             _registry.SetBeingCarried(handle, true);
 
             ApplyAttachment(target, player);
-            _animApplied = TryPlayPoseAnimations(player, target);
+            PlayPoseAnimations(player, target);
 
             _logger?.Debug(ModuleName, $"Started {pose} carry for ped {handle}.");
         }
@@ -298,13 +296,62 @@ namespace EvoV.AI
             EvoVNatives.SetPedCanRagdoll(body.Handle, false);
         }
 
-        private bool TryPlayPoseAnimations(Ped player, Ped body)
+        private void PlayPoseAnimations(Ped player, Ped body)
         {
-            string carrierDict;
-            string carrierClip;
-            string carriedDict;
-            string carriedClip;
+            GetPoseAnimationSet(
+                out string carrierDict,
+                out string carrierClip,
+                out string carriedDict,
+                out string carriedClip);
 
+            bool carrierOk = EnsureDict(carrierDict, carrierClip);
+            bool carriedOk = EnsureDict(carriedDict, carriedClip);
+
+            // Reference-faithful: re-fire only when the clip is not playing, with the same
+            // blend/duration/rate for both actors.
+            if (carrierOk &&
+                EvoVNatives.HasAnimDictLoaded(carrierDict) &&
+                !EvoVNatives.IsEntityPlayingAnim(
+                    player.Handle,
+                    carrierDict,
+                    carrierClip,
+                    AnimPlayingFlag))
+            {
+                player.Task.PlayAnimation(
+                    carrierDict,
+                    carrierClip,
+                    AnimBlendIn,
+                    AnimBlendOut,
+                    AnimDurationMs,
+                    (AnimationFlags)NpcCarryAnimFlags.CarrierAnimFlags,
+                    AnimPlaybackRate);
+            }
+
+            if (carriedOk &&
+                EvoVNatives.HasAnimDictLoaded(carriedDict) &&
+                !EvoVNatives.IsEntityPlayingAnim(
+                    body.Handle,
+                    carriedDict,
+                    carriedClip,
+                    AnimPlayingFlag))
+            {
+                body.Task.PlayAnimation(
+                    carriedDict,
+                    carriedClip,
+                    AnimBlendIn,
+                    AnimBlendOut,
+                    AnimDurationMs,
+                    (AnimationFlags)NpcCarryAnimFlags.CarriedAnimFlags,
+                    AnimPlaybackRate);
+            }
+        }
+
+        private void GetPoseAnimationSet(
+            out string carrierDict,
+            out string carrierClip,
+            out string carriedDict,
+            out string carriedClip)
+        {
             if (_pose == CarryPose.Drag)
             {
                 carrierDict = DragCarrierDict;
@@ -319,38 +366,6 @@ namespace EvoV.AI
                 carriedDict = ShoulderCarriedDict;
                 carriedClip = ShoulderCarriedClip;
             }
-
-            bool carrierOk = EnsureDict(carrierDict, carrierClip);
-            bool carriedOk = EnsureDict(carriedDict, carriedClip);
-
-            bool carrierReady = EvoVNatives.HasAnimDictLoaded(carrierDict);
-            bool carriedReady = EvoVNatives.HasAnimDictLoaded(carriedDict);
-
-            if (carrierOk && carrierReady)
-            {
-                player.Task.PlayAnimation(
-                    carrierDict,
-                    carrierClip,
-                    AnimBlendIn,
-                    AnimBlendOut,
-                    -1,
-                    (AnimationFlags)NpcCarryAnimFlags.CarrierAnimFlags,
-                    1.0f);
-            }
-
-            if (carriedOk && carriedReady)
-            {
-                body.Task.PlayAnimation(
-                    carriedDict,
-                    carriedClip,
-                    AnimBlendIn,
-                    AnimBlendOut,
-                    -1,
-                    (AnimationFlags)NpcCarryAnimFlags.CarriedAnimFlags,
-                    1.0f);
-            }
-
-            return carrierReady && carriedReady;
         }
 
         private bool EnsureDict(string dict, string clip)
@@ -392,9 +407,17 @@ namespace EvoV.AI
 
             try
             {
+                // Reference-faithful drop: clear secondary tasks on both actors, detach with
+                // collision disabled, then re-enable collision and ragdoll.
+                if (player != null && player.Exists())
+                {
+                    EvoVNatives.ClearPedSecondaryTask(player.Handle);
+                }
+
                 if (body != null)
                 {
-                    EvoVNatives.DetachEntity(body.Handle, true, true);
+                    EvoVNatives.ClearPedSecondaryTask(body.Handle);
+                    EvoVNatives.DetachEntity(body.Handle, true, false);
                     EvoVNatives.SetEntityCollision(body.Handle, true, true);
                     EvoVNatives.SetPedCanRagdoll(body.Handle, true);
                     EvoVNatives.ClearPedTasksImmediately(body.Handle);
@@ -429,7 +452,6 @@ namespace EvoV.AI
                 _carriedHandle = 0;
                 _carriedModelHash = 0;
                 _pose = CarryPose.None;
-                _animApplied = false;
             }
         }
 
