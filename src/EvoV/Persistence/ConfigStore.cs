@@ -116,6 +116,11 @@ namespace EvoV.Persistence
                 config.WoundedSurrenderLockSeconds = 20;
             }
 
+            if (config.RobberyCooldownMinutes < 1 || config.RobberyCooldownMinutes > 120)
+            {
+                config.RobberyCooldownMinutes = 10;
+            }
+
             if (string.IsNullOrWhiteSpace(config.CarryBodyKey))
             {
                 config.CarryBodyKey = "G";

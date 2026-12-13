@@ -87,6 +87,14 @@ namespace EvoV.AI
         }
 
         /// <summary>
+        /// True while a recent robbery latch blocks re-rolling or re-extorting this ped.
+        /// </summary>
+        public static bool IsRobberyLatchActive(long recentRobberyUntilMs, long nowMs)
+        {
+            return recentRobberyUntilMs > nowMs;
+        }
+
+        /// <summary>
         /// Picks the NPC's automatic response to the aim threat. Wounded civilians never fight;
         /// wounded cops stay under the police module's control, which only answers heavy weapons.
         /// </summary>

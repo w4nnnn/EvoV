@@ -100,6 +100,8 @@ namespace EvoV.AI
         public long LastSeenMs { get; set; }
         public long LastThreatResponseMs { get; set; }
         public long ThreatSilencedUntilMs { get; set; }
+        public long ThreatNoticeUntilMs { get; set; }
+        public long RecentRobberyUntilMs { get; set; }
         public bool IsWounded { get; set; }
         public long WoundedAtMs { get; set; }
         public int LastDamageBone { get; set; }

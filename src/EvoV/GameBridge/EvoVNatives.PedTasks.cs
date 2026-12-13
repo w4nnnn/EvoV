@@ -32,6 +32,7 @@ namespace EvoV.GameBridge
         private const ulong HashTaskGoToCoordAnyMeans = 0x5BC448CB78FA3E88UL;
         private const ulong HashTaskFollowNavMeshToCoord = 0x15D3A79D4E44B913UL;
         private const ulong HashTaskCombatPed = 0xF166E48407BAC484UL;
+        private const ulong HashTaskPlayAnim = 0xEA47FE3719165B94UL;
         private const ulong HashGetVehicleColours = 0xA19435F193E081ACUL;
         private const ulong HashGetVehicleNumberPlateText = 0x7CE1CCB9B293020EUL;
         private const ulong HashCreatePed = 0xD49F9B0955C367DEUL;
@@ -412,6 +413,39 @@ namespace EvoV.GameBridge
             {
                 Function.Call((Hash)HashSetPedAsCop, pedHandle, toggle);
             }
+        }
+
+        public static void TaskPlayAnim(
+            int pedHandle,
+            string animDict,
+            string animName,
+            float blendInSpeed,
+            float blendOutSpeed,
+            int durationMs,
+            int flag,
+            float playbackRate = 0f,
+            bool lockX = false,
+            bool lockY = false,
+            bool lockZ = false)
+        {
+            if (pedHandle == 0 || string.IsNullOrEmpty(animDict) || string.IsNullOrEmpty(animName))
+            {
+                return;
+            }
+
+            Function.Call(
+                (Hash)HashTaskPlayAnim,
+                pedHandle,
+                animDict,
+                animName,
+                blendInSpeed,
+                blendOutSpeed,
+                durationMs,
+                flag,
+                playbackRate,
+                lockX,
+                lockY,
+                lockZ);
         }
     }
 }

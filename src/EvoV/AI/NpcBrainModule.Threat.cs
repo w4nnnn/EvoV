@@ -19,6 +19,7 @@ namespace EvoV.AI
         private const long ThreatIntimidateCooldownMs = 1000;
 
         private readonly Dictionary<int, long> _threatIntimidateCooldowns = new Dictionary<int, long>(16);
+        private readonly Random _reactionRollRandom = new Random();
 
         /// <summary>
         /// Explicit E-key intimidation. A firearm applies the weapon/tier/distance matrix
@@ -53,6 +54,15 @@ namespace EvoV.AI
                 // A hands-up ped belongs to the extortion/cash-drop flow, even with a firearm.
                 // Without E, surrendered peds remain eligible for the free-aim escalation.
                 bool eQueued = _contextIntimidateQueued && holdingFirearm;
+                bool previouslyRobbed = NpcThreatEvaluator.IsRobberyLatchActive(
+                    state.RecentRobberyUntilMs,
+                    nowMs);
+                if (previouslyRobbed && !state.IsWounded)
+                {
+                    // A recently robbed ped cannot be re-rolled or re-extorted until the latch expires.
+                    return;
+                }
+
                 if (eQueued && state.CurrentState == NpcBehaviorState.Surrendered)
                 {
                     return;
@@ -78,6 +88,21 @@ namespace EvoV.AI
                     return;
                 }
 
+                // 600-1000 ms notice window: the first press starts the notice; the reaction
+                // rolls automatically when it elapses, so the player presses E once.
+                if (state.ThreatNoticeUntilMs == 0)
+                {
+                    state.ThreatNoticeUntilMs = nowMs + ThreatIntimidateCooldownMs;
+                    _threatIntimidateCooldowns[targetHandle] = nowMs + ThreatIntimidateCooldownMs;
+                    return;
+                }
+
+                if (state.ThreatNoticeUntilMs > nowMs)
+                {
+                    return;
+                }
+
+                state.ThreatNoticeUntilMs = 0;
                 _threatIntimidateCooldowns[targetHandle] = nowMs + ThreatIntimidateCooldownMs;
 
                 if (state.IsWounded)
@@ -88,12 +113,17 @@ namespace EvoV.AI
 
                 Weapon currentWeapon = playerPed.Weapons.Current;
                 WeaponThreat threat = NpcThreatEvaluator.Classify(currentWeapon.Group);
-                ThreatResponse response = NpcThreatEvaluator.Decide(
+                NpcReactionRollOutcome outcome = NpcReactionRoll.Roll(
                     state.SocioTier,
                     threat,
-                    distance,
                     state.IsWounded,
-                    state.IsCop);
+                    previouslyRobbed,
+                    _reactionRollRandom);
+                ThreatResponse response = outcome == NpcReactionRollOutcome.Surrender
+                    ? ThreatResponse.Surrender
+                    : outcome == NpcReactionRollOutcome.Flee
+                        ? ThreatResponse.Flee
+                        : ThreatResponse.Combat;
 
                 state.LastThreatResponseMs = nowMs;
                 if (response != ThreatResponse.Ignore)
@@ -244,6 +274,7 @@ namespace EvoV.AI
                 nowMs,
                 ThreatSurrenderDurationMs,
                 forceOverride: true);
+            TryPlaySurrenderKneel(state.PedHandle, nowMs);
 
             if (nowMs - state.LastDispatchedAtMs > 1000)
             {
@@ -275,6 +306,7 @@ namespace EvoV.AI
                         nowMs,
                         ThreatSurrenderDurationMs,
                         forceOverride: false);
+                    TryPlaySurrenderKneel(state.PedHandle, nowMs);
                     SilenceActiveWitness(state, nowMs);
                     break;
 

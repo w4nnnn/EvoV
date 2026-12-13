@@ -295,6 +295,7 @@ namespace EvoV.AI
 
             ScanNearbyPeds(nowMs, playerPed, playerPos, playerHoldingFirearm);
             UpdateWoundedNpcs(nowMs, playerPed, playerPos);
+            UpdateSurrenderPresentation(nowMs);
 
             if (!menuOpen)
             {
@@ -506,6 +507,7 @@ namespace EvoV.AI
             _seenCopHandlesBuffer.Clear();
             _staleCopSightingBuffer.Clear();
             ResetWoundRuntimeState();
+            ResetSurrenderPresentation();
             _registry.Reset();
             _crimeEngine.Reset();
             CurrentStatusSnapshot = WitnessStatusSnapshot.Empty;

@@ -215,6 +215,7 @@ namespace EvoV.AI
             }
 
             if (target.HasBeenExtorted || target.IsBeingCarried ||
+                NpcThreatEvaluator.IsRobberyLatchActive(target.RecentRobberyUntilMs, nowMs) ||
                 (target.CurrentState != NpcBehaviorState.Idle &&
                  target.CurrentState != NpcBehaviorState.Surrendered))
             {
@@ -246,25 +247,31 @@ namespace EvoV.AI
                 return;
             }
 
+            long robberyCooldownMs = Math.Max(1, _config.RobberyCooldownMinutes) * 60000L;
+
             switch (resolution.Reaction)
             {
                 case ExtortionReaction.Surrender:
                     target.HasBeenExtorted = true;
                     target.ThreatSilencedUntilMs = nowMs + ExtortionThreatSilenceMs;
+                    target.RecentRobberyUntilMs = nowMs + robberyCooldownMs;
                     target.PendingPostSurrenderReport = true;
                     target.CashDroppedForExtortion = false;
                     target.PendingExtortionDropAmount = resolution.DropAmount;
+                    PlayPlayerRobberyAnim(playerPed);
                     _registry.RequestStateTransition(target.PedHandle, NpcBehaviorState.Surrendered, nowMs, 9000, forceOverride: true);
                     break;
                 case ExtortionReaction.Retaliate:
                     target.HasBeenExtorted = true;
                     target.ThreatSilencedUntilMs = nowMs + ExtortionThreatSilenceMs;
+                    target.RecentRobberyUntilMs = nowMs + robberyCooldownMs;
                     _registry.RequestStateTransition(target.PedHandle, NpcBehaviorState.Combat, nowMs, 15000);
                     break;
                 case ExtortionReaction.Flee:
                 default:
                     target.HasBeenExtorted = true;
                     target.ThreatSilencedUntilMs = nowMs + ExtortionThreatSilenceMs;
+                    target.RecentRobberyUntilMs = nowMs + robberyCooldownMs;
                     target.WitnessIntimidateGraceUntilMs = nowMs + 1200;
                     _registry.RequestStateTransition(target.PedHandle, NpcBehaviorState.ReportingCrime, nowMs, 8000, forceOverride: true);
                     _crimeEngine.RegisterDirectWitness(
