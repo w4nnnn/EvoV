@@ -334,7 +334,7 @@ namespace EvoV.AI
                     AnimBlendIn,
                     AnimBlendOut,
                     -1,
-                    AnimationFlags.Loop,
+                    (AnimationFlags)NpcCarryAnimFlags.CarrierAnimFlags,
                     1.0f);
             }
 
@@ -346,7 +346,7 @@ namespace EvoV.AI
                     AnimBlendIn,
                     AnimBlendOut,
                     -1,
-                    AnimationFlags.Loop,
+                    (AnimationFlags)NpcCarryAnimFlags.CarriedAnimFlags,
                     1.0f);
             }
 
