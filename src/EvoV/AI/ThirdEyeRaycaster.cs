@@ -1,8 +1,6 @@
 using System;
 using EvoV.Diagnostics;
-using EvoV.GameBridge;
 using GTA;
-using GTA.Math;
 
 namespace EvoV.AI
 {
@@ -12,11 +10,25 @@ namespace EvoV.AI
     /// 26 when no entity was hit) and resolves the closest ped hit. Pure probe decisions live
     /// in <see cref="ThirdEyeSpec"/>; this class only binds them to the game runtime.
     /// </summary>
-    public sealed class ThirdEyeRaycaster
+    public sealed partial class ThirdEyeRaycaster
     {
         private const string ModuleName = "ThirdEyeRay";
 
+        /// <summary>
+        /// Runtime seam for the shape-test natives so the probe state machine can be unit
+        /// tested without the game. Production wiring uses the game-runtime partial adapter.
+        /// </summary>
+        public interface INativeProbe
+        {
+            /// <summary>Starts a probe; returns its handle (0 = rejected).</summary>
+            int StartProbe(int intersectFlags, int ignoreEntityHandle);
+
+            /// <summary>Polls a probe; returns true when the result is ready.</summary>
+            bool TryGetResult(int probeHandle, out bool hit, out int entityHit);
+        }
+
         private readonly EvoVLogger _logger;
+        private readonly INativeProbe _probe;
 
         /// <summary>0 = idle; otherwise a live shape-test handle awaiting its result.</summary>
         private int _probeHandle;
@@ -30,9 +42,11 @@ namespace EvoV.AI
         /// </summary>
         public int LastHitPedHandle { get; private set; }
 
-        public ThirdEyeRaycaster(EvoVLogger logger = null)
+        /// <summary>Game-runtime constructor; the probe adapter comes from the Probe partial.</summary>
+        internal ThirdEyeRaycaster(EvoVLogger logger, INativeProbe probe)
         {
             _logger = logger;
+            _probe = probe;
         }
 
         /// <summary>
@@ -73,31 +87,13 @@ namespace EvoV.AI
             _lastCycleStartMs = nowMs;
             _probeStartedMs = nowMs;
             _probeIsRetryPass = false;
-            _probeHandle = StartProbe(ThirdEyeSpec.IntersectFlagsEverything, playerHandle);
+            _probeHandle = _probe.StartProbe(ThirdEyeSpec.IntersectFlagsEverything, playerHandle);
         }
 
         private void StartRetryPass(long nowMs)
         {
             _probeIsRetryPass = true;
-            _probeHandle = StartProbe(ThirdEyeSpec.IntersectFlagsRetry, 0);
-        }
-
-        private static int StartProbe(int intersectFlags, int ignoreEntityHandle)
-        {
-            Vector3 origin = EvoVNatives.GetFinalRenderedCamCoord();
-            Vector3 rot = EvoVNatives.GetFinalRenderedCamRot();
-            ThirdEyeSpec.DirectionFromCameraRotation(rot.X, rot.Z, out float dx, out float dy, out float dz);
-            var end = new Vector3(
-                origin.X + dx * ThirdEyeSpec.RaycastRangeMeters,
-                origin.Y + dy * ThirdEyeSpec.RaycastRangeMeters,
-                origin.Z + dz * ThirdEyeSpec.RaycastRangeMeters);
-
-            return EvoVNatives.StartShapeTestLosProbe(
-                origin,
-                end,
-                intersectFlags,
-                ignoreEntityHandle,
-                ThirdEyeSpec.ShapeTestOptionsDefault);
+            _probeHandle = _probe.StartProbe(ThirdEyeSpec.IntersectFlagsRetry, 0);
         }
 
         private void PollPendingProbe(long nowMs)
@@ -110,16 +106,14 @@ namespace EvoV.AI
             if (nowMs - _probeStartedMs > ThirdEyeSpec.ProbeTimeoutMs)
             {
                 // A probe that never resolves is dropped: the next cycle re-probes cleanly.
+                // The stale hit result is also cleared so a timed-out probe cannot keep a
+                // dead/recycled handle locked as the current target.
                 _probeHandle = 0;
+                LastHitPedHandle = 0;
                 return;
             }
 
-            if (!EvoVNatives.GetShapeTestResult(
-                    _probeHandle,
-                    out bool hit,
-                    out _,
-                    out _,
-                    out int entityHit))
+            if (!_probe.TryGetResult(_probeHandle, out bool hit, out int entityHit))
             {
                 return; // Not ready yet; poll again next tick.
             }
@@ -146,17 +140,10 @@ namespace EvoV.AI
 
         /// <summary>
         /// Returns the handle when the hit entity is a ped, otherwise 0. Ped identity is
-        /// re-validated by the caller before any action.
+        /// re-validated by the caller before any action. The ped type check needs the game
+        /// assemblies, so the runtime implementation lives in the Probe partial and the test
+        /// compile links its own identity-based implementation.
         /// </summary>
-        private static int ResolvePedHandle(int entityHandle)
-        {
-            if (entityHandle == 0)
-            {
-                return 0;
-            }
-
-            Ped ped = Entity.FromHandle(entityHandle) as Ped;
-            return ped != null && ped.Exists() ? entityHandle : 0;
-        }
+        private static partial int ResolvePedHandle(int entityHandle);
     }
 }
