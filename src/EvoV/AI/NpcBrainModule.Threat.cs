@@ -75,7 +75,20 @@ namespace EvoV.AI
                     return;
                 }
 
-                if (previouslyRobbed && !state.IsWounded)
+                // A wounded ped must take the dedicated wounded lock, never the generic
+                // 15 s surrender lock.
+                if (state.IsWounded)
+                {
+                    CurrentContextPrompt = "[E] Threaten";
+                    if (eQueued)
+                    {
+                        ApplyWoundedSurrenderLock(nowMs, state);
+                    }
+
+                    return;
+                }
+
+                if (previouslyRobbed)
                 {
                     // A recently robbed ped cannot be re-rolled or re-extorted until the latch expires.
                     return;
@@ -117,18 +130,12 @@ namespace EvoV.AI
                 state.ThreatNoticeUntilMs = 0;
                 _threatIntimidateCooldowns[targetHandle] = nowMs + ThreatIntimidateCooldownMs;
 
-                if (state.IsWounded)
-                {
-                    ApplyWoundedSurrenderLock(nowMs, state);
-                    return;
-                }
-
                 Weapon currentWeapon = playerPed.Weapons.Current;
                 WeaponThreat threat = NpcThreatEvaluator.Classify(currentWeapon.Group);
                 NpcReactionRollOutcome outcome = NpcReactionRoll.Roll(
                     state.SocioTier,
                     threat,
-                    state.IsWounded,
+                    wounded: false,
                     previouslyRobbed,
                     _reactionRollRandom);
                 ThreatResponse response = outcome == NpcReactionRollOutcome.Surrender
@@ -137,11 +144,13 @@ namespace EvoV.AI
                         ? ThreatResponse.Flee
                         : ThreatResponse.Combat;
 
-                state.LastThreatResponseMs = nowMs;
-                if (response != ThreatResponse.Ignore)
+                if (response == ThreatResponse.Surrender)
                 {
-                    ApplyThreatResponse(nowMs, state, response);
+                    ApplySurrenderLock(nowMs, state, _config.SurrenderLockSeconds);
                 }
+
+                state.LastThreatResponseMs = nowMs;
+                ApplyThreatResponse(nowMs, state, response);
             }
             catch (Exception ex)
             {
@@ -282,6 +291,9 @@ namespace EvoV.AI
 
             state.ThreatSilencedUntilMs = nowMs + ThreatSilenceAfterResponseMs;
             state.LastThreatResponseMs = nowMs;
+            // The 6 s escalation window sits inside the surrender lock, so the lock must be
+            // released before the forced flee; otherwise the registry rejects the transition.
+            state.SurrenderLockedUntilMs = 0;
             ApplyThreatResponse(nowMs, state, ThreatResponse.Flee, forceOverride: true);
         }
 
