@@ -28,6 +28,7 @@ None of that is finished. The goal is to build it **incrementally and in the ope
 | Isolated freemode sandbox & story snapshot | ✅ Working (Step 1) |
 | Multi-slot freemode profiles & in-game character creator | ✅ Working (Step 1) |
 | Hardcore survival economy, auto-save, hospital respawn | ✅ Working (Step 1) |
+| Automatic weapon intimidation, wounded/limp state, sticky surrender | ✅ Working (in-code verified 2026-12-13; 360 unit tests) — in-game tuning remains |
 | NPC AI, witnesses, BOLO/DPO search & pursuit | 🚧 In progress |
 | Deeper world simulation / roleplay systems | 🗺️ Planned |
 
@@ -60,7 +61,7 @@ EvoV ships as two editions built from the same source:
 Both editions use **LemonUI v2.2** and target **.NET Framework 4.8** (`net48`, `x64` — e.g. `dotnet48` in a Proton/Wine prefix on Linux).
 
 - **Grand Theft Auto V** — Enhanced (`GTA5_Enhanced.exe`, Steam AppID `3240220`) or Legacy
-- **ScriptHookV** (`xinput1_4.dll` ASI loader)
+- **ScriptHookV** (`dinput8.dll` ASI loader — the official zip ships `dinput8.dll` as its loader; use only one loader and delete `dsound.dll` / `xinput1_4.dll` from the game root if present, to avoid double-loading)
 - **ScriptHookVDotNet** — SHVDNE `v1.1.0.6` (Enhanced) or SHVDN nightly `v3.7.0-nightly.212+` (Legacy), both providing `ScriptHookVDotNet3.dll`
 - **LemonUI v2.2** (`LemonUI.SHVDN3.dll`)
 
@@ -130,6 +131,36 @@ overwrite each other. The assembly name is `EvoV` for both editions.
 
 ---
 
+## Linux / Proton Installation (verified)
+
+Verified working on 2026-12-13: GTA V Legacy `1.0.3889.0` on Proton Experimental (GE-Proton11.3 also verified), no launch options. The .NET/Mono workaround comes from [ScriptHookVDotNetEnhanced Discussion #17](https://github.com/Chiheb-Bacha/ScriptHookVDotNetEnhanced/discussions/17).
+
+1. Set the game's Steam compatibility to **Proton Experimental** (GE-Proton11.3 also works).
+2. Launch the game once so Steam creates the prefix `~/.local/share/Steam/steamapps/compatdata/271590/pfx`.
+3. Install the runtimes into the prefix:
+
+   ```bash
+   protontricks 271590 dotnet48 vcrun2022
+   ```
+
+   If `dotnet48` fails (`FDICopy failed ... netfx_core.mzz`, error 1603), use winetricks directly:
+
+   ```bash
+   export WINEPREFIX="$HOME/.local/share/Steam/steamapps/compatdata/271590/pfx"
+   winetricks -q dotnet48
+   winetricks win10
+   ```
+
+4. Place the runtime files at the game root (next to `GTA5.exe`): `dinput8.dll`, `ScriptHookV.dll`, `ScriptHookVDotNet-Loader.asi`, `ScriptHookVDotNet.ini`, `ScriptHookVDotNet.dll`, `ScriptHookVDotNet2.dll`, `ScriptHookVDotNet3.dll`.
+5. **No launch options are required** on this setup (verified 2026-12-13). Fallback if the loader does not start: add `WINEDLOVERRIDES="dinput8=n,b" %command%` to the launch options.
+6. On first launch, accept the `rundll32.exe` popup — do not kill it.
+7. **Legacy-only:** create a lowercase `scripts/` folder in the game root and put `EvoV.dll` and `LemonUI.SHVDN3.dll` there. EvoV data lands in `scripts/EvoV/` on first run.
+8. Verify: `F7` opens the EvoV menu. Logs are at `scripts/EvoV/logs/evov.log`, plus `asiloader.log` / `ScriptHookVDotNet.log` in the game root.
+
+> This method also applies to Enhanced `1.0.1158.13` with SHVDNE (the Discussion #17 method). Enhanced `1.0.1158.16` remains unsupported by ScriptHookV.
+
+---
+
 ## Controls
 
 | Key / Control | Action |
@@ -137,6 +168,9 @@ overwrite each other. The assembly name is `EvoV` for both editions.
 | `F7` (default, `ToggleMenuKey` in `config.json`) | Open / close EvoV Sandbox Menu (also dismisses Creator if open) |
 | `Q` / `E` or `LB` / `RB` (in Character Creator) | Orbit Creator camera around character |
 | `Esc` / Back (in Character Creator) | Cancel Creator and restore previous character / Story Mode |
+| `Aim at an NPC` (no key) | Automatic weapon-intimidation reaction (flee / surrender / combat, by weapon class, tier, and distance) |
+| `E` (Context) | Extortion / unarmed intimidation of the targeted NPC |
+| `G` (`CarryBodyKey` in `config.json`) | Pick up / drop a surrendered, wounded, or dead body |
 
 ---
 
