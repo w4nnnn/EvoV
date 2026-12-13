@@ -387,7 +387,10 @@ namespace EvoV
         /// <summary>
         /// Guard for the player weapon animation module: animation tasks are only touched
         /// when the player is not busy with a state whose tasks must not be interrupted
-        /// (vehicle, swimming, climbing, ragdoll, combat, carrying a body, menus open).
+        /// (vehicle, swimming, climbing, ragdoll, carrying a body, menus open).
+        /// Combat is deliberately NOT a busy state here: with a weapon drawn the player
+        /// is in combat by definition, so an IsInCombat/IsInMeleeCombat check would block
+        /// the draw and aim-hold animations exactly when they should run.
         /// </summary>
         private bool IsPlayerBusyForWeaponAnims()
         {
@@ -411,8 +414,6 @@ namespace EvoV
                        ped.IsSwimmingUnderWater ||
                        ped.IsClimbing ||
                        ped.IsRagdoll ||
-                       ped.IsInCombat ||
-                       ped.IsInMeleeCombat ||
                        (_creatorMenu != null && _creatorMenu.IsOpen) ||
                        (_mainMenu != null && _mainMenu.IsOpen);
             }
