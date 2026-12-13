@@ -15,14 +15,17 @@ namespace EvoV.AI
     {
         private const string ModuleName = "NpcCarry";
 
-        // Shoulder carry: target attached to the carrier root/pelvis with a fireman-carry pose.
-        private static readonly Vector3 ShoulderOffset = new Vector3(0.27f, 0.15f, 0.63f);
+        // Shoulder carry: target attached to the carrier SKEL_Spine3 (upper chest) bone with a
+        // fireman-carry pose. Offsets are re-authored for the spine attach and still need
+        // in-game tuning.
+        private static readonly Vector3 ShoulderOffset = new Vector3(0.27f, 0.15f, 0.25f);
         private static readonly Vector3 ShoulderRotation = new Vector3(0.5f, 0.5f, 180f);
 
         // Drag carry: attach the body to the carrier pelvis (SKEL_Pelvis bone tag 11816) and
         // offset it behind/below the player. Values are a derived approximation; there is no
         // in-game reference clip for this combination, so they are documented as untuned.
-        private const int DragAttachBoneTag = 11816;
+        private const int DragAttachBoneTag = 11816; // SKEL_Pelvis
+        private const int ShoulderAttachBoneTag = 24818; // SKEL_Spine3 (0x60F2)
         private static readonly Vector3 DragOffset = new Vector3(0.0f, 0.45f, -0.55f);
         private static readonly Vector3 DragRotation = new Vector3(0f, 0f, 0f);
 
@@ -42,6 +45,7 @@ namespace EvoV.AI
         private const float AnimPlaybackRate = 0f;
         private const int AnimPlayingFlag = 3;
         private const int AnimLoadTimeoutMs = 2000;
+        private const int DiagLogIntervalMs = 1000;
 
         private readonly EvoVConfig _config;
         private readonly NpcRegistry _registry;
@@ -58,6 +62,8 @@ namespace EvoV.AI
         private bool _loadStartPending;
         private bool _loadFailed;
         private bool _loadFailureLogged;
+        private bool _diagLogged;
+        private long _lastDiagMs;
         private readonly CarryLoadTracker _loadTracker = new CarryLoadTracker();
 
         public NpcCarryModule(
@@ -197,6 +203,7 @@ namespace EvoV.AI
                 // Reference-faithful retry: re-fire TASK_PLAY_ANIM only when
                 // IS_ENTITY_PLAYING_ANIM(..., 3) reports the clip is no longer running.
                 PlayPoseAnimations(player, body);
+                LogCarryAnimDiagnostics(player, body, nowMs);
             }
             catch (Exception ex)
             {
@@ -266,6 +273,45 @@ namespace EvoV.AI
         private bool HasAnimLoadFailed()
         {
             return _loadFailed;
+        }
+
+        /// <summary>
+        /// Logs whether both carry clips are actually playing, at most once per carry attempt.
+        /// </summary>
+        private void LogCarryAnimDiagnostics(Ped player, Ped body, long nowMs)
+        {
+            if (_diagLogged || !HasLoggedThresholdElapsed(nowMs))
+            {
+                return;
+            }
+
+            _diagLogged = true;
+            GetPoseAnimationSet(
+                out string carrierDict,
+                out string carrierClip,
+                out string carriedDict,
+                out string carriedClip);
+
+            bool carrierPlaying = EvoVNatives.IsEntityPlayingAnim(
+                player.Handle,
+                carrierDict,
+                carrierClip,
+                AnimPlayingFlag);
+            bool bodyPlaying = EvoVNatives.IsEntityPlayingAnim(
+                body.Handle,
+                carriedDict,
+                carriedClip,
+                AnimPlayingFlag);
+
+            _logger?.Debug(
+                ModuleName,
+                $"Carry anim diagnostic: carrier '{carrierDict}/{carrierClip}' playing={carrierPlaying}, " +
+                $"body '{carriedDict}/{carriedClip}' playing={bodyPlaying}.");
+        }
+
+        private bool HasLoggedThresholdElapsed(long nowMs)
+        {
+            return nowMs - _lastDiagMs >= DiagLogIntervalMs;
         }
 
         private bool IsBlockingUiOpen()
@@ -347,6 +393,7 @@ namespace EvoV.AI
                 return;
             }
 
+            long nowMs = Game.GameTime;
             int handle = target.Handle;
             EvoVNatives.ClearPedTasksImmediately(handle);
             EvoVNatives.SetEntityAsMissionEntity(handle, true, true);
@@ -371,6 +418,8 @@ namespace EvoV.AI
             _loadStartPending = true;
             _loadFailed = false;
             _loadFailureLogged = false;
+            _diagLogged = false;
+            _lastDiagMs = nowMs;
 
             _logger?.Debug(ModuleName, $"Started {pose} carry for ped {handle}; waiting for anim dictionaries.");
         }
@@ -389,15 +438,57 @@ namespace EvoV.AI
             }
             else
             {
-                // Bone 0 is SKEL_ROOT. SHVDN's AttachTo treats -1 as the entity-origin
-                // pseudo-bone, which is not used here because the shoulder offset is authored
-                // against the root bone.
-                EvoVNatives.AttachEntityToEntity(body.Handle, player.Handle, 0, ShoulderOffset, ShoulderRotation);
+                // SKEL_Spine3 (24818) is the upper-chest bone; attaching to the root (0) put the
+                // body at hip level behind the player. Bone index resolved from the carrier.
+                int spineIndex = EvoVNatives.GetPedBoneIndex(player.Handle, ShoulderAttachBoneTag);
+                if (spineIndex < 0)
+                {
+                    spineIndex = 0;
+                }
+
+                EvoVNatives.AttachEntityToEntity(
+                    body.Handle,
+                    player.Handle,
+                    spineIndex,
+                    ShoulderOffset,
+                    ShoulderRotation);
             }
 
             // Re-assert kinematic-free collision state after every attach refresh.
             EvoVNatives.SetEntityCollision(body.Handle, false, true);
             EvoVNatives.SetPedCanRagdoll(body.Handle, false);
+
+            // The attach can reset the ped's task pipeline: re-fire the carried clip once
+            // immediately so the body does not go stiff for a tick or more.
+            ReFireCarriedAnimation(body);
+        }
+
+        private void ReFireCarriedAnimation(Ped body)
+        {
+            GetPoseAnimationSet(
+                out string _,
+                out string _,
+                out string carriedDict,
+                out string carriedClip);
+
+            if (!EvoVNatives.HasAnimDictLoaded(carriedDict) ||
+                EvoVNatives.IsEntityPlayingAnim(
+                    body.Handle,
+                    carriedDict,
+                    carriedClip,
+                    NpcCarryAnimFlags.CarriedAnimFlags))
+            {
+                return;
+            }
+
+            body.Task.PlayAnimation(
+                carriedDict,
+                carriedClip,
+                AnimBlendIn,
+                AnimBlendOut,
+                AnimDurationMs,
+                (AnimationFlags)NpcCarryAnimFlags.CarriedAnimFlags,
+                AnimPlaybackRate);
         }
 
         private void PlayPoseAnimations(Ped player, Ped body)
