@@ -121,6 +121,41 @@ namespace EvoV.Tests.AI
         }
 
         [Fact]
+        public void Murder_CopOnlyWitness_EntersWitnessChain()
+        {
+            var engine = new CrimeWitnessAndBoloEngine();
+            SuspectAppearanceSnapshot app = MakeFootAppearance();
+            var cop = new WitnessCandidate(511, 8f, 0f, 0f, isAlive: true, isCop: true, hasClearLos: true, distanceToCrimeMeters: 8f, isIntimidatedOrBroken: false);
+
+            engine.ReportCrime(1000, CrimeEventKind.Murder, 0f, 0f, 0f, app, new[] { cop }, enableWanted: true);
+
+            // Police knowledge enters the witness chain for murder instead of being skipped.
+            Assert.Equal(BoloPhase.Idle, engine.CurrentBoloPhase);
+            Assert.Equal(511, engine.ActiveWitnessPedHandle);
+            Assert.False(engine.ShouldAllowVanillaWanted(true));
+
+            engine.Update(9000, false, true, 0, 0f, 0f, 0f, false, app, default, Array.Empty<CopLosObservation>(), currentWitnessStates: WitnessStates(511));
+
+            Assert.Equal(BoloPhase.Investigating, engine.CurrentBoloPhase);
+        }
+
+        [Theory]
+        [InlineData(true, 910, 910, true)]
+        [InlineData(true, 911, 910, false)]
+        [InlineData(true, 0, 910, false)]
+        [InlineData(false, 910, 910, false)]
+        public void IsPedKilledByPlayer_RequiresDeathSourceMatch(
+            bool isDead,
+            int sourceOfDeathHandle,
+            int playerHandle,
+            bool expected)
+        {
+            Assert.Equal(
+                expected,
+                CrimeWitnessAndBoloEngine.IsPedKilledByPlayer(isDead, sourceOfDeathHandle, playerHandle));
+        }
+
+        [Fact]
         public void EvaluateAppearanceMatch_EnforcesMaskOutfitVehicleAndCloseRangeRules()
         {
             SuspectAppearanceSnapshot maskedFoot = MakeFootAppearance(mask: 14, top: 20, hat: 3);

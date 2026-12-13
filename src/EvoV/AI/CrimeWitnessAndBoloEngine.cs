@@ -264,6 +264,15 @@ namespace EvoV.AI
         }
 
         /// <summary>
+        /// True when a dead ped's source of death is the player. Uses the death source, not
+        /// the broader "was ever damaged by" record, to avoid misattributing an earlier hit.
+        /// </summary>
+        public static bool IsPedKilledByPlayer(bool isDead, int sourceOfDeathHandle, int playerHandle)
+        {
+            return isDead && sourceOfDeathHandle != 0 && sourceOfDeathHandle == playerHandle;
+        }
+
+        /// <summary>
         /// Wanted stars for an identified crime. Murder matches a shooting: two stars.
         /// </summary>
         private static int GetCrimeWantedLevel(CrimeEventKind kind)
@@ -271,7 +280,8 @@ namespace EvoV.AI
             return kind == CrimeEventKind.Gunfire || kind == CrimeEventKind.Murder ? 2 : 1;
         }
 
-        public void ReportCrime(            long nowMs,
+        public void ReportCrime(
+            long nowMs,
             CrimeEventKind kind,
             float crimeX,
             float crimeY,
@@ -332,7 +342,14 @@ namespace EvoV.AI
             for (int i = 0; i < candidates.Count; i++)
             {
                 WitnessCandidate c = candidates[i];
-                if (c.PedHandle == 0 || !c.IsAlive || c.IsCop || c.IsIntimidatedOrBroken)
+                if (c.PedHandle == 0 || !c.IsAlive || c.IsIntimidatedOrBroken)
+                {
+                    continue;
+                }
+
+                // Cops are normally police shortcuts, not witnesses. A murder is different:
+                // police knowledge must enter the same grace/investigating chain.
+                if (c.IsCop && kind != CrimeEventKind.Murder)
                 {
                     continue;
                 }

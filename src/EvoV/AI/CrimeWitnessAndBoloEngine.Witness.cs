@@ -103,7 +103,7 @@ namespace EvoV.AI
             _hotPursuitStartedMs = nowMs;
             _sawPositiveVanillaWanted = false;
             _pendingImmediateHotPursuitTrigger = true;
-            _pendingWantedLevel = _pendingCrimeKind == CrimeEventKind.Gunfire ? 2 : 1;
+            _pendingWantedLevel = GetCrimeWantedLevel(_pendingCrimeKind);
             FastEscalationActive = false;
         }
     }

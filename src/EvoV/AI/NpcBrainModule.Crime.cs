@@ -13,8 +13,10 @@ namespace EvoV.AI
     public sealed partial class NpcBrainModule
     {
         private const long ExtortionThreatSilenceMs = 9000;
-        private const long MurderReportCooldownMs = 5000;
-        private long _lastMurderCrimeMs;
+        private const long MurderGunfireSuppressionMs = 400;
+        private readonly HashSet<int> _murderReportedVictimHandles = new HashSet<int>(8);
+        private readonly List<int> _murderVictimPruneBuffer = new List<int>(8);
+        private long _lastMurderReportAtMs;
 
         private void ScanNearbyPeds(long nowMs, Ped playerPed, Vector3 playerPos, bool playerHoldingFirearm)
         {
@@ -161,7 +163,7 @@ namespace EvoV.AI
 
             int closeCandidateHandle = FindClosestEligibleExtortionTarget(playerPed, playerPos);
 
-            if (!playerHoldingFirearm && closeCandidateHandle != 0)
+            if (closeCandidateHandle != 0)
             {
                 CurrentContextPrompt = "[E] Intimidate Target";
             }
@@ -200,7 +202,9 @@ namespace EvoV.AI
                 return;
             }
 
-            if (target.HasBeenExtorted || target.IsBeingCarried || target.CurrentState != NpcBehaviorState.Idle)
+            if (target.HasBeenExtorted || target.IsBeingCarried ||
+                (target.CurrentState != NpcBehaviorState.Idle &&
+                 target.CurrentState != NpcBehaviorState.Surrendered))
             {
                 return;
             }
@@ -333,12 +337,20 @@ namespace EvoV.AI
         private void DetectDirectPlayerCrimes(long nowMs, Ped playerPed, int playerId, Vector3 playerPos)
         {
             DetectPlayerKill(nowMs, playerPed, playerPos);
+            bool murderReportedThisTick = _lastMurderReportAtMs == nowMs;
 
             if (_gunfireCrimeQueued && (nowMs - _lastGunfireCrimeMs) >= 1500)
             {
-                _lastGunfireCrimeMs = nowMs;
-                TriggerCrimeReport(nowMs, CrimeEventKind.Gunfire, playerPed, playerPos);
-                return;
+                // A same-tick gunfire report would use the cop shortcut and close the murder
+                // witness chain; suppress it for this kill and for the immediately next tick.
+                bool recentMurder = _lastMurderReportAtMs > 0 &&
+                                    nowMs - _lastMurderReportAtMs <= MurderGunfireSuppressionMs;
+                if (!recentMurder && !murderReportedThisTick)
+                {
+                    _lastGunfireCrimeMs = nowMs;
+                    TriggerCrimeReport(nowMs, CrimeEventKind.Gunfire, playerPed, playerPos);
+                    return;
+                }
             }
 
             if (_jackCrimeQueued && (nowMs - _lastJackCrimeMs) >= 2500)
@@ -363,16 +375,13 @@ namespace EvoV.AI
         /// </summary>
         private void DetectPlayerKill(long nowMs, Ped playerPed, Vector3 playerPos)
         {
-            if (nowMs - _lastMurderCrimeMs < MurderReportCooldownMs)
-            {
-                return;
-            }
-
+            PruneReportedMurderVictims();
             int playerHandle = playerPed.Handle;
             for (int i = 0; i < _scanBuffer.Count; i++)
             {
                 NpcObservation obs = _scanBuffer[i];
-                if (obs.PedHandle == 0 || !obs.IsDeadOrInjured)
+                if (obs.PedHandle == 0 || !obs.IsDeadOrInjured ||
+                    _murderReportedVictimHandles.Contains(obs.PedHandle))
                 {
                     continue;
                 }
@@ -383,14 +392,19 @@ namespace EvoV.AI
                     continue;
                 }
 
-                if (!EvoVNatives.HasEntityBeenDamagedByEntity(obs.PedHandle, playerHandle))
+                int sourceOfDeath = EvoVNatives.GetPedSourceOfDeath(obs.PedHandle);
+                if (!CrimeWitnessAndBoloEngine.IsPedKilledByPlayer(
+                        victimPed.IsDead,
+                        sourceOfDeath,
+                        playerHandle))
                 {
                     continue;
                 }
 
                 // Clear the damage record so one body only reports murder once.
                 EvoVNatives.ClearEntityLastDamageEntity(obs.PedHandle);
-                _lastMurderCrimeMs = nowMs;
+                _murderReportedVictimHandles.Add(obs.PedHandle);
+                _lastMurderReportAtMs = nowMs;
                 TriggerCrimeReport(
                     nowMs,
                     CrimeEventKind.Murder,
@@ -398,6 +412,32 @@ namespace EvoV.AI
                     new Vector3(obs.X, obs.Y, obs.Z),
                     excludedPedHandle: obs.PedHandle);
                 return;
+            }
+        }
+
+        /// <summary>
+        /// Drops per-victim murder bookkeeping when the registry prunes the body, so a later
+        /// victim can report without waiting on a global cooldown.
+        /// </summary>
+        private void PruneReportedMurderVictims()
+        {
+            if (_murderReportedVictimHandles.Count == 0)
+            {
+                return;
+            }
+
+            _murderVictimPruneBuffer.Clear();
+            foreach (int handle in _murderReportedVictimHandles)
+            {
+                if (!_registry.States.ContainsKey(handle))
+                {
+                    _murderVictimPruneBuffer.Add(handle);
+                }
+            }
+
+            for (int i = 0; i < _murderVictimPruneBuffer.Count; i++)
+            {
+                _murderReportedVictimHandles.Remove(_murderVictimPruneBuffer[i]);
             }
         }
 
