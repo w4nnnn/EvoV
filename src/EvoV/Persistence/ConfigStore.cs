@@ -8,7 +8,7 @@ namespace EvoV.Persistence
     /// <summary>
     /// Loads and atomically saves EvoVConfig with safe corrupt-file quarantine fallback.
     /// </summary>
-    public sealed class ConfigStore
+    public sealed partial class ConfigStore
     {
         private const string ComponentName = "ConfigStore";
 
@@ -144,6 +144,17 @@ namespace EvoV.Persistence
             {
                 config.TargetingKey = "LMenu";
             }
+            else if (!IsValidKeysValue(config.TargetingKey.Trim()))
+            {
+                config.TargetingKey = "LMenu";
+            }
         }
+
+        /// <summary>
+        /// Keys validation hook: System.Windows.Forms is unavailable in the test compile,
+        /// so the game build implements the real Enum.TryParse&lt;Keys&gt; check via this
+        /// partial method and the test compile links an accept-all stub.
+        /// </summary>
+        private static partial bool IsValidKeysValue(string rawKey);
     }
 }

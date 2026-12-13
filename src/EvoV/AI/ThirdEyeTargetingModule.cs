@@ -46,6 +46,8 @@ namespace EvoV.AI
         private readonly Func<bool> _isEnabled;
         private readonly ThirdEyeRaycaster _raycaster;
         private readonly EvoVUiCanvas _canvas = new EvoVUiCanvas();
+        private string _cachedTargetingKeyRaw;
+        private System.Windows.Forms.Keys _cachedTargetingKey = System.Windows.Forms.Keys.LMenu;
 
         private readonly ThirdEyeTargetSnapshot _emptySnapshot =
             new ThirdEyeTargetSnapshot(0, false, false, false, false, false, NpcBehaviorState.Idle, 0, 0f);
@@ -56,6 +58,14 @@ namespace EvoV.AI
         private long _lastFrameMs;
         private long _reenterBlockUntilMs;
         private int _playerId;
+        private bool _isCarryEnabled = true;
+
+        /// <summary>
+        /// Shared signal for other AI modules: true while the third-eye interaction UI is
+        /// open. The proximity-view reaction gate uses it to suppress startle reactions and
+        /// the notice prompt while the player is aiming the targeting cursor.
+        /// </summary>
+        public static bool IsInteractionUiOpen { get; private set; }
 
         /// <summary>
         /// Diagnostic snapshot of the most recent targeting decision; read-only telemetry.
@@ -107,6 +117,7 @@ namespace EvoV.AI
             _isActive = false;
             _targetHandle = 0;
             _targetLostSinceMs = 0;
+            IsInteractionUiOpen = false;
             _raycaster.Reset();
             _canvas.ResetInputState();
 
@@ -123,13 +134,13 @@ namespace EvoV.AI
             try
             {
                 _playerId = Game.Player.Handle;
-                bool altHeld = Game.IsKeyPressed(System.Windows.Forms.Keys.LMenu);
+                bool targetingKeyHeld = Game.IsKeyPressed(GetTargetingKey());
                 bool enabled = _isEnabled == null || _isEnabled();
                 bool sandboxActive = _isSandboxActive();
 
                 if (_isActive)
                 {
-                    if (!altHeld || !sandboxActive || !enabled)
+                    if (!targetingKeyHeld || !sandboxActive || !enabled)
                     {
                         CloseMode(restoreControls: true);
                         return;
@@ -139,7 +150,7 @@ namespace EvoV.AI
                     return;
                 }
 
-                if (altHeld && sandboxActive && enabled && nowMs >= _reenterBlockUntilMs)
+                if (targetingKeyHeld && sandboxActive && enabled && nowMs >= _reenterBlockUntilMs)
                 {
                     OpenMode(nowMs);
                 }
@@ -160,6 +171,7 @@ namespace EvoV.AI
             _isActive = true;
             _targetHandle = 0;
             _targetLostSinceMs = 0;
+            IsInteractionUiOpen = true;
             _raycaster.Reset();
             _canvas.ResetInputState();
             DisableControls();
@@ -190,6 +202,9 @@ namespace EvoV.AI
         {
             // Controls must be disabled every frame: other scripts may re-enable them.
             DisableControls();
+
+            EvoVConfig config = _npcBrainModule.Config;
+            _isCarryEnabled = config == null || config.EnableBodyCarry;
 
             int hitHandle = _raycaster.Update(nowMs, ThirdEyeSpec.RaycastIntervalMs, Game.Player.Character.Handle);
             if (hitHandle != 0 && !ValidateTarget(hitHandle, nowMs))
@@ -272,7 +287,8 @@ namespace EvoV.AI
             List<ThirdEyeOptionKind> options = ThirdEyeSpec.BuildOptions(
                 target,
                 nowMs,
-                ClampCarryDistance());
+                ClampCarryDistance(),
+                _isCarryEnabled);
 
             float screenW = 1080f * Math.Max(1.0f, GameScreen.AspectRatio);
             bool hasTarget = target.Handle != 0;
@@ -333,6 +349,34 @@ namespace EvoV.AI
             }
 
             return value > 5f ? 5f : value;
+        }
+
+        /// <summary>
+        /// Configured third-eye trigger key, re-parsed only when the raw config string
+        /// changes; falls back to Left Alt when unset or invalid.
+        /// </summary>
+        private System.Windows.Forms.Keys GetTargetingKey()
+        {
+            string configured = _npcBrainModule.Config?.TargetingKey;
+            if (!string.Equals(configured, _cachedTargetingKeyRaw, StringComparison.Ordinal))
+            {
+                _cachedTargetingKeyRaw = configured;
+                _cachedTargetingKey = ParseTargetingKey(configured);
+            }
+
+            return _cachedTargetingKey;
+        }
+
+        private static System.Windows.Forms.Keys ParseTargetingKey(string rawKey)
+        {
+            if (!string.IsNullOrWhiteSpace(rawKey)
+                && Enum.TryParse(rawKey.Trim(), ignoreCase: true, out System.Windows.Forms.Keys parsed)
+                && parsed != System.Windows.Forms.Keys.None)
+            {
+                return parsed;
+            }
+
+            return System.Windows.Forms.Keys.LMenu;
         }
 
         private void ExecuteOption(ThirdEyeOptionKind kind, ThirdEyeTargetSnapshot target, long nowMs)

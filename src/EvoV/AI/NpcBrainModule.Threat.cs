@@ -41,7 +41,7 @@ namespace EvoV.AI
         /// </summary>
         private void HandleProximityViewReaction(long nowMs, Ped playerPed, Vector3 playerPos)
         {
-            if (!_config.EnableWeaponIntimidation)
+            if (!_config.EnableWeaponIntimidation || ThirdEyeTargetingModule.IsInteractionUiOpen)
             {
                 return;
             }

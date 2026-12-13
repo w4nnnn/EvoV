@@ -242,14 +242,26 @@ namespace EvoV
 
                 if (e.KeyCode == carryKey)
                 {
-                    if (_isSandboxActive)
+                    if (_thirdEyeModule != null && _thirdEyeModule.IsActive)
                     {
-                        _npcCarryModule?.ToggleCarry();
+                        // Third-eye owns the click this frame; a carry toggle here would
+                        // start an unrelated carry while targeting is still active.
+                        return;
                     }
-                    else
+
+                    if (!_isSandboxActive)
                     {
                         // Outside sandbox the per-tick safety net never runs; drop immediately.
                         _npcCarryModule?.ForceDrop();
+                    }
+                    else if (_thirdEyeModule != null && _thirdEyeModule.IsActive)
+                    {
+                        // Third-eye owns the click this frame; a carry toggle here would fight
+                        // the targeting mode's own execute-and-close path.
+                    }
+                    else
+                    {
+                        _npcCarryModule?.ToggleCarry();
                     }
 
                     return;
@@ -257,6 +269,13 @@ namespace EvoV
 
                 if (e.KeyCode != toggleKey)
                 {
+                    return;
+                }
+
+                if (_thirdEyeModule != null && _thirdEyeModule.IsActive)
+                {
+                    // The menu must not render on top of the targeting HUD.
+                    _thirdEyeModule.CloseMode(restoreControls: true);
                     return;
                 }
 
