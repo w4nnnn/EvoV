@@ -15,7 +15,11 @@
 - Camera raycast every 100 ms from `GET_FINAL_RENDERED_CAM_COORD` along the `GET_FINAL_RENDERED_CAM_ROT` forward direction, 20 m, player excluded. `START_SHAPE_TEST_LOS_PROBE` (0x7EE9F5D83DD4F90E) with `IntersectFlags.Everything` (511); when that pass hits world-only, a retry pass with entity flags (26) runs and the closer entity result wins. Probes poll `GET_SHAPE_TEST_RESULT` across ticks with a 200 ms timeout; a stale probe is dropped and the next cycle re-probes.
 - LOS validation: a hit is confirmed with `HAS_ENTITY_CLEAR_LOS_TO_ENTITY` before an option list is offered.
 - The eye indicator at screen center is a dim dot when nothing is targeted and a bright teal dot when an NPC is targeted.
-- The mode closes on: Alt release, ray losing the target for 250 ms, option executed, sandbox exit or script abort. The world and NPCs are never frozen.
+- The mode closes on: Alt release, ray losing the target for 250 ms, option executed, sandbox exit or script abort. The F7 menu key also closes the mode, and the G carry toggle is suppressed while the mode is active (both via `IsActive`). The world and NPCs are never frozen.
+
+## Interaction-UI suppression
+
+While the mode is open, `ThirdEyeTargetingModule.IsInteractionUiOpen` (static, set on open/close) is checked by the proximity-view reaction gate (`NpcBrainModule.Threat.HandleProximityViewReaction`), so nearby NPCs do not startle or show the "Warga memperhatikanmu" prompt while the player is aiming the targeting cursor.
 
 ## Options (filtered per frame)
 
@@ -24,8 +28,16 @@ Distance gate 2 m for `[Rampas]`/`[Ancam]`, the carry distance config for `[Gend
 | Option | Eligibility | Action |
 |---|---|---|
 | `[Rampas]` | Alive, not cop, not wounded, not carried, state Idle or Surrendered, robbery latch (`RecentRobberyUntilMs`) expired, within 2 m | `NpcBrainModule.ExtortPed(handle, gameTime)` |
-| `[Ancam]` | Alive, not cop, not wounded, not carried, state Idle, within 2 m | `NpcBrainModule.ThreatenPed(handle, gameTime)` |
-| `[Gendong]` | Surrendered, wounded or dead (valid `NpcCarryEvaluator.ChoosePose`), not already carried, within carry distance | `NpcCarryModule.CarryPed(handle)` (new public entry) |
+| `[Ancam]` | Alive, not cop, not wounded, not carried, state Idle, robbery latch expired, within 2 m | `NpcBrainModule.ThreatenPed(handle, gameTime)` |
+| `[Gendong]` | Surrendered, wounded or dead (valid `NpcCarryEvaluator.ChoosePose`), not already carried, within carry distance, `EnableBodyCarry` on | `NpcCarryModule.CarryPed(handle)` (new public entry) |
+
+The filter mirrors the cheapest guards of the execution entries so no offered option is a
+silent no-op: the robbery latch gates both `[Rampas]` and `[Ancam]` (both `ExtortPed` and
+`ThreatenPed` reject latched targets), and `EnableBodyCarry` gates `[Gendong]`. Deeper
+guards remain execution-side by design: `[Rampas]` may still bounce off an active witness,
+the 1.5 s extortion cooldown or missing front LOS, and `[Ancam]` off the 1 s intimidate
+cooldown or a pending notice. Reproducing those per frame would need registry/cooldown
+state in the pure spec; they are documented here as accepted click-through risk instead.
 
 ## Selection
 
@@ -38,7 +50,7 @@ Mouse click is primary (owner preference). While the option list is visible, `SE
 ## Config
 
 - `EnableThirdEye` (default true) gates the module.
-- `TargetingKey` (default `LMenu`, normalized to the default when blank).
+- `TargetingKey` (default `LMenu`, normalized to the default when blank or not a valid `Keys` value) and read per frame by the module; remapping is honored without a restart.
 
 ## Files
 
