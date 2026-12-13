@@ -13,6 +13,8 @@ namespace EvoV.AI
     public sealed partial class NpcBrainModule
     {
         private const long ExtortionThreatSilenceMs = 9000;
+        private const long MurderReportCooldownMs = 5000;
+        private long _lastMurderCrimeMs;
 
         private void ScanNearbyPeds(long nowMs, Ped playerPed, Vector3 playerPos, bool playerHoldingFirearm)
         {
@@ -330,6 +332,8 @@ namespace EvoV.AI
 
         private void DetectDirectPlayerCrimes(long nowMs, Ped playerPed, int playerId, Vector3 playerPos)
         {
+            DetectPlayerKill(nowMs, playerPed, playerPos);
+
             if (_gunfireCrimeQueued && (nowMs - _lastGunfireCrimeMs) >= 1500)
             {
                 _lastGunfireCrimeMs = nowMs;
@@ -351,6 +355,50 @@ namespace EvoV.AI
             }
 
             DetectHitAndRun(nowMs, playerPed, playerPos);
+        }
+
+        /// <summary>
+        /// Reports a ped killed by the player as Murder so the witness/investigation chain runs
+        /// instead of the report-time cop shortcut jumping straight to hot pursuit.
+        /// </summary>
+        private void DetectPlayerKill(long nowMs, Ped playerPed, Vector3 playerPos)
+        {
+            if (nowMs - _lastMurderCrimeMs < MurderReportCooldownMs)
+            {
+                return;
+            }
+
+            int playerHandle = playerPed.Handle;
+            for (int i = 0; i < _scanBuffer.Count; i++)
+            {
+                NpcObservation obs = _scanBuffer[i];
+                if (obs.PedHandle == 0 || !obs.IsDeadOrInjured)
+                {
+                    continue;
+                }
+
+                if (!_pedByHandleBuffer.TryGetValue(obs.PedHandle, out Ped victimPed) ||
+                    victimPed == null || !victimPed.Exists() || !victimPed.IsDead)
+                {
+                    continue;
+                }
+
+                if (!EvoVNatives.HasEntityBeenDamagedByEntity(obs.PedHandle, playerHandle))
+                {
+                    continue;
+                }
+
+                // Clear the damage record so one body only reports murder once.
+                EvoVNatives.ClearEntityLastDamageEntity(obs.PedHandle);
+                _lastMurderCrimeMs = nowMs;
+                TriggerCrimeReport(
+                    nowMs,
+                    CrimeEventKind.Murder,
+                    playerPed,
+                    new Vector3(obs.X, obs.Y, obs.Z),
+                    excludedPedHandle: obs.PedHandle);
+                return;
+            }
         }
 
         private void DetectHitAndRun(long nowMs, Ped playerPed, Vector3 playerPos)

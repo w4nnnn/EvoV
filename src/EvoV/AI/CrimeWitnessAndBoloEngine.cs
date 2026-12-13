@@ -263,8 +263,15 @@ namespace EvoV.AI
             _lastUpdateMs = nowMs;
         }
 
-        public void ReportCrime(
-            long nowMs,
+        /// <summary>
+        /// Wanted stars for an identified crime. Murder matches a shooting: two stars.
+        /// </summary>
+        private static int GetCrimeWantedLevel(CrimeEventKind kind)
+        {
+            return kind == CrimeEventKind.Gunfire || kind == CrimeEventKind.Murder ? 2 : 1;
+        }
+
+        public void ReportCrime(            long nowMs,
             CrimeEventKind kind,
             float crimeX,
             float crimeY,
@@ -278,7 +285,9 @@ namespace EvoV.AI
                 return;
             }
 
-            if (enableWanted)
+            // Murder must go through the witness -> investigating -> searching -> identification
+            // chain even when a cop is watching; only the report-time cop shortcut is skipped.
+            if (enableWanted && kind != CrimeEventKind.Murder)
             {
                 for (int i = 0; i < candidates.Count; i++)
                 {
@@ -307,7 +316,7 @@ namespace EvoV.AI
                         ActiveDpo = null;
                         _dpoPatrolUntilMs = 0;
                         _pendingImmediateHotPursuitTrigger = true;
-                        _pendingWantedLevel = kind == CrimeEventKind.Gunfire ? 2 : 1;
+                        _pendingWantedLevel = GetCrimeWantedLevel(kind);
                         return;
                     }
                 }
@@ -545,7 +554,7 @@ namespace EvoV.AI
                             InitLastSeenMotion(nowMs, currentAppearance.WasInVehicle);
                             FastEscalationActive = false;
                             triggerHotPursuit = true;
-                            desiredWanted = _pendingCrimeKind == CrimeEventKind.Gunfire ? 2 : 1;
+                            desiredWanted = GetCrimeWantedLevel(_pendingCrimeKind);
                             break;
                         }
 
@@ -613,7 +622,7 @@ namespace EvoV.AI
                             InitLastSeenMotion(nowMs, currentAppearance.WasInVehicle);
                             FastEscalationActive = false;
                             triggerHotPursuit = true;
-                            desiredWanted = _pendingCrimeKind == CrimeEventKind.Gunfire ? 2 : 1;
+                            desiredWanted = GetCrimeWantedLevel(_pendingCrimeKind);
                             break;
                         }
                     }

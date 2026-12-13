@@ -54,7 +54,8 @@ namespace EvoV.AI
                 _investigationReportCount++;
                 bool heavyCrime = _pendingCrimeKind == CrimeEventKind.Gunfire ||
                                   _pendingCrimeKind == CrimeEventKind.VehicularAssault ||
-                                  _pendingCrimeKind == CrimeEventKind.VehicleTheft;
+                                  _pendingCrimeKind == CrimeEventKind.VehicleTheft ||
+                                  _pendingCrimeKind == CrimeEventKind.Murder;
                 if (heavyCrime || _investigationReportCount >= 3)
                 {
                     EnterHotPursuitFromReport(nowMs, _pendingCrimeX, _pendingCrimeY, _pendingCrimeZ);

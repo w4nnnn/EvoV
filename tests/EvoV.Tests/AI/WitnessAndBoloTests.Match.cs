@@ -99,6 +99,28 @@ namespace EvoV.Tests.AI
         }
 
         [Fact]
+        public void Murder_ReportWithNearbyCop_EntersWitnessTimerNotHotPursuit()
+        {
+            var engine = new CrimeWitnessAndBoloEngine();
+            SuspectAppearanceSnapshot app = MakeFootAppearance();
+            var cop = new WitnessCandidate(501, 12f, 0f, 0f, isAlive: true, isCop: true, hasClearLos: true, distanceToCrimeMeters: 12f, isIntimidatedOrBroken: false);
+            var witness = MakeWitness(502, 10f);
+
+            engine.ReportCrime(1000, CrimeEventKind.Murder, 0f, 0f, 0f, app, new[] { cop, witness }, enableWanted: true);
+
+            // The cop does not short-circuit a murder: it registers the civilian witness and
+            // waits for the witness/grace -> investigating -> searching -> identification chain.
+            Assert.Equal(BoloPhase.Idle, engine.CurrentBoloPhase);
+            Assert.Equal(502, engine.ActiveWitnessPedHandle);
+            Assert.False(engine.ShouldAllowVanillaWanted(true));
+
+            engine.Update(9000, false, true, 0, 0f, 0f, 0f, false, app, default, Array.Empty<CopLosObservation>(), currentWitnessStates: WitnessStates(502));
+
+            Assert.Equal(BoloPhase.Investigating, engine.CurrentBoloPhase);
+            Assert.False(engine.ShouldAllowVanillaWanted(true));
+        }
+
+        [Fact]
         public void EvaluateAppearanceMatch_EnforcesMaskOutfitVehicleAndCloseRangeRules()
         {
             SuspectAppearanceSnapshot maskedFoot = MakeFootAppearance(mask: 14, top: 20, hat: 3);
