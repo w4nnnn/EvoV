@@ -88,11 +88,19 @@ Model yang dikirim (bukan empat level `WoundLevel`):
 - `NpcWoundEvaluator.ShouldBecomeWounded` menyalakan wounded bila health fraction
   `<= WoundedHealthFraction` (default 0.1) **atau** bone damage terakhir adalah
   bone lengan/kaki. Cop dikecualikan; police module tetap pemilik perilaku cop.
-- **Health-floor semantics.** Saat masuk wounded, health hanya di-*clamp*:
-  `ClampWoundedHealth` tidak pernah menurunkan health di atas floor dan tidak
-  pernah mengembalikan `<= 0.5`. Limb graze pada ped sehat tidak menghapus
-  health-nya. Setiap tick wounded, clamp yang sama mencegah bleeding menembus
-  floor.
+- **Health-floor semantics.** Penulisan health saat masuk wounded adalah
+  `Math.Min(maxHealth, Math.Max(ped.Health, pinHealth))`, dengan
+  `pinHealth = max(floor, 25)`: ped sehat tidak pernah diturunkan, ped sekarat
+  tetap naik ke minimal 25 HP supaya sempat masuk status wounded.
+  `ClampWoundedHealth` (per-pass) tidak pernah menurunkan health di atas floor
+  dan tidak pernah mengembalikan `<= 0.5`. Setiap tick wounded, clamp yang sama
+  mencegah bleeding menembus floor.
+- **Critical-hit trade-off.** Selama wounded, `SET_PED_SUFFERS_CRITICAL_HITS(false)`
+  dipakai; ped tidak bisa menerima headshot-critical sampai teardown
+  mengembalikan flag. Ini disengaja agar ped bertahan di window wounded.
+- **`SET_PED_DIES_WHEN_INJURED` belt-and-braces.** SHVDN docs menyebut native ini
+  praktis no-op di build saat ini; survival dijamin oleh pin 25 HP di atas, dan
+  flag tetap dipasang/mati-kan sebagai lapisan cadangan.
 - Wounded karena limb tetap wounded selama bone limb terakhir masih tercatat;
   wounded karena health floor pulih saat health naik di atas floor. Keduanya
   di-teardown penuh ketika ped keluar registry, modul reset, atau sandbox exit.

@@ -247,7 +247,8 @@ namespace EvoV.AI
                 if (!_registry.TryGetState(obs.PedHandle, out NpcTrackedState st) ||
                     st.HasBeenExtorted ||
                     st.IsBeingCarried ||
-                    st.CurrentState != NpcBehaviorState.Idle)
+                    (st.CurrentState != NpcBehaviorState.Idle &&
+                     st.CurrentState != NpcBehaviorState.Surrendered))
                 {
                     continue;
                 }

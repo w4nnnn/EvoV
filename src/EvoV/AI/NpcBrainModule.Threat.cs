@@ -105,7 +105,7 @@ namespace EvoV.AI
                     {
                         state.ThreatSilencedUntilMs = nowMs + ThreatSilenceAfterResponseMs;
                         state.LastThreatResponseMs = nowMs;
-                        ApplyThreatResponse(nowMs, state, ThreatResponse.Flee);
+                        ApplyThreatResponse(nowMs, state, ThreatResponse.Flee, forceOverride: true);
                         return;
                     }
                 }
@@ -187,7 +187,7 @@ namespace EvoV.AI
             SilenceActiveWitness(state, nowMs);
         }
 
-        private void ApplyThreatResponse(long nowMs, NpcTrackedState state, ThreatResponse response)
+        private void ApplyThreatResponse(long nowMs, NpcTrackedState state, ThreatResponse response, bool forceOverride = false)
         {
             if (response == ThreatResponse.Ignore)
             {
@@ -218,7 +218,7 @@ namespace EvoV.AI
                         NpcBehaviorState.Fleeing,
                         nowMs,
                         ThreatFleeDurationMs,
-                        forceOverride: false);
+                        forceOverride: forceOverride);
                     break;
 
                 case ThreatResponse.Combat:
