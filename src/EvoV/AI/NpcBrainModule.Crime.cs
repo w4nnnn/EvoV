@@ -188,8 +188,20 @@ namespace EvoV.AI
                 return;
             }
 
-            // Witness intimidation is automatic now (HandleWeaponThreat silences a witness that
-            // surrenders to a drawn weapon); this flow only handles cash extortion.
+            // Witness intimidation is automatic now; wounded peds stay in the wound flow, and
+            // with a firearm only a hands-up ped goes through extortion.
+            if (target.IsWounded)
+            {
+                CurrentContextPrompt = string.Empty;
+                return;
+            }
+
+            if (playerHoldingFirearm && target.CurrentState != NpcBehaviorState.Surrendered)
+            {
+                CurrentContextPrompt = string.Empty;
+                return;
+            }
+
             if (IsActiveWitness(target.PedHandle))
             {
                 return;

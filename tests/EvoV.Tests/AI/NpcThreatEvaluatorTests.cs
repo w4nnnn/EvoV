@@ -151,6 +151,28 @@ namespace EvoV.Tests.AI
         }
 
         [Fact]
+        public void ETrigger_PistolLowTier_AnyRange_SurrendersAndUnarmedRoutesToExtortion()
+        {
+            // Firearm E: the matrix decides immediately; no aiming or dwell is required.
+            foreach (float distance in new[] { 1f, 4.99f, 8f, 15f })
+            {
+                Assert.Equal(
+                    ThreatResponse.Surrender,
+                    NpcThreatEvaluator.Decide(
+                        NpcSocioTier.Low,
+                        WeaponThreat.Pistol,
+                        distance,
+                        isWounded: false,
+                        isCop: false));
+            }
+
+            // Unarmed keeps the extortion flow; the module gates threat on IsHoldingFirearm.
+            Assert.Equal(
+                WeaponThreat.Unarmed,
+                NpcThreatEvaluator.Classify(WeaponGroup.Unarmed));
+        }
+
+        [Fact]
         public void Decide_WoundedCopStaysUnderPoliceHandling()
         {
             // Cops are owned by the police module: a wounded cop keeps its heavy-weapon

@@ -200,7 +200,6 @@ namespace EvoV.AI
             _crimeEngine.NotifyCreatorOpenTick(nowMs);
             _lastScanMs = nowMs;
             _contextIntimidateQueued = false;
-            ClearThreatDwell();
             _gunfireCrimeQueued = false;
             _jackCrimeQueued = false;
             _assaultCrimeQueued = false;
@@ -307,7 +306,6 @@ namespace EvoV.AI
             else
             {
                 CurrentContextPrompt = string.Empty;
-                ClearThreatDwell();
             }
 
             DispatchPendingNpcTasks(nowMs, playerPed);
@@ -507,7 +505,6 @@ namespace EvoV.AI
             _copSightingStartedMs.Clear();
             _seenCopHandlesBuffer.Clear();
             _staleCopSightingBuffer.Clear();
-            ClearThreatDwell();
             ResetWoundRuntimeState();
             _registry.Reset();
             _crimeEngine.Reset();

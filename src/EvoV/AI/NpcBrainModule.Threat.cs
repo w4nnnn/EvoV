@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using EvoV.GameBridge;
 using GTA;
 using GTA.Math;
@@ -15,145 +16,210 @@ namespace EvoV.AI
         private const long ThreatWitnessGraceMs = 1200;
         private const long ThreatSilenceAfterResponseMs = 4000;
         private const long SurrenderEscalateToFleeAfterMs = 6000;
+        private const long ThreatIntimidateCooldownMs = 1000;
 
-        private int _threatAimHandle;
+        private readonly Dictionary<int, long> _threatIntimidateCooldowns = new Dictionary<int, long>(16);
 
         /// <summary>
-        /// Runs the automated weapon-intimidation tick: while the player free-aims at a nearby,
-        /// visible, on-foot NPC, dwell for a short window and then apply the evaluated reaction.
+        /// Explicit E-key intimidation. A firearm applies the weapon/tier/distance matrix
+        /// immediately; unarmed play keeps the extortion keypress flow. Aiming is never required.
         /// </summary>
         private void HandleWeaponThreat(long nowMs, Ped playerPed, int playerId, Vector3 playerPos)
         {
             if (!_config.EnableWeaponIntimidation)
             {
-                ClearThreatDwell();
                 return;
             }
 
             try
             {
-                if (!EvoVNatives.IsPlayerFreeAiming(playerId) ||
-                    !EvoVNatives.TryGetEntityPlayerIsFreeAimingAt(playerId, out int aimedHandle) ||
-                    aimedHandle == 0)
+                bool holdingFirearm = IsHoldingFirearm(playerPed);
+                if (!FindClosestThreatTarget(
+                        playerPed,
+                        playerPos,
+                        out int targetHandle,
+                        out Ped targetPed,
+                        out NpcTrackedState state,
+                        out float distance))
                 {
-                    ClearThreatDwell();
-                    return;
-                }
-
-                if (!_pedByHandleBuffer.TryGetValue(aimedHandle, out Ped targetPed) ||
-                    targetPed == null ||
-                    !targetPed.Exists() ||
-                    targetPed.IsDead ||
-                    targetPed.IsPlayer ||
-                    targetPed.IsInVehicle() ||
-                    !_registry.TryGetState(aimedHandle, out NpcTrackedState state) ||
-                    state.IsBeingCarried)
-                {
-                    ClearThreatDwell();
-                    return;
-                }
-
-                float distance = Vector3.Distance(playerPos, targetPed.Position);
-                if (distance > _config.ThreatRadiusMeters)
-                {
-                    ClearThreatDwell();
-                    return;
-                }
-
-                // Time-windowed suppression replaces the old permanent HasBeenExtorted latch.
-                // A target that surrendered/retaliated through cash extortion is ignored only
-                // for the suppression window; wounded or surrendered NPCs still get the lock.
-                if (!state.IsWounded &&
-                    state.CurrentState != NpcBehaviorState.Surrendered &&
-                    NpcThreatEvaluator.IsThreatSuppressed(state.ThreatSilencedUntilMs, nowMs))
-                {
-                    ClearThreatDwell();
-                    return;
-                }
-
-                int traceType = playerPed.IsInVehicle() ? LosFlagsInVehicle : LosFlagsOnFoot;
-                if (!EvoVNatives.HasEntityClearLosToEntity(playerPed.Handle, aimedHandle, traceType))
-                {
-                    ClearThreatDwell();
-                    return;
-                }
-
-                if (_threatAimHandle != aimedHandle)
-                {
-                    ClearThreatDwell();
-                    _threatAimHandle = aimedHandle;
-                    state.ThreatAimSinceMs = nowMs;
-                }
-
-                if (state.ThreatAimSinceMs <= 0)
-                {
-                    state.ThreatAimSinceMs = nowMs;
-                }
-
-                if (nowMs - state.ThreatAimSinceMs < _config.ThreatAimDwellMs)
-                {
-                    return;
-                }
-
-                // A surrendered NPC hands up first. Only a long, sustained aim with a long gun
-                // escalates the outcome to fleeing.
-                if (state.CurrentState == NpcBehaviorState.Surrendered && !state.IsWounded &&
-                    nowMs - state.SurrenderedAtMs > SurrenderEscalateToFleeAfterMs)
-                {
-                    Weapon escalateWeapon = playerPed.Weapons.Current;
-                    if (NpcThreatEvaluator.Classify(escalateWeapon.Group) == WeaponThreat.LongGun)
+                    if (holdingFirearm)
                     {
-                        state.ThreatSilencedUntilMs = nowMs + ThreatSilenceAfterResponseMs;
-                        state.LastThreatResponseMs = nowMs;
-                        ApplyThreatResponse(nowMs, state, ThreatResponse.Flee, forceOverride: true);
-                        return;
+                        CurrentContextPrompt = string.Empty;
                     }
-                }
 
-                // Once a non-wounded ped has been escalated to fleeing, keep it fleeing while
-                // the aim continues instead of bouncing back to hands-up on re-evaluation.
-                if (!state.IsWounded && state.CurrentState == NpcBehaviorState.Fleeing)
-                {
-                    state.ThreatSilencedUntilMs = nowMs + ThreatSilenceAfterResponseMs;
                     return;
                 }
 
-                // Wounded or surrendered NPCs stay surrendered while the player keeps aiming.
-                // The lock is refreshed every aim tick and survives ambient task overrides.
-                if (state.IsWounded || state.CurrentState == NpcBehaviorState.Surrendered)
+                // A hands-up ped belongs to the extortion/cash-drop flow, even with a firearm.
+                // Without E, surrendered peds remain eligible for the free-aim escalation.
+                bool eQueued = _contextIntimidateQueued && holdingFirearm;
+                if (eQueued && state.CurrentState == NpcBehaviorState.Surrendered)
+                {
+                    return;
+                }
+
+                if (holdingFirearm)
+                {
+                    CurrentContextPrompt = state.CurrentState == NpcBehaviorState.Surrendered
+                        ? (distance <= UnarmedExtortionRangeMeters ? "[E] Intimidate Target" : string.Empty)
+                        : "[E] Threaten";
+                }
+
+                HandleSurrenderEscalation(nowMs, playerPed, playerId, targetHandle, state);
+
+                if (!eQueued)
+                {
+                    return;
+                }
+
+                if (_threatIntimidateCooldowns.TryGetValue(targetHandle, out long cooldownUntil) &&
+                    nowMs < cooldownUntil)
+                {
+                    return;
+                }
+
+                _threatIntimidateCooldowns[targetHandle] = nowMs + ThreatIntimidateCooldownMs;
+
+                if (state.IsWounded)
                 {
                     ApplyWoundedSurrenderLock(nowMs, state);
                     return;
                 }
 
-                if (state.LastThreatResponseMs > 0 &&
-                    nowMs - state.LastThreatResponseMs < ThreatReevaluateMs)
-                {
-                    return;
-                }
-
                 Weapon currentWeapon = playerPed.Weapons.Current;
                 WeaponThreat threat = NpcThreatEvaluator.Classify(currentWeapon.Group);
-                bool isWounded = state.IsWounded;
                 ThreatResponse response = NpcThreatEvaluator.Decide(
                     state.SocioTier,
                     threat,
                     distance,
-                    isWounded,
+                    state.IsWounded,
                     state.IsCop);
 
                 state.LastThreatResponseMs = nowMs;
-                if (response == ThreatResponse.Ignore)
+                if (response != ThreatResponse.Ignore)
                 {
-                    return;
+                    ApplyThreatResponse(nowMs, state, response);
                 }
-
-                ApplyThreatResponse(nowMs, state, response);
             }
             catch (Exception ex)
             {
-                _logger?.Debug(ModuleName, "Weapon threat evaluation failed: " + ex.Message);
+                _logger?.Debug(ModuleName, "E-key intimidation failed: " + ex.Message);
             }
+        }
+
+        /// <summary>
+        /// Finds the closest eligible on-foot NPC inside the interaction radius with clear LOS.
+        /// Cops are excluded: the police module owns their behavior.
+        /// </summary>
+        private bool FindClosestThreatTarget(
+            Ped playerPed,
+            Vector3 playerPos,
+            out int targetHandle,
+            out Ped targetPed,
+            out NpcTrackedState state,
+            out float distance)
+        {
+            targetHandle = 0;
+            targetPed = null;
+            state = null;
+            distance = -1f;
+
+            int bestHandle = 0;
+            float bestDistance = _config.ThreatRadiusMeters;
+            Ped bestPed = null;
+            NpcTrackedState bestState = null;
+            int traceType = playerPed.IsInVehicle() ? LosFlagsInVehicle : LosFlagsOnFoot;
+
+            for (int i = 0; i < _scanBuffer.Count; i++)
+            {
+                NpcObservation obs = _scanBuffer[i];
+                if (obs.PedHandle == 0 || obs.IsCop || obs.IsDeadOrInjured)
+                {
+                    continue;
+                }
+
+                if (!_registry.TryGetState(obs.PedHandle, out NpcTrackedState candidateState) ||
+                    candidateState.IsBeingCarried)
+                {
+                    continue;
+                }
+
+                if (!_pedByHandleBuffer.TryGetValue(obs.PedHandle, out Ped candidatePed) ||
+                    candidatePed == null || !candidatePed.Exists() ||
+                    candidatePed.IsPlayer || candidatePed.IsInVehicle())
+                {
+                    continue;
+                }
+
+                float candidateDistance = Vector3.Distance(playerPos, candidatePed.Position);
+                if (candidateDistance > bestDistance)
+                {
+                    continue;
+                }
+
+                if (!EvoVNatives.HasEntityClearLosToEntity(
+                        playerPed.Handle,
+                        obs.PedHandle,
+                        traceType))
+                {
+                    continue;
+                }
+
+                bestHandle = obs.PedHandle;
+                bestPed = candidatePed;
+                bestState = candidateState;
+                bestDistance = candidateDistance;
+            }
+
+            if (bestHandle == 0)
+            {
+                return false;
+            }
+
+            targetHandle = bestHandle;
+            targetPed = bestPed;
+            state = bestState;
+            distance = bestDistance;
+            return true;
+        }
+
+        /// <summary>
+        /// Free-aim is no longer the trigger, but it remains the escalation check: a ped that
+        /// has stayed surrendered under a long-gun aim for the configured time breaks and flees.
+        /// </summary>
+        private void HandleSurrenderEscalation(
+            long nowMs,
+            Ped playerPed,
+            int playerId,
+            int targetHandle,
+            NpcTrackedState state)
+        {
+            if (state.IsWounded || state.CurrentState != NpcBehaviorState.Surrendered)
+            {
+                return;
+            }
+
+            if (!EvoVNatives.IsPlayerFreeAiming(playerId) ||
+                !EvoVNatives.TryGetEntityPlayerIsFreeAimingAt(playerId, out int aimedHandle) ||
+                aimedHandle != targetHandle)
+            {
+                return;
+            }
+
+            if (nowMs - state.SurrenderedAtMs <= SurrenderEscalateToFleeAfterMs)
+            {
+                return;
+            }
+
+            Weapon escalateWeapon = playerPed.Weapons.Current;
+            if (NpcThreatEvaluator.Classify(escalateWeapon.Group) != WeaponThreat.LongGun)
+            {
+                return;
+            }
+
+            state.ThreatSilencedUntilMs = nowMs + ThreatSilenceAfterResponseMs;
+            state.LastThreatResponseMs = nowMs;
+            ApplyThreatResponse(nowMs, state, ThreatResponse.Flee, forceOverride: true);
         }
 
         /// <summary>
@@ -248,20 +314,6 @@ namespace EvoV.AI
             state.HasBeenExtorted = true;
             state.WitnessIntimidateGraceUntilMs = nowMs + ThreatWitnessGraceMs;
             Notification.PostTicker("~g~EvoV: Witness intimidated!", false);
-        }
-
-        /// <summary>
-        /// Clears the dwell clock for the previously aimed NPC and forgets the aim target.
-        /// </summary>
-        private void ClearThreatDwell()
-        {
-            if (_threatAimHandle != 0 &&
-                _registry.TryGetState(_threatAimHandle, out NpcTrackedState state))
-            {
-                state.ThreatAimSinceMs = 0;
-            }
-
-            _threatAimHandle = 0;
         }
     }
 }

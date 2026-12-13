@@ -168,8 +168,7 @@ Verified working on 2026-12-13: GTA V Legacy `1.0.3889.0` on Proton Experimental
 | `F7` (default, `ToggleMenuKey` in `config.json`) | Open / close EvoV Sandbox Menu (also dismisses Creator if open) |
 | `Q` / `E` or `LB` / `RB` (in Character Creator) | Orbit Creator camera around character |
 | `Esc` / Back (in Character Creator) | Cancel Creator and restore previous character / Story Mode |
-| `Aim at an NPC` (no key) | Automatic weapon-intimidation reaction (flee / surrender / combat, by weapon class, tier, and distance) |
-| `E` (Context) | Extortion / unarmed intimidation of the targeted NPC |
+| `E` (Context) | Firearm: threaten nearby NPC (flee / surrender / combat, by weapon class, tier, and distance); unarmed: extortion; hands-up ped: cash extortion |
 | `G` (`CarryBodyKey` in `config.json`) | Pick up / drop a surrendered, wounded, or dead body |
 
 ---

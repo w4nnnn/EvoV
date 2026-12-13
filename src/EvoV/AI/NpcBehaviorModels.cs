@@ -98,7 +98,6 @@ namespace EvoV.AI
         public int PendingExtortionDropAmount { get; set; }
         public long SurrenderedAtMs { get; set; }
         public long LastSeenMs { get; set; }
-        public long ThreatAimSinceMs { get; set; }
         public long LastThreatResponseMs { get; set; }
         public long ThreatSilencedUntilMs { get; set; }
         public bool IsWounded { get; set; }

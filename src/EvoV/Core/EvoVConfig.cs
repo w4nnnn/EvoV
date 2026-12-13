@@ -91,7 +91,7 @@ namespace EvoV.Core
             VehicleDensity = 0.7f;
             EnableWanted = true;
             EnableWeaponIntimidation = true;
-            ThreatRadiusMeters = 15f;
+            ThreatRadiusMeters = 8f;
             ThreatAimDwellMs = 400;
             NpcMaxHealthMultiplier = 2.0f;
             WoundedHealthFraction = 0.1f;
