@@ -169,3 +169,9 @@ dotnet build src/EvoV/EvoV.csproj
 - [x] **Task 13:** Legacy `config.json` defaults (OnDeserializing), `ThreatAimDwellMs` 50 ms lower clamp, and proportional/idempotent NPC max-health scaling. Tests: legacy JSON defaults + dwell clamp.
 - [x] **Task 14:** Clamp-only wound entry (never drains health), limb-wound persistence, full native teardown on prune/reset/sandbox exit, 200 ms wound cadence with cached `OutputArgument`. Tests: evaluator clamp/scale/teardown helpers.
 - [x] **Task 15:** Time-windowed `ThreatSilencedUntilMs`, surrender clears `PendingPostSurrenderReport`, wounded cop stays on police handling, single `IsWounded` threshold, spec updated to the shipped binary wound model.
+
+## In-game defect repair round (complete)
+
+- [x] **Task 17:** Leg-shot survival: `SET_PED_DIES_WHEN_INJURED` wrapper, entry pins health to `max(floor, 25)`, pass re-arms die-on-injured/critical flags, teardown restores them, non-limb low-health drops enter wounded (supersedes the earlier clamp-only entry wording in Task 14).
+- [x] **Task 18:** Pistol aim always produces hands-up first; extortion requires the E-key context and never auto-fires from aiming; sustained long-gun aim after 6 s escalates a surrendered ped to flee.
+- [x] **Task 19:** `CrimeEventKind.Murder` routes player kills through witness registration and the normal investigating/searching/identification chain instead of the report-time cop hot-pursuit shortcut.
