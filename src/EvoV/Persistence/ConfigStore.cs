@@ -87,18 +87,9 @@ namespace EvoV.Persistence
                 config.LastActiveProfileId = string.Empty;
             }
 
-            if (config.ThreatRadiusMeters < 1f || config.ThreatRadiusMeters > 100f)
+            if (config.ThreatRadiusMeters < 1f || config.ThreatRadiusMeters > 15f)
             {
-                config.ThreatRadiusMeters = 8f;
-            }
-
-            if (config.ThreatAimDwellMs < 50)
-            {
-                config.ThreatAimDwellMs = 50;
-            }
-            else if (config.ThreatAimDwellMs > 5000)
-            {
-                config.ThreatAimDwellMs = 5000;
+                config.ThreatRadiusMeters = 4.5f;
             }
 
             if (config.NpcMaxHealthMultiplier < 1f || config.NpcMaxHealthMultiplier > 10f)
@@ -116,14 +107,22 @@ namespace EvoV.Persistence
                 config.WoundedSurrenderLockSeconds = 20;
             }
 
-            if (config.SurrenderLockSeconds < 3 || config.SurrenderLockSeconds > 60)
+            if (config.SurrenderLockSeconds < 3)
             {
-                config.SurrenderLockSeconds = 15;
+                config.SurrenderLockSeconds = 3;
+            }
+            else if (config.SurrenderLockSeconds > 60)
+            {
+                config.SurrenderLockSeconds = 60;
             }
 
-            if (config.RobberyCooldownMinutes < 1 || config.RobberyCooldownMinutes > 120)
+            if (config.RobberyCooldownMinutes < 1)
             {
-                config.RobberyCooldownMinutes = 10;
+                config.RobberyCooldownMinutes = 1;
+            }
+            else if (config.RobberyCooldownMinutes > 120)
+            {
+                config.RobberyCooldownMinutes = 120;
             }
 
             if (string.IsNullOrWhiteSpace(config.CarryBodyKey))

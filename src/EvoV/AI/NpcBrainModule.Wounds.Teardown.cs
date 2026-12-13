@@ -232,7 +232,6 @@ namespace EvoV.AI
                 state.SurrenderLockedUntilMs = 0;
                 state.LastDamageBone = 0;
                 state.LastHealthSeen = 0;
-                state.ThreatSilencedUntilMs = 0;
             }
         }
     }

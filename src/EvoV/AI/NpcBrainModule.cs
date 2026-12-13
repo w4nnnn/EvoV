@@ -502,6 +502,7 @@ namespace EvoV.AI
             ReleaseSpawnedPatrolUnits();
             _protectedBlipHandles.Clear();
             _extortionCooldowns.Clear();
+            _threatIntimidateCooldowns.Clear();
             _copSightingStartedMs.Clear();
             _seenCopHandlesBuffer.Clear();
             _staleCopSightingBuffer.Clear();

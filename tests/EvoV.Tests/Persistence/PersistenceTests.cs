@@ -217,7 +217,8 @@ namespace EvoV.Tests.Persistence
             Assert.Equal(20, loaded.WoundedSurrenderLockSeconds);
             Assert.Equal("G", loaded.CarryBodyKey);
             Assert.Equal(1.8f, loaded.CarryDistanceMeters);
-            Assert.Equal(400, loaded.ThreatAimDwellMs);
+            Assert.Equal(15, loaded.SurrenderLockSeconds);
+            Assert.Equal(10, loaded.RobberyCooldownMinutes);
         }
 
         [Fact]
@@ -232,16 +233,27 @@ namespace EvoV.Tests.Persistence
             Assert.False(loaded.EnableBodyCarry);
         }
 
-        [Fact]
-        public void ConfigStore_NormalizeClampsThreatAimDwellToFiftyMilliseconds()
+        [Theory]
+        [InlineData(0, 3, 0, 1)]
+        [InlineData(61, 60, 121, 120)]
+        [InlineData(3, 3, 0, 1)]
+        public void ConfigStore_NormalizesSurrenderLockAndRobberyCooldown(
+            int configuredLockSeconds,
+            int expectedLockSeconds,
+            int configuredRobberyMinutes,
+            int expectedRobberyMinutes)
         {
             string path = Path.Combine(_tempDir, "config.json");
-            File.WriteAllText(path, "{\"ThreatAimDwellMs\":0}");
+            File.WriteAllText(
+                path,
+                "{\"SurrenderLockSeconds\":" + configuredLockSeconds +
+                ",\"RobberyCooldownMinutes\":" + configuredRobberyMinutes + "}");
 
             var store = new ConfigStore(path);
             EvoVConfig loaded = store.LoadOrCreate();
 
-            Assert.Equal(50, loaded.ThreatAimDwellMs);
+            Assert.Equal(expectedLockSeconds, loaded.SurrenderLockSeconds);
+            Assert.Equal(expectedRobberyMinutes, loaded.RobberyCooldownMinutes);
         }
 
         [Fact]
@@ -252,11 +264,12 @@ namespace EvoV.Tests.Persistence
             Assert.Equal("F7", config.ToggleMenuKey);
             Assert.True(config.EnableWanted);
             Assert.True(config.EnableWeaponIntimidation);
-            Assert.Equal(8f, config.ThreatRadiusMeters);
-            Assert.Equal(400, config.ThreatAimDwellMs);
+            Assert.Equal(4.5f, config.ThreatRadiusMeters);
             Assert.Equal(2.0f, config.NpcMaxHealthMultiplier);
             Assert.Equal(0.1f, config.WoundedHealthFraction);
             Assert.Equal(20, config.WoundedSurrenderLockSeconds);
+            Assert.Equal(15, config.SurrenderLockSeconds);
+            Assert.Equal(10, config.RobberyCooldownMinutes);
             Assert.True(config.EnableBodyCarry);
             Assert.Equal("G", config.CarryBodyKey);
             Assert.Equal(1.8f, config.CarryDistanceMeters);

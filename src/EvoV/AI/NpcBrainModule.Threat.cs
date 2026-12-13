@@ -149,7 +149,6 @@ namespace EvoV.AI
                     ApplySurrenderLock(nowMs, state, _config.SurrenderLockSeconds);
                 }
 
-                state.LastThreatResponseMs = nowMs;
                 ApplyThreatResponse(nowMs, state, response);
             }
             catch (Exception ex)
@@ -289,8 +288,6 @@ namespace EvoV.AI
                 return;
             }
 
-            state.ThreatSilencedUntilMs = nowMs + ThreatSilenceAfterResponseMs;
-            state.LastThreatResponseMs = nowMs;
             // The 6 s escalation window sits inside the surrender lock, so the lock must be
             // released before the forced flee; otherwise the registry rejects the transition.
             state.SurrenderLockedUntilMs = 0;
@@ -316,8 +313,6 @@ namespace EvoV.AI
         {
             long lockMs = Math.Max(1000L, _config.WoundedSurrenderLockSeconds * 1000L);
             state.SurrenderLockedUntilMs = nowMs + lockMs;
-            state.ThreatSilencedUntilMs = nowMs + ThreatSilenceAfterResponseMs;
-            state.LastThreatResponseMs = nowMs;
             if (IsActiveWitness(state.PedHandle))
             {
                 state.PendingPostSurrenderReport = false;
@@ -346,7 +341,6 @@ namespace EvoV.AI
                 return;
             }
 
-            state.ThreatSilencedUntilMs = nowMs + ThreatSilenceAfterResponseMs;
 
             switch (response)
             {

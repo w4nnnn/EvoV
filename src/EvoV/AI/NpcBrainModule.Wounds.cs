@@ -130,11 +130,6 @@ namespace EvoV.AI
                     NpcTrackedState state = pair.Value;
                     int handle = pair.Key;
 
-                    if (state.ThreatSilencedUntilMs != 0 && state.ThreatSilencedUntilMs <= nowMs)
-                    {
-                        state.ThreatSilencedUntilMs = 0;
-                    }
-
                     if (state.IsBeingCarried)
                     {
                         continue;

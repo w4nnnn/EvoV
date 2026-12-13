@@ -244,29 +244,14 @@ namespace EvoV.Tests.AI
         }
 
         [Fact]
-        public void ExtortionSuppressionWindow_BlocksThreatReevaluation()
+        public void ExtortionLatch_BlocksReExtortionAndExpires()
         {
             long nowMs = 10000;
-            long silencedUntilMs = nowMs + 9000;
-            var state = new NpcTrackedState { ThreatSilencedUntilMs = silencedUntilMs };
+            long latchUntilMs = nowMs + 10 * 60 * 1000L;
+            var state = new NpcTrackedState { RecentRobberyUntilMs = latchUntilMs };
 
-            Assert.True(NpcThreatEvaluator.IsThreatSuppressed(state.ThreatSilencedUntilMs, nowMs));
-            Assert.False(NpcThreatEvaluator.IsThreatSuppressed(state.ThreatSilencedUntilMs, silencedUntilMs));
-        }
-
-        [Theory]
-        [InlineData(20000L, 19999L, true)]
-        [InlineData(20000L, 20000L, false)]
-        [InlineData(20000L, 20001L, false)]
-        [InlineData(0L, 5000L, false)]
-        public void IsThreatSuppressed_IsTimeWindowed(
-            long silencedUntilMs,
-            long nowMs,
-            bool expected)
-        {
-            Assert.Equal(
-                expected,
-                NpcThreatEvaluator.IsThreatSuppressed(silencedUntilMs, nowMs));
+            Assert.True(NpcThreatEvaluator.IsRobberyLatchActive(state.RecentRobberyUntilMs, nowMs));
+            Assert.False(NpcThreatEvaluator.IsRobberyLatchActive(state.RecentRobberyUntilMs, latchUntilMs));
         }
 
         [Fact]

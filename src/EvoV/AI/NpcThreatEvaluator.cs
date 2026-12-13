@@ -77,16 +77,6 @@ namespace EvoV.AI
         }
 
         /// <summary>
-        /// True while a time-windowed threat suppression is still active. This replaces the
-        /// old permanent "already extorted" latch; once the window lapses the NPC can react
-        /// to a drawn weapon again.
-        /// </summary>
-        public static bool IsThreatSuppressed(long silencedUntilMs, long nowMs)
-        {
-            return silencedUntilMs > nowMs;
-        }
-
-        /// <summary>
         /// True while a recent robbery latch blocks re-rolling or re-extorting this ped.
         /// </summary>
         public static bool IsRobberyLatchActive(long recentRobberyUntilMs, long nowMs)

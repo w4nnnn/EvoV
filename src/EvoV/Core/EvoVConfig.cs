@@ -30,9 +30,6 @@ namespace EvoV.Core
         public float ThreatRadiusMeters { get; set; }
 
         [DataMember]
-        public int ThreatAimDwellMs { get; set; }
-
-        [DataMember]
         public float NpcMaxHealthMultiplier { get; set; }
 
         [DataMember]
@@ -97,8 +94,7 @@ namespace EvoV.Core
             VehicleDensity = 0.7f;
             EnableWanted = true;
             EnableWeaponIntimidation = true;
-            ThreatRadiusMeters = 8f;
-            ThreatAimDwellMs = 400;
+            ThreatRadiusMeters = 4.5f;
             NpcMaxHealthMultiplier = 2.0f;
             WoundedHealthFraction = 0.1f;
             WoundedSurrenderLockSeconds = 20;

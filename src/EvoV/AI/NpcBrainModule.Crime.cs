@@ -253,7 +253,6 @@ namespace EvoV.AI
             {
                 case ExtortionReaction.Surrender:
                     target.HasBeenExtorted = true;
-                    target.ThreatSilencedUntilMs = nowMs + ExtortionThreatSilenceMs;
                     target.RecentRobberyUntilMs = nowMs + robberyCooldownMs;
                     target.PendingPostSurrenderReport = true;
                     target.CashDroppedForExtortion = false;
@@ -263,14 +262,12 @@ namespace EvoV.AI
                     break;
                 case ExtortionReaction.Retaliate:
                     target.HasBeenExtorted = true;
-                    target.ThreatSilencedUntilMs = nowMs + ExtortionThreatSilenceMs;
                     target.RecentRobberyUntilMs = nowMs + robberyCooldownMs;
                     _registry.RequestStateTransition(target.PedHandle, NpcBehaviorState.Combat, nowMs, 15000);
                     break;
                 case ExtortionReaction.Flee:
                 default:
                     target.HasBeenExtorted = true;
-                    target.ThreatSilencedUntilMs = nowMs + ExtortionThreatSilenceMs;
                     target.RecentRobberyUntilMs = nowMs + robberyCooldownMs;
                     target.WitnessIntimidateGraceUntilMs = nowMs + 1200;
                     _registry.RequestStateTransition(target.PedHandle, NpcBehaviorState.ReportingCrime, nowMs, 8000, forceOverride: true);
