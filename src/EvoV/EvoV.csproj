@@ -10,6 +10,36 @@
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
   </PropertyGroup>
 
+  <!--
+    Dual-target build: the same source tree produces an Enhanced (SHVDNE/SHVDN3) or
+    Legacy (SHVDN3) artifact depending on the Edition property.
+
+      dotnet build src/EvoV/EvoV.csproj -c Release -p:Edition=Enhanced
+      dotnet build src/EvoV/EvoV.csproj -c Release -p:Edition=Legacy
+
+    Defaults to Enhanced. Output and intermediate paths are edition-specific so the two
+    artifacts never overwrite each other.
+  -->
+  <PropertyGroup>
+    <Edition Condition="'$(Edition)' == ''">Enhanced</Edition>
+  </PropertyGroup>
+
+  <!-- Edition-specific output/intermediate directories (bin/Release-<Edition>/). -->
+  <PropertyGroup Condition="'$(Edition)' == 'Enhanced' OR '$(Edition)' == 'Legacy'">
+    <OutputPath>bin\$(Configuration)-$(Edition)\</OutputPath>
+    <IntermediateOutputPath>obj\$(Configuration)-$(Edition)\</IntermediateOutputPath>
+  </PropertyGroup>
+
+  <!-- Resolve the reference library set for the selected edition. -->
+  <PropertyGroup Condition="'$(Edition)' == 'Enhanced'">
+    <_EvoVShvdnRef>$(MSBuildThisFileDirectory)..\..\libs\ScriptHookVDotNet3.dll</_EvoVShvdnRef>
+    <_EvoVLemonRef>$(MSBuildThisFileDirectory)..\..\libs\LemonUI.SHVDN3.dll</_EvoVLemonRef>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Edition)' == 'Legacy'">
+    <_EvoVShvdnRef>$(MSBuildThisFileDirectory)..\..\libs\legacy\ScriptHookVDotNet3.dll</_EvoVShvdnRef>
+    <_EvoVLemonRef>$(MSBuildThisFileDirectory)..\..\libs\legacy\LemonUI.SHVDN3.dll</_EvoVLemonRef>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
   </ItemGroup>
@@ -17,6 +47,10 @@
   <ItemGroup>
     <Reference Include="System.Runtime.Serialization" />
     <Reference Include="System.Windows.Forms" />
+  </ItemGroup>
+
+  <!-- Reference the correct SHVDN3 + LemonUI assemblies per edition. -->
+  <ItemGroup Condition="'$(Edition)' == 'Enhanced'">
     <Reference Include="ScriptHookVDotNet3">
       <HintPath>..\..\libs\ScriptHookVDotNet3.dll</HintPath>
       <Private>false</Private>
@@ -26,4 +60,27 @@
       <Private>false</Private>
     </Reference>
   </ItemGroup>
+  <ItemGroup Condition="'$(Edition)' == 'Legacy'">
+    <Reference Include="ScriptHookVDotNet3">
+      <HintPath>..\..\libs\legacy\ScriptHookVDotNet3.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="LemonUI.SHVDN3">
+      <HintPath>..\..\libs\legacy\LemonUI.SHVDN3.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!--
+    Fail fast with an actionable message when the selected edition's reference DLLs are
+    absent, instead of burying the user in a wall of missing-type/CS0246 errors.
+  -->
+  <Target Name="EvoVValidateEdition" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(Edition)' != 'Enhanced' AND '$(Edition)' != 'Legacy'"
+           Text="EvoV: Invalid Edition '$(Edition)'. Allowed values: Enhanced, Legacy. Example: dotnet build src/EvoV/EvoV.csproj -c Release -p:Edition=Legacy" />
+    <Error Condition="!Exists('$(_EvoVShvdnRef)')"
+           Text="EvoV: Edition '$(Edition)' requires the ScriptHookVDotNet3 assembly at '$(_EvoVShvdnRef)', but it was not found. See libs/legacy/README.md (Legacy) for required files and download sources." />
+    <Error Condition="!Exists('$(_EvoVLemonRef)')"
+           Text="EvoV: Edition '$(Edition)' requires the LemonUI.SHVDN3 assembly at '$(_EvoVLemonRef)', but it was not found. See libs/legacy/README.md (Legacy) for required files and download sources." />
+  </Target>
 </Project>

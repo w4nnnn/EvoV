@@ -50,11 +50,21 @@ None of that is finished. The goal is to build it **incrementally and in the ope
 
 ## Requirements
 
-- **Grand Theft Auto V Enhanced** (`GTA5_Enhanced.exe`, Steam AppID `3240220`)
+EvoV ships as two editions built from the same source:
+
+| Edition | Game | Runtime | Reference assemblies |
+|---|---|---|---|
+| **Enhanced** (default) | GTA V Enhanced | ScriptHookV + **SHVDNE v1.1.0.6** (`ScriptHookVDotNet3.dll`) | `libs/ScriptHookVDotNet3.dll`, `libs/LemonUI.SHVDN3.dll` |
+| **Legacy** | GTA V Legacy | ScriptHookV + **SHVDN nightly v3.7.0-nightly.212+** (`ScriptHookVDotNet3.dll`) | `libs/legacy/ScriptHookVDotNet3.dll`, `libs/legacy/LemonUI.SHVDN3.dll` (see `libs/legacy/README.md`) |
+
+Both editions use **LemonUI v2.2** and target **.NET Framework 4.8** (`net48`, `x64` — e.g. `dotnet48` in a Proton/Wine prefix on Linux).
+
+- **Grand Theft Auto V** — Enhanced (`GTA5_Enhanced.exe`, Steam AppID `3240220`) or Legacy
 - **ScriptHookV** (`xinput1_4.dll` ASI loader)
-- **ScriptHookVDotNetEnhanced (SHVDNE) v1.1.0.6** (`ScriptHookVDotNet3.dll`)
+- **ScriptHookVDotNet** — SHVDNE `v1.1.0.6` (Enhanced) or SHVDN nightly `v3.7.0-nightly.212+` (Legacy), both providing `ScriptHookVDotNet3.dll`
 - **LemonUI v2.2** (`LemonUI.SHVDN3.dll`)
-- **.NET Framework 4.8** (`net48`, `x64` — e.g. `dotnet48` in Proton/Wine prefix on Linux)
+
+> **Game build note:** ScriptHookV supports **Enhanced `1.0.1158.13`** and **Legacy `1.0.3889.0`**. Enhanced game build **`1.0.1158.16` is not supported** by ScriptHookV yet; do not update to it until ScriptHookV ships support.
 
 ---
 
@@ -62,33 +72,57 @@ None of that is finished. The goal is to build it **incrementally and in the ope
 
 ### Build from Source
 
-Run the unit tests and build `EvoV.dll` (`Release`, `net48` / `x64`):
+`tools/build.sh` builds one edition at a time and runs the unit tests first.
 
 ```bash
 chmod +x tools/build.sh
+
+# Enhanced (default)
 ./tools/build.sh
+# -> src/EvoV/bin/Release-Enhanced/EvoV.dll
+
+# Legacy (requires the DLLs in libs/legacy/, see libs/legacy/README.md)
+./tools/build.sh legacy
+# -> src/EvoV/bin/Release-Legacy/EvoV.dll
 ```
 
-Or deploy directly into your GTA V Enhanced `scripts/` directory:
+Deploy to a GTA V `scripts/` folder by passing it as the second argument (no second
+argument means no deploy):
 
 ```bash
-./tools/build.sh "/path/to/Grand Theft Auto V Enhanced/scripts"
-# or:
-GTA5_ENHANCED_SCRIPTS_DIR="/path/to/Grand Theft Auto V Enhanced/scripts" ./tools/build.sh
+./tools/build.sh enhanced "/path/to/Grand Theft Auto V Enhanced/scripts"
+./tools/build.sh legacy   "/path/to/Grand Theft Auto V/scripts"
+
+# or via environment variables:
+GTA5_ENHANCED_SCRIPTS_DIR="/path/to/.../scripts" ./tools/build.sh
+GTA5_LEGACY_SCRIPTS_DIR="/path/to/.../scripts"   ./tools/build.sh legacy
 ```
 
-Manual `dotnet` commands:
+Manual `dotnet` commands (per edition):
 
 ```bash
 dotnet restore EvoV.sln
 dotnet test tests/EvoV.Tests/EvoV.Tests.csproj --no-restore --verbosity normal
-dotnet build src/EvoV/EvoV.csproj -c Release --no-restore
+
+# Enhanced
+dotnet build src/EvoV/EvoV.csproj -c Release -p:Edition=Enhanced --no-restore
+
+# Legacy (fails with a clear EvoV: error until libs/legacy/ DLLs are present)
+dotnet build src/EvoV/EvoV.csproj -c Release -p:Edition=Legacy --no-restore
 ```
 
-### Install into GTA V Enhanced
+`Edition` defaults to `Enhanced`. Output is written to an edition-specific folder
+(`bin/Release-Enhanced/` or `bin/Release-Legacy/`) so the two artifacts never
+overwrite each other. The assembly name is `EvoV` for both editions.
 
-1. Install ScriptHookV, SHVDNE `v1.1.0.6` (`ScriptHookVDotNet3.dll`), and LemonUI `v2.2` (`LemonUI.SHVDN3.dll`) into your GTA V Enhanced installation / `scripts/` folder.
-2. Copy `src/EvoV/bin/Release/EvoV.dll` to `<GTA V Enhanced>/scripts/EvoV.dll`.
+### Install into GTA V
+
+1. Install the runtime for your edition:
+   - **Enhanced:** ScriptHookV, SHVDNE `v1.1.0.6` (`ScriptHookVDotNet3.dll`), and LemonUI `v2.2` (`LemonUI.SHVDN3.dll`).
+   - **Legacy:** ScriptHookV, SHVDN nightly `v3.7.0-nightly.212+` (`ScriptHookVDotNet3.dll`), and LemonUI `v2.2` SHVDN3 (`LemonUI.SHVDN3.dll`).
+2. Copy the matching build into your `scripts/` folder as `EvoV.dll`:
+   - Enhanced: `src/EvoV/bin/Release-Enhanced/EvoV.dll`
+   - Legacy: `src/EvoV/bin/Release-Legacy/EvoV.dll`
 3. Launch Story Mode. EvoV creates its data folder next to the DLL at `scripts/EvoV/`:
    - `scripts/EvoV/config.json` — global settings (`ToggleMenuKey`, density, wanted, auto-save, debug flags)
    - `scripts/EvoV/characters/*.json` — per-character persistent profiles

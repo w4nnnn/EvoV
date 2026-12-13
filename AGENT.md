@@ -12,10 +12,18 @@
 - **Direktori Game:** `/home/w4nn/.steam/steam/steamapps/common/Grand Theft Auto V Enhanced`
   - Output build script diletakkan di subfolder `scripts/`
 - **OS & Layer:** Arch Linux via Steam Proton (`dotnet48`, `winecfg` Windows 10 + DLL overrides)
-- **Runtime Mod:**
-  - ScriptHookV (ASI loader `xinput1_4.dll`)
-  - **ScriptHookVDotNetEnhanced (SHVDNE) v1.1.0.6** (`ScriptHookVDotNet3.dll`)
-  - UI Library: **LemonUI v2.2** (`LemonUI.SHVDN3.dll`)
+- **Runtime Mod (dual-target):** EvoV dapat dibangun dalam dua edisi dari source yang sama:
+  - **Enhanced (default):**
+    - ScriptHookV (ASI loader `xinput1_4.dll`)
+    - **ScriptHookVDotNetEnhanced (SHVDNE) v1.1.0.6** (`ScriptHookVDotNet3.dll`)
+    - Referensi kompilasi: `libs/ScriptHookVDotNet3.dll` & `libs/LemonUI.SHVDN3.dll`
+  - **Legacy:**
+    - ScriptHookV (ASI loader `xinput1_4.dll`)
+    - **ScriptHookVDotNet (nightly) `v3.7.0-nightly.212` atau lebih baru** (`ScriptHookVDotNet3.dll`)
+    - Referensi kompilasi: `libs/legacy/ScriptHookVDotNet3.dll` & `libs/legacy/LemonUI.SHVDN3.dll` (lihat `libs/legacy/README.md`; build Legacy gagal dengan error jelas sampai file ini tersedia)
+  - UI Library (kedua edisi): **LemonUI v2.2** (`LemonUI.SHVDN3.dll`)
+  - Pilih edisi saat build: `./tools/build.sh` (Enhanced) atau `./tools/build.sh legacy`, atau `dotnet build src/EvoV/EvoV.csproj -c Release -p:Edition=Legacy`. Output terpisah: `bin/Release-Enhanced/` dan `bin/Release-Legacy/`.
+  - **Build game yang didukung:** Enhanced `1.0.1158.13` dan Legacy `1.0.3889.0` didukung ScriptHookV; Enhanced `1.0.1158.16` **belum** didukung ScriptHookV.
 - **Bahasa & Build:**
   - C# menargetkan **.NET Framework 4.8** (`net48`)
   - Build di Linux menggunakan `dotnet` SDK + `Microsoft.NETFramework.ReferenceAssemblies`, mereferensikan DLL di `libs/`
@@ -48,7 +56,8 @@ Sebelum menulis atau memodifikasi kode, **wajib memverifikasi simbol, signature,
 | `context/LemonUI/` & `context/LemonUI-Examples/` | Source code dan contoh penggunaan LemonUI. |
 | `context/GameplayFixesV-ScriptHookV/` | Referensi open-source kompatibel Legacy + Enhanced. |
 | `context/NoBoundaryLimitsEnhanced/` | Contoh kode ringkas yang sudah sadar **GTA V Enhanced**. |
-| `libs/ScriptHookVDotNet3.dll` & `libs/LemonUI.SHVDN3.dll` | Assembly referensi untuk kompilasi C#. |
+| `libs/ScriptHookVDotNet3.dll` & `libs/LemonUI.SHVDN3.dll` | Assembly referensi **Enhanced** untuk kompilasi C#. |
+| `libs/legacy/ScriptHookVDotNet3.dll` & `libs/legacy/LemonUI.SHVDN3.dll` | Assembly referensi **Legacy** (SHVDN nightly + LemonUI SHVDN3). Wajib diunduh pengguna; lihat `libs/legacy/README.md`. Build Legacy gagal dengan error jelas bila tidak ada. |
 
 ---
 
