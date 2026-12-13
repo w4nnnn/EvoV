@@ -60,22 +60,30 @@ namespace EvoV.AI
                 bool previouslyRobbed = NpcThreatEvaluator.IsRobberyLatchActive(
                     state.RecentRobberyUntilMs,
                     nowMs);
+
+                if (state.CurrentState == NpcBehaviorState.Surrendered)
+                {
+                    // Always robbable within the interaction radius, regardless of weapon
+                    // or robbery latch.
+                    CurrentContextPrompt = "[E] Rampas";
+                    if (eQueued)
+                    {
+                        return;
+                    }
+
+                    HandleSurrenderEscalation(nowMs, playerPed, playerId, targetHandle, state);
+                    return;
+                }
+
                 if (previouslyRobbed && !state.IsWounded)
                 {
                     // A recently robbed ped cannot be re-rolled or re-extorted until the latch expires.
                     return;
                 }
 
-                if (eQueued && state.CurrentState == NpcBehaviorState.Surrendered)
-                {
-                    return;
-                }
-
                 if (holdingFirearm)
                 {
-                    CurrentContextPrompt = state.CurrentState == NpcBehaviorState.Surrendered
-                        ? (distance <= UnarmedExtortionRangeMeters ? "[E] Intimidate Target" : string.Empty)
-                        : "[E] Threaten";
+                    CurrentContextPrompt = "[E] Threaten";
                 }
 
                 HandleSurrenderEscalation(nowMs, playerPed, playerId, targetHandle, state);
@@ -278,6 +286,16 @@ namespace EvoV.AI
         }
 
         /// <summary>
+        /// Applies a surrender lock so the kneel watchdog can hold the pose. Wounded peds use
+        /// the separate wounded lock duration.
+        /// </summary>
+        private void ApplySurrenderLock(long nowMs, NpcTrackedState state, int lockSeconds)
+        {
+            int seconds = lockSeconds < 3 ? 3 : lockSeconds;
+            state.SurrenderLockedUntilMs = nowMs + seconds * 1000L;
+        }
+
+        /// <summary>
         /// Pins an aimed-at wounded/surrendered NPC to Surrendered and refreshes the sticky
         /// lock. The hands-up task is reissued once per second so ambient task churn cannot
         /// pull the ped out of the surrender pose.
@@ -331,6 +349,7 @@ namespace EvoV.AI
                         nowMs,
                         ThreatSurrenderDurationMs,
                         forceOverride: false);
+                    ApplySurrenderLock(nowMs, state, _config.SurrenderLockSeconds);
                     TryPlaySurrenderKneel(state.PedHandle, nowMs);
                     SilenceActiveWitness(state, nowMs);
                     break;

@@ -116,6 +116,11 @@ namespace EvoV.Persistence
                 config.WoundedSurrenderLockSeconds = 20;
             }
 
+            if (config.SurrenderLockSeconds < 3 || config.SurrenderLockSeconds > 60)
+            {
+                config.SurrenderLockSeconds = 15;
+            }
+
             if (config.RobberyCooldownMinutes < 1 || config.RobberyCooldownMinutes > 120)
             {
                 config.RobberyCooldownMinutes = 10;

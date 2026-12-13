@@ -42,6 +42,9 @@ namespace EvoV.Core
         public int WoundedSurrenderLockSeconds { get; set; }
 
         [DataMember]
+        public int SurrenderLockSeconds { get; set; }
+
+        [DataMember]
         public int RobberyCooldownMinutes { get; set; }
 
         [DataMember]
@@ -99,6 +102,7 @@ namespace EvoV.Core
             NpcMaxHealthMultiplier = 2.0f;
             WoundedHealthFraction = 0.1f;
             WoundedSurrenderLockSeconds = 20;
+            SurrenderLockSeconds = 15;
             RobberyCooldownMinutes = 10;
             EnableBodyCarry = true;
             CarryBodyKey = "G";
