@@ -78,6 +78,11 @@ if [[ -n "$TARGET_SCRIPTS_DIR" ]]; then
   mkdir -p "$TARGET_SCRIPTS_DIR"
   cp "$OUTPUT_DLL" "$TARGET_SCRIPTS_DIR/EvoV.dll"
   echo "[EvoV] Deployed $EDITION_PROP EvoV.dll to $TARGET_SCRIPTS_DIR/EvoV.dll"
+
+  # Seed/refresh the default item catalog next to the DLL (EvoV/inventory/items.json).
+  mkdir -p "$TARGET_SCRIPTS_DIR/EvoV/inventory"
+  cp "$REPO_ROOT/src/EvoV/Inventory/items.json" "$TARGET_SCRIPTS_DIR/EvoV/inventory/items.json"
+  echo "[EvoV] Deployed default item catalog to $TARGET_SCRIPTS_DIR/EvoV/inventory/items.json"
 else
   echo "[EvoV] Skipping deploy (pass a scripts directory as second arg, or set GTA5_ENHANCED_SCRIPTS_DIR / GTA5_LEGACY_SCRIPTS_DIR)."
 fi

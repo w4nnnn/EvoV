@@ -130,6 +130,11 @@ namespace EvoV.Persistence
                 config.CarryBodyKey = "G";
             }
 
+            if (string.IsNullOrWhiteSpace(config.InventoryToggleKey))
+            {
+                config.InventoryToggleKey = "I";
+            }
+
             if (config.CarryDistanceMeters < 0.5f || config.CarryDistanceMeters > 5f)
             {
                 config.CarryDistanceMeters = 1.8f;

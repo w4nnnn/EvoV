@@ -1,0 +1,59 @@
+using System.Runtime.Serialization;
+
+namespace EvoV.Inventory
+{
+    /// <summary>
+    /// Static catalog definition for one inventory item type. Ported from the qb-inventory
+    /// item table (name/label/description/weight/type/unique/useable) with the server-only
+    /// fields (image, server callbacks) dropped for single-player use.
+    /// </summary>
+    [DataContract]
+    public class ItemDef
+    {
+        public const string TypeItem = "item";
+        public const string TypeWeapon = "weapon";
+        public const string TypeAmmo = "ammo";
+        public const string TypeConsumable = "consumable";
+
+        [DataMember]
+        public string Name { get; set; } = string.Empty;
+
+        [DataMember]
+        public string Label { get; set; } = string.Empty;
+
+        [DataMember]
+        public string Description { get; set; } = string.Empty;
+
+        /// <summary>Weight of one unit in grams (qb-inventory weight model).</summary>
+        [DataMember]
+        public float WeightGrams { get; set; }
+
+        /// <summary>One of "item", "weapon", "ammo", "consumable".</summary>
+        [DataMember]
+        public string Type { get; set; } = TypeItem;
+
+        /// <summary>Unique items (weapons) never stack and always occupy their own slot.</summary>
+        [DataMember]
+        public bool Unique { get; set; }
+
+        /// <summary>Whether the item can be used via USE action or hotbar.</summary>
+        [DataMember]
+        public bool Useable { get; set; }
+
+        /// <summary>Maximum units per stack; 0 means unlimited.</summary>
+        [DataMember]
+        public int MaxStack { get; set; }
+
+        /// <summary>Weapon hash for type "weapon" items (GTA WeaponHash value).</summary>
+        [DataMember]
+        public uint WeaponHash { get; set; }
+
+        /// <summary>Optional icon name; the core UI renders a type-colored initial fallback.</summary>
+        [DataMember]
+        public string IconName { get; set; } = string.Empty;
+
+        public bool IsWeaponType => string.Equals(Type, TypeWeapon, System.StringComparison.OrdinalIgnoreCase);
+
+        public bool IsConsumableType => string.Equals(Type, TypeConsumable, System.StringComparison.OrdinalIgnoreCase);
+    }
+}

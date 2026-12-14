@@ -46,6 +46,8 @@ namespace EvoV.Sandbox
         private readonly ScriptTarget[] _scriptTargets;
         private readonly Dictionary<int, int> _hiddenBlipDisplays = new Dictionary<int, int>();
 
+        private readonly HashSet<string> _loggedTerminated = new HashSet<string>();
+
         private bool _hasSwept;
         private long _lastSweepMs;
 
@@ -163,7 +165,10 @@ namespace EvoV.Sandbox
                 if (EvoVNatives.GetNumberOfThreadsRunningScriptWithThisHash(target.Hash) > 0)
                 {
                     EvoVNatives.TerminateAllScriptsWithThisName(target.Name);
-                    _logger?.Debug(ModuleName, $"Terminated Story Mode script '{target.Name}'.");
+                    if (_loggedTerminated.Add(target.Name))
+                    {
+                        _logger?.Debug(ModuleName, $"Terminated Story Mode script '{target.Name}'.");
+                    }
                 }
             }
         }

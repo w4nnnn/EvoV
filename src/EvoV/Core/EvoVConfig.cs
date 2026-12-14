@@ -51,6 +51,9 @@ namespace EvoV.Core
         public string CarryBodyKey { get; set; }
 
         [DataMember]
+        public string InventoryToggleKey { get; set; }
+
+        [DataMember]
         public float CarryDistanceMeters { get; set; }
 
         [DataMember]
@@ -102,6 +105,7 @@ namespace EvoV.Core
             RobberyCooldownMinutes = 10;
             EnableBodyCarry = true;
             CarryBodyKey = "G";
+            InventoryToggleKey = "I";
             CarryDistanceMeters = 1.8f;
             EnableDebugLog = false;
             ShowDebugOverlay = false;

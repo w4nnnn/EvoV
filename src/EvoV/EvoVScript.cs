@@ -8,6 +8,7 @@ using EvoV.Character;
 using EvoV.Core;
 using EvoV.Diagnostics;
 using EvoV.GameBridge;
+using EvoV.Inventory;
 using EvoV.Persistence;
 using EvoV.Sandbox;
 using EvoV.Survival;
@@ -39,6 +40,7 @@ namespace EvoV
         private readonly AppearanceService _appearanceService;
         private readonly WalletIsolationService _walletService;
         private readonly SurvivalStateService _survivalState;
+        private readonly InventoryService _inventoryService;
         private readonly NpcBrainModule _npcBrainModule;
         private readonly NpcCarryModule _npcCarryModule;
         private readonly PlayerWeaponAnimModule _playerWeaponAnimModule;
@@ -57,6 +59,8 @@ namespace EvoV
         private Keys _cachedToggleKey = Keys.F7;
         private string _cachedCarryKeyRaw;
         private Keys _cachedCarryKey = Keys.G;
+        private string _cachedInventoryKeyRaw;
+        private Keys _cachedInventoryKey = Keys.I;
 
         public EvoVScript()
         {
@@ -80,22 +84,34 @@ namespace EvoV
             _cachedToggleKey = ParseToggleMenuKey(_config.ToggleMenuKey);
             _cachedCarryKeyRaw = _config.CarryBodyKey;
             _cachedCarryKey = ParseCarryKey(_config.CarryBodyKey);
+            _cachedInventoryKeyRaw = _config.InventoryToggleKey;
+            _cachedInventoryKey = ParseInventoryKey(_config.InventoryToggleKey);
 
             _profileStore = new ProfileStore(profilesDir, _logger);
             _storySnapshot = new StorySnapshot();
+
+            _walletService = new WalletIsolationService(new StoryCashBackupStore(cashBackupPath, _logger), _logger);
+            _survivalState = new SurvivalStateService(_profileStore, _config, _logger, _walletService);
+            var inventoryStore = new InventoryStore(profilesDir, _logger);
+            var itemCatalog = new ItemDefCatalog(storageRoot, _logger);
+            _inventoryService = new InventoryService(
+                inventoryStore,
+                itemCatalog,
+                _survivalState,
+                _config,
+                _logger,
+                isBlocked: () => (_creatorMenu != null && _creatorMenu.IsOpen) || (_mainMenu != null && _mainMenu.IsOpen));
 
             _scheduler = new TickScheduler((name, ex) =>
                 _logger.Error("Scheduler:" + name, $"Module tick failed ({BuildDiagnosticContext()}).", ex));
 
             _appearanceService = new AppearanceService(_logger);
-            _walletService = new WalletIsolationService(new StoryCashBackupStore(cashBackupPath, _logger), _logger);
             var storyIsolation = new StoryIsolationModule(
                 _config,
                 _logger,
                 allowNaturalWanted: () => _npcBrainModule != null && _npcBrainModule.ShouldAllowNaturalWanted(),
                 isProtectedBlipHandle: blipHandle => _npcBrainModule != null && _npcBrainModule.IsProtectedBlipHandle(blipHandle));
             var worldDensity = new WorldDensityModule(_config, _logger);
-            _survivalState = new SurvivalStateService(_profileStore, _config, _logger, _walletService);
             var respawnManager = new RespawnManager(_survivalState, _appearanceService, _logger);
             var cashPickupModule = new PedCashPickupModule(_survivalState, _walletService, _logger);
             _npcBrainModule = new NpcBrainModule(
@@ -125,6 +141,7 @@ namespace EvoV
                 _logger,
                 isPlayerBusy: IsPlayerBusyForWeaponAnims);
             _scheduler.Register(_playerWeaponAnimModule);
+            _scheduler.Register(_inventoryService);
 
             _pool = new ObjectPool();
             _cameraController = new CreatorCameraController(_logger);
@@ -225,10 +242,57 @@ namespace EvoV
             {
                 Keys toggleKey = GetToggleMenuKey();
                 Keys carryKey = GetCarryKey();
+                Keys inventoryKey = GetInventoryKey();
                 if (carryKey == toggleKey)
                 {
                     // Never shadow the menu key; fall back to the documented default.
                     carryKey = Keys.G;
+                }
+
+                if (inventoryKey == toggleKey || inventoryKey == carryKey)
+                {
+                    // Never shadow menu or carry keys; fall back to the documented default.
+                    inventoryKey = Keys.I;
+                }
+
+                if (e.KeyCode == inventoryKey)
+                {
+                    if (_isSandboxActive && !_creatorMenu.IsOpen && !_mainMenu.IsOpen)
+                    {
+                        _inventoryService?.Toggle();
+                    }
+
+                    return;
+                }
+
+                if (_isSandboxActive
+                    && !_creatorMenu.IsOpen
+                    && !_mainMenu.IsOpen
+                    && (_inventoryService == null || !_inventoryService.IsOpen))
+                {
+                    switch (e.KeyCode)
+                    {
+                        case Keys.D1:
+                        case Keys.NumPad1:
+                            _inventoryService?.UseHotbar(0);
+                            return;
+                        case Keys.D2:
+                        case Keys.NumPad2:
+                            _inventoryService?.UseHotbar(1);
+                            return;
+                        case Keys.D3:
+                        case Keys.NumPad3:
+                            _inventoryService?.UseHotbar(2);
+                            return;
+                        case Keys.D4:
+                        case Keys.NumPad4:
+                            _inventoryService?.UseHotbar(3);
+                            return;
+                        case Keys.D5:
+                        case Keys.NumPad5:
+                            _inventoryService?.UseHotbar(4);
+                            return;
+                    }
                 }
 
                 if (e.KeyCode == carryKey)
@@ -256,6 +320,7 @@ namespace EvoV
                 }
 
                 _mainMenu.ToggleVisible();
+                _logger.Debug(ComponentName, $"F7 toggle handled ({BuildDiagnosticContext()}).");
             }
             catch (Exception ex)
             {

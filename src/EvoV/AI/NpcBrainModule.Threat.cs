@@ -26,6 +26,9 @@ namespace EvoV.AI
         /// <summary>Hands-up reissue cadence while the fear window is live, in ms.</summary>
         public const long AimThreatReissueMs = 1000;
 
+        /// <summary>Margin before hands-up task expiry at which a reissue is allowed, in ms.</summary>
+        public const long HandsUpReissueMarginMs = 250;
+
         private readonly Dictionary<int, long> _threatIntimidateCooldowns = new Dictionary<int, long>(16);
         private readonly Dictionary<int, long> _aimThreatUntilMs = new Dictionary<int, long>(16);
         private readonly Dictionary<int, long> _aimThreatLastReissueMs = new Dictionary<int, long>(16);
@@ -76,7 +79,10 @@ namespace EvoV.AI
                     long lastReissueMs = _aimThreatLastReissueMs.TryGetValue(handle, out long stored)
                         ? stored
                         : 0L;
-                    if (nowMs - lastReissueMs >= AimThreatReissueMs)
+                    // Only reissue when the current hands-up task is about to expire; a
+                    // mid-task reissue restarts the animation from frame 0.
+                    if (nowMs - lastReissueMs >= AimThreatReissueMs &&
+                        nowMs >= state.HandsUpTaskActiveUntilMs - HandsUpReissueMarginMs)
                     {
                         EvoVNatives.TaskHandsUp(
                             handle,
@@ -84,6 +90,7 @@ namespace EvoV.AI
                             playerPed.Handle,
                             StartleHandsUpMs);
                         _aimThreatLastReissueMs[handle] = nowMs;
+                        state.HandsUpTaskActiveUntilMs = nowMs + StartleHandsUpMs;
                     }
                 }
 
@@ -217,6 +224,10 @@ namespace EvoV.AI
                 StartleHandsUpMs,
                 playerPed.Handle,
                 StartleHandsUpMs);
+            if (_registry.TryGetState(targetPed.Handle, out NpcTrackedState startleState))
+            {
+                startleState.HandsUpTaskActiveUntilMs = Game.GameTime + StartleHandsUpMs;
+            }
             EvoVNatives.PlayPedAmbientSpeechNative(
                 targetPed.Handle,
                 StartleSpeechName,

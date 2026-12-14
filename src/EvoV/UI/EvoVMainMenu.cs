@@ -117,6 +117,7 @@ namespace EvoV.UI
                     _suppressMenuReopenOnDismiss = false;
                 }
 
+                Open();
                 return;
             }
 

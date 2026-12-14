@@ -227,5 +227,29 @@ namespace EvoV
 
             return Keys.G;
         }
+
+        private Keys GetInventoryKey()
+        {
+            string configured = _config?.InventoryToggleKey;
+            if (!string.Equals(configured, _cachedInventoryKeyRaw, StringComparison.Ordinal))
+            {
+                _cachedInventoryKeyRaw = configured;
+                _cachedInventoryKey = ParseInventoryKey(configured);
+            }
+
+            return _cachedInventoryKey;
+        }
+
+        private static Keys ParseInventoryKey(string rawKey)
+        {
+            if (!string.IsNullOrWhiteSpace(rawKey)
+                && Enum.TryParse(rawKey.Trim(), ignoreCase: true, out Keys parsed)
+                && parsed != Keys.None)
+            {
+                return parsed;
+            }
+
+            return Keys.I;
+        }
     }
 }

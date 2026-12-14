@@ -71,6 +71,10 @@
     </Reference>
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="Inventory\items.json" CopyToOutputDirectory="PreserveNewest" Link="Inventory\items.json" />
+  </ItemGroup>
+
   <!--
     Fail fast with an actionable message when the selected edition's reference DLLs are
     absent, instead of burying the user in a wall of missing-type/CS0246 errors.

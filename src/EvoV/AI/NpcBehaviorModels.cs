@@ -109,6 +109,12 @@ namespace EvoV.AI
         public int BaseMaxHealth { get; set; }
 
         /// <summary>
+        /// Timestamp (ms) until which the currently issued hands-up task is expected to
+        /// stay active. Used to avoid restarting the animation mid-loop.
+        /// </summary>
+        public long HandsUpTaskActiveUntilMs { get; set; }
+
+        /// <summary>
         /// True while a player is carrying this NPC. Carried NPCs are excluded from brain
         /// task dispatch, wound upkeep, threat reactions and witness/crime dispatch.
         /// </summary>
