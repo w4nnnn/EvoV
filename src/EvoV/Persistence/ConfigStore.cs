@@ -92,11 +92,6 @@ namespace EvoV.Persistence
                 config.ThreatRadiusMeters = 2.0f;
             }
 
-            if (config.ProximityViewRadiusMeters < 1f || config.ProximityViewRadiusMeters > 15f)
-            {
-                config.ProximityViewRadiusMeters = 1.5f;
-            }
-
             if (config.NpcMaxHealthMultiplier < 1f || config.NpcMaxHealthMultiplier > 10f)
             {
                 config.NpcMaxHealthMultiplier = 2.0f;
@@ -139,22 +134,6 @@ namespace EvoV.Persistence
             {
                 config.CarryDistanceMeters = 1.8f;
             }
-
-            if (string.IsNullOrWhiteSpace(config.TargetingKey))
-            {
-                config.TargetingKey = "LMenu";
-            }
-            else if (!IsValidKeysValue(config.TargetingKey.Trim()))
-            {
-                config.TargetingKey = "LMenu";
-            }
         }
-
-        /// <summary>
-        /// Keys validation hook: System.Windows.Forms is unavailable in the test compile,
-        /// so the game build implements the real Enum.TryParse&lt;Keys&gt; check via this
-        /// partial method and the test compile links an accept-all stub.
-        /// </summary>
-        private static partial bool IsValidKeysValue(string rawKey);
     }
 }

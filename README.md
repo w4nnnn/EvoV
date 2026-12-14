@@ -168,9 +168,9 @@ Verified working on 2026-12-13: GTA V Legacy `1.0.3889.0` on Proton Experimental
 | `F7` (default, `ToggleMenuKey` in `config.json`) | Open / close EvoV Sandbox Menu (also dismisses Creator if open) |
 | `Q` / `E` or `LB` / `RB` (in Character Creator) | Orbit Creator camera around character |
 | `Esc` / Back (in Character Creator) | Cancel Creator and restore previous character / Story Mode |
-| `E` (Context) | Firearm: threaten nearby NPC (flee / surrender / combat, by weapon class, tier, and distance); unarmed: extortion; hands-up ped: cash extortion |
+| `E` (Context) | Extortion: cash grab on a hands-up/kneeling NPC, or wounded-surrender lock; unarmed proximity extortion still applies |
 | `G` (`CarryBodyKey` in `config.json`) | Pick up / drop a surrendered, wounded, or dead body |
-| `Left Alt` (hold, `TargetingKey` in `config.json`) | Third-eye targeting: raycast the NPC under the crosshair and pick an option with the mouse (`[Rampas]` extortion, `[Ancam]` threat, `[Gendong]` carry). Release Alt to exit. |
+| Right click (aim) at an NPC | The NPC gets frightened: hands-up startle and a hold-up reaction (flee / surrender / combat). The fear lingers ~5 s after you stop aiming. |
 
 ---
 
@@ -181,5 +181,3 @@ EvoV is released under the **MIT License** — see [LICENSE](LICENSE).
 ### Open-Source Attribution
 
 EvoV's Step 1 architecture is a clean-room `.NET Framework 4.8` / GTA V Enhanced (Gen9) implementation inspired by the architectural patterns of **[KernelPryanic/FreemodeIdentity](https://github.com/KernelPryanic/FreemodeIdentity)** (MIT License) — specifically the isolated Freemode identity model, Story Mode state snapshot/restore lifecycle, separate wallet/loadout persistence, and `SET_PED_DEFAULT_COMPONENT_VARIATION` freemode initialization order.
-
-The third-eye targeting interaction (hold-to-aim crosshair raycast with a filtered, per-target option list) is adapted from the interaction pattern of **[CommunityOx/ox_target](https://github.com/CommunityOx/ox_target)** (MIT License) — patterns only, no code copied.

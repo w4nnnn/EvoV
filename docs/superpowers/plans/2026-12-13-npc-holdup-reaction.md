@@ -28,6 +28,6 @@ dotnet build src/EvoV/EvoV.csproj
 ## Task 3: Presentation + docs
 
 - [x] **Step 1:** Add `random@shop_robbery` kneel loop with 500 ms watchdog, get-up on release, and the upper-body player cash-grab anim, all dict-gated.
-- [x] **Step 2:** Write this plan/spec and the SDD ledger; README Controls remain E-based.
+- [x] **Step 2:** Write this plan/spec and the SDD ledger; README Controls reflect the aim-threat trigger.
 
 - [x] **Step 3:** Commit `docs(ai): document holdup reaction patterns`.

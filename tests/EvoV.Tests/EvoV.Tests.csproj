@@ -22,8 +22,6 @@
     <Compile Include="..\..\src\EvoV\AI\NpcWoundEvaluator.cs" Link="AI\NpcWoundEvaluator.cs" />
     <Compile Include="..\..\src\EvoV\AI\NpcReactionRoll.cs" Link="AI\NpcReactionRoll.cs" />
     <Compile Include="..\..\src\EvoV\AI\ThreatTargetSelector.cs" Link="AI\ThreatTargetSelector.cs" />
-    <Compile Include="..\..\src\EvoV\AI\ThirdEyeSpec.cs" Link="AI\ThirdEyeSpec.cs" />
-    <Compile Include="..\..\src\EvoV\AI\ThirdEyeRaycaster.cs" Link="AI\ThirdEyeRaycaster.cs" />
     <Compile Include="..\..\src\EvoV\AI\NpcSurrenderAnimSpec.cs" Link="AI\NpcSurrenderAnimSpec.cs" />
     <Compile Include="..\..\src\EvoV\AI\NpcCarryEvaluator.cs" Link="AI\NpcCarryEvaluator.cs" />
     <Compile Include="..\..\src\EvoV\AI\NpcCarryAnimFlags.cs" Link="AI\NpcCarryAnimFlags.cs" />

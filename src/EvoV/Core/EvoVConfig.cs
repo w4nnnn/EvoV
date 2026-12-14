@@ -30,9 +30,6 @@ namespace EvoV.Core
         public float ThreatRadiusMeters { get; set; }
 
         [DataMember]
-        public float ProximityViewRadiusMeters { get; set; }
-
-        [DataMember]
         public float NpcMaxHealthMultiplier { get; set; }
 
         [DataMember]
@@ -55,12 +52,6 @@ namespace EvoV.Core
 
         [DataMember]
         public float CarryDistanceMeters { get; set; }
-
-        [DataMember]
-        public bool EnableThirdEye { get; set; }
-
-        [DataMember]
-        public string TargetingKey { get; set; }
 
         [DataMember]
         public bool EnableDebugLog { get; set; }
@@ -104,7 +95,6 @@ namespace EvoV.Core
             EnableWanted = true;
             EnableWeaponIntimidation = true;
             ThreatRadiusMeters = 2.0f;
-            ProximityViewRadiusMeters = 1.5f;
             NpcMaxHealthMultiplier = 2.0f;
             WoundedHealthFraction = 0.1f;
             WoundedSurrenderLockSeconds = 20;
@@ -113,8 +103,6 @@ namespace EvoV.Core
             EnableBodyCarry = true;
             CarryBodyKey = "G";
             CarryDistanceMeters = 1.8f;
-            EnableThirdEye = true;
-            TargetingKey = "LMenu";
             EnableDebugLog = false;
             ShowDebugOverlay = false;
             MaxLogFileSizeKb = 1024;

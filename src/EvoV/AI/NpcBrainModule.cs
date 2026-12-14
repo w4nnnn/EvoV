@@ -293,7 +293,7 @@ namespace EvoV.AI
             if (!menuOpen)
             {
                 ProcessSurrenderedDropTimers(nowMs, playerPed, playerPos);
-                HandleProximityViewReaction(nowMs, playerPed, playerPos);
+                HandleAimThreatReaction(nowMs, playerPed);
                 DetectDirectPlayerCrimes(nowMs, playerPed, playerId, playerPos);
             }
             else

@@ -42,7 +42,6 @@ namespace EvoV
         private readonly NpcBrainModule _npcBrainModule;
         private readonly NpcCarryModule _npcCarryModule;
         private readonly PlayerWeaponAnimModule _playerWeaponAnimModule;
-        private readonly ThirdEyeTargetingModule _thirdEyeModule;
         private readonly ObjectPool _pool;
         private readonly CreatorCameraController _cameraController;
         private readonly CharacterCreatorMenu _creatorMenu;
@@ -126,14 +125,6 @@ namespace EvoV
                 _logger,
                 isPlayerBusy: IsPlayerBusyForWeaponAnims);
             _scheduler.Register(_playerWeaponAnimModule);
-
-            _thirdEyeModule = new ThirdEyeTargetingModule(
-                _logger,
-                _npcBrainModule,
-                _npcCarryModule,
-                isSandboxActive: () => _isSandboxActive,
-                isEnabled: () => _config.EnableThirdEye);
-            _scheduler.Register(_thirdEyeModule);
 
             _pool = new ObjectPool();
             _cameraController = new CreatorCameraController(_logger);
@@ -242,13 +233,6 @@ namespace EvoV
 
                 if (e.KeyCode == carryKey)
                 {
-                    if (_thirdEyeModule != null && _thirdEyeModule.IsActive)
-                    {
-                        // Third-eye owns the click this frame; a carry toggle here would
-                        // start an unrelated carry while targeting is still active.
-                        return;
-                    }
-
                     if (!_isSandboxActive)
                     {
                         _npcCarryModule?.ForceDrop();
@@ -263,13 +247,6 @@ namespace EvoV
 
                 if (e.KeyCode != toggleKey)
                 {
-                    return;
-                }
-
-                if (_thirdEyeModule != null && _thirdEyeModule.IsActive)
-                {
-                    // The menu must not render on top of the targeting HUD.
-                    _thirdEyeModule.CloseMode(restoreControls: true);
                     return;
                 }
 
@@ -326,15 +303,6 @@ namespace EvoV
             catch (Exception ex)
             {
                 _logger.Error(ComponentName, "Error cleaning up NpcCarryModule during abort.", ex);
-            }
-
-            try
-            {
-                _thirdEyeModule?.CloseMode(restoreControls: true);
-            }
-            catch (Exception ex)
-            {
-                _logger.Error(ComponentName, "Error closing ThirdEyeTargetingModule during abort.", ex);
             }
 
             try

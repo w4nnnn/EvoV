@@ -152,7 +152,7 @@ namespace EvoV.AI
         }
 
         /// <summary>
-        /// Public third-eye entry: carries a specific ped (third-eye [Gendong] option).
+        /// Carries a specific ped.
         /// A carry already in progress is dropped first so the option always resolves the
         /// targeted NPC. No-ops when carry is disabled, a menu is open, the player cannot
         /// carry, or the ped has no valid carry pose.
@@ -229,7 +229,7 @@ namespace EvoV.AI
             }
             catch (Exception ex)
             {
-                _logger?.Error(ModuleName, "Third-eye carry failed.", ex);
+                _logger?.Error(ModuleName, "Carry target failed.", ex);
             }
         }
 

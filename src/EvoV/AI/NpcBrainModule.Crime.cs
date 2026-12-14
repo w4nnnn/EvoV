@@ -149,7 +149,7 @@ namespace EvoV.AI
         }
 
         /// <summary>
-        /// Public third-eye entry: extorts a specific ped (cash drop, reaction, latch).
+        /// Extorts a specific ped (cash drop, reaction, latch).
         /// Only a hands-up/surrendered or idle unarmed target is eligible.
         /// </summary>
         public void ExtortPed(int handle, long nowMs)

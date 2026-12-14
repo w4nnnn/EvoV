@@ -19,101 +19,108 @@ namespace EvoV.AI
         public const int StartleHandsUpMs = 1500;
         public const string StartleSpeechName = "GENERIC_CURSE_MED";
         public const string StartleSpeechParam = "SPEECH_PARAMS_FORCE";
-        public const long ProximityViewCooldownMs = 2500;
-        public const string ProximityViewPrompt = "Warga memperhatikanmu";
 
-        private readonly Dictionary<int, long> _proximityViewLastMs = new Dictionary<int, long>(16);
+        /// <summary>Fear stays pinned this long after the last aimed-at frame, in ms.</summary>
+        public const long AimThreatHoldMs = 5000;
+
+        /// <summary>Hands-up reissue cadence while the fear window is live, in ms.</summary>
+        public const long AimThreatReissueMs = 1000;
+
         private readonly Dictionary<int, long> _threatIntimidateCooldowns = new Dictionary<int, long>(16);
+        private readonly Dictionary<int, long> _aimThreatUntilMs = new Dictionary<int, long>(16);
+        private readonly Dictionary<int, long> _aimThreatLastReissueMs = new Dictionary<int, long>(16);
+        private readonly List<int> _aimThreatStaleBuffer = new List<int>(16);
         private readonly Random _reactionRollRandom = new Random();
 
         /// <summary>
-        /// Pure cooldown check for the proximity view reaction: a ped reacts once per approach
-        /// and does not loop while the player stands next to them.
+        /// Aim-threat reaction: while the player free-aims (right click) and the crosshair
+        /// rests on a tracked civilian, the NPC is frightened via the existing startle and
+        /// hold-up roll. The fear state is sticky for <see cref="AimThreatHoldMs"/> since the
+        /// last aimed-at frame and refreshes while the aim keeps resting on the ped.
         /// </summary>
-        public static bool ShouldPlayProximityView(long lastViewMs, long nowMs, long cooldownMs)
+        private void HandleAimThreatReaction(long nowMs, Ped playerPed)
         {
-            return lastViewMs == 0 || nowMs - lastViewMs >= cooldownMs;
-        }
-
-        /// <summary>
-        /// Proximity view reaction: nearby NPCs with clear LOS turn to the player, startle
-        /// briefly and play a scared line once per approach. No roll, no kneel, no E press.
-        /// </summary>
-        private void HandleProximityViewReaction(long nowMs, Ped playerPed, Vector3 playerPos)
-        {
-            if (!_config.EnableWeaponIntimidation || ThirdEyeTargetingModule.IsInteractionUiOpen)
+            if (!_config.EnableWeaponIntimidation)
             {
                 return;
             }
 
             try
             {
-                float radius = _config.ProximityViewRadiusMeters;
-                int traceType = playerPed.IsInVehicle() ? LosFlagsInVehicle : LosFlagsOnFoot;
-                bool promptShown = false;
-
-                for (int i = 0; i < _scanBuffer.Count; i++)
+                int playerId = Game.Player.Handle;
+                if (EvoVNatives.IsPlayerFreeAiming(playerId) &&
+                    EvoVNatives.TryGetEntityPlayerIsFreeAimingAt(playerId, out int aimedHandle) &&
+                    IsAimThreatCandidate(aimedHandle))
                 {
-                    NpcObservation obs = _scanBuffer[i];
-                    if (obs.PedHandle == 0 || obs.IsCop || obs.IsDeadOrInjured)
-                    {
-                        continue;
-                    }
+                    _aimThreatUntilMs[aimedHandle] = nowMs + AimThreatHoldMs;
+                    ThreatenPed(aimedHandle, nowMs);
+                }
 
-                    if (!_registry.TryGetState(obs.PedHandle, out NpcTrackedState state) ||
+                // Sticky fear: reissue hands-up while the window is live, drop the entry
+                // once it expires or the ped moved on to a state that owns its own pose.
+                _aimThreatStaleBuffer.Clear();
+                foreach (KeyValuePair<int, long> pair in _aimThreatUntilMs)
+                {
+                    int handle = pair.Key;
+                    if (nowMs >= pair.Value ||
+                        !_pedByHandleBuffer.TryGetValue(handle, out Ped ped) ||
+                        ped == null || !ped.Exists() || ped.IsDead ||
+                        !_registry.TryGetState(handle, out NpcTrackedState state) ||
                         state.IsBeingCarried ||
-                        state.CurrentState == NpcBehaviorState.Surrendered)
+                        state.CurrentState != NpcBehaviorState.Idle)
                     {
+                        _aimThreatStaleBuffer.Add(handle);
                         continue;
                     }
 
-                    if (!_pedByHandleBuffer.TryGetValue(obs.PedHandle, out Ped ped) ||
-                        ped == null || !ped.Exists() || ped.IsPlayer || ped.IsInVehicle())
-                    {
-                        continue;
-                    }
-
-                    float distance = Vector3.Distance(playerPos, ped.Position);
-                    if (distance > radius)
-                    {
-                        continue;
-                    }
-
-                    if (!EvoVNatives.HasEntityClearLosToEntity(playerPed.Handle, obs.PedHandle, traceType))
-                    {
-                        continue;
-                    }
-
-                    long lastViewMs = _proximityViewLastMs.TryGetValue(obs.PedHandle, out long stored)
+                    long lastReissueMs = _aimThreatLastReissueMs.TryGetValue(handle, out long stored)
                         ? stored
                         : 0L;
-                    if (!ShouldPlayProximityView(lastViewMs, nowMs, ProximityViewCooldownMs))
+                    if (nowMs - lastReissueMs >= AimThreatReissueMs)
                     {
-                        continue;
-                    }
-
-                    _proximityViewLastMs[obs.PedHandle] = nowMs;
-                    PlayStartleReaction(playerPed, ped);
-                    if (!promptShown)
-                    {
-                        CurrentContextPrompt = ProximityViewPrompt;
-                        promptShown = true;
+                        EvoVNatives.TaskHandsUp(
+                            handle,
+                            StartleHandsUpMs,
+                            playerPed.Handle,
+                            StartleHandsUpMs);
+                        _aimThreatLastReissueMs[handle] = nowMs;
                     }
                 }
 
-                if (!promptShown && CurrentContextPrompt == ProximityViewPrompt)
+                for (int i = 0; i < _aimThreatStaleBuffer.Count; i++)
                 {
-                    CurrentContextPrompt = string.Empty;
+                    _aimThreatUntilMs.Remove(_aimThreatStaleBuffer[i]);
+                    _aimThreatLastReissueMs.Remove(_aimThreatStaleBuffer[i]);
                 }
             }
             catch (Exception ex)
             {
-                _logger?.Debug(ModuleName, "Proximity view reaction failed: " + ex.Message);
+                _logger?.Debug(ModuleName, "Aim threat reaction failed: " + ex.Message);
             }
         }
 
         /// <summary>
-        /// Public third-eye entry: runs the hold-up reaction roll (startle + notice +
+        /// Eligibility for the aim-threat trigger: a tracked, alive, non-cop, non-carried
+        /// civilian on foot. Wounded peds pass: <see cref="ThreatenPed"/> routes them to the
+        /// wounded surrender lock. State gating beyond this lives in the sticky-fear loop.
+        /// </summary>
+        private bool IsAimThreatCandidate(int handle)
+        {
+            if (handle == 0 ||
+                !_registry.TryGetState(handle, out NpcTrackedState state) ||
+                state.IsCop ||
+                state.IsBeingCarried)
+            {
+                return false;
+            }
+
+            return _pedByHandleBuffer.TryGetValue(handle, out Ped ped) &&
+                   ped != null && ped.Exists() && !ped.IsDead &&
+                   !ped.IsPlayer && !ped.IsInVehicle();
+        }
+
+        /// <summary>
+        /// Aim-threat entry: runs the hold-up reaction roll (startle + notice +
         /// surrender/flee/combat) on a specific ped. Wounded peds take the wounded lock.
         /// </summary>
         public void ThreatenPed(int handle, long nowMs)
@@ -196,7 +203,7 @@ namespace EvoV.AI
         }
 
         /// <summary>
-        /// Immediate visible/audio startle on E: turn to the player, short hands-up, and a
+        /// Immediate visible/audio startle on aim: turn to the player, short hands-up, and a
         /// scared ambient line. The delayed roll then replaces this pose with the outcome.
         /// </summary>
         private void PlayStartleReaction(Ped playerPed, Ped targetPed)
