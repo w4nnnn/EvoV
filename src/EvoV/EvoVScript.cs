@@ -320,6 +320,33 @@ namespace EvoV
                     return;
                 }
 
+                // Esc fallback: close whichever EvoV window is open before the game can
+                // consume the key for its pause menu. Checked before the toggle-key
+                // early-return so Esc never reaches that path.
+                if (e.KeyCode == Keys.Escape)
+                {
+                    bool handled = false;
+                    if (_inventoryService != null && _inventoryService.IsOpen)
+                    {
+                        _inventoryService.Close();
+                        handled = true;
+                    }
+
+                    if (_npcLootModule != null && _npcLootModule.IsOpen)
+                    {
+                        _npcLootModule.CloseFromKeybind();
+                        handled = true;
+                    }
+
+                    if (handled)
+                    {
+                        // The key is still down: keep the pause-alternate control disabled
+                        // for this frame so the held Esc cannot open the game pause menu.
+                        EvoVNatives.DisableControlAction(0, (int)GTA.Control.FrontendPauseAlternate, true);
+                        return;
+                    }
+                }
+
                 if (e.KeyCode != toggleKey)
                 {
                     return;

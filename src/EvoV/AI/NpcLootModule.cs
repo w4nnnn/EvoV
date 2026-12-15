@@ -78,6 +78,21 @@ namespace EvoV.AI
 
         public bool IsOpen => _openHandle != 0;
 
+        /// <summary>
+        /// Esc keybind path: closes the loot window if open. Runs the same close bookkeeping
+        /// as the in-UI Esc handling so a held Esc cannot reopen the pause menu.
+        /// </summary>
+        public void CloseFromKeybind()
+        {
+            if (!IsOpen)
+            {
+                return;
+            }
+
+            CloseUi(_nowMs);
+            EvoVNatives.DisableControlAction(0, (int)Control.FrontendPauseAlternate, true);
+        }
+
         public void OnSandboxEnter()
         {
             _lootByHandle.Clear();

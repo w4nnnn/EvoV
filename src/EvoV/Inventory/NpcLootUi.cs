@@ -93,7 +93,9 @@ namespace EvoV.Inventory
             // frame even on the frame the window force-closes, so a held click cannot fire.
             _ui.BeginFrame(_waitAcceptRelease, out _waitAcceptRelease);
 
-            if (EvoVNatives.IsDisabledControlJustPressed(0, (int)Control.FrontendPause))
+            // Esc (FrontendPauseAlternate, native 199) closes the window. FrontendPause
+            // (200) is the P key, not Esc.
+            if (EvoVNatives.IsDisabledControlJustPressed(0, (int)Control.FrontendPauseAlternate))
             {
                 _onClose?.Invoke();
                 return;

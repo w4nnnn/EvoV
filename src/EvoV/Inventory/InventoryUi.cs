@@ -95,7 +95,9 @@ namespace EvoV.Inventory
 
             // Esc closes: context menu first, then the window. Must run after BeginFrame so
             // the disabled-control state for this frame is already applied.
-            if (EvoVNatives.IsDisabledControlJustPressed(0, (int)Control.FrontendPause))
+            // FrontendPauseAlternate (native 199, INPUT_FRONTEND_PAUSE_ALTERNATE) is Esc;
+            // FrontendPause (200) is the P key.
+            if (EvoVNatives.IsDisabledControlJustPressed(0, (int)Control.FrontendPauseAlternate))
             {
                 if (_contextOpen)
                 {
