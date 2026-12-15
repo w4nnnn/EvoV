@@ -20,6 +20,7 @@ namespace EvoV.Inventory
         private const string ComponentName = "Inventory";
         private const int PollIntervalMs = 0;
         private const int HotbarSize = 5;
+        private const long CombatSuppressAfterCloseMs = 400;
 
         private readonly InventoryStore _store;
         private readonly ItemDefCatalog _catalog;
@@ -34,6 +35,8 @@ namespace EvoV.Inventory
         private bool _waitAcceptRelease;
         private bool _hasSaveBaseline;
         private long _lastSaveMs;
+        private long _combatSuppressUntilMs;
+        private long _nowMs;
 
         public InventoryService(
             InventoryStore store,
@@ -83,6 +86,7 @@ namespace EvoV.Inventory
 
         public void Update(long nowMs)
         {
+            _nowMs = nowMs;
             if (_isOpen)
             {
                 _ui.UpdateAndDraw();
@@ -94,7 +98,34 @@ namespace EvoV.Inventory
                 return;
             }
 
+            if (SuppressCombatDuringGrace(nowMs))
+            {
+                return;
+            }
+
             TryAutosave(nowMs);
+        }
+
+        /// <summary>
+        /// Keeps Attack / Aim disabled for a bounded grace after the window closes, holding
+        /// until the left button is released, so the closing click cannot fire the weapon.
+        /// </summary>
+        private bool SuppressCombatDuringGrace(long nowMs)
+        {
+            if (_combatSuppressUntilMs == 0)
+            {
+                return false;
+            }
+
+            bool leftHeld = EvoVNatives.IsDisabledControlPressed(0, (int)Control.CursorAccept);
+            if (!leftHeld && nowMs >= _combatSuppressUntilMs)
+            {
+                _combatSuppressUntilMs = 0;
+                return false;
+            }
+
+            EvoVUiCanvas.SuppressCombatControls();
+            return true;
         }
 
         /// <summary>Toggle keybind handler wired from EvoVScript.OnKeyDown.</summary>
@@ -132,6 +163,7 @@ namespace EvoV.Inventory
             }
 
             _isOpen = false;
+            _combatSuppressUntilMs = _nowMs + CombatSuppressAfterCloseMs;
             _ui.ResetInputState();
             _logger?.Debug(ComponentName, "Inventory closed.");
         }

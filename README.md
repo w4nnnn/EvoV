@@ -28,7 +28,9 @@ None of that is finished. The goal is to build it **incrementally and in the ope
 | Isolated freemode sandbox & story snapshot | ✅ Working (Step 1) |
 | Multi-slot freemode profiles & in-game character creator | ✅ Working (Step 1) |
 | Hardcore survival economy, auto-save, hospital respawn | ✅ Working (Step 1) |
-| Automatic weapon intimidation, wounded/limp state, sticky surrender | ✅ Working (in-code verified 2026-12-13; 360 unit tests) — in-game tuning remains |
+| Aim-triggered NPC fear (hands-up startle, flee / surrender / combat), wound/limp state, sticky surrender | ✅ Working (in-code verified 2026-12-15; 495 unit tests) — in-game tuning remains |
+| Slot-based inventory: weight, stacks, hotbar, drag-drop UI, data-driven consumables | ✅ Working |
+| NPC inventory looting on surrender (E to search) | ✅ Working (ephemeral loot; persistence planned) |
 | NPC AI, witnesses, BOLO/DPO search & pursuit | 🚧 In progress |
 | Deeper world simulation / roleplay systems | 🗺️ Planned |
 
@@ -46,6 +48,16 @@ None of that is finished. The goal is to build it **incrementally and in the ope
   - **Auto-Save Only** (no manual save button) — saves periodically (`30s` default), on character creation/edit/switch, on respawn, and on Sandbox exit or script abort.
   - **Hardcore Death Penalty:** Dying in Sandbox fades out, resurrects your freemode character at the nearest hospital with appearance intact, clears wanted level, wipes carried **Cash to `$0`** and **Weapons to empty**, auto-saves, and fades back in.
 - **Diagnostics & Telemetry:** Rotating log file (`scripts/EvoV/logs/evov.log` / `evov.prev.log`), per-module `TickScheduler` exception isolation, and `F7 -> Debug & Diagnostics` for verbose debug logging, an on-screen telemetry overlay, and full state snapshot dumps.
+
+---
+
+## Inventory & NPC Looting
+
+- **Slot-Based Inventory (`I`):** 30-slot grid (5×6) with a 45 kg weight budget, stacking/splitting/moving, drag-and-drop with an item detail panel, a `1`–`5` hotbar, and per-profile persistence at `scripts/EvoV/characters/<id>.inventory.json`.
+- **Item Definitions:** `scripts/EvoV/inventory/items.json` (auto-seeded with defaults) defines item labels, weights, stack limits, and consumable effects (`HealAmount` / `ArmorAmount`); edit it to add items without code changes.
+- **Weapons as Items:** Equipping a weapon item hands it to the player ped and mirrors it into the profile loadout; unequipping returns the remaining ammo to the item instance.
+- **Consumables with Cooldown:** Medkits, first aid, food/drink, and armor apply their data-driven effects with a 1 s cooldown between uses.
+- **NPC Looting on Surrender:** Aim at an NPC to frighten it; once it surrenders, stand within 1.5 m and press `E` to open a split-screen loot UI (your inventory on the left, the NPC's on the right). Transfer items individually or use `TAKE ALL`. Loot is ephemeral per NPC and the UI closes automatically when you walk away or the NPC recovers.
 
 ---
 
@@ -116,6 +128,8 @@ dotnet build src/EvoV/EvoV.csproj -c Release -p:Edition=Legacy --no-restore
 (`bin/Release-Enhanced/` or `bin/Release-Legacy/`) so the two artifacts never
 overwrite each other. The assembly name is `EvoV` for both editions.
 
+> **Hot reload:** set `ReloadKeyBinding=F5` in `ScriptHookVDotNet.ini`, rebuild `EvoV.dll`, then press `F5` in-game to reload all scripts without restarting GTA V.
+
 ### Install into GTA V
 
 1. Install the runtime for your edition:
@@ -127,6 +141,7 @@ overwrite each other. The assembly name is `EvoV` for both editions.
 3. Launch Story Mode. EvoV creates its data folder next to the DLL at `scripts/EvoV/`:
    - `scripts/EvoV/config.json` — global settings (`ToggleMenuKey`, density, wanted, auto-save, debug flags)
    - `scripts/EvoV/characters/*.json` — per-character persistent profiles
+   - `scripts/EvoV/inventory/items.json` — item catalog (auto-seeded with defaults)
    - `scripts/EvoV/logs/evov.log` — diagnostic & crash log
 
 ---
@@ -168,7 +183,9 @@ Verified working on 2026-12-13: GTA V Legacy `1.0.3889.0` on Proton Experimental
 | `F7` (default, `ToggleMenuKey` in `config.json`) | Open / close EvoV Sandbox Menu (also dismisses Creator if open) |
 | `Q` / `E` or `LB` / `RB` (in Character Creator) | Orbit Creator camera around character |
 | `Esc` / Back (in Character Creator) | Cancel Creator and restore previous character / Story Mode |
-| `E` (Context) | Extortion: cash grab on a hands-up/kneeling NPC, or wounded-surrender lock; unarmed proximity extortion still applies |
+| `I` (`InventoryToggleKey` in `config.json`) | Open / close inventory |
+| `1`–`5` | Hotbar: quick-use an inventory slot |
+| `E` (Context) | Search a surrendered NPC (loot) / extortion: cash grab on a hands-up NPC, or wounded-surrender lock |
 | `G` (`CarryBodyKey` in `config.json`) | Pick up / drop a surrendered, wounded, or dead body |
 | Right click (aim) at an NPC | The NPC gets frightened: hands-up startle and a hold-up reaction (flee / surrender / combat). The fear lingers ~5 s after you stop aiming. |
 

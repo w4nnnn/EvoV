@@ -28,7 +28,7 @@ namespace EvoV.Inventory
         /// Type-colored initial fallback icon (no asset dependency), matching the existing
         /// player inventory look.
         /// </summary>
-        public static void DrawItemIcon(EvoVUiCanvas ui, ItemDef def, float x, float y, float size)
+        public static void DrawItemIcon(EvoVUiCanvas ui, ItemDef def, float x, float y, float size, Color? tint = null)
         {
             if (ui == null || def == null)
             {
@@ -38,7 +38,7 @@ namespace EvoV.Inventory
             Color typeColor = GetTypeColor(def.Type);
             ui.DrawRect(x + 8f, y + 8f, size - 16f, size - 26f, Color.FromArgb(70, typeColor.R, typeColor.G, typeColor.B));
             string initial = string.IsNullOrEmpty(def.Label) ? "?" : def.Label.Substring(0, 1).ToUpperInvariant();
-            ui.DrawText(initial, x + size * 0.5f, y + 14f, 0.52f, typeColor, Alignment.Center, Font.ChaletComprimeCologne);
+            ui.DrawText(initial, x + size * 0.5f, y + 14f, 0.52f, tint ?? typeColor, Alignment.Center, Font.ChaletComprimeCologne);
         }
     }
 }

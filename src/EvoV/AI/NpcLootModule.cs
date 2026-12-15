@@ -4,6 +4,7 @@ using EvoV.Core;
 using EvoV.Diagnostics;
 using EvoV.GameBridge;
 using EvoV.Inventory;
+using EvoV.UI;
 using GTA;
 using GTA.Math;
 
@@ -20,6 +21,8 @@ namespace EvoV.AI
         private const string ModuleName = "NpcLoot";
         private const string SearchPrompt = "Press E to search";
         private const long LootUiGraceAfterCloseMs = 250;
+        private const long CombatSuppressAfterCloseMs = 400;
+        private const long SurrenderHoldWhileOpenMs = 1000;
         private const float UiAutoCloseSlackMeters = 2.0f;
 
         private readonly NpcRegistry _registry;
@@ -38,6 +41,7 @@ namespace EvoV.AI
         private int _openHandle;
         private int _promptHandle;
         private long _uiClosedAtMs;
+        private long _combatSuppressUntilMs;
         private long _nowMs;
 
         public NpcLootModule(
@@ -80,6 +84,7 @@ namespace EvoV.AI
             _openHandle = 0;
             _promptHandle = 0;
             _uiClosedAtMs = 0;
+            _combatSuppressUntilMs = 0;
         }
 
         public void OnSandboxExit()
@@ -87,6 +92,7 @@ namespace EvoV.AI
             _lootByHandle.Clear();
             _openHandle = 0;
             _promptHandle = 0;
+            _combatSuppressUntilMs = 0;
         }
 
         public void Update(long nowMs)
@@ -95,12 +101,21 @@ namespace EvoV.AI
 
             if (IsOpen)
             {
+                HoldSurrenderedNpc(nowMs);
                 _ui.UpdateAndDraw(nowMs);
                 if (IsOpen && !IsOpenStillValid())
                 {
                     CloseUi(nowMs);
                 }
 
+                return;
+            }
+
+            // Grace window after the window closes: keep the combat mouse controls disabled so
+            // the same held click that chose / closed cannot fall through to the weapon.
+            if (SuppressCombatDuringGrace(nowMs))
+            {
+                ClearPrompt();
                 return;
             }
 
@@ -223,8 +238,54 @@ namespace EvoV.AI
             // Latch the robbery window so the brain/carry modules do not re-roll this NPC.
             state.RecentRobberyUntilMs = Math.Max(state.RecentRobberyUntilMs, nowMs + NpcLootEvaluator.LootRobberyLatchMs);
 
+            // Pin the surrender while the window is open. The aim-threat refresh cannot run
+            // here because Aim is disabled by the UI, so without this the 8000ms surrender /
+            // 9000ms extortion windows expire mid-loot and force the window to auto-close.
+            long holdUntil = nowMs + SurrenderHoldWhileOpenMs;
+            state.SurrenderLockedUntilMs = Math.Max(state.SurrenderLockedUntilMs, holdUntil);
+            state.StateExpiresAtMs = Math.Max(state.StateExpiresAtMs, holdUntil);
+
             ClearPrompt();
             _logger?.Debug(ModuleName, $"Loot window opened for ped {handle}.");
+        }
+
+        /// <summary>
+        /// Keeps the open NPC surrendered while the player is searching, refreshing the lock so
+        /// neither the surrender nor the extortion expiry can pull it out of the pose.
+        /// </summary>
+        private void HoldSurrenderedNpc(long nowMs)
+        {
+            if (_openHandle == 0 || !_registry.TryGetState(_openHandle, out NpcTrackedState state))
+            {
+                return;
+            }
+
+            long holdUntil = nowMs + SurrenderHoldWhileOpenMs;
+            state.SurrenderLockedUntilMs = Math.Max(state.SurrenderLockedUntilMs, holdUntil);
+            state.StateExpiresAtMs = Math.Max(state.StateExpiresAtMs, holdUntil);
+        }
+
+        /// <summary>
+        /// True while the post-close combat grace is active. Keeps Attack / Aim / Attack2
+        /// disabled until the left button is released (and for a minimum grace), so the click
+        /// that closed the window cannot be read as a fresh weapon press.
+        /// </summary>
+        private bool SuppressCombatDuringGrace(long nowMs)
+        {
+            if (_combatSuppressUntilMs == 0)
+            {
+                return false;
+            }
+
+            bool leftHeld = EvoVNatives.IsDisabledControlPressed(0, (int)Control.CursorAccept);
+            if (!leftHeld && nowMs >= _combatSuppressUntilMs)
+            {
+                _combatSuppressUntilMs = 0;
+                return false;
+            }
+
+            EvoVUiCanvas.SuppressCombatControls();
+            return true;
         }
 
         private static string BuildTitle(int handle)
@@ -243,6 +304,7 @@ namespace EvoV.AI
 
             _openHandle = 0;
             _uiClosedAtMs = nowMs;
+            _combatSuppressUntilMs = nowMs + CombatSuppressAfterCloseMs;
             _ui.ResetInputState();
             PruneLoot();
             _logger?.Debug(ModuleName, "Loot window closed.");

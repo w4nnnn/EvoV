@@ -119,6 +119,30 @@ namespace EvoV.UI
             _rect.Draw();
         }
 
+        /// <summary>Thin rectangular border built from four filled edges.</summary>
+        public void DrawOutline(float x, float y, float w, float h, float thickness, Color color)
+        {
+            if (w <= 0f || h <= 0f || thickness <= 0f)
+            {
+                return;
+            }
+
+            float t = Math.Min(thickness, Math.Min(w, h));
+            DrawRect(x, y, w, t, color);
+            DrawRect(x, y + h - t, w, t, color);
+            DrawRect(x, y + t, t, h - t * 2f, color);
+            DrawRect(x + w - t, y + t, t, h - t * 2f, color);
+        }
+
+        /// <summary>Small colored tag used for item type categories.</summary>
+        public void DrawPill(string label, float x, float y, float h, Color fill, Color fg)
+        {
+            string safe = label ?? string.Empty;
+            float w = Math.Max(36f, safe.Length * 7.6f + 16f);
+            DrawRect(x, y, w, h, fill);
+            DrawText(safe, x + w * 0.5f, y + (h - 18f) * 0.5f - 1f, 0.21f, fg, Alignment.Center, Font.ChaletLondon);
+        }
+
         public void DrawText(string content, float x, float y, float scale, Color color, Alignment alignment, Font font)
         {
             string safe = content ?? string.Empty;
@@ -288,6 +312,17 @@ namespace EvoV.UI
             }
 
             return list.ToArray();
+        }
+
+        /// <summary>
+        /// One-frame disable of the combat mouse controls. Used on the frame a window closes
+        /// (or is force-closed) so a still-held left click cannot leak into the weapon.
+        /// </summary>
+        public static void SuppressCombatControls()
+        {
+            EvoVNatives.DisableControlAction(0, (int)Control.Attack, true);
+            EvoVNatives.DisableControlAction(0, (int)Control.Aim, true);
+            EvoVNatives.DisableControlAction(0, (int)Control.Attack2, true);
         }
 
         private static void DisableGameplayControlsKeepingCursor()
