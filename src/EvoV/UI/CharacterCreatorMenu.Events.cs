@@ -98,6 +98,15 @@ namespace EvoV.UI
 
                 string safeName = string.IsNullOrWhiteSpace(_workingName) ? "Nomad" : _workingName.Trim();
                 string uniqueId = GenerateUniqueProfileId(safeName);
+
+                // sinkronkan display name dengan unique id agar kartu menu tidak identik
+                string baseSlug = ProfileStore.SanitizeProfileId(safeName);
+                if (!string.Equals(uniqueId, baseSlug, StringComparison.OrdinalIgnoreCase))
+                {
+                    string tail = uniqueId.Substring(baseSlug.Length).TrimStart('-');
+                    safeName = $"{safeName} {tail}";
+                }
+
                 CharacterProfile profile = CharacterProfile.CreateNewHardcore(uniqueId, safeName, _workingGender, selectedSpawn);
                 profile.Appearance = _workingAppearance;
                 profile.IsInitialized = true;
