@@ -52,6 +52,14 @@ namespace EvoV.Inventory
         [DataMember]
         public string IconName { get; set; } = string.Empty;
 
+        /// <summary>Health restored on use (consumables); 0 means no effect.</summary>
+        [DataMember]
+        public int HealAmount { get; set; }
+
+        /// <summary>Armor restored on use (consumables); 0 means no effect.</summary>
+        [DataMember]
+        public int ArmorAmount { get; set; }
+
         public bool IsWeaponType => string.Equals(Type, TypeWeapon, System.StringComparison.OrdinalIgnoreCase);
 
         public bool IsConsumableType => string.Equals(Type, TypeConsumable, System.StringComparison.OrdinalIgnoreCase);

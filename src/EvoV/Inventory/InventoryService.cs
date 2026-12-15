@@ -344,6 +344,11 @@ namespace EvoV.Inventory
             profile?.Weapons?.RemoveAll(w => w.WeaponHash == def.WeaponHash);
         }
 
+        /// <summary>Minimum delay in ms between consecutive consumable uses.</summary>
+        private const int ConsumableCooldownMs = 1000;
+
+        private readonly ConsumableCooldown _consumableCooldown = new ConsumableCooldown(ConsumableCooldownMs);
+
         private bool ApplyConsumable(int slot, ItemDef def)
         {
             Ped ped = Game.Player?.Character;
@@ -352,22 +357,29 @@ namespace EvoV.Inventory
                 return false;
             }
 
+            long nowUtcTicks = DateTime.UtcNow.Ticks;
+            if (!_consumableCooldown.TryBegin(nowUtcTicks))
+            {
+                _logger?.Info(ComponentName, $"Consumable use blocked by cooldown: {def.Name}.");
+                return false;
+            }
+
             try
             {
-                string name = def.Name;
-                if (string.Equals(name, "armor", StringComparison.OrdinalIgnoreCase))
+                if (def.HealAmount > 0)
+                {
+                    ped.Health = Math.Min(ped.MaxHealth, ped.Health + def.HealAmount);
+                }
+
+                if (def.ArmorAmount > 0)
                 {
                     int maxArmor = Game.Player != null ? Game.Player.MaxArmor : 100;
-                    ped.Armor = Math.Min(maxArmor, ped.Armor + 50);
+                    ped.Armor = Math.Min(maxArmor, ped.Armor + def.ArmorAmount);
                 }
-                else if (string.Equals(name, "bandage", StringComparison.OrdinalIgnoreCase))
+
+                if (def.HealAmount <= 0 && def.ArmorAmount <= 0)
                 {
-                    ped.Health = Math.Min(ped.MaxHealth, ped.Health + 25);
-                }
-                else
-                {
-                    // water, sandwich, and other consumables: small health restore.
-                    ped.Health = Math.Min(ped.MaxHealth, ped.Health + 10);
+                    _logger?.Warn(ComponentName, $"Consumable {def.Name} has no effect (HealAmount/ArmorAmount both 0).");
                 }
             }
             catch (Exception ex)
