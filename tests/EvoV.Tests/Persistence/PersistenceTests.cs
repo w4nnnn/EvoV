@@ -67,6 +67,28 @@ namespace EvoV.Tests.Persistence
             Assert.Single(store.ListProfiles());
         }
 
+        [Fact]
+        public void ProfileStore_ListProfiles_IgnoresInventoryFiles()
+        {
+            string dir = Path.Combine(_tempDir, "characters-inv");
+            var store = new ProfileStore(dir);
+
+            CharacterProfile p = CharacterProfile.CreateNewHardcore("slot-gamma", "Gamma", CharacterGender.Male, SpawnPresets.Default);
+            store.SaveProfile(p);
+
+            File.WriteAllText(Path.Combine(dir, "slot-gamma.inventory.json"), "{}");
+            File.WriteAllText(Path.Combine(dir, "phantom.inventory.json"), "{}");
+
+            var list = store.ListProfiles();
+            Assert.Single(list);
+            Assert.Equal("slot-gamma", list[0].Id);
+
+            Assert.True(store.DeleteProfile("slot-gamma"));
+            Assert.Empty(store.ListProfiles());
+            string[] leftovers = Directory.GetFiles(dir, "*.inventory.json");
+            Assert.Equal(new[] { Path.Combine(dir, "phantom.inventory.json") }, leftovers);
+        }
+
         [Theory]
         [InlineData("../../etc/passwd", "etc-passwd")]
         [InlineData("   ", "character")]

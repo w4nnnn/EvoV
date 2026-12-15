@@ -14,6 +14,7 @@ namespace EvoV.Persistence
     {
         private const string ComponentName = "ProfileStore";
         private const string FallbackProfileId = "character";
+        private const string InventoryFileSuffix = ".inventory.json";
         private const int MaxSlugLength = 64;
 
         private static readonly HashSet<string> ReservedDeviceNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -97,6 +98,11 @@ namespace EvoV.Persistence
             var profiles = new List<CharacterProfile>(files.Length);
             foreach (string file in files)
             {
+                if (IsInventoryFile(file))
+                {
+                    continue;
+                }
+
                 CharacterProfile profile = LoadProfileFromFile(file);
                 if (profile != null)
                 {
@@ -157,6 +163,15 @@ namespace EvoV.Persistence
             }
 
             File.Delete(path);
+
+            string inventoryPath = Path.Combine(
+                _profilesDir,
+                SanitizeProfileId(id) + InventoryFileSuffix);
+            if (File.Exists(inventoryPath))
+            {
+                File.Delete(inventoryPath);
+            }
+
             return true;
         }
 
@@ -165,8 +180,18 @@ namespace EvoV.Persistence
             return Path.Combine(_profilesDir, SanitizeProfileId(id) + ".json");
         }
 
+        private static bool IsInventoryFile(string path)
+        {
+            return path.EndsWith(InventoryFileSuffix, StringComparison.OrdinalIgnoreCase);
+        }
+
         private CharacterProfile LoadProfileFromFile(string path)
         {
+            if (IsInventoryFile(path))
+            {
+                return null;
+            }
+
             CharacterProfile profile = AtomicFileStorage.TryLoadJson<CharacterProfile>(path, _logger, ComponentName, out _);
             if (profile == null)
             {
