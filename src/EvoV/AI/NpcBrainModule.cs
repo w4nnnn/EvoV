@@ -185,6 +185,15 @@ namespace EvoV.AI
 
         public string CurrentContextPrompt { get; private set; } = string.Empty;
 
+        /// <summary>
+        /// Lets the loot module publish the context prompt for the currently searchable NPC.
+        /// Runs after the brain tick each frame, so its set wins over the brain's own clears.
+        /// </summary>
+        internal void SetContextPrompt(string prompt)
+        {
+            CurrentContextPrompt = prompt ?? string.Empty;
+        }
+
         public bool ShouldAllowNaturalWanted()
         {
             return _crimeEngine.ShouldAllowVanillaWanted(_config.EnableWanted);

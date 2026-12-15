@@ -1,0 +1,412 @@
+using System;
+using System.Collections.Generic;
+using EvoV.Core;
+using EvoV.Diagnostics;
+using EvoV.GameBridge;
+using EvoV.Inventory;
+using GTA;
+using GTA.Math;
+
+namespace EvoV.AI
+{
+    /// <summary>
+    /// Phase-1 NPC looting module. Pre-rolls an ephemeral loot table the first time a
+    /// surrendered NPC is seen up close, surfaces a "Press E to search" prompt when the
+    /// player is within interaction range, and hands off to <see cref="NpcLootUi"/> on E.
+    /// Loot never persists: it lives in a handle-keyed dictionary pruned against the registry.
+    /// </summary>
+    public sealed class NpcLootModule : IEvoVModule
+    {
+        private const string ModuleName = "NpcLoot";
+        private const string SearchPrompt = "Press E to search";
+        private const long LootUiGraceAfterCloseMs = 250;
+        private const float UiAutoCloseSlackMeters = 2.0f;
+
+        private readonly NpcRegistry _registry;
+        private readonly InventoryService _inventory;
+        private readonly ItemDefCatalog _catalog;
+        private readonly NpcBrainModule _brain;
+        private readonly Func<bool> _isMenuOpen;
+        private readonly Func<bool> _isCreatorOpen;
+        private readonly EvoVLogger _logger;
+
+        private readonly Dictionary<int, List<InventoryItem>> _lootByHandle = new Dictionary<int, List<InventoryItem>>(32);
+        private readonly List<int> _pruneBuffer = new List<int>(32);
+        private readonly Random _rng = new Random();
+        private readonly NpcLootUi _ui;
+
+        private int _openHandle;
+        private int _promptHandle;
+        private long _uiClosedAtMs;
+        private long _nowMs;
+
+        public NpcLootModule(
+            NpcRegistry registry,
+            InventoryService inventory,
+            ItemDefCatalog catalog,
+            NpcBrainModule brain,
+            Func<bool> isMenuOpen = null,
+            Func<bool> isCreatorOpen = null,
+            EvoVLogger logger = null)
+        {
+            _registry = registry ?? throw new ArgumentNullException(nameof(registry));
+            _inventory = inventory ?? throw new ArgumentNullException(nameof(inventory));
+            _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+            _brain = brain;
+            _isMenuOpen = isMenuOpen;
+            _isCreatorOpen = isCreatorOpen;
+            _logger = logger;
+
+            _ui = new NpcLootUi(
+                _inventory,
+                _catalog,
+                GetOpenLoot,
+                IsBlocked,
+                TransferAt,
+                TakeAll,
+                () => CloseUi(_nowMs),
+                _logger);
+        }
+
+        public string Name => ModuleName;
+
+        public int IntervalMs => 0;
+
+        public bool IsOpen => _openHandle != 0;
+
+        public void OnSandboxEnter()
+        {
+            _lootByHandle.Clear();
+            _openHandle = 0;
+            _promptHandle = 0;
+            _uiClosedAtMs = 0;
+        }
+
+        public void OnSandboxExit()
+        {
+            _lootByHandle.Clear();
+            _openHandle = 0;
+            _promptHandle = 0;
+        }
+
+        public void Update(long nowMs)
+        {
+            _nowMs = nowMs;
+
+            if (IsOpen)
+            {
+                _ui.UpdateAndDraw(nowMs);
+                if (IsOpen && !IsOpenStillValid())
+                {
+                    CloseUi(nowMs);
+                }
+
+                return;
+            }
+
+            if (IsBlocked() || (_inventory != null && _inventory.IsOpen))
+            {
+                ClearPrompt();
+                return;
+            }
+
+            Ped playerPed = Game.Player?.Character;
+            if (playerPed == null || !playerPed.Exists() || playerPed.IsDead || Game.Player.IsDead)
+            {
+                ClearPrompt();
+                PruneLoot();
+                return;
+            }
+
+            if (FindBestCandidate(playerPed, playerPed.Position, nowMs, out int candidateHandle))
+            {
+                SetPrompt();
+                EvoVNatives.DisableControlAction(0, (int)Control.Context, true);
+                if (nowMs - _uiClosedAtMs >= LootUiGraceAfterCloseMs &&
+                    EvoVNatives.IsDisabledControlJustPressed(0, (int)Control.Context))
+                {
+                    OpenUi(candidateHandle, nowMs);
+                }
+            }
+            else
+            {
+                ClearPrompt();
+            }
+        }
+
+        private bool FindBestCandidate(Ped playerPed, Vector3 playerPos, long nowMs, out int bestHandle)
+        {
+            float bestDist = float.MaxValue;
+            bestHandle = 0;
+
+            foreach (KeyValuePair<int, NpcTrackedState> pair in _registry.States)
+            {
+                NpcTrackedState state = pair.Value;
+                if (state == null)
+                {
+                    continue;
+                }
+
+                float dist = Distance(playerPos, state.X, state.Y, state.Z);
+
+                // Pre-roll the table a bit before the player can interact, so the first E
+                // press never opens an empty window.
+                if (NpcLootEvaluator.ShouldPreGenerateLoot(state, dist, nowMs) && !_lootByHandle.ContainsKey(pair.Key))
+                {
+                    EnsureLootTable(pair.Key);
+                }
+
+                if (!NpcLootEvaluator.IsLootCandidate(state, dist, nowMs))
+                {
+                    continue;
+                }
+
+                if (dist < bestDist)
+                {
+                    Ped target = Entity.FromHandle(pair.Key) as Ped;
+                    if (target == null || !target.Exists())
+                    {
+                        continue;
+                    }
+
+                    if (!EvoVNatives.HasEntityClearLosToEntityInFront(playerPed.Handle, pair.Key))
+                    {
+                        continue;
+                    }
+
+                    bestDist = dist;
+                    bestHandle = pair.Key;
+                }
+            }
+
+            return bestHandle != 0;
+        }
+
+        private void EnsureLootTable(int handle)
+        {
+            if (_lootByHandle.ContainsKey(handle))
+            {
+                return;
+            }
+
+            IReadOnlyList<ItemDef> defs = _catalog.GetAll();
+            _lootByHandle[handle] = NpcLootEvaluator.GenerateLoot(defs, _rng);
+            _logger?.Debug(ModuleName, $"Rolled loot for ped {handle}.");
+        }
+
+        private IReadOnlyList<InventoryItem> GetOpenLoot()
+        {
+            if (_openHandle != 0 && _lootByHandle.TryGetValue(_openHandle, out List<InventoryItem> list))
+            {
+                return list;
+            }
+
+            return Array.Empty<InventoryItem>();
+        }
+
+        private void OpenUi(int handle, long nowMs)
+        {
+            if (handle == 0 || !_registry.TryGetState(handle, out NpcTrackedState state))
+            {
+                return;
+            }
+
+            if (!_lootByHandle.ContainsKey(handle))
+            {
+                EnsureLootTable(handle);
+            }
+
+            _openHandle = handle;
+            _ui.ResetInputState();
+            _ui.SetTitle(BuildTitle(handle));
+
+            // Latch the robbery window so the brain/carry modules do not re-roll this NPC.
+            state.RecentRobberyUntilMs = Math.Max(state.RecentRobberyUntilMs, nowMs + NpcLootEvaluator.LootRobberyLatchMs);
+
+            ClearPrompt();
+            _logger?.Debug(ModuleName, $"Loot window opened for ped {handle}.");
+        }
+
+        private static string BuildTitle(int handle)
+        {
+            Ped ped = Entity.FromHandle(handle) as Ped;
+            string label = ped != null && ped.Exists() ? ped.Model.ToString() : "NPC";
+            return $"SEARCHING: {label}";
+        }
+
+        private void CloseUi(long nowMs)
+        {
+            if (_openHandle == 0)
+            {
+                return;
+            }
+
+            _openHandle = 0;
+            _uiClosedAtMs = nowMs;
+            _ui.ResetInputState();
+            PruneLoot();
+            _logger?.Debug(ModuleName, "Loot window closed.");
+        }
+
+        private void TransferAt(int index)
+        {
+            if (_openHandle == 0 || !_lootByHandle.TryGetValue(_openHandle, out List<InventoryItem> loot))
+            {
+                return;
+            }
+
+            if (index < 0 || index >= loot.Count)
+            {
+                return;
+            }
+
+            InventoryItem entry = loot[index];
+            if (entry == null || !_catalog.TryGet(entry.DefName, out ItemDef def))
+            {
+                return;
+            }
+
+            if (NpcLootEvaluator.TryTransfer(_inventory.Inventory, loot, index, def))
+            {
+                _ui.Notify($"Took {entry.Amount}x {def.Label}", _nowMs);
+            }
+            else
+            {
+                _ui.Notify("Inventory full", _nowMs);
+            }
+
+            if (loot.Count == 0)
+            {
+                CloseUi(_nowMs);
+            }
+        }
+
+        private void TakeAll()
+        {
+            if (_openHandle == 0 || !_lootByHandle.TryGetValue(_openHandle, out List<InventoryItem> loot))
+            {
+                return;
+            }
+
+            int before = loot.Count;
+            int moved = NpcLootEvaluator.TransferAll(
+                _inventory.Inventory,
+                loot,
+                name => _catalog.TryGet(name, out ItemDef def) ? def : null);
+
+            if (moved == 0 && loot.Count > 0)
+            {
+                _ui.Notify("Inventory full", _nowMs);
+            }
+            else if (loot.Count == 0)
+            {
+                _ui.Notify($"Took all ({moved} stacks)", _nowMs);
+                CloseUi(_nowMs);
+            }
+            else
+            {
+                _ui.Notify($"Took {moved}/{before} stacks (bag full)", _nowMs);
+            }
+        }
+
+        private bool IsOpenStillValid()
+        {
+            if (_openHandle == 0)
+            {
+                return false;
+            }
+
+            if (!_registry.TryGetState(_openHandle, out NpcTrackedState state))
+            {
+                return false;
+            }
+
+            if (state.CurrentState != NpcBehaviorState.Surrendered || state.IsDeadOrInjured)
+            {
+                return false;
+            }
+
+            Ped playerPed = Game.Player?.Character;
+            if (playerPed == null || !playerPed.Exists())
+            {
+                return false;
+            }
+
+            float dist = Distance(playerPed.Position, state.X, state.Y, state.Z);
+            return dist <= NpcLootEvaluator.LootInteractRangeMeters + UiAutoCloseSlackMeters;
+        }
+
+        private bool IsBlocked()
+        {
+            if (_isMenuOpen != null && _isMenuOpen())
+            {
+                return true;
+            }
+
+            return _isCreatorOpen != null && _isCreatorOpen();
+        }
+
+        private void SetPrompt()
+        {
+            _promptHandle = 1;
+
+            if (_brain == null || _brain.CurrentContextPrompt.Length == 0)
+            {
+                _brain?.SetContextPrompt(SearchPrompt);
+            }
+        }
+
+        private void ClearPrompt()
+        {
+            if (_promptHandle == 0)
+            {
+                return;
+            }
+
+            _promptHandle = 0;
+
+            // Only clear our own search hint, never a prompt the brain currently owns.
+            if (_brain != null && _brain.CurrentContextPrompt == SearchPrompt)
+            {
+                _brain.SetContextPrompt(string.Empty);
+            }
+        }
+
+        private void PruneLoot()
+        {
+            if (_lootByHandle.Count == 0)
+            {
+                return;
+            }
+
+            _pruneBuffer.Clear();
+            foreach (KeyValuePair<int, List<InventoryItem>> pair in _lootByHandle)
+            {
+                if (pair.Key == _openHandle)
+                {
+                    continue;
+                }
+
+                if (!_registry.TryGetState(pair.Key, out NpcTrackedState state) ||
+                    state.IsDeadOrInjured ||
+                    state.CurrentState != NpcBehaviorState.Surrendered)
+                {
+                    _pruneBuffer.Add(pair.Key);
+                }
+            }
+
+            for (int i = 0; i < _pruneBuffer.Count; i++)
+            {
+                _lootByHandle.Remove(_pruneBuffer[i]);
+            }
+        }
+
+        private static float Distance(Vector3 playerPos, float x, float y, float z)
+        {
+            float dx = playerPos.X - x;
+            float dy = playerPos.Y - y;
+            float dz = playerPos.Z - z;
+            return (float)Math.Sqrt((dx * dx) + (dy * dy) + (dz * dz));
+        }
+    }
+}

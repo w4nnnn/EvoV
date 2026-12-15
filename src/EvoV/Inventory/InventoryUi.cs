@@ -225,22 +225,14 @@ namespace EvoV.Inventory
 
         private void DrawItemIcon(ItemDef def, float x, float y, float size)
         {
-            // Fallback icon: type-colored initial, no asset dependency.
-            Color typeColor = GetTypeColor(def.Type);
-            _ui.DrawRect(x + 8f, y + 8f, size - 16f, size - 26f, Color.FromArgb(70, typeColor.R, typeColor.G, typeColor.B));
-            string initial = string.IsNullOrEmpty(def.Label) ? "?" : def.Label.Substring(0, 1).ToUpperInvariant();
-            _ui.DrawText(initial, x + size * 0.5f, y + 14f, 0.52f, typeColor, Alignment.Center, Font.ChaletComprimeCologne);
+            // Fallback icon: type-colored initial, no asset dependency. Shared with the NPC
+            // loot window via InventorySlotPainter.
+            InventorySlotPainter.DrawItemIcon(_ui, def, x, y, size);
         }
 
         private static Color GetTypeColor(string type)
         {
-            switch (type)
-            {
-                case ItemDef.TypeWeapon: return Color.FromArgb(255, 239, 68, 68);
-                case ItemDef.TypeAmmo: return Color.FromArgb(255, 251, 191, 36);
-                case ItemDef.TypeConsumable: return Color.FromArgb(255, 74, 222, 128);
-                default: return EvoVUiTheme.AccentTeal;
-            }
+            return InventorySlotPainter.GetTypeColor(type);
         }
 
         private void HandleGridInput()

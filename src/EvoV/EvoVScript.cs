@@ -43,6 +43,7 @@ namespace EvoV
         private readonly InventoryService _inventoryService;
         private readonly NpcBrainModule _npcBrainModule;
         private readonly NpcCarryModule _npcCarryModule;
+        private readonly NpcLootModule _npcLootModule;
         private readonly PlayerWeaponAnimModule _playerWeaponAnimModule;
         private readonly ObjectPool _pool;
         private readonly CreatorCameraController _cameraController;
@@ -136,6 +137,16 @@ namespace EvoV
                 isCreatorOpen: () => _creatorMenu != null && _creatorMenu.IsOpen,
                 _logger);
             _scheduler.Register(_npcCarryModule);
+
+            _npcLootModule = new NpcLootModule(
+                _npcBrainModule.Registry,
+                _inventoryService,
+                itemCatalog,
+                _npcBrainModule,
+                isMenuOpen: () => _mainMenu != null && _mainMenu.IsOpen,
+                isCreatorOpen: () => _creatorMenu != null && _creatorMenu.IsOpen,
+                _logger);
+            _scheduler.Register(_npcLootModule);
 
             _playerWeaponAnimModule = new PlayerWeaponAnimModule(
                 _logger,

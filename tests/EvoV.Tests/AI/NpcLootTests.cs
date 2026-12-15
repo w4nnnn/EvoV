@@ -1,0 +1,211 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using EvoV.AI;
+using EvoV.Inventory;
+using Xunit;
+
+namespace EvoV.Tests.AI
+{
+    public class NpcLootTests : IDisposable
+    {
+        private readonly List<ItemDef> _defs = new List<ItemDef>
+        {
+            new ItemDef { Name = "water", Label = "Bottled Water", WeightGrams = 500f, Type = ItemDef.TypeConsumable, MaxStack = 0 },
+            new ItemDef { Name = "sandwich", Label = "Sandwich", WeightGrams = 250f, Type = ItemDef.TypeConsumable, MaxStack = 10 },
+            new ItemDef { Name = "lockpick", Label = "Lockpick", WeightGrams = 30f, Type = ItemDef.TypeItem },
+            new ItemDef { Name = "radio", Label = "Handheld Radio", WeightGrams = 350f, Type = ItemDef.TypeItem },
+            new ItemDef { Name = "pistol", Label = "Pistol", WeightGrams = 1100f, Type = ItemDef.TypeWeapon, Unique = true },
+            new ItemDef { Name = "ammo_pistol", Label = "Pistol Ammo", WeightGrams = 8f, Type = ItemDef.TypeAmmo }
+        };
+
+        public NpcLootTests()
+        {
+            InventoryData.SetWeightResolver(name =>
+            {
+                if (string.Equals(name, "heavy", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Leaves 100g of budget: lockpick (30g) fits, water (500g) does not.
+                    return InventoryData.MaxWeightGrams - 100f;
+                }
+
+                for (int i = 0; i < _defs.Count; i++)
+                {
+                    if (string.Equals(_defs[i].Name, name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return _defs[i].WeightGrams;
+                    }
+                }
+
+                return 0f;
+            });
+        }
+
+        public void Dispose()
+        {
+            InventoryData.SetWeightResolver(null);
+        }
+
+        private ItemDef Resolve(string name) => _defs.First(d => d.Name == name);
+
+        private static NpcTrackedState Surrendered(long lockedUntil = 0) => new NpcTrackedState
+        {
+            PedHandle = 123,
+            CurrentState = NpcBehaviorState.Surrendered,
+            SurrenderLockedUntilMs = lockedUntil
+        };
+
+        [Fact]
+        public void IsLootCandidate_RequiresSurrenderedInRange()
+        {
+            var state = Surrendered();
+            Assert.True(NpcLootEvaluator.IsLootCandidate(state, NpcLootEvaluator.LootInteractRangeMeters, 1000));
+            Assert.False(NpcLootEvaluator.IsLootCandidate(state, NpcLootEvaluator.LootInteractRangeMeters + 0.01f, 1000));
+        }
+
+        [Fact]
+        public void IsLootCandidate_RejectsCopDeadCarried()
+        {
+            long now = 1000;
+            var cop = Surrendered();
+            cop.IsCop = true;
+            Assert.False(NpcLootEvaluator.IsLootCandidate(cop, 1f, now));
+
+            var dead = Surrendered();
+            dead.IsDeadOrInjured = true;
+            Assert.False(NpcLootEvaluator.IsLootCandidate(dead, 1f, now));
+
+            var carried = Surrendered();
+            carried.IsBeingCarried = true;
+            Assert.False(NpcLootEvaluator.IsLootCandidate(carried, 1f, now));
+
+            var idle = new NpcTrackedState { CurrentState = NpcBehaviorState.Idle };
+            Assert.False(NpcLootEvaluator.IsLootCandidate(idle, 1f, now));
+        }
+
+        [Fact]
+        public void IsLootCandidate_IgnoresSurrenderLock()
+        {
+            long now = 1000;
+            var locked = Surrendered(lockedUntil: now + 5000);
+            Assert.True(NpcLootEvaluator.IsLootCandidate(locked, 1f, now));
+        }
+
+        [Fact]
+        public void GenerateLoot_OnlyConsumableAndItemTypes()
+        {
+            var rng = new Random(1234);
+            for (int run = 0; run < 50; run++)
+            {
+                List<InventoryItem> loot = NpcLootEvaluator.GenerateLoot(_defs, rng);
+                Assert.InRange(loot.Count, 1, 3);
+                foreach (InventoryItem entry in loot)
+                {
+                    ItemDef def = Resolve(entry.DefName);
+                    Assert.True(def.Type == ItemDef.TypeConsumable || def.Type == ItemDef.TypeItem,
+                        $"Unexpected type '{def.Type}' looted");
+                    Assert.InRange(entry.Amount, 1, 2);
+                }
+            }
+        }
+
+        [Fact]
+        public void GenerateLoot_PicksDistinctItems()
+        {
+            var rng = new Random(7);
+            List<InventoryItem> loot = NpcLootEvaluator.GenerateLoot(_defs, rng);
+            Assert.Equal(loot.Count, loot.Select(x => x.DefName).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        }
+
+        [Fact]
+        public void GenerateLoot_DeterministicForSameSeed()
+        {
+            var a = NpcLootEvaluator.GenerateLoot(_defs, new Random(99));
+            var b = NpcLootEvaluator.GenerateLoot(_defs, new Random(99));
+            Assert.Equal(a.Select(x => (x.DefName, x.Amount)), b.Select(x => (x.DefName, x.Amount)));
+        }
+
+        [Fact]
+        public void GenerateLoot_EmptyWhenNoLootableDefs()
+        {
+            var onlyWeapons = new List<ItemDef>
+            {
+                new ItemDef { Name = "pistol", Type = ItemDef.TypeWeapon, Unique = true },
+                new ItemDef { Name = "ammo", Type = ItemDef.TypeAmmo }
+            };
+            Assert.Empty(NpcLootEvaluator.GenerateLoot(onlyWeapons, new Random(1)));
+        }
+
+        [Fact]
+        public void TryTransfer_MovesStackIntoInventory()
+        {
+            var inventory = new InventoryData();
+            var loot = new List<InventoryItem> { new InventoryItem { DefName = "water", Amount = 2 } };
+
+            Assert.True(NpcLootEvaluator.TryTransfer(inventory, loot, 0, Resolve("water")));
+            Assert.Empty(loot);
+            Assert.Equal(2, inventory.GetSlot(0)?.Amount);
+        }
+
+        [Fact]
+        public void TryTransfer_RejectedWhenInventoryFull()
+        {
+            var inventory = new InventoryData();
+            ItemDef heavy = new ItemDef { Name = "heavy", WeightGrams = InventoryData.MaxWeightGrams };
+            inventory.AddItem(heavy, 1);
+
+            var loot = new List<InventoryItem> { new InventoryItem { DefName = "water", Amount = 1 } };
+            Assert.False(NpcLootEvaluator.TryTransfer(inventory, loot, 0, Resolve("water")));
+            Assert.Single(loot); // untouched
+        }
+
+        [Fact]
+        public void TryTransfer_RejectedForBadIndex()
+        {
+            var inventory = new InventoryData();
+            var loot = new List<InventoryItem>();
+            Assert.False(NpcLootEvaluator.TryTransfer(inventory, loot, 0, Resolve("water")));
+        }
+
+        [Fact]
+        public void TransferAll_MovesWhatFitsAndReportsCount()
+        {
+            var inventory = new InventoryData();
+            var loot = new List<InventoryItem>
+            {
+                new InventoryItem { DefName = "water", Amount = 1 },
+                new InventoryItem { DefName = "sandwich", Amount = 2 },
+                new InventoryItem { DefName = "lockpick", Amount = 1 }
+            };
+
+            int moved = NpcLootEvaluator.TransferAll(inventory, loot, Resolve);
+
+            Assert.Equal(3, moved);
+            Assert.Empty(loot);
+        }
+
+        [Fact]
+        public void TransferAll_PartialWhenWeightExceeded()
+        {
+            var inventory = new InventoryData();
+            // Fill up most of the weight budget.
+            ItemDef heavy = new ItemDef { Name = "heavy", WeightGrams = InventoryData.MaxWeightGrams - 100f };
+            inventory.AddItem(heavy, 1);
+
+            var loot = new List<InventoryItem>
+            {
+                new InventoryItem { DefName = "water", Amount = 1 },   // 500g -> won't fit
+                new InventoryItem { DefName = "lockpick", Amount = 1 } // 30g -> fits
+            };
+
+            Func<string, ItemDef> resolve = name =>
+                name == "heavy" ? heavy : _defs.First(d => d.Name == name);
+
+            int moved = NpcLootEvaluator.TransferAll(inventory, loot, resolve);
+
+            Assert.Equal(1, moved);
+            Assert.Single(loot);
+            Assert.Equal("water", loot[0].DefName);
+        }
+    }
+}
