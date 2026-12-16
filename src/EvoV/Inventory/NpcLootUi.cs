@@ -169,7 +169,6 @@ namespace EvoV.Inventory
             _ui.DrawRect(0f, 0f, layout.ScreenW, 1080f, InventoryPalette.Backdrop);
             _ui.DrawRect(layout.Card.X, layout.Card.Y, layout.Card.W, layout.Card.H, InventoryPalette.Bg);
             _ui.DrawOutline(layout.Card.X, layout.Card.Y, layout.Card.W, layout.Card.H, 1f, InventoryPalette.OutlineVariant);
-            _ui.DrawRect(layout.Card.X, layout.Card.Y, layout.Card.W, 2f, InventoryPalette.Accent);
 
             if (DrawHeader(layout.Header))
             {

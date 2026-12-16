@@ -105,6 +105,34 @@ namespace EvoV.UI
 
         bool IMainMenuHubHost.ShowDebugOverlay => _config.ShowDebugOverlay;
 
+        string IMainMenuHubHost.ToggleMenuKey => _config.ToggleMenuKey;
+
+        string IMainMenuHubHost.InventoryToggleKey => _config.InventoryToggleKey;
+
+        string IMainMenuHubHost.CarryBodyKey => _config.CarryBodyKey;
+
+        int IMainMenuHubHost.AutoSaveIntervalSeconds => _config.AutoSaveIntervalSeconds;
+
+        bool IMainMenuHubHost.EnableWeaponIntimidation => _config.EnableWeaponIntimidation;
+
+        float IMainMenuHubHost.ThreatRadiusMeters => _config.ThreatRadiusMeters;
+
+        float IMainMenuHubHost.NpcMaxHealthMultiplier => _config.NpcMaxHealthMultiplier;
+
+        bool IMainMenuHubHost.EnableBodyCarry => _config.EnableBodyCarry;
+
+        float IMainMenuHubHost.CarryDistanceMeters => _config.CarryDistanceMeters;
+
+        int IMainMenuHubHost.SurrenderLockSeconds => _config.SurrenderLockSeconds;
+
+        int IMainMenuHubHost.RobberyCooldownMinutes => _config.RobberyCooldownMinutes;
+
+        float IMainMenuHubHost.WoundedHealthFraction => _config.WoundedHealthFraction;
+
+        int IMainMenuHubHost.WoundedSurrenderLockSeconds => _config.WoundedSurrenderLockSeconds;
+
+        int IMainMenuHubHost.MaxLogFileSizeKb => _config.MaxLogFileSizeKb;
+
         public void ToggleVisible()
         {
             if (_creatorMenu.IsOpen)
@@ -143,6 +171,11 @@ namespace EvoV.UI
         public void Close()
         {
             _hubUi.Close();
+        }
+
+        public void HandleEscape()
+        {
+            _hubUi.HandleEscape();
         }
 
         public void Update()
@@ -344,6 +377,212 @@ namespace EvoV.UI
         void IMainMenuHubHost.DumpStateSnapshotToLog()
         {
             DumpStateSnapshotToLog();
+        }
+
+        void IMainMenuHubHost.SetToggleMenuKey(string key)
+        {
+            if (string.IsNullOrWhiteSpace(key) || string.Equals(_config.ToggleMenuKey, key, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            _config.ToggleMenuKey = key.Trim();
+            SaveConfigSafely();
+        }
+
+        void IMainMenuHubHost.SetInventoryToggleKey(string key)
+        {
+            if (string.IsNullOrWhiteSpace(key) || string.Equals(_config.InventoryToggleKey, key, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            _config.InventoryToggleKey = key.Trim();
+            SaveConfigSafely();
+        }
+
+        void IMainMenuHubHost.SetCarryBodyKey(string key)
+        {
+            if (string.IsNullOrWhiteSpace(key) || string.Equals(_config.CarryBodyKey, key, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            _config.CarryBodyKey = key.Trim();
+            SaveConfigSafely();
+        }
+
+        void IMainMenuHubHost.SetAutoSaveIntervalSeconds(int seconds)
+        {
+            int clamped = Math.Max(0, seconds);
+            if (_config.AutoSaveIntervalSeconds == clamped)
+            {
+                return;
+            }
+
+            _config.AutoSaveIntervalSeconds = clamped;
+            SaveConfigSafely();
+        }
+
+        void IMainMenuHubHost.SetEnableWeaponIntimidation(bool enabled)
+        {
+            if (_config.EnableWeaponIntimidation == enabled)
+            {
+                return;
+            }
+
+            _config.EnableWeaponIntimidation = enabled;
+            SaveConfigSafely();
+        }
+
+        void IMainMenuHubHost.SetThreatRadiusMeters(float meters)
+        {
+            float clamped = Math.Max(1f, Math.Min(15f, meters));
+            if (Math.Abs(_config.ThreatRadiusMeters - clamped) < 0.01f)
+            {
+                return;
+            }
+
+            _config.ThreatRadiusMeters = clamped;
+            SaveConfigSafely();
+        }
+
+        void IMainMenuHubHost.SetNpcMaxHealthMultiplier(float mult)
+        {
+            float clamped = Math.Max(1f, Math.Min(10f, mult));
+            if (Math.Abs(_config.NpcMaxHealthMultiplier - clamped) < 0.01f)
+            {
+                return;
+            }
+
+            _config.NpcMaxHealthMultiplier = clamped;
+            SaveConfigSafely();
+        }
+
+        void IMainMenuHubHost.SetEnableBodyCarry(bool enabled)
+        {
+            if (_config.EnableBodyCarry == enabled)
+            {
+                return;
+            }
+
+            _config.EnableBodyCarry = enabled;
+            SaveConfigSafely();
+        }
+
+        void IMainMenuHubHost.SetCarryDistanceMeters(float meters)
+        {
+            float clamped = Math.Max(0.5f, Math.Min(5f, meters));
+            if (Math.Abs(_config.CarryDistanceMeters - clamped) < 0.01f)
+            {
+                return;
+            }
+
+            _config.CarryDistanceMeters = clamped;
+            SaveConfigSafely();
+        }
+
+        void IMainMenuHubHost.SetSurrenderLockSeconds(int seconds)
+        {
+            int clamped = Math.Max(3, Math.Min(60, seconds));
+            if (_config.SurrenderLockSeconds == clamped)
+            {
+                return;
+            }
+
+            _config.SurrenderLockSeconds = clamped;
+            SaveConfigSafely();
+        }
+
+        void IMainMenuHubHost.SetRobberyCooldownMinutes(int minutes)
+        {
+            int clamped = Math.Max(1, Math.Min(120, minutes));
+            if (_config.RobberyCooldownMinutes == clamped)
+            {
+                return;
+            }
+
+            _config.RobberyCooldownMinutes = clamped;
+            SaveConfigSafely();
+        }
+
+        void IMainMenuHubHost.SetWoundedHealthFraction(float fraction)
+        {
+            float clamped = Math.Max(0.01f, Math.Min(0.5f, fraction));
+            if (Math.Abs(_config.WoundedHealthFraction - clamped) < 0.005f)
+            {
+                return;
+            }
+
+            _config.WoundedHealthFraction = clamped;
+            SaveConfigSafely();
+        }
+
+        void IMainMenuHubHost.SetWoundedSurrenderLockSeconds(int seconds)
+        {
+            int clamped = Math.Max(1, Math.Min(120, seconds));
+            if (_config.WoundedSurrenderLockSeconds == clamped)
+            {
+                return;
+            }
+
+            _config.WoundedSurrenderLockSeconds = clamped;
+            SaveConfigSafely();
+        }
+
+        void IMainMenuHubHost.SetMaxLogFileSizeKb(int kb)
+        {
+            int clamped = Math.Max(128, kb);
+            if (_config.MaxLogFileSizeKb == clamped)
+            {
+                return;
+            }
+
+            _config.MaxLogFileSizeKb = clamped;
+            SaveConfigSafely();
+        }
+
+        bool IMainMenuHubHost.SaveConfigNow()
+        {
+            try
+            {
+                _configStore.Save(_config);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _logger?.Error(ComponentName, "Failed to persist config.json.", ex);
+                return false;
+            }
+        }
+
+        void IMainMenuHubHost.ResetConfigToDefault()
+        {
+            EvoVConfig def = EvoVConfig.CreateDefault();
+            string keepProfileId = _config.LastActiveProfileId;
+
+            _config.ToggleMenuKey = def.ToggleMenuKey;
+            _config.AutoSaveIntervalSeconds = def.AutoSaveIntervalSeconds;
+            _config.PedDensity = def.PedDensity;
+            _config.VehicleDensity = def.VehicleDensity;
+            _config.EnableWanted = def.EnableWanted;
+            _config.EnableWeaponIntimidation = def.EnableWeaponIntimidation;
+            _config.ThreatRadiusMeters = def.ThreatRadiusMeters;
+            _config.NpcMaxHealthMultiplier = def.NpcMaxHealthMultiplier;
+            _config.WoundedHealthFraction = def.WoundedHealthFraction;
+            _config.WoundedSurrenderLockSeconds = def.WoundedSurrenderLockSeconds;
+            _config.SurrenderLockSeconds = def.SurrenderLockSeconds;
+            _config.RobberyCooldownMinutes = def.RobberyCooldownMinutes;
+            _config.EnableBodyCarry = def.EnableBodyCarry;
+            _config.CarryBodyKey = def.CarryBodyKey;
+            _config.InventoryToggleKey = def.InventoryToggleKey;
+            _config.CarryDistanceMeters = def.CarryDistanceMeters;
+            _config.EnableDebugLog = def.EnableDebugLog;
+            _config.ShowDebugOverlay = def.ShowDebugOverlay;
+            _config.MaxLogFileSizeKb = def.MaxLogFileSizeKb;
+            _config.LastActiveProfileId = keepProfileId;
+
+            SaveConfigSafely();
         }
 
         private void SaveConfigSafely()

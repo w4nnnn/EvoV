@@ -408,5 +408,41 @@ namespace EvoV.Tests.UI
                 currentAppearanceMatchesBolo: true);
             Assert.Equal("PURSUIT: Suspect Identified", HudFormatter.FormatPoliceBoloHudLine(pursuit));
         }
+
+        [Theory]
+        [InlineData(4f / 3f)]
+        [InlineData(16f / 9f)]
+        [InlineData(21f / 9f)]
+        public void MainMenuLayout_SwitchAndSettingsBoundsFitAndMatchInventoryCard(float aspectRatio)
+        {
+            EvoV.Inventory.InventoryUiLayout.InventoryBounds inv = EvoV.Inventory.InventoryUiLayout.ComputeInventoryBounds(aspectRatio);
+            MainMenuLayout.SwitchBounds sw = MainMenuLayout.ComputeSwitchBounds(aspectRatio);
+            MainMenuLayout.SettingsBounds st = MainMenuLayout.ComputeSettingsBounds(aspectRatio);
+
+            Assert.Equal(inv.Card.X, sw.Card.X);
+            Assert.Equal(inv.Card.Y, sw.Card.Y);
+            Assert.Equal(inv.Card.W, sw.Card.W);
+            Assert.Equal(inv.Card.H, sw.Card.H);
+            Assert.Equal(inv.Card.W, st.Card.W);
+            Assert.Equal(inv.Card.H, st.Card.H);
+
+            Assert.True(sw.Header.Bottom < sw.LeftPanel.Y);
+            Assert.True(sw.LeftPanel.Right < sw.Inspector.X);
+            Assert.True(sw.GridArea.Right < sw.ScrollTrack.X);
+            Assert.True(sw.ScrollTrack.Right < sw.LeftPanel.Right);
+
+            Assert.True(st.Header.Bottom < st.Sidebar.Y);
+            Assert.True(st.Sidebar.Right < st.ContentPanel.X);
+            Assert.True(st.RowsViewport.Right < st.ScrollTrack.X);
+            Assert.True(st.ScrollTrack.Right < st.ContentPanel.Right);
+        }
+
+        [Fact]
+        public void MainMenuLayout_CycleKeyAvoidingCollisions_SkipsTakenKeys()
+        {
+            string[] candidates = { "F7", "F8", "F9" };
+            Assert.Equal("F9", MainMenuLayout.CycleKeyAvoidingCollisions("F7", candidates, "F8", "I"));
+            Assert.Equal("F7", MainMenuLayout.CycleKeyAvoidingCollisions("F9", candidates, "F8", "I"));
+        }
     }
 }

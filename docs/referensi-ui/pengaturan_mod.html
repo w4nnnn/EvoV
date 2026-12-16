@@ -1,0 +1,467 @@
+<!DOCTYPE html><html lang="id" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pengaturan Mod — Los Santos Tactical HUD</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'accent': '#FF4991',
+        'on-accent': '#2D0012',
+        'success': '#0EE600',
+        'on-success': '#013A00',
+        'light-primary': '#B5005C',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#E30075',
+        'light-on-primary-container': '#FFFBFF',
+        'light-secondary': '#046E00',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#3CFE2A',
+        'light-on-secondary-container': '#057100',
+        'light-tertiary': '#046C00',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#068800',
+        'light-on-tertiary-container': '#F8FFEF',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD5',
+        'light-on-error-container': '#930009',
+        'light-background': '#FAF9FD',
+        'light-on-background': '#1A1B1E',
+        'light-surface': '#FAF9FD',
+        'light-surface-dim': '#DBD9DD',
+        'light-surface-bright': '#FAF9FD',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F4F3F7',
+        'light-surface-container': '#EFEDF1',
+        'light-surface-container-high': '#E9E7EB',
+        'light-surface-container-highest': '#E3E2E6',
+        'light-on-surface': '#1A1B1E',
+        'light-surface-variant': '#FFD9E1',
+        'light-on-surface-variant': '#5B3F46',
+        'light-outline': '#8F6E76',
+        'light-outline-variant': '#E4BDC5',
+        'dark-primary': '#FFB1C6',
+        'dark-on-primary': '#650030',
+        'dark-primary-container': '#FF4991',
+        'dark-on-primary-container': '#2D0012',
+        'dark-secondary': '#8DFF75',
+        'dark-on-secondary': '#013A00',
+        'dark-secondary-container': '#12E903',
+        'dark-on-secondary-container': '#046300',
+        'dark-tertiary': '#0EE600',
+        'dark-on-tertiary': '#013A00',
+        'dark-tertiary-container': '#09A800',
+        'dark-on-tertiary-container': '#001600',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690004',
+        'dark-error-container': '#930009',
+        'dark-on-error-container': '#FFDAD5',
+        'dark-background': '#121316',
+        'dark-on-background': '#E3E2E6',
+        'dark-surface': '#121316',
+        'dark-surface-dim': '#121316',
+        'dark-surface-bright': '#38393C',
+        'dark-surface-container-lowest': '#0D0E11',
+        'dark-surface-container-low': '#1A1B1E',
+        'dark-surface-container': '#1F1F23',
+        'dark-surface-container-high': '#292A2D',
+        'dark-surface-container-highest': '#343538',
+        'dark-on-surface': '#E3E2E6',
+        'dark-surface-variant': '#5B3F46',
+        'dark-on-surface-variant': '#E4BDC5',
+        'dark-outline': '#AB8890',
+        'dark-outline-variant': '#5B3F46',
+      },
+      borderRadius: {
+        'sm': '2px',
+        'DEFAULT': '4px',
+        'md': '4px',
+        'lg': '6px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Sofia Sans Semi Condensed"', 'sans-serif'],
+        'headline': ['"Sofia Sans Semi Condensed"', 'sans-serif'],
+        'title': ['"Sofia Sans Semi Condensed"', 'sans-serif'],
+        'body': ['"Yanone Kaffeesatz"', 'sans-serif'],
+        'label': ['"Sofia Sans Semi Condensed"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '40px', letterSpacing: '0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '32px', letterSpacing: '0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '28px', letterSpacing: '0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'body-md': ['18px', { lineHeight: '24px', letterSpacing: '0.2px', fontWeight: '400' }],
+        'body-sm': ['15px', { lineHeight: '20px', letterSpacing: '0.2px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '16px', letterSpacing: '0.5px', fontWeight: '700' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'mono-md': ['14px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Semi+Condensed:wght@600;700&amp;family=Yanone+Kaffeesatz:wght@400;500&amp;family=Spline+Sans+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-dark-surface text-dark-on-surface antialiased selection:bg-accent selection:text-on-accent">
+  <div class="relative min-h-[1024px] w-full bg-dark-surface-container-lowest flex flex-col p-gutter-xl gap-gutter-lg" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Contextual Header -->
+    <header class="flex flex-wrap items-center justify-between gap-gutter-md pb-gutter-md border-b border-dark-outline-variant">
+      <div class="flex items-center gap-gutter-lg">
+        <button type="button" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-dark-surface-container-low border border-dark-outline-variant text-dark-on-surface hover:border-accent transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">chevron_left</span>
+          <span class="font-label text-label-lg uppercase tracking-wider" data-design-text-token="label-lg">Kembali</span>
+        </button>
+
+        <div class="flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-[22px] text-accent" aria-hidden="true">settings</span>
+          <h1 class="font-headline text-headline-lg text-dark-on-surface uppercase tracking-wide" data-design-text-token="headline-lg">Pengaturan Mod</h1>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-gutter-sm">
+        <span id="save-status" class="font-mono text-label-sm text-success uppercase hidden items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded bg-dark-surface-container-low border border-success/40" data-design-text-token="label-sm">
+          <span class="material-symbols-outlined text-[15px]" aria-hidden="true">check_circle</span>
+          <span>Tersimpan</span>
+        </span>
+        <button type="button" onclick="saveSettings()" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-success text-on-success font-label text-label-lg uppercase tracking-wider hover:opacity-90 transition-opacity duration-state-change">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">save</span>
+          <span data-design-text-token="label-lg">Simpan Pengaturan</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Two-Column Settings Layout -->
+    <main class="flex-1 grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-gutter-lg items-start">
+
+      <!-- Left Category Navigation (LemonUI Vertical Menu Style) -->
+      <aside class="bg-dark-surface-container-low border border-dark-outline-variant rounded overflow-hidden flex flex-col">
+        <div class="bg-accent text-on-accent px-gutter-md py-gutter-sm flex items-center justify-between">
+          <span class="font-headline text-title-md uppercase tracking-wider" data-design-text-token="title-md">Kategori</span>
+          <span class="font-mono text-label-sm uppercase" data-design-text-token="label-sm">v2.4</span>
+        </div>
+
+        <nav aria-label="Kategori Pengaturan Mod" class="flex flex-col p-gutter-xs gap-gutter-xs">
+          <button type="button" data-cat-btn="umum" onclick="switchCategory(&#39;umum&#39;)" class="w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded bg-dark-surface-container-highest border border-success text-dark-on-surface text-left transition-colors duration-state-change">
+            <span class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-[18px] text-success" aria-hidden="true">tune</span>
+              <span class="font-title text-title-md" data-design-text-token="title-md">Umum &amp; Tombol</span>
+            </span>
+            <span class="material-symbols-outlined text-[16px] text-success" aria-hidden="true">chevron_right</span>
+          </button>
+
+          <button type="button" data-cat-btn="switch" onclick="switchCategory(&#39;switch&#39;)" class="w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded bg-dark-surface-container-low border border-transparent text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface text-left transition-colors duration-state-change">
+            <span class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">swap_horiz</span>
+              <span class="font-title text-title-md" data-design-text-token="title-md">Switch Karakter</span>
+            </span>
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">chevron_right</span>
+          </button>
+
+          <button type="button" data-cat-btn="hud" onclick="switchCategory(&#39;hud&#39;)" class="w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded bg-dark-surface-container-low border border-transparent text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface text-left transition-colors duration-state-change">
+            <span class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">palette</span>
+              <span class="font-title text-title-md" data-design-text-token="title-md">Tampilan HUD</span>
+            </span>
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">chevron_right</span>
+          </button>
+
+          <button type="button" data-cat-btn="data" onclick="switchCategory(&#39;data&#39;)" class="w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded bg-dark-surface-container-low border border-transparent text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface text-left transition-colors duration-state-change">
+            <span class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">storage</span>
+              <span class="font-title text-title-md" data-design-text-token="title-md">Data &amp; Lanjutan</span>
+            </span>
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">chevron_right</span>
+          </button>
+        </nav>
+
+        
+      </aside>
+
+      <!-- Right Settings Content Panel -->
+      <section class="bg-dark-surface-container-low border border-dark-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-lg">
+
+        <!-- Category 1: Umum & Tombol -->
+        <div id="panel-umum" class="flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between border-b border-dark-outline-variant pb-gutter-sm">
+            <div>
+              <h2 class="font-headline text-headline-md text-dark-on-surface uppercase" data-design-text-token="headline-md">Umum &amp; Tombol</h2>
+              <p class="font-body text-body-sm text-dark-on-surface-variant text-pretty" data-design-text-token="body-sm">Atur pintasan keyboard dan perilaku dasar menu saat berada di dalam permainan.</p>
+            </div>
+            <span class="font-mono text-label-sm text-dark-on-surface-variant uppercase" data-design-text-token="label-sm">4 Opsi</span>
+          </div>
+
+          <div class="flex flex-col gap-gutter-sm">
+            <div class="flex items-center justify-between gap-gutter-md bg-dark-surface-container-lowest border border-dark-outline-variant rounded p-gutter-md">
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-title text-title-md text-dark-on-surface" data-design-text-token="title-md">Tombol Buka Menu Switch</span>
+                <span class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">Tombol utama untuk membuka daftar karakter custom dan hub mod.</span>
+              </div>
+              <button type="button" onclick="cycleKey(this, [&#39;F9&#39;, &#39;F11&#39;, &#39;K&#39;])" class="px-gutter-md py-gutter-xs rounded-sm bg-dark-surface-container border border-success font-mono text-label-sm text-success uppercase hover:bg-dark-surface-container-high" data-design-text-token="label-sm">F9</button>
+            </div>
+
+            <div class="flex items-center justify-between gap-gutter-md bg-dark-surface-container-lowest border border-dark-outline-variant rounded p-gutter-md">
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-title text-title-md text-dark-on-surface" data-design-text-token="title-md">Tombol Switch Cepat</span>
+                <span class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">Langsung berpindah ke karakter terakhir tanpa membuka menu penuh.</span>
+              </div>
+              <button type="button" onclick="cycleKey(this, [&#39;F10&#39;, &#39;F8&#39;, &#39;L&#39;])" class="px-gutter-md py-gutter-xs rounded-sm bg-dark-surface-container border border-dark-outline-variant font-mono text-label-sm text-dark-on-surface uppercase hover:border-success" data-design-text-token="label-sm">F10</button>
+            </div>
+
+            <label class="flex items-center justify-between gap-gutter-md bg-dark-surface-container-lowest border border-dark-outline-variant rounded p-gutter-md cursor-pointer hover:border-success/60 transition-colors duration-state-change">
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-title text-title-md text-dark-on-surface" data-design-text-token="title-md">Simpan Otomatis Saat Menutup Menu</span>
+                <span class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">Menyimpan perubahan konfigurasi ke file INI setiap kali menekan ESC.</span>
+              </div>
+              <input type="checkbox" checked class="w-5 h-5 rounded-sm bg-dark-surface-container border-dark-outline-variant text-success focus:ring-0">
+            </label>
+
+            <label class="flex items-center justify-between gap-gutter-md bg-dark-surface-container-lowest border border-dark-outline-variant rounded p-gutter-md cursor-pointer hover:border-success/60 transition-colors duration-state-change">
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-title text-title-md text-dark-on-surface" data-design-text-token="title-md">Kunci Kontrol Permainan</span>
+                <span class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">Menonaktifkan input senjata dan kamera karakter saat menu aktif.</span>
+              </div>
+              <input type="checkbox" checked class="w-5 h-5 rounded-sm bg-dark-surface-container border-dark-outline-variant text-success focus:ring-0">
+            </label>
+          </div>
+        </div>
+
+        <!-- Category 2: Switch Karakter -->
+        <div id="panel-switch" hidden class="flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between border-b border-dark-outline-variant pb-gutter-sm">
+            <div>
+              <h2 class="font-headline text-headline-md text-dark-on-surface uppercase" data-design-text-token="headline-md">Switch Karakter</h2>
+              <p class="font-body text-body-sm text-dark-on-surface-variant text-pretty" data-design-text-token="body-sm">Kontrol transisi kamera serta data yang dipertahankan ketika berganti karakter.</p>
+            </div>
+            <span class="font-mono text-label-sm text-dark-on-surface-variant uppercase" data-design-text-token="label-sm">4 Opsi</span>
+          </div>
+
+          <div class="flex flex-col gap-gutter-sm">
+            <label class="flex items-center justify-between gap-gutter-md bg-dark-surface-container-lowest border border-dark-outline-variant rounded p-gutter-md cursor-pointer hover:border-success/60 transition-colors duration-state-change">
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-title text-title-md text-dark-on-surface" data-design-text-token="title-md">Efek Transisi Kamera</span>
+                <span class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">Gunakan animasi zoom-out langit khas GTA V saat berpindah lokasi karakter.</span>
+              </div>
+              <input type="checkbox" checked class="w-5 h-5 rounded-sm bg-dark-surface-container border-dark-outline-variant text-success focus:ring-0">
+            </label>
+
+            <label class="flex items-center justify-between gap-gutter-md bg-dark-surface-container-lowest border border-dark-outline-variant rounded p-gutter-md cursor-pointer hover:border-success/60 transition-colors duration-state-change">
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-title text-title-md text-dark-on-surface" data-design-text-token="title-md">Simpan Posisi &amp; Senjata</span>
+                <span class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">Menyimpan koordinat terakhir, amunisi, dan attachment tiap karakter.</span>
+              </div>
+              <input type="checkbox" checked class="w-5 h-5 rounded-sm bg-dark-surface-container border-dark-outline-variant text-success focus:ring-0">
+            </label>
+
+            <label class="flex items-center justify-between gap-gutter-md bg-dark-surface-container-lowest border border-dark-outline-variant rounded p-gutter-md cursor-pointer hover:border-success/60 transition-colors duration-state-change">
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-title text-title-md text-dark-on-surface" data-design-text-token="title-md">Dompet Terpisah per Karakter</span>
+                <span class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">Setiap karakter custom menyimpan saldo uang tunainya masing-masing.</span>
+              </div>
+              <input type="checkbox" checked class="w-5 h-5 rounded-sm bg-dark-surface-container border-dark-outline-variant text-success focus:ring-0">
+            </label>
+
+            <div class="flex items-center justify-between gap-gutter-md bg-dark-surface-container-lowest border border-dark-outline-variant rounded p-gutter-md">
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-title text-title-md text-dark-on-surface" data-design-text-token="title-md">Durasi Jeda Transisi</span>
+                <span class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">Waktu muat model ped dan pakaian sebelum kontrol dikembalikan.</span>
+              </div>
+              <div class="flex items-center gap-gutter-xs" data-seg-group="delay">
+                <button type="button" onclick="selectSeg(this)" class="px-gutter-sm py-gutter-xs rounded-sm bg-dark-surface-container border border-dark-outline-variant font-mono text-label-sm text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">0.5 dtk</button>
+                <button type="button" onclick="selectSeg(this)" class="px-gutter-sm py-gutter-xs rounded-sm bg-success text-on-success font-mono text-label-sm tabular-nums" data-design-text-token="label-sm">1.2 dtk</button>
+                <button type="button" onclick="selectSeg(this)" class="px-gutter-sm py-gutter-xs rounded-sm bg-dark-surface-container border border-dark-outline-variant font-mono text-label-sm text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">2.0 dtk</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Category 3: Tampilan HUD -->
+        <div id="panel-hud" hidden class="flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between border-b border-dark-outline-variant pb-gutter-sm">
+            <div>
+              <h2 class="font-headline text-headline-md text-dark-on-surface uppercase" data-design-text-token="headline-md">Tampilan HUD</h2>
+              <p class="font-body text-body-sm text-dark-on-surface-variant text-pretty" data-design-text-token="body-sm">Sesuaikan ukuran panel LemonUI, posisi notifikasi, dan detail informasi karakter.</p>
+            </div>
+            <span class="font-mono text-label-sm text-dark-on-surface-variant uppercase" data-design-text-token="label-sm">3 Opsi</span>
+          </div>
+
+          <div class="flex flex-col gap-gutter-sm">
+            <div class="flex items-center justify-between gap-gutter-md bg-dark-surface-container-lowest border border-dark-outline-variant rounded p-gutter-md">
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-title text-title-md text-dark-on-surface" data-design-text-token="title-md">Skala Antarmuka</span>
+                <span class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">Sesuaikan ukuran panel agar proporsional dengan resolusi monitor Anda.</span>
+              </div>
+              <div class="flex items-center gap-gutter-xs" data-seg-group="scale">
+                <button type="button" onclick="selectSeg(this)" class="px-gutter-sm py-gutter-xs rounded-sm bg-dark-surface-container border border-dark-outline-variant font-mono text-label-sm text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">90%</button>
+                <button type="button" onclick="selectSeg(this)" class="px-gutter-sm py-gutter-xs rounded-sm bg-success text-on-success font-mono text-label-sm tabular-nums" data-design-text-token="label-sm">100%</button>
+                <button type="button" onclick="selectSeg(this)" class="px-gutter-sm py-gutter-xs rounded-sm bg-dark-surface-container border border-dark-outline-variant font-mono text-label-sm text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">110%</button>
+              </div>
+            </div>
+
+            <label class="flex items-center justify-between gap-gutter-md bg-dark-surface-container-lowest border border-dark-outline-variant rounded p-gutter-md cursor-pointer hover:border-success/60 transition-colors duration-state-change">
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-title text-title-md text-dark-on-surface" data-design-text-token="title-md">Sorot Uang Tunai di Panel Detail</span>
+                <span class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">Menampilkan kotak metrik uang tunai berwarna hijau terpisah dari lokasi.</span>
+              </div>
+              <input type="checkbox" checked class="w-5 h-5 rounded-sm bg-dark-surface-container border-dark-outline-variant text-success focus:ring-0">
+            </label>
+
+            <div class="flex items-center justify-between gap-gutter-md bg-dark-surface-container-lowest border border-dark-outline-variant rounded p-gutter-md">
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-title text-title-md text-dark-on-surface" data-design-text-token="title-md">Posisi Notifikasi Mod</span>
+                <span class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">Lokasi munculnya pesan konfirmasi setelah pergantian karakter selesai.</span>
+              </div>
+              <div class="flex items-center gap-gutter-xs" data-seg-group="notif">
+                <button type="button" onclick="selectSeg(this)" class="px-gutter-sm py-gutter-xs rounded-sm bg-success text-on-success font-mono text-label-sm" data-design-text-token="label-sm">Kiri Atas</button>
+                <button type="button" onclick="selectSeg(this)" class="px-gutter-sm py-gutter-xs rounded-sm bg-dark-surface-container border border-dark-outline-variant font-mono text-label-sm text-dark-on-surface-variant" data-design-text-token="label-sm">Kanan Bawah</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Category 4: Data & Lanjutan -->
+        <div id="panel-data" hidden class="flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between border-b border-dark-outline-variant pb-gutter-sm">
+            <div>
+              <h2 class="font-headline text-headline-md text-dark-on-surface uppercase" data-design-text-token="headline-md">Data &amp; Lanjutan</h2>
+              <p class="font-body text-body-sm text-dark-on-surface-variant text-pretty" data-design-text-token="body-sm">Kelola cadangan profil karakter custom, pencatatan log, dan pemulihan bawaan.</p>
+            </div>
+            <span class="font-mono text-label-sm text-dark-on-surface-variant uppercase" data-design-text-token="label-sm">3 Opsi</span>
+          </div>
+
+          <div class="flex flex-col gap-gutter-sm">
+            <label class="flex items-center justify-between gap-gutter-md bg-dark-surface-container-lowest border border-dark-outline-variant rounded p-gutter-md cursor-pointer hover:border-success/60 transition-colors duration-state-change">
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-title text-title-md text-dark-on-surface" data-design-text-token="title-md">Mode Log Diagnostik</span>
+                <span class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">Mencatat detail pemuatan karakter dan script ke file log untuk pelacakan bug.</span>
+              </div>
+              <input type="checkbox" class="w-5 h-5 rounded-sm bg-dark-surface-container border-dark-outline-variant text-success focus:ring-0">
+            </label>
+
+            <div class="flex items-center justify-between gap-gutter-md bg-dark-surface-container-lowest border border-dark-outline-variant rounded p-gutter-md">
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-title text-title-md text-dark-on-surface" data-design-text-token="title-md">Cadangan Profil Karakter</span>
+                <span class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">Buat salinan instan seluruh data 8 karakter custom ke folder cadangan mod.</span>
+              </div>
+              <button type="button" onclick="saveSettings()" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface hover:border-success font-label text-label-lg uppercase tracking-wider" data-design-text-token="label-lg">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">backup</span>
+                <span>Buat Cadangan</span>
+              </button>
+            </div>
+
+            <div class="flex items-center justify-between gap-gutter-md bg-dark-surface-container-lowest border border-dark-error/40 rounded p-gutter-md">
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-title text-title-md text-dark-error" data-design-text-token="title-md">Reset Pengaturan ke Default</span>
+                <span class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">Mengembalikan seluruh opsi mod ke pengaturan awal tanpa menghapus karakter.</span>
+              </div>
+              <button type="button" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-dark-error-container text-dark-on-error-container font-label text-label-lg uppercase tracking-wider hover:opacity-90" data-design-text-token="label-lg">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">restart_alt</span>
+                <span>Reset Default</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+      </section>
+    </main>
+
+    <!-- Footer -->
+    
+
+  </div>
+
+  <script>
+    const CATEGORIES = ['umum', 'switch', 'hud', 'data'];
+
+    function switchCategory(cat) {
+      CATEGORIES.forEach(id => {
+        const panel = document.getElementById('panel-' + id);
+        const btn = document.querySelector(`[data-cat-btn="${id}"]`);
+        const isActive = id === cat;
+
+        if (isActive) {
+          panel.removeAttribute('hidden');
+          btn.className = 'w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded bg-dark-surface-container-highest border border-success text-dark-on-surface text-left transition-colors duration-state-change';
+          const icon = btn.querySelector('.material-symbols-outlined');
+          if (icon) icon.classList.add('text-success');
+        } else {
+          panel.setAttribute('hidden', '');
+          btn.className = 'w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded bg-dark-surface-container-low border border-transparent text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface text-left transition-colors duration-state-change';
+          const icon = btn.querySelector('.material-symbols-outlined');
+          if (icon) icon.classList.remove('text-success');
+        }
+      });
+    }
+
+    function cycleKey(btn, keys) {
+      const current = btn.textContent.trim();
+      const idx = keys.indexOf(current);
+      btn.textContent = keys[(idx + 1) % keys.length];
+    }
+
+    function selectSeg(btn) {
+      const group = btn.parentElement;
+      Array.from(group.children).forEach(child => {
+        child.className = 'px-gutter-sm py-gutter-xs rounded-sm bg-dark-surface-container border border-dark-outline-variant font-mono text-label-sm text-dark-on-surface-variant tabular-nums';
+      });
+      btn.className = 'px-gutter-sm py-gutter-xs rounded-sm bg-success text-on-success font-mono text-label-sm tabular-nums';
+    }
+
+    function saveSettings() {
+      const badge = document.getElementById('save-status');
+      badge.classList.remove('hidden');
+      badge.classList.add('inline-flex');
+      setTimeout(() => {
+        badge.classList.add('hidden');
+        badge.classList.remove('inline-flex');
+      }, 2200);
+    }
+  </script>
+
+
+<iframe data-snapdom-internal aria-hidden="true" style="position: absolute; left: -9999px; top: 0px; width: 0px; height: 0px; border: 0px; visibility: hidden; pointer-events: none;"></iframe></body></html>

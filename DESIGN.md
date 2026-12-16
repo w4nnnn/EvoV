@@ -43,8 +43,8 @@ Panduan desain UI/UX resmi untuk **EvoV** (GTA V Enhanced / SHVDNE `v1.1.0.6` / 
 - **Sandbox Badge:** `Font.ChaletComprimeCologne`, scale `0.36f`, warna `(235, 240, 210, 120)` (`#F0D278`), `Outline = true`, `Shadow = true`.
 - **Telemetry Overlay:** backdrop `(140, 10, 14, 20)`, teks normal `(245, 235, 240, 245)`, `[WRN]` `(255, 255, 220, 120)`, `[ERR]` `(255, 255, 115, 115)`.
 
-### 2.4 Inventory & Loot HUD Tokens (`InventoryPalette` — Matcha Noir & Hot Pink)
-Inventori dan jendela Geledah NPC memakai palet lokal **Matcha Noir & Hot Pink** semi-transparan agar dunia game di belakang HUD tetap terlihat jelas tanpa mengurangi keterbacaan teks.
+### 2.4 HUD & Menu Tokens (`InventoryPalette` — Matcha Noir & Hot Pink)
+Menu utama `F7`, Inventori, dan jendela Geledah NPC memakai palet lokal **Matcha Noir & Hot Pink** semi-transparan agar dunia game di belakang HUD tetap terlihat jelas tanpa mengurangi keterbacaan teks.
 
 | Token | ARGB (`Color.FromArgb`) | Hex | Kegunaan |
 |---|---|---|---|
@@ -85,12 +85,12 @@ Inventori dan jendela Geledah NPC memakai palet lokal **Matcha Noir & Hot Pink**
 - **Bar Kontrol Mengambang (Bawah):**
   - Diletakkan di tengah ruang terbuka sebelah kanan panel (`[PanelX + PanelW + 24 .. screenW]`), `Y = 986f`, `H = 50f`, dengan garis aksen atas `2px`.
 - **Centered Modal Hub (`MainMenuHubUi` — Menu `F7`):**
-  - Backdrop layar penuh meredup (`EvoVUiTheme.BackdropDim`, alpha `120`) tanpa memutus konteks visual lokasi pemain.
-  - Card terpusat (`MainMenuHubMath.ComputeCenteredBounds`): `W = 820f`, `H = 620f`, garis aksen atas `4px` (`AccentTeal`), padding dalam `24f` (`InnerW = 772f`).
-  - Hierarki vertikal: Header (`68px` — judul `EVOV // SANDBOX HUB`, badge mode, `[ Close ]`), Quick Action Banner (`70px` — ringkasan profil aktif/terakhir + `Enter`/`Exit Sandbox` + `Edit Appearance`), Tab Bar (`44px` — `Characters` | `World Settings` | `Debug & Diagnostics`), Content Area (grid kartu profil 2 kolom × 2 baris terlihat dengan tombol `Up`/`Dn` + scroll wheel + konfirmasi hapus 2-klik), dan Footer (`48px`).
-  - Klik kanan (`CursorCancel`) tidak boleh menutup Modal Hub; penutupan hanya via `F7` atau tombol `[ Close ]`.
+  - Memakai card terpusat `1040 x 740 px` (setara ukuran jendela Inventory & Loot) dengan palet transparan **Matcha Noir & Hot Pink** (`InventoryPalette`) dan dua tampilan terintegrasi:
+    1) **Switch Karakter (`switch_pengaturan_tombol_pojok`):** Header (`< Kembali`, `+ KARAKTER BARU`, tombol pojok hijau `PENGATURAN MOD`), grid karakter 4 kolom × 2 baris scrollable dengan filter gender (`Semua | Pria | Wanita`) dan scrollbar pink `6px`, serta panel inspektor kanan (avatar bust, nama, kotak `KONDISI & RIWAYAT` + `UANG TUNAI` hijau, CTA `MASUK SANDBOX` / `SWITCH SEKARANG` / `KELUAR SANDBOX`, `EDIT PENAMPILAN`, dan `HAPUS` 2-klik).
+    2) **Pengaturan Mod (`pengaturan_mod`):** Header (`< Kembali`, `PENGATURAN MOD`, badge status `TERSIMPAN`, CTA hijau `SIMPAN PENGATURAN`), sidebar kategori kiri bergaya LemonUI dengan banner pink `KATEGORI` (`4 / 4`: `Umum & Tombol`, `Dunia & AI`, `Mekanik & Carry`, `Data & Diagnostik`), dan panel opsi kanan scrollable (keybind anti-tabrakan, segmented selector, slider, toggle switch, snapshot log, serta `RESET DEFAULT` 2-klik).
+  - Tombol `Esc` keluar dari `Pengaturan Mod` ke `Switch Karakter`, lalu menutup menu utama tanpa memicu menu pause bawaan GTA.
 - **Inventory & NPC Loot HUD (`InventoryUi` & `NpcLootUi` — `InventoryUiLayout`):**
-  - Kedua jendela berbagi dimensi card terpusat yang sama persis (`1040 x 740 px` pada `16:9`, `Pad = 24px`, garis aksen atas `2px` `Accent`) dengan latar `Matcha Noir` semi-transparan tanpa footer keycap bawah (`Kembali` + `ESC` menutup jendela).
+  - Kedua jendela berbagi dimensi card terpusat yang sama persis (`1040 x 740 px` pada `16:9`, `Pad = 24px`, border `1px` `OutlineVariant`) dengan latar `Matcha Noir` semi-transparan tanpa footer keycap bawah (`Kembali` + `ESC` menutup jendela).
   - **`InventoryUi`:** Header (`< Kembali`, pill `MUATAN` hijau Matcha, `$Cash`), kolom kiri (`Akses Cepat` 5 slot persegi 1:1 sejajar kolom grid, tab kategori `SEMUA` | `SENJATA` | `KONSUMSI` | `LAINNYA`, grid connected `5x4` scrollable ke 30 slot + scrollbar `6px`), dan panel kanan Inspektor (kategori, nama + `x{qty}`, kotak pratinjau `200px`, deskripsi word-wrap, strip 3 statistik, tombol aksi + menu konteks dinamis).
   - **`NpcLootUi`:** Dua panel simetris (`TAS ANDA` kiri, `TAS TARGET` kanan), masing-masing memakai grid connected `5x5` scrollable ke seluruh 30 slot + scrollbar `6px`, mendukung transfer 2 arah (`Player <-> NPC`) via drag-and-drop, klik-cepat item NPC, klik-kanan kirim cepat, tombol `TARUH ->`, dan `AMBIL SEMUA` / `SPACE`.
 - **HUD Pojok (Non-Modal):** Wajib memakai `SafeZone.TopLeft` / `SafeZone.TopRight` dengan margin `24px`.
@@ -124,6 +124,6 @@ Inventori dan jendela Geledah NPC memakai palet lokal **Matcha Noir & Hot Pink**
 
 ## 7. Kapan Memakai Custom 2D UI vs `NativeMenu` LemonUI
 - **Custom 2D UI (`EvoVUiPrimitives`):**
-  - *Obsidian Glass + Teal Accent* (`EvoVUiTheme`): *Character Studio* (`CreatorStudioUi`), *Centered F7 Sandbox Hub* (`MainMenuHubUi`), serta *Clothing/Barber Shop*.
-  - *Matcha Noir & Hot Pink* (`InventoryPalette`): *Inventory HUD* (`InventoryUi`) dan *NPC Loot HUD* (`NpcLootUi`).
+  - *Obsidian Glass + Teal Accent* (`EvoVUiTheme`): *Character Studio* (`CreatorStudioUi`) serta *Clothing/Barber Shop*.
+  - *Matcha Noir & Hot Pink* (`InventoryPalette`): *F7 Character Switch & Mod Settings* (`MainMenuHubUi` / `EvoVMainMenu`), *Inventory HUD* (`InventoryUi`), dan *NPC Loot HUD* (`NpcLootUi`).
 - **LemonUI `NativeMenu` (Fallback Ringkas):** Gunakan hanya untuk daftar utilitas cepat satu-tingkat atau debug menu sementara yang tidak membutuhkan kartu, slider mouse, atau tata letak dashboard khusus.

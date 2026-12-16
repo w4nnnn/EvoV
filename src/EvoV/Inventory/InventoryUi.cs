@@ -123,7 +123,6 @@ namespace EvoV.Inventory
             // Main HUD card shell.
             _ui.DrawRect(layout.Card.X, layout.Card.Y, layout.Card.W, layout.Card.H, InventoryPalette.Bg);
             _ui.DrawOutline(layout.Card.X, layout.Card.Y, layout.Card.W, layout.Card.H, 1f, InventoryPalette.OutlineVariant);
-            _ui.DrawRect(layout.Card.X, layout.Card.Y, layout.Card.W, 2f, InventoryPalette.Accent);
 
             RefreshHotbarMap();
             EnsureInitialSelection();
@@ -922,7 +921,6 @@ namespace EvoV.Inventory
 
             _ui.DrawRect(rect.X, rect.Y, rect.W, rect.H, InventoryPalette.Surface);
             _ui.DrawOutline(rect.X, rect.Y, rect.W, rect.H, 1f, InventoryPalette.OutlineVariant);
-            _ui.DrawRect(rect.X, rect.Y, rect.W, 2f, InventoryPalette.Accent);
 
             string fittedName = _ui.FitTextWithEllipsis(def.Label, rect.W - pad * 2f, 0.28f, Font.ChaletComprimeCologne);
             _ui.DrawText(fittedName, rect.X + pad, rect.Y + 12f, 0.28f, InventoryPalette.Text, Alignment.Left, Font.ChaletComprimeCologne);

@@ -1,7 +1,7 @@
 using System;
-using System.Collections.Generic;
 using System.Drawing;
-using EvoV.Core;
+using System.Globalization;
+using EvoV.Inventory;
 using GTA;
 using LemonUI.Tools;
 using Alignment = GTA.UI.Alignment;
@@ -11,250 +11,667 @@ namespace EvoV.UI
 {
     internal sealed partial class MainMenuHubUi
     {
-        private void DrawCharactersTab(float x, float y, float w, float h)
+        private static readonly string[] SettingsCategoryTitles =
         {
-            const float topBarH = 36f;
-            float newBtnW = 186f;
-            if (_ui.DrawActionButton("+ New Character", x, y, newBtnW, topBarH, EvoVUiTheme.AccentTealDim, EvoVUiTheme.AccentTeal, EvoVUiTheme.TextPrimary))
+            "Umum & Tombol",
+            "Dunia & AI",
+            "Mekanik & Carry",
+            "Data & Diagnostik"
+        };
+
+        private static readonly string[] SettingsCategorySubtitles =
+        {
+            "Atur pintasan keyboard utama dan interval penyimpanan otomatis.",
+            "Kendalikan kepadatan populasi, sistem buronan, dan perilaku ancaman NPC.",
+            "Sesuaikan jarak angkut tubuh, durasi menyerah, dan batas cooldown rampok.",
+            "Kelola log diagnostik, snapshot sistem, dan pemulihan pengaturan default."
+        };
+
+        private static readonly string[] MenuKeyCandidates = { "F7", "F8", "F9", "F10", "F11" };
+        private static readonly string[] InventoryKeyCandidates = { "I", "B", "K", "Tab", "O" };
+        private static readonly string[] CarryKeyCandidates = { "G", "H", "J", "L", "Y" };
+
+        private static readonly int[] AutoSaveValues = { 0, 15, 30, 60, 120 };
+        private static readonly string[] AutoSaveLabels = { "Mati", "15d", "30d", "60d", "120d" };
+
+        private static readonly float[] ThreatRadiusValues = { 1.5f, 2.0f, 3.0f, 5.0f };
+        private static readonly string[] ThreatRadiusLabels = { "1.5m", "2.0m", "3.0m", "5.0m" };
+
+        private static readonly float[] NpcHealthValues = { 1.0f, 2.0f, 3.0f, 5.0f };
+        private static readonly string[] NpcHealthLabels = { "1x", "2x", "3x", "5x" };
+
+        private static readonly float[] CarryDistValues = { 1.2f, 1.8f, 2.5f, 3.5f };
+        private static readonly string[] CarryDistLabels = { "1.2m", "1.8m", "2.5m", "3.5m" };
+
+        private static readonly int[] SurrenderSecValues = { 5, 15, 30, 45 };
+        private static readonly string[] SurrenderSecLabels = { "5d", "15d", "30d", "45d" };
+
+        private static readonly int[] RobberyMinValues = { 1, 5, 10, 20 };
+        private static readonly string[] RobberyMinLabels = { "1m", "5m", "10m", "20m" };
+
+        private static readonly float[] WoundedFracValues = { 0.05f, 0.10f, 0.20f, 0.30f };
+        private static readonly string[] WoundedFracLabels = { "5%", "10%", "20%", "30%" };
+
+        private static readonly int[] WoundedLockValues = { 10, 20, 40, 60 };
+        private static readonly string[] WoundedLockLabels = { "10d", "20d", "40d", "60d" };
+
+        private static readonly int[] LogSizeValues = { 512, 1024, 2048, 4096 };
+        private static readonly string[] LogSizeLabels = { "512KB", "1MB", "2MB", "4MB" };
+
+        private void DrawSettingsView()
+        {
+            MainMenuLayout.SettingsBounds layout = MainMenuLayout.ComputeSettingsBounds(GameScreen.AspectRatio);
+
+            _ui.DrawRect(0f, 0f, layout.ScreenW, 1080f, InventoryPalette.Backdrop);
+            _ui.DrawRect(layout.Card.X, layout.Card.Y, layout.Card.W, layout.Card.H, InventoryPalette.Bg);
+            _ui.DrawOutline(layout.Card.X, layout.Card.Y, layout.Card.W, layout.Card.H, 1f, InventoryPalette.OutlineVariant);
+
+            if (DrawSettingsHeader(layout.Header))
             {
-                Close();
-                _host.StartNewCharacter();
                 return;
             }
 
-            _ui.DrawText(_profileCountLabel, x + newBtnW + 16f, y + 7f, 0.28f, EvoVUiTheme.TextMuted, Alignment.Left, Font.ChaletLondon);
+            DrawSettingsSidebar(layout.Sidebar);
+            DrawSettingsPanel(layout);
+        }
 
-            int totalRows = MainMenuHubMath.ComputeTotalRows(_cachedProfiles.Count, GridColumns);
-            int maxScrollRow = Math.Max(0, totalRows - GridVisibleRows);
-            _scrollRow = MainMenuHubMath.ClampScrollRow(_scrollRow, totalRows, GridVisibleRows);
+        private bool DrawSettingsHeader(InventoryUiLayout.RectF header)
+        {
+            const float btnH = 34f;
+            float btnY = header.Y + (header.H - btnH) * 0.5f;
 
-            if (maxScrollRow > 0 && _ui.Hit(x, y + topBarH, w, h - topBarH))
+            // Left: "< Kembali" + Gear + "PENGATURAN MOD".
+            float kembaliW = _ui.MeasureTextWidth("Kembali", 0.27f, Font.ChaletComprimeCologne);
+            float backW = 14f + 10f + kembaliW + 14f;
+            bool backHover = _ui.Hit(header.X, btnY, backW, btnH);
+            Color backFg = backHover ? InventoryPalette.Accent : InventoryPalette.Text;
+            _ui.DrawRect(header.X, btnY, backW, btnH, backHover ? InventoryPalette.SlotHover : InventoryPalette.Surface);
+            _ui.DrawOutline(header.X, btnY, backW, btnH, 1f, backHover ? InventoryPalette.Accent : InventoryPalette.OutlineVariant);
+            InventoryPalette.DrawChevronLeft(_ui, header.X + 8f, btnY + (btnH - 11f) * 0.5f, backFg);
+            _ui.DrawTextCenteredY("Kembali", header.X + 22f, btnY, btnH, 0.27f, backFg, Alignment.Left, Font.ChaletComprimeCologne);
+            if (backHover && _ui.LeftJustPressed)
             {
-                if (_ui.ScrollUp && _scrollRow > 0)
+                _inSettingsView = false;
+                _pendingResetConfirm = false;
+                _settingsScrollOffset = 0;
+                return true;
+            }
+
+            float titleX = header.X + backW + 16f;
+            DrawGearGlyph(titleX, header.Y + (header.H - 12f) * 0.5f, InventoryPalette.Accent);
+            _ui.DrawTextCenteredY("PENGATURAN MOD", titleX + 18f, header.Y, header.H, 0.36f, InventoryPalette.Text, Alignment.Left, Font.ChaletComprimeCologne);
+
+            // Right: Save CTA + optional saved status pill.
+            const string saveLabel = "SIMPAN PENGATURAN";
+            float saveW = _ui.MeasureTextWidth(saveLabel, 0.21f, Font.ChaletLondon) + 28f;
+            float saveX = header.Right - saveW;
+            bool saveHover = _ui.Hit(saveX, btnY, saveW, btnH);
+            _ui.DrawRect(saveX, btnY, saveW, btnH, saveHover ? Color.FromArgb(255, 150, 244, 144) : InventoryPalette.Success);
+            _ui.DrawTextCenteredY(saveLabel, saveX + saveW * 0.5f, btnY, btnH, 0.21f, Color.FromArgb(255, 1, 58, 0), Alignment.Center, Font.ChaletLondon);
+            if (saveHover && _ui.LeftJustPressed)
+            {
+                if (_host.SaveConfigNow())
                 {
-                    _scrollRow--;
-                    _pendingDeleteProfileId = null;
+                    ShowToast("TERSIMPAN", InventoryPalette.Success);
                 }
-                else if (_ui.ScrollDown && _scrollRow < maxScrollRow)
+                else
                 {
-                    _scrollRow++;
-                    _pendingDeleteProfileId = null;
+                    ShowToast("GAGAL SIMPAN", InventoryPalette.Warning);
                 }
             }
 
-            float scrollBtnW = 48f;
-            float scrollBtnH = 32f;
-            float dnX = x + w - scrollBtnW;
-            float upX = dnX - 8f - scrollBtnW;
-            if (_ui.DrawCompactButton("Up", upX, y + 2f, scrollBtnW, scrollBtnH, _scrollRow > 0))
+            if (!string.IsNullOrEmpty(_statusToast) && Game.GameTime <= _statusToastUntilMs)
             {
-                _scrollRow = MainMenuHubMath.ClampScrollRow(_scrollRow - 1, totalRows, GridVisibleRows);
-                _pendingDeleteProfileId = null;
+                float toastW = _ui.MeasureTextWidth(_statusToast, 0.19f, Font.ChaletLondon) + 20f;
+                float toastX = saveX - 10f - toastW;
+                _ui.DrawRect(toastX, btnY + 3f, toastW, btnH - 6f, InventoryPalette.Surface);
+                _ui.DrawOutline(toastX, btnY + 3f, toastW, btnH - 6f, 1f, _statusToastColor);
+                _ui.DrawTextCenteredY(_statusToast, toastX + toastW * 0.5f, btnY + 3f, btnH - 6f, 0.19f, _statusToastColor, Alignment.Center, Font.ChaletLondon);
             }
 
-            if (_ui.DrawCompactButton("Dn", dnX, y + 2f, scrollBtnW, scrollBtnH, _scrollRow < maxScrollRow))
+            return false;
+        }
+
+        private void DrawSettingsSidebar(InventoryUiLayout.RectF sidebar)
+        {
+            _ui.DrawRect(sidebar.X, sidebar.Y, sidebar.W, sidebar.H, InventoryPalette.Surface);
+            _ui.DrawOutline(sidebar.X, sidebar.Y, sidebar.W, sidebar.H, 1f, InventoryPalette.OutlineVariant);
+
+            // Top LemonUI Pink Banner ("KATEGORI" + "1 / 4").
+            const float bannerH = 38f;
+            _ui.DrawRect(sidebar.X, sidebar.Y, sidebar.W, bannerH, InventoryPalette.Accent);
+            _ui.DrawTextCenteredY("KATEGORI", sidebar.X + 14f, sidebar.Y, bannerH, 0.25f, InventoryPalette.OnAccent, Alignment.Left, Font.ChaletComprimeCologne);
+            string counter = $"{(int)_activeCategory + 1} / {SettingsCategoryTitles.Length}";
+            _ui.DrawTextCenteredY(counter, sidebar.Right - 14f, sidebar.Y, bannerH, 0.20f, InventoryPalette.OnAccent, Alignment.Right, Font.ChaletLondon);
+
+            const float itemPad = 8f;
+            const float itemH = 46f;
+            const float itemGap = 6f;
+            float itemW = sidebar.W - itemPad * 2f;
+            float itemY = sidebar.Y + bannerH + 10f;
+
+            for (int i = 0; i < SettingsCategoryTitles.Length; i++)
             {
-                _scrollRow = MainMenuHubMath.ClampScrollRow(_scrollRow + 1, totalRows, GridVisibleRows);
-                _pendingDeleteProfileId = null;
+                float ry = itemY + i * (itemH + itemGap);
+                bool active = (int)_activeCategory == i;
+                bool hover = _ui.Hit(sidebar.X + itemPad, ry, itemW, itemH);
+
+                Color bg = active
+                    ? InventoryPalette.SlotActive
+                    : (hover ? InventoryPalette.SlotHover : InventoryPalette.Surface);
+                Color border = active
+                    ? InventoryPalette.Success
+                    : (hover ? InventoryPalette.Outline : InventoryPalette.OutlineVariant);
+                Color fg = active ? InventoryPalette.Text : (hover ? InventoryPalette.Text : InventoryPalette.TextSecondary);
+
+                _ui.DrawRect(sidebar.X + itemPad, ry, itemW, itemH, bg);
+                _ui.DrawOutline(sidebar.X + itemPad, ry, itemW, itemH, 1f, border);
+
+                _ui.DrawTextCenteredY(SettingsCategoryTitles[i], sidebar.X + itemPad + 12f, ry, itemH, 0.23f, fg, Alignment.Left, Font.ChaletLondon);
+                if (active)
+                {
+                    _ui.DrawTextCenteredY(">", sidebar.Right - itemPad - 12f, ry, itemH, 0.24f, InventoryPalette.Success, Alignment.Right, Font.ChaletLondon);
+                }
+
+                if (hover && _ui.LeftJustPressed && !active)
+                {
+                    _activeCategory = (SettingsCategory)i;
+                    _settingsScrollOffset = 0;
+                    _pendingResetConfirm = false;
+                }
+            }
+        }
+
+        private void DrawSettingsPanel(MainMenuLayout.SettingsBounds layout)
+        {
+            InventoryUiLayout.RectF panel = layout.ContentPanel;
+            _ui.DrawRect(panel.X, panel.Y, panel.W, panel.H, InventoryPalette.Surface);
+            _ui.DrawOutline(panel.X, panel.Y, panel.W, panel.H, 1f, InventoryPalette.OutlineVariant);
+
+            const float pad = 18f;
+            float innerX = panel.X + pad;
+            float innerW = panel.W - pad * 2f;
+            float headerY = panel.Y + pad;
+            int catIdx = (int)_activeCategory;
+
+            int totalOptions = GetCategoryOptionCount(_activeCategory);
+            _ui.DrawText(SettingsCategoryTitles[catIdx].ToUpperInvariant(), innerX, headerY, 0.36f, InventoryPalette.Text, Alignment.Left, Font.ChaletComprimeCologne);
+            _ui.DrawText($"{totalOptions} Opsi", innerX + innerW, headerY + 4f, 0.19f, InventoryPalette.TextMuted, Alignment.Right, Font.ChaletLondon);
+            string sub = _ui.FitTextWithEllipsis(SettingsCategorySubtitles[catIdx], innerW, 0.20f, Font.ChaletLondon);
+            _ui.DrawText(sub, innerX, headerY + 30f, 0.20f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawRect(innerX, headerY + 54f, innerW, 1f, InventoryPalette.OutlineVariant);
+
+            InventoryUiLayout.RectF vp = layout.RowsViewport;
+            const float rowH = 72f;
+            const float rowStep = 80f;
+            int visibleRows = Math.Max(1, (int)Math.Floor((vp.H + 8f) / rowStep));
+            int maxScroll = Math.Max(0, totalOptions - visibleRows);
+
+            if (maxScroll > 0 && _ui.Hit(vp.X, vp.Y, layout.ScrollTrack.Right - vp.X, vp.H))
+            {
+                if (_ui.ScrollUp)
+                {
+                    _settingsScrollOffset = Math.Max(0, _settingsScrollOffset - 1);
+                }
+                else if (_ui.ScrollDown)
+                {
+                    _settingsScrollOffset = Math.Min(maxScroll, _settingsScrollOffset + 1);
+                }
             }
 
-            float gridY = y + topBarH + 12f;
-            if (_cachedProfiles.Count == 0)
+            if (_settingsScrollOffset > maxScroll)
             {
-                _ui.DrawRect(x, gridY, w, 132f, EvoVUiTheme.BgCard);
-                _ui.DrawText("No Saved Characters Yet", x + w * 0.5f, gridY + 34f, 0.34f, EvoVUiTheme.TextPrimary, Alignment.Center, Font.ChaletLondon);
-                _ui.DrawText("Click '+ New Character' above to create a Hardcore Sandbox character.", x + w * 0.5f, gridY + 70f, 0.27f, EvoVUiTheme.TextMuted, Alignment.Center, Font.ChaletLondon);
-                return;
+                _settingsScrollOffset = maxScroll;
             }
 
-            float scrollRailPad = maxScrollRow > 0 ? 12f : 0f;
-            float cardW = (w - ProfileCardGap - scrollRailPad) / GridColumns;
-            int startIndex = _scrollRow * GridColumns;
-            int maxCardsToDraw = GridVisibleRows * GridColumns;
-            bool deleteActionTouchedThisFrame = false;
-
-            for (int slot = 0; slot < maxCardsToDraw; slot++)
+            if (_settingsScrollOffset < 0)
             {
-                int idx = startIndex + slot;
-                if (idx >= _cachedProfiles.Count)
+                _settingsScrollOffset = 0;
+            }
+
+            for (int v = 0; v < visibleRows; v++)
+            {
+                int optionIdx = _settingsScrollOffset + v;
+                if (optionIdx >= totalOptions)
                 {
                     break;
                 }
 
-                int row = slot / GridColumns;
-                int col = slot % GridColumns;
-                float cx = x + col * (cardW + ProfileCardGap);
-                float cy = gridY + row * (ProfileCardH + ProfileCardGap);
+                float ry = vp.Y + v * rowStep;
+                DrawCategoryOptionRow(_activeCategory, optionIdx, vp.X, ry, vp.W, rowH);
+            }
 
-                CachedProfileCard card = _cachedProfiles[idx];
-                bool cardHovered = _ui.Hit(cx, cy, cardW, ProfileCardH);
+            DrawPinkScrollbar(layout.ScrollTrack, ref _settingsScrollOffset, totalOptions, visibleRows, ref _draggingSettingsScroll);
+        }
 
-                _ui.DrawRect(cx, cy, cardW, ProfileCardH, cardHovered ? EvoVUiTheme.BgCardHover : EvoVUiTheme.BgCard);
-                if (card.IsActiveInSandbox)
-                {
-                    _ui.DrawRect(cx, cy, cardW, 2f, EvoVUiTheme.AccentTeal);
-                }
+        private static int GetCategoryOptionCount(SettingsCategory cat)
+        {
+            switch (cat)
+            {
+                case SettingsCategory.General: return 4;
+                case SettingsCategory.WorldAi: return 6;
+                case SettingsCategory.Mechanics: return 6;
+                case SettingsCategory.DataDiagnostics: return 5;
+                default: return 0;
+            }
+        }
 
-                _ui.DrawText(card.Name, cx + 14f, cy + 12f, 0.33f, EvoVUiTheme.TextPrimary, Alignment.Left, Font.ChaletLondon);
-                _ui.DrawText(card.CashText, cx + 14f, cy + 42f, 0.28f, EvoVUiTheme.AccentTeal, Alignment.Left, Font.ChaletLondon);
+        private void DrawCategoryOptionRow(SettingsCategory cat, int idx, float x, float y, float w, float h)
+        {
+            switch (cat)
+            {
+                case SettingsCategory.General:
+                    DrawGeneralOption(idx, x, y, w, h);
+                    break;
+                case SettingsCategory.WorldAi:
+                    DrawWorldAiOption(idx, x, y, w, h);
+                    break;
+                case SettingsCategory.Mechanics:
+                    DrawMechanicsOption(idx, x, y, w, h);
+                    break;
+                case SettingsCategory.DataDiagnostics:
+                    DrawDataOption(idx, x, y, w, h);
+                    break;
+            }
+        }
 
-                if (card.IsActiveInSandbox)
-                {
-                    _ui.DrawText("SANDBOX ACTIVE", cx + cardW - 14f, cy + 43f, 0.24f, EvoVUiTheme.AccentTeal, Alignment.Right, Font.ChaletLondon);
-                }
-                else if (card.IsLastPlayed)
-                {
-                    _ui.DrawText("LAST PLAYED", cx + cardW - 14f, cy + 43f, 0.24f, EvoVUiTheme.TextMuted, Alignment.Right, Font.ChaletLondon);
-                }
-
-                _ui.DrawText(card.MetaText, cx + 14f, cy + 68f, 0.24f, EvoVUiTheme.TextMuted, Alignment.Left, Font.ChaletLondon);
-
-                float btnY = cy + 96f;
-                float btnH = 32f;
-                float playW = (cardW - 36f) * 0.5f;
-                float delX = cx + 14f + playW + 8f;
-                float delW = cardW - 28f - playW - 8f;
-
-                string playLabel = card.IsActiveInSandbox
-                    ? "ACTIVE"
-                    : (_bannerSandboxActive ? "Switch" : "Play");
-
-                bool playClicked = card.IsActiveInSandbox
-                    ? _ui.DrawCompactButton(playLabel, cx + 14f, btnY, playW, btnH, false)
-                    : _ui.DrawActionButton(playLabel, cx + 14f, btnY, playW, btnH, EvoVUiTheme.AccentTealDim, EvoVUiTheme.AccentTeal, EvoVUiTheme.TextPrimary);
-
-                if (playClicked && !card.IsActiveInSandbox)
-                {
-                    _pendingDeleteProfileId = null;
-                    Close();
-                    _host.ActivateProfile(card.Profile);
-                    return;
-                }
-
-                bool isPendingDelete = !card.IsActiveInSandbox &&
-                    !string.IsNullOrEmpty(_pendingDeleteProfileId) &&
-                    string.Equals(_pendingDeleteProfileId, card.Profile.Id, StringComparison.OrdinalIgnoreCase);
-
-                bool deleteClicked;
-                if (card.IsActiveInSandbox)
-                {
-                    deleteClicked = _ui.DrawCompactButton("In Use", delX, btnY, delW, btnH, false);
-                }
-                else if (isPendingDelete)
-                {
-                    deleteClicked = _ui.DrawActionButton("Confirm?", delX, btnY, delW, btnH, EvoVUiTheme.AccentCancel, EvoVUiTheme.AccentCancelHover, EvoVUiTheme.TextPrimary);
-                }
-                else
-                {
-                    deleteClicked = _ui.DrawCompactButton("Delete", delX, btnY, delW, btnH, true);
-                }
-
-                if (deleteClicked && !card.IsActiveInSandbox)
-                {
-                    deleteActionTouchedThisFrame = true;
-                    if (!isPendingDelete)
+        private void DrawGeneralOption(int idx, float x, float y, float w, float h)
+        {
+            switch (idx)
+            {
+                case 0:
+                    if (DrawKeybindRow(x, y, w, h, "Tombol Buka Menu Utama", "Pintasan untuk membuka Switch Karakter & Pengaturan Mod.", _host.ToggleMenuKey))
                     {
-                        _pendingDeleteProfileId = card.Profile.Id;
+                        string next = MainMenuLayout.CycleKeyAvoidingCollisions(_host.ToggleMenuKey, MenuKeyCandidates, _host.InventoryToggleKey, _host.CarryBodyKey);
+                        _host.SetToggleMenuKey(next);
+                        ShowToast("DISIMPAN", InventoryPalette.Success);
                     }
-                    else
+                    break;
+                case 1:
+                    if (DrawKeybindRow(x, y, w, h, "Tombol Inventory", "Membuka tas barang pemain saat berada di Sandbox.", _host.InventoryToggleKey))
                     {
-                        _pendingDeleteProfileId = null;
-                        if (_host.DeleteProfile(card.Profile))
+                        string next = MainMenuLayout.CycleKeyAvoidingCollisions(_host.InventoryToggleKey, InventoryKeyCandidates, _host.ToggleMenuKey, _host.CarryBodyKey);
+                        _host.SetInventoryToggleKey(next);
+                        ShowToast("DISIMPAN", InventoryPalette.Success);
+                    }
+                    break;
+                case 2:
+                    if (DrawKeybindRow(x, y, w, h, "Tombol Angkut NPC (Carry)", "Mengangkat atau menjatuhkan tubuh NPC yang pingsan/menyerah.", _host.CarryBodyKey))
+                    {
+                        string next = MainMenuLayout.CycleKeyAvoidingCollisions(_host.CarryBodyKey, CarryKeyCandidates, _host.ToggleMenuKey, _host.InventoryToggleKey);
+                        _host.SetCarryBodyKey(next);
+                        ShowToast("DISIMPAN", InventoryPalette.Success);
+                    }
+                    break;
+                case 3:
+                    int autoIdx = FindClosestIntIndex(_host.AutoSaveIntervalSeconds, AutoSaveValues);
+                    int nextAuto = DrawSegmentedRow(x, y, w, h, "Interval Simpan Otomatis", "Jeda waktu auto-save kondisi Sandbox, tas, dan profil karakter.", AutoSaveLabels, autoIdx);
+                    if (nextAuto >= 0)
+                    {
+                        _host.SetAutoSaveIntervalSeconds(AutoSaveValues[nextAuto]);
+                    }
+                    break;
+            }
+        }
+
+        private void DrawWorldAiOption(int idx, float x, float y, float w, float h)
+        {
+            switch (idx)
+            {
+                case 0:
+                    float ped = MainMenuHubMath.QuantizeDensity(_host.PedDensity);
+                    if (DrawGreenPinkSliderRow("cfg_ped_density", "Kepadatan Pejalan Kaki", ped.ToString("0.0", CultureInfo.InvariantCulture), ped, x, y, w, h, out float nextPed))
+                    {
+                        _host.SetPedDensity(MainMenuHubMath.QuantizeDensity(nextPed));
+                    }
+                    break;
+                case 1:
+                    float veh = MainMenuHubMath.QuantizeDensity(_host.VehicleDensity);
+                    if (DrawGreenPinkSliderRow("cfg_veh_density", "Kepadatan Kendaraan", veh.ToString("0.0", CultureInfo.InvariantCulture), veh, x, y, w, h, out float nextVeh))
+                    {
+                        _host.SetVehicleDensity(MainMenuHubMath.QuantizeDensity(nextVeh));
+                    }
+                    break;
+                case 2:
+                    if (DrawSettingToggleRow(x, y, w, h, "Sistem Polisi / Wanted Level", "Izinkan polisi merespons kejahatan saat mode Sandbox aktif.", _host.EnableWanted))
+                    {
+                        _host.SetEnableWanted(!_host.EnableWanted);
+                    }
+                    break;
+                case 3:
+                    if (DrawSettingToggleRow(x, y, w, h, "Intimidasi Senjata NPC", "NPC dapat ketakutan atau menyerah saat ditodong senjata api.", _host.EnableWeaponIntimidation))
+                    {
+                        _host.SetEnableWeaponIntimidation(!_host.EnableWeaponIntimidation);
+                    }
+                    break;
+                case 4:
+                    int threatIdx = FindClosestFloatIndex(_host.ThreatRadiusMeters, ThreatRadiusValues);
+                    int nextThreat = DrawSegmentedRow(x, y, w, h, "Radius Ancaman Senjata", "Jarak maksimal todongan senjata untuk memicu reaksi NPC.", ThreatRadiusLabels, threatIdx);
+                    if (nextThreat >= 0)
+                    {
+                        _host.SetThreatRadiusMeters(ThreatRadiusValues[nextThreat]);
+                    }
+                    break;
+                case 5:
+                    int hpIdx = FindClosestFloatIndex(_host.NpcMaxHealthMultiplier, NpcHealthValues);
+                    int nextHp = DrawSegmentedRow(x, y, w, h, "Pengali Darah NPC", "Pengganda HP maksimal NPC agar pertarungan lebih taktis.", NpcHealthLabels, hpIdx);
+                    if (nextHp >= 0)
+                    {
+                        _host.SetNpcMaxHealthMultiplier(NpcHealthValues[nextHp]);
+                    }
+                    break;
+            }
+        }
+
+        private void DrawMechanicsOption(int idx, float x, float y, float w, float h)
+        {
+            switch (idx)
+            {
+                case 0:
+                    if (DrawSettingToggleRow(x, y, w, h, "Aktifkan Angkut Tubuh (Carry)", "Izinkan pemain menggotong NPC yang terluka atau menyerah.", _host.EnableBodyCarry))
+                    {
+                        _host.SetEnableBodyCarry(!_host.EnableBodyCarry);
+                    }
+                    break;
+                case 1:
+                    int distIdx = FindClosestFloatIndex(_host.CarryDistanceMeters, CarryDistValues);
+                    int nextDist = DrawSegmentedRow(x, y, w, h, "Jarak Jangkauan Carry", "Radius interaksi maksimal untuk mulai mengangkut tubuh NPC.", CarryDistLabels, distIdx);
+                    if (nextDist >= 0)
+                    {
+                        _host.SetCarryDistanceMeters(CarryDistValues[nextDist]);
+                    }
+                    break;
+                case 2:
+                    int lockIdx = FindClosestIntIndex(_host.SurrenderLockSeconds, SurrenderSecValues);
+                    int nextLock = DrawSegmentedRow(x, y, w, h, "Durasi Kunci Menyerah", "Lama waktu NPC tetap berlutut menyerah sebelum melarikan diri.", SurrenderSecLabels, lockIdx);
+                    if (nextLock >= 0)
+                    {
+                        _host.SetSurrenderLockSeconds(SurrenderSecValues[nextLock]);
+                    }
+                    break;
+                case 3:
+                    int robIdx = FindClosestIntIndex(_host.RobberyCooldownMinutes, RobberyMinValues);
+                    int nextRob = DrawSegmentedRow(x, y, w, h, "Cooldown Rampok NPC", "Waktu tunggu sebelum area/NPC yang sama bisa dirampok kembali.", RobberyMinLabels, robIdx);
+                    if (nextRob >= 0)
+                    {
+                        _host.SetRobberyCooldownMinutes(RobberyMinValues[nextRob]);
+                    }
+                    break;
+                case 4:
+                    int woundIdx = FindClosestFloatIndex(_host.WoundedHealthFraction, WoundedFracValues);
+                    int nextWound = DrawSegmentedRow(x, y, w, h, "Ambang Batas NPC Terluka", "Persentase sisa HP yang membuat NPC masuk kondisi kritis.", WoundedFracLabels, woundIdx);
+                    if (nextWound >= 0)
+                    {
+                        _host.SetWoundedHealthFraction(WoundedFracValues[nextWound]);
+                    }
+                    break;
+                case 5:
+                    int wLockIdx = FindClosestIntIndex(_host.WoundedSurrenderLockSeconds, WoundedLockValues);
+                    int nextWLock = DrawSegmentedRow(x, y, w, h, "Durasi Lumpuh NPC Terluka", "Lama NPC tetap tidak berdaya saat memasuki status terluka.", WoundedLockLabels, wLockIdx);
+                    if (nextWLock >= 0)
+                    {
+                        _host.SetWoundedSurrenderLockSeconds(WoundedLockValues[nextWLock]);
+                    }
+                    break;
+            }
+        }
+
+        private void DrawDataOption(int idx, float x, float y, float w, float h)
+        {
+            switch (idx)
+            {
+                case 0:
+                    if (DrawSettingToggleRow(x, y, w, h, "Mode Log Diagnostik", "Mencatat detail pemuatan profil dan tick modul ke file evov.log.", _host.EnableDebugLog))
+                    {
+                        _host.SetEnableDebugLog(!_host.EnableDebugLog);
+                    }
+                    break;
+                case 1:
+                    if (DrawSettingToggleRow(x, y, w, h, "Overlay Telemetri HUD", "Tampilkan status sandbox, FPS/tick, dan error terbaru di layar.", _host.ShowDebugOverlay))
+                    {
+                        _host.SetShowDebugOverlay(!_host.ShowDebugOverlay);
+                    }
+                    break;
+                case 2:
+                    int logIdx = FindClosestIntIndex(_host.MaxLogFileSizeKb, LogSizeValues);
+                    int nextLog = DrawSegmentedRow(x, y, w, h, "Batas Ukuran File Log", "Ukuran maksimum evov.log sebelum rotasi otomatis dijalankan.", LogSizeLabels, logIdx);
+                    if (nextLog >= 0)
+                    {
+                        _host.SetMaxLogFileSizeKb(LogSizeValues[nextLog]);
+                    }
+                    break;
+                case 3:
+                    if (DrawActionOptionRow(x, y, w, h, "Snapshot Diagnostik Sistem", "Tulis kondisi scheduler, profil aktif, dan ped ke evov.log.", "DUMP LOG", false))
+                    {
+                        _host.DumpStateSnapshotToLog();
+                        ShowToast("LOG TERSIMPAN", InventoryPalette.Success);
+                    }
+                    break;
+                case 4:
+                    string resetLabel = _pendingResetConfirm ? "KONFIRMASI?" : "RESET DEFAULT";
+                    if (DrawActionOptionRow(x, y, w, h, "Reset Pengaturan ke Default", "Kembalikan seluruh opsi mod ke awal tanpa menghapus profil karakter.", resetLabel, true))
+                    {
+                        if (!_pendingResetConfirm)
                         {
-                            RefreshProfiles();
+                            _pendingResetConfirm = true;
                         }
-                        break;
+                        else
+                        {
+                            _pendingResetConfirm = false;
+                            _host.ResetConfigToDefault();
+                            ShowToast("DIRESET", InventoryPalette.Success);
+                        }
                     }
+                    break;
+            }
+        }
+
+        private bool DrawKeybindRow(float x, float y, float w, float h, string title, string subtitle, string keyValue)
+        {
+            bool rowHover = _ui.Hit(x, y, w, h);
+            _ui.DrawRect(x, y, w, h, rowHover ? InventoryPalette.SlotHover : InventoryPalette.BgSolid);
+            _ui.DrawOutline(x, y, w, h, 1f, rowHover ? InventoryPalette.Outline : InventoryPalette.OutlineVariant);
+
+            const float btnW = 92f;
+            const float btnH = 34f;
+            float btnX = x + w - 14f - btnW;
+            float btnY = y + (h - btnH) * 0.5f;
+
+            DrawRowText(x + 14f, y, btnX - x - 24f, h, title, subtitle, InventoryPalette.Text);
+
+            bool btnHover = _ui.Hit(btnX, btnY, btnW, btnH);
+            _ui.DrawRect(btnX, btnY, btnW, btnH, btnHover ? InventoryPalette.SlotActive : InventoryPalette.Slot);
+            _ui.DrawOutline(btnX, btnY, btnW, btnH, 1f, btnHover ? InventoryPalette.Accent : InventoryPalette.Success);
+            string safeKey = string.IsNullOrWhiteSpace(keyValue) ? "-" : keyValue.Trim().ToUpperInvariant();
+            _ui.DrawTextCenteredY(safeKey, btnX + btnW * 0.5f, btnY, btnH, 0.21f, InventoryPalette.Success, Alignment.Center, Font.ChaletLondon);
+
+            return btnHover && _ui.LeftJustPressed;
+        }
+
+        private bool DrawSettingToggleRow(float x, float y, float w, float h, string title, string subtitle, bool value)
+        {
+            bool rowHover = _ui.Hit(x, y, w, h);
+            _ui.DrawRect(x, y, w, h, rowHover ? InventoryPalette.SlotHover : InventoryPalette.BgSolid);
+            _ui.DrawOutline(x, y, w, h, 1f, rowHover ? InventoryPalette.Outline : InventoryPalette.OutlineVariant);
+
+            const float pillW = 84f;
+            const float pillH = 32f;
+            float pillX = x + w - 14f - pillW;
+            float pillY = y + (h - pillH) * 0.5f;
+
+            DrawRowText(x + 14f, y, pillX - x - 24f, h, title, subtitle, InventoryPalette.Text);
+
+            bool pillHover = _ui.Hit(pillX, pillY, pillW, pillH);
+            Color bg = value
+                ? (pillHover ? Color.FromArgb(255, 150, 244, 144) : InventoryPalette.Success)
+                : (pillHover ? InventoryPalette.SlotActive : InventoryPalette.Slot);
+            Color fg = value ? Color.FromArgb(255, 1, 58, 0) : InventoryPalette.TextSecondary;
+
+            _ui.DrawRect(pillX, pillY, pillW, pillH, bg);
+            if (!value)
+            {
+                _ui.DrawOutline(pillX, pillY, pillW, pillH, 1f, pillHover ? InventoryPalette.Accent : InventoryPalette.OutlineVariant);
+            }
+
+            _ui.DrawTextCenteredY(value ? "AKTIF" : "MATI", pillX + pillW * 0.5f, pillY, pillH, 0.20f, fg, Alignment.Center, Font.ChaletLondon);
+            return rowHover && _ui.LeftJustPressed;
+        }
+
+        private int DrawSegmentedRow(float x, float y, float w, float h, string title, string subtitle, string[] labels, int activeIdx)
+        {
+            bool rowHover = _ui.Hit(x, y, w, h);
+            _ui.DrawRect(x, y, w, h, rowHover ? InventoryPalette.SlotHover : InventoryPalette.BgSolid);
+            _ui.DrawOutline(x, y, w, h, 1f, rowHover ? InventoryPalette.Outline : InventoryPalette.OutlineVariant);
+
+            const float segH = 30f;
+            const float segGap = 4f;
+            float segY = y + (h - segH) * 0.5f;
+
+            float totalSegW = 0f;
+            for (int i = 0; i < labels.Length; i++)
+            {
+                float sw = Math.Max(42f, _ui.MeasureTextWidth(labels[i], 0.18f, Font.ChaletLondon) + 16f);
+                totalSegW += sw + (i > 0 ? segGap : 0f);
+            }
+
+            DrawRowText(x + 14f, y, w - 28f - totalSegW - 12f, h, title, subtitle, InventoryPalette.Text);
+
+            float sx = x + w - 14f - totalSegW;
+            int clicked = -1;
+            for (int i = 0; i < labels.Length; i++)
+            {
+                float sw = Math.Max(42f, _ui.MeasureTextWidth(labels[i], 0.18f, Font.ChaletLondon) + 16f);
+                bool active = i == activeIdx;
+                bool hover = _ui.Hit(sx, segY, sw, segH);
+
+                Color bg = active
+                    ? InventoryPalette.Success
+                    : (hover ? InventoryPalette.SlotActive : InventoryPalette.Slot);
+                Color fg = active ? Color.FromArgb(255, 1, 58, 0) : InventoryPalette.TextSecondary;
+
+                _ui.DrawRect(sx, segY, sw, segH, bg);
+                if (!active)
+                {
+                    _ui.DrawOutline(sx, segY, sw, segH, 1f, hover ? InventoryPalette.Accent : InventoryPalette.OutlineVariant);
+                }
+
+                _ui.DrawTextCenteredY(labels[i], sx + sw * 0.5f, segY, segH, 0.18f, fg, Alignment.Center, Font.ChaletLondon);
+                if (hover && _ui.LeftJustPressed && !active)
+                {
+                    clicked = i;
+                }
+
+                sx += sw + segGap;
+            }
+
+            return clicked;
+        }
+
+        private bool DrawGreenPinkSliderRow(string sliderId, string title, string valueText, float currentNorm, float x, float y, float w, float h, out float nextNorm)
+        {
+            nextNorm = currentNorm;
+            bool rowHover = _ui.Hit(x, y, w, h);
+            bool active = string.Equals(_ui.ActiveSliderId, sliderId, StringComparison.Ordinal);
+
+            _ui.DrawRect(x, y, w, h, (rowHover || active) ? InventoryPalette.SlotHover : InventoryPalette.BgSolid);
+            _ui.DrawOutline(x, y, w, h, 1f, active ? InventoryPalette.Accent : (rowHover ? InventoryPalette.Outline : InventoryPalette.OutlineVariant));
+
+            _ui.DrawText(title, x + 14f, y + 10f, 0.23f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawText(valueText, x + w - 14f, y + 10f, 0.23f, InventoryPalette.Success, Alignment.Right, Font.ChaletLondon);
+
+            float trackX = x + 14f;
+            float trackW = w - 28f;
+            float trackY = y + 46f;
+            const float trackH = 8f;
+
+            _ui.DrawRect(trackX, trackY, trackW, trackH, InventoryPalette.Slot);
+            float norm = EvoVUiCanvas.ClampFloat(currentNorm, 0f, 1f);
+            _ui.DrawRect(trackX, trackY, trackW * norm, trackH, InventoryPalette.Success);
+
+            float thumbX = trackX + trackW * norm - 6f;
+            _ui.DrawRect(thumbX, trackY - 3f, 12f, trackH + 6f, (active || rowHover) ? InventoryPalette.Accent : InventoryPalette.Text);
+
+            if (_ui.LeftJustPressed && _ui.Hit(trackX - 6f, trackY - 10f, trackW + 12f, trackH + 20f))
+            {
+                _ui.ActiveSliderId = sliderId;
+                active = true;
+            }
+
+            if (active && _ui.LeftPressed)
+            {
+                float candidate = EvoVUiCanvas.ClampFloat((_ui.Cursor.X - trackX) / trackW, 0f, 1f);
+                if (Math.Abs(candidate - currentNorm) >= 0.01f)
+                {
+                    nextNorm = candidate;
+                    return true;
                 }
             }
 
-            if (_ui.LeftJustPressed && !deleteActionTouchedThisFrame)
-            {
-                _pendingDeleteProfileId = null;
-            }
-
-            float gridTotalH = GridVisibleRows * ProfileCardH + (GridVisibleRows - 1) * ProfileCardGap;
-            _ui.DrawScrollbar(x + w - 4f, gridY, gridTotalH, _scrollRow, maxScrollRow);
+            return false;
         }
 
-        private void DrawWorldSettingsTab(float x, float y, float w)
+        private bool DrawActionOptionRow(float x, float y, float w, float h, string title, string subtitle, string btnLabel, bool isDanger)
         {
-            float pedVal = MainMenuHubMath.QuantizeDensity(_host.PedDensity);
-            string pedText = DensityLabels[(int)Math.Round(pedVal * 10f, MidpointRounding.AwayFromZero)];
-            if (_ui.DrawSliderRow("hub_ped_density", "Pedestrian Density", pedVal, 0f, 1f, false, 10, pedText, x, y, w, out float nextPed))
-            {
-                _host.SetPedDensity(MainMenuHubMath.QuantizeDensity(nextPed));
-            }
+            bool rowHover = _ui.Hit(x, y, w, h);
+            Color rowBorder = isDanger
+                ? Color.FromArgb(160, 255, 180, 171)
+                : (rowHover ? InventoryPalette.Outline : InventoryPalette.OutlineVariant);
+            _ui.DrawRect(x, y, w, h, rowHover ? InventoryPalette.SlotHover : InventoryPalette.BgSolid);
+            _ui.DrawOutline(x, y, w, h, 1f, rowBorder);
 
-            float vehVal = MainMenuHubMath.QuantizeDensity(_host.VehicleDensity);
-            string vehText = DensityLabels[(int)Math.Round(vehVal * 10f, MidpointRounding.AwayFromZero)];
-            if (_ui.DrawSliderRow("hub_veh_density", "Vehicle Density", vehVal, 0f, 1f, false, 10, vehText, x, y + 76f, w, out float nextVeh))
-            {
-                _host.SetVehicleDensity(MainMenuHubMath.QuantizeDensity(nextVeh));
-            }
+            const float btnW = 148f;
+            const float btnH = 34f;
+            float btnX = x + w - 14f - btnW;
+            float btnY = y + (h - btnH) * 0.5f;
 
-            if (DrawToggleRow(
-                x,
-                y + 152f,
-                w,
-                "Police / Wanted Level",
-                "Allow police dispatch and wanted levels while in Sandbox mode.",
-                _host.EnableWanted))
-            {
-                _host.SetEnableWanted(!_host.EnableWanted);
-            }
+            DrawRowText(x + 14f, y, btnX - x - 24f, h, title, subtitle, isDanger ? InventoryPalette.Warning : InventoryPalette.Text);
+
+            Color normalBg = isDanger ? InventoryPalette.Destructive : InventoryPalette.Slot;
+            Color hoverBg = isDanger ? InventoryPalette.DestructiveHover : InventoryPalette.SlotActive;
+            Color fg = isDanger ? InventoryPalette.OnDestructive : InventoryPalette.Text;
+            return DrawMenuButton(btnLabel, btnX, btnY, btnW, btnH, normalBg, hoverBg, fg, true);
         }
 
-        private void DrawDebugTab(float x, float y, float w)
+        private void DrawRowText(float x, float y, float maxW, float h, string title, string subtitle, Color titleColor)
         {
-            if (DrawToggleRow(
-                x,
-                y,
-                w,
-                "Verbose Debug Log",
-                "Write verbose debug diagnostics to evov.log.",
-                _host.EnableDebugLog))
-            {
-                _host.SetEnableDebugLog(!_host.EnableDebugLog);
-            }
-
-            if (DrawToggleRow(
-                x,
-                y + 84f,
-                w,
-                "Telemetry Overlay",
-                "Show compact HUD telemetry and recent Warn/Error entries on screen.",
-                _host.ShowDebugOverlay))
-            {
-                _host.SetShowDebugOverlay(!_host.ShowDebugOverlay);
-            }
-
-            float rowY = y + 168f;
-            const float rowH = 68f;
-            bool hover = _ui.Hit(x, rowY, w, rowH);
-            _ui.DrawRect(x, rowY, w, rowH, hover ? EvoVUiTheme.BgCardHover : EvoVUiTheme.BgCard);
-            _ui.DrawText("State Diagnostics Snapshot", x + 16f, rowY + 11f, 0.30f, EvoVUiTheme.TextPrimary, Alignment.Left, Font.ChaletLondon);
-            _ui.DrawText("Write scheduler, StorySnapshot, config, and ped state to evov.log.", x + 16f, rowY + 37f, 0.24f, EvoVUiTheme.TextMuted, Alignment.Left, Font.ChaletLondon);
-
-            const float btnW = 190f;
-            const float btnH = 38f;
-            if (_ui.DrawActionButton("Dump Snapshot", x + w - 16f - btnW, rowY + (rowH - btnH) * 0.5f, btnW, btnH, EvoVUiTheme.AccentTealDim, EvoVUiTheme.AccentTeal, EvoVUiTheme.TextPrimary))
-            {
-                _host.DumpStateSnapshotToLog();
-            }
+            string fittedTitle = _ui.FitTextWithEllipsis(title, maxW, 0.23f, Font.ChaletLondon);
+            string fittedSub = _ui.FitTextWithEllipsis(subtitle, maxW, 0.18f, Font.ChaletLondon);
+            _ui.DrawText(fittedTitle, x, y + 12f, 0.23f, titleColor, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawText(fittedSub, x, y + 39f, 0.18f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
         }
 
-        private bool DrawToggleRow(float x, float y, float w, string title, string subtitle, bool value)
+        private static int FindClosestIntIndex(int value, int[] options)
         {
-            const float rowH = 68f;
-            bool hover = _ui.Hit(x, y, w, rowH);
-            _ui.DrawRect(x, y, w, rowH, hover ? EvoVUiTheme.BgCardHover : EvoVUiTheme.BgCard);
-            _ui.DrawText(title, x + 16f, y + 11f, 0.30f, EvoVUiTheme.TextPrimary, Alignment.Left, Font.ChaletLondon);
-            _ui.DrawText(subtitle, x + 16f, y + 37f, 0.24f, EvoVUiTheme.TextMuted, Alignment.Left, Font.ChaletLondon);
+            int best = 0;
+            int bestDiff = int.MaxValue;
+            for (int i = 0; i < options.Length; i++)
+            {
+                int d = Math.Abs(options[i] - value);
+                if (d < bestDiff)
+                {
+                    bestDiff = d;
+                    best = i;
+                }
+            }
 
-            const float pillW = 104f;
-            const float pillH = 34f;
-            return _ui.DrawPillButton(value ? "ON" : "OFF", x + w - 16f - pillW, y + (rowH - pillH) * 0.5f, pillW, pillH, value);
+            return best;
+        }
+
+        private static int FindClosestFloatIndex(float value, float[] options)
+        {
+            int best = 0;
+            float bestDiff = float.MaxValue;
+            for (int i = 0; i < options.Length; i++)
+            {
+                float d = Math.Abs(options[i] - value);
+                if (d < bestDiff)
+                {
+                    bestDiff = d;
+                    best = i;
+                }
+            }
+
+            return best;
         }
     }
 }

@@ -347,6 +347,12 @@ namespace EvoV
                         handled = true;
                     }
 
+                    if (_mainMenu != null && _mainMenu.IsOpen)
+                    {
+                        _mainMenu.HandleEscape();
+                        handled = true;
+                    }
+
                     if (handled)
                     {
                         // The key is still down: keep the pause-alternate control disabled
