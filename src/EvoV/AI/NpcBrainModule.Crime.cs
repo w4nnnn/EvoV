@@ -58,7 +58,6 @@ namespace EvoV.AI
                     Weapon curWep = p.Weapons?.Current;
                     bool hasWeapon = curWep != null && curWep.Hash != WeaponHash.Unarmed;
                     int money = Math.Max(0, p.Money);
-                    string zone = EvoVNatives.GetNameOfZone(pos.X, pos.Y, pos.Z);
 
                     _pedByHandleBuffer[handle] = p;
                     _scanBuffer.Add(new NpcObservation(
@@ -72,7 +71,7 @@ namespace EvoV.AI
                         hasWeapon,
                         pedType,
                         money,
-                        zone,
+                        zoneCode: null,
                         isDead: p.IsDead));
 
                     if (isCop && !isDeadOrInjured && evaluateCopLos && !_registry.IsBeingCarried(handle))

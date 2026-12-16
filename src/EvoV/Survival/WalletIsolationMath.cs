@@ -83,6 +83,15 @@ namespace EvoV.Survival
         public const int DefaultMaxSafePollDelta = 5000;
         public const int MinimumBackupMatchThreshold = 100;
 
+        /// <summary>Tracked cash stat hashes in slot order; mirrors WalletIsolationService.TrackedCashStats.</summary>
+        public static readonly uint[] TrackedCashStats =
+        {
+            GTA.StringHash.AtStringHash("SP0_TOTAL_CASH"),
+            GTA.StringHash.AtStringHash("SP1_TOTAL_CASH"),
+            GTA.StringHash.AtStringHash("SP2_TOTAL_CASH"),
+            GTA.StringHash.AtStringHash("MP0_WALLET_BALANCE")
+        };
+
         private static readonly string[] SlotLabels = { "SP0", "SP1", "SP2", "MP0" };
 
         public static int ResolveStorySlotIndex(int storyModelHash)

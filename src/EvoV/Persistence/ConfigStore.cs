@@ -8,7 +8,7 @@ namespace EvoV.Persistence
     /// <summary>
     /// Loads and atomically saves EvoVConfig with safe corrupt-file quarantine fallback.
     /// </summary>
-    public sealed partial class ConfigStore
+    public sealed class ConfigStore
     {
         private const string ComponentName = "ConfigStore";
 

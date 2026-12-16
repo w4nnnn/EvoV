@@ -66,6 +66,7 @@ namespace EvoV.AI
                 _catalog,
                 GetOpenLoot,
                 IsBlocked,
+                GetOpenNpcMoney,
                 TransferAt,
                 TakeAll,
                 () => CloseUi(_nowMs),
@@ -177,7 +178,7 @@ namespace EvoV.AI
                     continue;
                 }
 
-                float dist = Distance(playerPos, state.X, state.Y, state.Z);
+                float dist = EvoVMath.Distance(playerPos.X, playerPos.Y, playerPos.Z, state.X, state.Y, state.Z);
 
                 // Pre-roll the table a bit before the player can interact, so the first E
                 // press never opens an empty window.
@@ -232,6 +233,19 @@ namespace EvoV.AI
             }
 
             return Array.Empty<InventoryItem>();
+        }
+
+        /// <summary>
+        /// NPC cash for the header money box, read from the registry state; -1 hides the box.
+        /// </summary>
+        private int GetOpenNpcMoney()
+        {
+            if (_openHandle != 0 && _registry.TryGetState(_openHandle, out NpcTrackedState state))
+            {
+                return Math.Max(0, state.PedMoney);
+            }
+
+            return -1;
         }
 
         private void OpenUi(int handle, long nowMs)
@@ -345,6 +359,7 @@ namespace EvoV.AI
 
             if (NpcLootEvaluator.TryTransfer(_inventory.Inventory, loot, index, def))
             {
+                _inventory.SaveNow("loot-transfer");
                 _ui.Notify($"Took {entry.Amount}x {def.Label}", _nowMs);
             }
             else
@@ -384,6 +399,10 @@ namespace EvoV.AI
             {
                 _ui.Notify($"Took {moved}/{before} stacks (bag full)", _nowMs);
             }
+            if (moved > 0)
+            {
+                _inventory.SaveNow("loot-take-all");
+            }
         }
 
         private bool IsOpenStillValid()
@@ -409,7 +428,7 @@ namespace EvoV.AI
                 return false;
             }
 
-            float dist = Distance(playerPed.Position, state.X, state.Y, state.Z);
+            float dist = EvoVMath.Distance(playerPed.Position.X, playerPed.Position.Y, playerPed.Position.Z, state.X, state.Y, state.Z);
             return dist <= NpcLootEvaluator.LootInteractRangeMeters + UiAutoCloseSlackMeters;
         }
 
@@ -476,14 +495,6 @@ namespace EvoV.AI
             {
                 _lootByHandle.Remove(_pruneBuffer[i]);
             }
-        }
-
-        private static float Distance(Vector3 playerPos, float x, float y, float z)
-        {
-            float dx = playerPos.X - x;
-            float dy = playerPos.Y - y;
-            float dz = playerPos.Z - z;
-            return (float)Math.Sqrt((dx * dx) + (dy * dy) + (dz * dz));
         }
     }
 }

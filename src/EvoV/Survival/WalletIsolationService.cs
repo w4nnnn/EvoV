@@ -1,9 +1,7 @@
 using System;
 using EvoV.Core;
 using EvoV.Diagnostics;
-using EvoV.GameBridge;
 using EvoV.Persistence;
-using GTA;
 
 namespace EvoV.Survival
 {
@@ -15,15 +13,10 @@ namespace EvoV.Survival
     {
         private const string ComponentName = "WalletIsolation";
 
-        private static readonly uint[] TrackedCashStats =
-        {
-            StringHash.AtStringHash("SP0_TOTAL_CASH"),
-            StringHash.AtStringHash("SP1_TOTAL_CASH"),
-            StringHash.AtStringHash("SP2_TOTAL_CASH"),
-            StringHash.AtStringHash("MP0_WALLET_BALANCE")
-        };
+        private static uint[] TrackedCashStats => WalletIsolationMath.TrackedCashStats;
 
         private readonly StoryCashBackupStore _backupStore;
+        private readonly IStatStore _stats;
         private readonly EconomyService _economy;
         private readonly EvoVLogger _logger;
         private readonly int[] _baselines = new int[WalletIsolationMath.TrackedSlotCount];
@@ -41,12 +34,24 @@ namespace EvoV.Survival
         public WalletIsolationService(
             StoryCashBackupStore backupStore,
             EvoVLogger logger = null,
-            EconomyService economy = null)
+            EconomyService economy = null,
+            IStatStore stats = null)
         {
             _backupStore = backupStore ?? throw new ArgumentNullException(nameof(backupStore));
             _logger = logger;
             _economy = economy ?? new EconomyService(logger);
+            _stats = stats ?? (DefaultStatStore != null ? DefaultStatStore() : null)
+                     ?? throw new InvalidOperationException(
+                         "No IStatStore configured. Set WalletIsolationService.DefaultStatStore at startup.");
         }
+
+        /// <summary>
+        /// Stat store used when none is injected. The main project points this at the
+        /// native-backed implementation at startup; tests inject a fake instead.
+        /// </summary>
+        public static Func<IStatStore> DefaultStatStore { get; set; } =
+            () => throw new InvalidOperationException(
+                "No IStatStore configured. Set WalletIsolationService.DefaultStatStore at startup.");
 
         public bool IsIsolated => _isIsolated;
 
@@ -66,7 +71,7 @@ namespace EvoV.Survival
             }
 
             RestoreBackupToStats(pending);
-            EvoVNatives.StatSetBlockSaves(false);
+            _stats.SetBlockSaves(false);
             _backupStore.Delete();
             _logger?.Info(
                 ComponentName,
@@ -104,9 +109,8 @@ namespace EvoV.Survival
                 _isIsolated = true;
             }
 
-            EvoVNatives.StatSetBlockSaves(true);
-            EvoVNatives.SetPlayerCanCollectDroppedMoney(Game.Player.Handle, true);
-            EvoVNatives.SetAmbientPedsDropMoney(true);
+            _stats.SetBlockSaves(true);
+            _stats.SetPedMoneyCollectionEnabled(true);
             PushProfileCash(initialProfileCash);
         }
 
@@ -124,7 +128,7 @@ namespace EvoV.Survival
             for (int i = 0; i < WalletIsolationMath.TrackedSlotCount; i++)
             {
                 uint statHash = TrackedCashStats[i];
-                if (!EvoVNatives.TryStatGetInt(statHash, out int before))
+                if (!_stats.TryGetInt(statHash, out int before))
                 {
                     _available[i] = false;
                     _baselines[i] = 0;
@@ -132,9 +136,9 @@ namespace EvoV.Survival
                 }
 
                 int intended = i == 0 ? safeCash : 0;
-                EvoVNatives.StatSetInt(statHash, intended, save: false);
+                _stats.SetInt(statHash, intended, save: false);
 
-                int observed = EvoVNatives.TryStatGetInt(statHash, out int readBack) ? readBack : before;
+                int observed = _stats.TryGetInt(statHash, out int readBack) ? readBack : before;
                 _available[i] = true;
                 _baselines[i] = observed;
 
@@ -160,7 +164,7 @@ namespace EvoV.Survival
 
             for (int i = 0; i < WalletIsolationMath.TrackedSlotCount; i++)
             {
-                if (!EvoVNatives.TryStatGetInt(TrackedCashStats[i], out int val))
+                if (!_stats.TryGetInt(TrackedCashStats[i], out int val))
                 {
                     readable[i] = false;
                     continue;
@@ -255,7 +259,7 @@ namespace EvoV.Survival
             if (_isIsolated && _activeBackup != null)
             {
                 RestoreBackupToStats(_activeBackup);
-                EvoVNatives.StatSetBlockSaves(false);
+                _stats.SetBlockSaves(false);
                 _logger?.Info(
                     ComponentName,
                     $"Restored Story Mode cash (M=${_activeBackup.MichaelCash}, F=${_activeBackup.FranklinCash}, T=${_activeBackup.TrevorCash}).");
@@ -279,28 +283,28 @@ namespace EvoV.Survival
             return DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
         }
 
-        private static StoryCashBackup CaptureCurrentStoryCash(int activeSlotIndex)
+        private StoryCashBackup CaptureCurrentStoryCash(int activeSlotIndex)
         {
             return new StoryCashBackup
             {
-                MichaelCash = EvoVNatives.TryStatGetInt(TrackedCashStats[0], out int m) ? Math.Max(0, m) : 0,
-                FranklinCash = EvoVNatives.TryStatGetInt(TrackedCashStats[1], out int f) ? Math.Max(0, f) : 0,
-                TrevorCash = EvoVNatives.TryStatGetInt(TrackedCashStats[2], out int t) ? Math.Max(0, t) : 0,
+                MichaelCash = _stats.TryGetInt(TrackedCashStats[0], out int m) ? Math.Max(0, m) : 0,
+                FranklinCash = _stats.TryGetInt(TrackedCashStats[1], out int f) ? Math.Max(0, f) : 0,
+                TrevorCash = _stats.TryGetInt(TrackedCashStats[2], out int t) ? Math.Max(0, t) : 0,
                 ActiveSlotIndex = activeSlotIndex,
                 IsActive = true
             };
         }
 
-        private static void RestoreBackupToStats(StoryCashBackup backup)
+        private void RestoreBackupToStats(StoryCashBackup backup)
         {
             if (backup == null)
             {
                 return;
             }
 
-            EvoVNatives.StatSetInt(TrackedCashStats[0], Math.Max(0, backup.MichaelCash), save: true);
-            EvoVNatives.StatSetInt(TrackedCashStats[1], Math.Max(0, backup.FranklinCash), save: true);
-            EvoVNatives.StatSetInt(TrackedCashStats[2], Math.Max(0, backup.TrevorCash), save: true);
+            _stats.SetInt(TrackedCashStats[0], Math.Max(0, backup.MichaelCash), save: true);
+            _stats.SetInt(TrackedCashStats[1], Math.Max(0, backup.FranklinCash), save: true);
+            _stats.SetInt(TrackedCashStats[2], Math.Max(0, backup.TrevorCash), save: true);
         }
     }
 }

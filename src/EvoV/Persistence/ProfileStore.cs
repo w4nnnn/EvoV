@@ -163,15 +163,6 @@ namespace EvoV.Persistence
             }
 
             File.Delete(path);
-
-            string inventoryPath = Path.Combine(
-                _profilesDir,
-                SanitizeProfileId(id) + InventoryFileSuffix);
-            if (File.Exists(inventoryPath))
-            {
-                File.Delete(inventoryPath);
-            }
-
             return true;
         }
 

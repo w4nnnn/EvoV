@@ -52,6 +52,8 @@ namespace EvoV.Inventory
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _logger = logger;
             _ui = new InventoryUi(this, catalog, logger, isBlocked);
+            InventoryData.SetWeightResolver(name =>
+                catalog.TryGet(name, out ItemDef def) ? def.WeightGrams : 0f);
         }
 
         public string Name => ComponentName;
@@ -183,7 +185,12 @@ namespace EvoV.Inventory
 
             if (def.IsWeaponType)
             {
-                return EquipWeapon(item, def);
+                bool equipped = EquipWeapon(item, def);
+                if (equipped)
+                {
+                    SaveNow("use-weapon");
+                }
+                return equipped;
             }
 
             if (def.IsConsumableType)
@@ -209,18 +216,29 @@ namespace EvoV.Inventory
 
             _inventory.RemoveFromSlot(slot, item.Amount);
             UnequipIfDropped(item, def);
+            SaveNow("drop-slot");
             _logger?.Info(ComponentName, $"Dropped {item.Amount}x {def.Label} from slot {slot}.");
             return true;
         }
 
         public bool SplitSlot(int slot, int amount)
         {
-            return _inventory.SplitStack(slot, amount);
+            bool split = _inventory.SplitStack(slot, amount);
+            if (split)
+            {
+                SaveNow("split-slot");
+            }
+            return split;
         }
 
         public bool MoveSlot(int from, int to)
         {
-            return _inventory.MoveSlot(from, to);
+            bool moved = _inventory.MoveSlot(from, to);
+            if (moved)
+            {
+                SaveNow("move-slot");
+            }
+            return moved;
         }
 
         public bool AddItem(string defName, int amount = 1)
@@ -290,6 +308,23 @@ namespace EvoV.Inventory
             catch (Exception ex)
             {
                 _logger?.Error(ComponentName, $"Inventory save failed for '{_boundProfileId}' (reason={reason}).", ex);
+            }
+        }
+
+        /// <summary>Deletes the persisted inventory for a profile (used when the profile is deleted).</summary>
+        public void DeleteProfile(string profileId)
+        {
+            if (string.IsNullOrWhiteSpace(profileId))
+            {
+                return;
+            }
+            try
+            {
+                _store.Delete(profileId);
+            }
+            catch (Exception ex)
+            {
+                _logger?.Error(ComponentName, $"Inventory delete failed for '{profileId}'.", ex);
             }
         }
 
@@ -368,7 +403,8 @@ namespace EvoV.Inventory
             Weapon weapon = ped.Weapons[weaponHash];
             if (weapon != null && weapon.IsPresent)
             {
-                // Sync remaining ammo back into any other stack of the same weapon before removal.
+                // Preserve live rounds on the dropped stack so re-equipping restores them.
+                item.Ammo = Math.Max(0, weapon.Ammo);
                 ped.Weapons.Remove(weaponHash);
             }
 
@@ -421,6 +457,7 @@ namespace EvoV.Inventory
             }
 
             _inventory.RemoveFromSlot(slot, 1);
+            SaveNow("use-consumable");
             _logger?.Info(ComponentName, $"Used {def.Label} (1 remaining: {Math.Max(0, _inventory.GetSlot(slot)?.Amount ?? 0)}).");
             return true;
         }

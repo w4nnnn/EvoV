@@ -346,7 +346,7 @@ namespace EvoV.Survival
                     continue;
                 }
 
-                float currentDistSq = DistanceSq(playerX, playerY, playerZ, pending.X, pending.Y, pending.Z);
+                float currentDistSq = EvoVMath.DistanceSq(playerX, playerY, playerZ, pending.X, pending.Y, pending.Z);
                 if (currentDistSq <= ForceCollectRadiusSq)
                 {
                     if (pending.PlayerCloseSinceMs == 0)
@@ -433,7 +433,7 @@ namespace EvoV.Survival
                     continue;
                 }
 
-                float dSq = DistanceSq(prop.X, prop.Y, prop.Z, targetX, targetY, targetZ);
+                float dSq = EvoVMath.DistanceSq(prop.X, prop.Y, prop.Z, targetX, targetY, targetZ);
                 if (dSq <= bestDistSq)
                 {
                     bestDistSq = dSq;
@@ -446,12 +446,12 @@ namespace EvoV.Survival
 
         private bool IsNearPlayer(float tx, float ty, float tz, float px, float py, float pz, float thresholdSq)
         {
-            if (DistanceSq(tx, ty, tz, px, py, pz) <= thresholdSq)
+            if (EvoVMath.DistanceSq(tx, ty, tz, px, py, pz) <= thresholdSq)
             {
                 return true;
             }
 
-            return _hasPrevPlayerPos && DistanceSq(tx, ty, tz, _prevPlayerX, _prevPlayerY, _prevPlayerZ) <= thresholdSq;
+            return _hasPrevPlayerPos && EvoVMath.DistanceSq(tx, ty, tz, _prevPlayerX, _prevPlayerY, _prevPlayerZ) <= thresholdSq;
         }
 
         private void RecordEndOfTickProps(HashSet<int> currentPropHandles, float px, float py, float pz)
@@ -485,14 +485,6 @@ namespace EvoV.Survival
             {
                 _trackedPeds.Remove(expired[i]);
             }
-        }
-
-        private static float DistanceSq(float ax, float ay, float az, float bx, float by, float bz)
-        {
-            float dx = ax - bx;
-            float dy = ay - by;
-            float dz = az - bz;
-            return (dx * dx) + (dy * dy) + (dz * dz);
         }
     }
 }

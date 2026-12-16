@@ -37,6 +37,7 @@ namespace EvoV.UI
         private readonly Action _onBeforeNewCharacter;
         private readonly Action _onCancelNewCharacter;
         private readonly Action _onRequestNewCharacter;
+        private readonly Action<string> _deleteInventory;
 
         private readonly MainMenuHubUi _hubUi;
         private bool _suppressMenuReopenOnDismiss;
@@ -58,7 +59,8 @@ namespace EvoV.UI
             Action<CharacterProfile> onOpenEditAppearance = null,
             Action onBeforeNewCharacter = null,
             Action onCancelNewCharacter = null,
-            Action onRequestNewCharacter = null)
+            Action onRequestNewCharacter = null,
+            Action<string> deleteInventory = null)
         {
             _pool = pool ?? throw new ArgumentNullException(nameof(pool));
             _config = config ?? throw new ArgumentNullException(nameof(config));
@@ -68,6 +70,7 @@ namespace EvoV.UI
             _scheduler = scheduler;
             _storySnapshot = storySnapshot;
             _logger = logger;
+            _deleteInventory = deleteInventory;
 
             _isSandboxActive = isSandboxActive;
             _getActiveProfile = getActiveProfile;
@@ -260,6 +263,7 @@ namespace EvoV.UI
                 bool deleted = _profileStore.DeleteProfile(profile.Id);
                 if (deleted)
                 {
+                    _deleteInventory?.Invoke(profile.Id);
                     if (string.Equals(_config.LastActiveProfileId, profile.Id, StringComparison.OrdinalIgnoreCase))
                     {
                         _config.LastActiveProfileId = string.Empty;

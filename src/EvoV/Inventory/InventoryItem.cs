@@ -27,5 +27,11 @@ namespace EvoV.Inventory
         /// <summary>Loaded ammo for weapon items; 0 otherwise.</summary>
         [DataMember]
         public int Ammo { get; set; }
+
+        /// <summary>
+        /// True when this item is a weapon, judged by its unique serial (the catalog is
+        /// not available on the data type itself).
+        /// </summary>
+        public bool IsWeaponItem => !string.IsNullOrEmpty(Serial) && Amount == 1;
     }
 }

@@ -90,6 +90,7 @@ namespace EvoV
 
             _profileStore = new ProfileStore(profilesDir, _logger);
             _storySnapshot = new StorySnapshot();
+            WalletIsolationService.DefaultStatStore = () => NativeStatStore.Instance;
 
             _walletService = new WalletIsolationService(new StoryCashBackupStore(cashBackupPath, _logger), _logger);
             _survivalState = new SurvivalStateService(_profileStore, _config, _logger, _walletService);
@@ -113,7 +114,7 @@ namespace EvoV
                 allowNaturalWanted: () => _npcBrainModule != null && _npcBrainModule.ShouldAllowNaturalWanted(),
                 isProtectedBlipHandle: blipHandle => _npcBrainModule != null && _npcBrainModule.IsProtectedBlipHandle(blipHandle));
             var worldDensity = new WorldDensityModule(_config, _logger);
-            var respawnManager = new RespawnManager(_survivalState, _appearanceService, _logger);
+            var respawnManager = new RespawnManager(_survivalState, _appearanceService, _logger, () => _inventoryService);
             var cashPickupModule = new PedCashPickupModule(_survivalState, _walletService, _logger);
             _npcBrainModule = new NpcBrainModule(
                 _config,
@@ -182,7 +183,8 @@ namespace EvoV
                 onOpenEditAppearance: HandleOpenEditAppearance,
                 onBeforeNewCharacter: HandleBeforeNewCharacter,
                 onCancelNewCharacter: HandleCancelNewCharacter,
-                onRequestNewCharacter: () => QueuePostMenuAction(HandleNewCharacterRequest));
+                onRequestNewCharacter: () => QueuePostMenuAction(HandleNewCharacterRequest),
+                deleteInventory: profileId => _inventoryService.DeleteProfile(profileId));
 
             _sessionStopwatch = Stopwatch.StartNew();
 
@@ -264,6 +266,13 @@ namespace EvoV
                 {
                     // Never shadow menu or carry keys; fall back to the documented default.
                     inventoryKey = Keys.I;
+                }
+
+                if (inventoryKey == carryKey)
+                {
+                    // The inventory fallback itself collides with the carry key: revert carry too,
+                    // otherwise one key silently shadows the other.
+                    carryKey = Keys.G;
                 }
 
                 if (e.KeyCode == inventoryKey)

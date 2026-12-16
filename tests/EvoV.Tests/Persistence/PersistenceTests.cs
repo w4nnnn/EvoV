@@ -85,6 +85,10 @@ namespace EvoV.Tests.Persistence
 
             Assert.True(store.DeleteProfile("slot-gamma"));
             Assert.Empty(store.ListProfiles());
+            // Inventory deletion is the inventory store's job now; the profile delete must
+            // leave sidecar files alone.
+            var inventoryStore = new InventoryStore(dir);
+            inventoryStore.Delete("slot-gamma");
             string[] leftovers = Directory.GetFiles(dir, "*.inventory.json");
             Assert.Equal(new[] { Path.Combine(dir, "phantom.inventory.json") }, leftovers);
         }

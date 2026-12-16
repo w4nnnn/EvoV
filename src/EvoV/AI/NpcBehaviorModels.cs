@@ -13,6 +13,21 @@ namespace EvoV.AI
         Surrendered = 5
     }
 
+    /// <summary>
+    /// Latched phase of the aim-threat (hold-up) reaction for one ped. Guarantees the
+    /// sequence startle -> one outcome roll is issued exactly once per aim engagement:
+    /// the startle plays first (turn + hands-up, no roll), then a single roll latches the
+    /// outcome so continued aiming cannot re-roll and flip the ped between states.
+    /// </summary>
+    public enum ThreatPhase
+    {
+        None = 0,
+        /// <summary>Startle animation in progress; the outcome roll is pending.</summary>
+        Startled = 1,
+        /// <summary>Outcome (surrender/flee/combat) latched; no further rolls while aim holds.</summary>
+        Resolved = 2
+    }
+
     public enum NpcSocioTier
     {
         Low = 0,
@@ -99,6 +114,24 @@ namespace EvoV.AI
         public long SurrenderedAtMs { get; set; }
         public long LastSeenMs { get; set; }
         public long ThreatNoticeUntilMs { get; set; }
+
+        /// <summary>Latched aim-threat phase (see <see cref="ThreatPhase"/>).</summary>
+        public ThreatPhase ThreatPhase { get; set; }
+
+        /// <summary>Timestamp (ms) when the aim-threat startle began; drives the roll after StartleHandsUpMs.</summary>
+        public long ThreatStartledAtMs { get; set; }
+
+        /// <summary>
+        /// Timestamp (ms) after which an aim-release resets the threat latch back to None,
+        /// letting a fresh aim re-run the reaction once.
+        /// </summary>
+        public long ThreatPhaseResetAtMs { get; set; }
+
+        /// <summary>True once a surrender has escalated to flee for this aim engagement (one-shot).</summary>
+        public bool ThreatSurrenderEscalated { get; set; }
+
+        /// <summary>Timestamp (ms) when the surrender outcome latched; drives one-shot escalation to flee.</summary>
+        public long ThreatSurrenderedAtMs { get; set; }
         public long RecentRobberyUntilMs { get; set; }
         public bool IsWounded { get; set; }
         public long WoundedAtMs { get; set; }
@@ -138,6 +171,12 @@ namespace EvoV.AI
         private const float PruneDistanceSq = PruneDistanceMeters * PruneDistanceMeters;
         private const long MissingPruneGraceMs = 10000;
 
+        /// <summary>
+        /// Zone-name lookup injected by the brain module (a string-returning native).
+        /// Null in tests; a missing resolver just leaves the zone empty.
+        /// </summary>
+        public static Func<float, float, float, string> ZoneResolver { get; set; }
+
         private readonly Dictionary<int, NpcTrackedState> _states = new Dictionary<int, NpcTrackedState>(64);
         private readonly HashSet<int> _seenHandlesThisFrame = new HashSet<int>();
         private readonly List<int> _pruneBuffer = new List<int>(16);
@@ -170,11 +209,19 @@ namespace EvoV.AI
 
                     if (!_states.TryGetValue(obs.PedHandle, out NpcTrackedState entry))
                     {
+                        // Zone lookup is a string-returning native: only pay it once per NPC,
+                        // when the socio-tier classification actually consumes it. The resolver
+                        // is injected by the brain module; tests pass a stub.
+                        string zone = obs.ZoneCode ?? string.Empty;
+                        if (zone.Length == 0 && ZoneResolver != null)
+                        {
+                            zone = ZoneResolver(obs.X, obs.Y, obs.Z);
+                        }
                         entry = new NpcTrackedState
                         {
                             PedHandle = obs.PedHandle,
                             SocioTier = NpcProfileClassifier.ClassifySocioTier(
-                                obs.ZoneCode,
+                                zone,
                                 obs.PedType,
                                 obs.PedMoney,
                                 obs.IsGangOrSecurity),
@@ -199,7 +246,7 @@ namespace EvoV.AI
                     entry.HasWeapon = obs.HasWeapon;
                     entry.PedType = obs.PedType;
                     entry.PedMoney = Math.Max(0, obs.PedMoney);
-                    entry.ZoneCode = obs.ZoneCode ?? string.Empty;
+                    entry.ZoneCode = obs.ZoneCode ?? entry.ZoneCode ?? string.Empty;
                     entry.LastSeenMs = nowMs;
 
                     ExpireStateIfElapsed(entry, nowMs);
@@ -361,6 +408,9 @@ namespace EvoV.AI
                 state.CurrentState = NpcBehaviorState.Idle;
                 state.StateExpiresAtMs = 0;
                 state.TaskDispatched = false;
+                // A new reaction must be possible once the ped is back to Idle.
+                state.ThreatPhase = ThreatPhase.None;
+                state.ThreatSurrenderEscalated = false;
             }
         }
 

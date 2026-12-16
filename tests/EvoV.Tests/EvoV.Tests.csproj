@@ -59,6 +59,8 @@
     <Compile Include="..\..\src\EvoV\Survival\PedCashPickupModels.cs" Link="Survival\PedCashPickupModels.cs" />
     <Compile Include="..\..\src\EvoV\Survival\DeathPenaltyCalculator.cs" Link="Survival\DeathPenaltyCalculator.cs" />
     <Compile Include="..\..\src\EvoV\Survival\WalletIsolationMath.cs" Link="Survival\WalletIsolationMath.cs" />
+    <Compile Include="..\..\src\EvoV\Survival\WalletIsolationService.cs" Link="Survival\WalletIsolationService.cs" />
+    <Compile Include="..\..\src\EvoV\Survival\StatStore.cs" Link="Survival\StatStore.cs" />
     <Compile Include="..\..\src\EvoV\UI\CreatorCameraMath.cs" Link="UI\CreatorCameraMath.cs" />
     <Compile Include="..\..\src\EvoV\UI\CreatorStudioMath.cs" Link="UI\CreatorStudioMath.cs" />
     <Compile Include="..\..\src\EvoV\UI\HudFormatter.cs" Link="UI\HudFormatter.cs" />

@@ -140,13 +140,5 @@ namespace EvoV.AI
 
             return Math.Abs(xv) > 0.01f || Math.Abs(yv) > 0.01f || Math.Abs(zv) > 0.01f;
         }
-
-        private static float DistanceSq(float ax, float ay, float az, float bx, float by, float bz)
-        {
-            float dx = ax - bx;
-            float dy = ay - by;
-            float dz = az - bz;
-            return (dx * dx) + (dy * dy) + (dz * dz);
-        }
     }
 }

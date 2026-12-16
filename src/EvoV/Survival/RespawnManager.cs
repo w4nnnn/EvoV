@@ -30,6 +30,7 @@ namespace EvoV.Survival
 
         private readonly SurvivalStateService _survival;
         private readonly AppearanceService _appearance;
+        private readonly Func<Inventory.InventoryService> _inventoryProvider;
         private readonly EvoVLogger _logger;
 
         private RespawnState _state = RespawnState.Idle;
@@ -37,10 +38,11 @@ namespace EvoV.Survival
         private HospitalLocation _targetHospital;
         private bool _penaltyApplied;
 
-        public RespawnManager(SurvivalStateService survival, AppearanceService appearance, EvoVLogger logger = null)
+        public RespawnManager(SurvivalStateService survival, AppearanceService appearance, EvoVLogger logger = null, Func<Inventory.InventoryService> inventoryProvider = null)
         {
             _survival = survival ?? throw new ArgumentNullException(nameof(survival));
             _appearance = appearance ?? throw new ArgumentNullException(nameof(appearance));
+            _inventoryProvider = inventoryProvider;
             _logger = logger;
         }
 
@@ -294,9 +296,10 @@ namespace EvoV.Survival
                 _targetHospital = hospital;
             }
 
-            DeathPenaltyCalculator.ApplyHardcorePenalty(profile, hospital);
+            DeathPenaltyCalculator.ApplyHardcorePenalty(profile, hospital, _inventoryProvider?.Invoke()?.Inventory);
             _penaltyApplied = true;
             _survival.ForceAutoSave("death-penalty");
+            _inventoryProvider?.Invoke()?.SaveNow("death-penalty");
         }
 
         private void FinishToFadeIn(long nowMs)

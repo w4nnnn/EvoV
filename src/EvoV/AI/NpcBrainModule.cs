@@ -171,6 +171,7 @@ namespace EvoV.AI
             _isCreatorOpen = isCreatorOpen;
             _isMenuOpen = isMenuOpen;
             _logger = logger;
+            NpcRegistry.ZoneResolver = (x, y, z) => EvoVNatives.GetNameOfZone(x, y, z);
         }
 
         public string Name => ModuleName;

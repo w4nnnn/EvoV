@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using EvoV.Core;
+using EvoV.Inventory;
 
 namespace EvoV.Survival
 {
@@ -12,9 +13,10 @@ namespace EvoV.Survival
         public const int RespawnHealth = 200;
 
         /// <summary>
-        /// Wipes carried cash and weapons, resets health/armor, increments death count, and moves spawn coordinates to <paramref name="respawnHospital"/>.
+        /// Wipes carried cash and weapons (ped loadout and inventory weapon items), resets health/armor,
+        /// increments death count, and moves spawn coordinates to <paramref name="respawnHospital"/>.
         /// </summary>
-        public static void ApplyHardcorePenalty(CharacterProfile profile, HospitalLocation respawnHospital)
+        public static void ApplyHardcorePenalty(CharacterProfile profile, HospitalLocation respawnHospital, InventoryData inventory = null)
         {
             if (profile == null)
             {
@@ -32,6 +34,22 @@ namespace EvoV.Survival
             else
             {
                 profile.Weapons.Clear();
+            }
+
+            if (inventory != null)
+            {
+                for (int i = inventory.Items.Count - 1; i >= 0; i--)
+                {
+                    InventoryItem item = inventory.Items[i];
+                    if (item == null || string.IsNullOrEmpty(item.DefName))
+                    {
+                        continue;
+                    }
+                    if (item.IsWeaponItem)
+                    {
+                        inventory.Items.RemoveAt(i);
+                    }
+                }
             }
 
             profile.Health = RespawnHealth;
