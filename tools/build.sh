@@ -83,6 +83,11 @@ if [[ -n "$TARGET_SCRIPTS_DIR" ]]; then
   mkdir -p "$TARGET_SCRIPTS_DIR/EvoV/inventory"
   cp "$REPO_ROOT/src/EvoV/Inventory/items.json" "$TARGET_SCRIPTS_DIR/EvoV/inventory/items.json"
   echo "[EvoV] Deployed default item catalog to $TARGET_SCRIPTS_DIR/EvoV/inventory/items.json"
+
+  # Refresh item icon PNGs next to the catalog (EvoV/inventory/icons/<IconName>.png).
+  mkdir -p "$TARGET_SCRIPTS_DIR/EvoV/inventory/icons"
+  cp "$REPO_ROOT"/src/EvoV/Inventory/icons/*.png "$TARGET_SCRIPTS_DIR/EvoV/inventory/icons/"
+  echo "[EvoV] Deployed item icon PNGs to $TARGET_SCRIPTS_DIR/EvoV/inventory/icons/"
 else
   echo "[EvoV] Skipping deploy (pass a scripts directory as second arg, or set GTA5_ENHANCED_SCRIPTS_DIR / GTA5_LEGACY_SCRIPTS_DIR)."
 fi

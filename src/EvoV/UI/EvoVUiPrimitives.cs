@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using EvoV.GameBridge;
 using GTA;
+using GTA.UI;
 using LemonUI.Elements;
 using LemonUI.Tools;
 using Alignment = GTA.UI.Alignment;
@@ -45,6 +46,7 @@ namespace EvoV.UI
 
         private readonly ScaledRectangle _rect = new ScaledRectangle(PointF.Empty, SizeF.Empty);
         private readonly ScaledText _text = new ScaledText(PointF.Empty, string.Empty, 0.34f, Font.ChaletLondon);
+        private readonly Dictionary<string, CustomSprite> _spriteCache = new Dictionary<string, CustomSprite>(StringComparer.Ordinal);
 
         public PointF Cursor { get; private set; }
 
@@ -119,9 +121,57 @@ namespace EvoV.UI
             _rect.Draw();
         }
 
-        /// <summary>Thin rectangular border built from four filled edges.</summary>
-        public void DrawOutline(float x, float y, float w, float h, float thickness, Color color)
+        /// <summary>
+        /// Draws a PNG texture at (x, y) in the 1080-scaled space. Textures are loaded once
+        /// and cached per path (zero allocation per frame); a missing or unloadable file
+        /// caches a null and the call becomes a silent no-op.
+        /// </summary>
+        public void DrawTexture(string path, float x, float y, float w, float h, Color color)
         {
+            if (string.IsNullOrEmpty(path) || w <= 0f || h <= 0f)
+            {
+                return;
+            }
+
+            if (!_spriteCache.TryGetValue(path, out CustomSprite sprite))
+            {
+                sprite = null;
+                try
+                {
+                    if (System.IO.File.Exists(path))
+                    {
+                        sprite = new CustomSprite(path, SizeF.Empty, PointF.Empty, color);
+                    }
+                }
+                catch (Exception)
+                {
+                    sprite = null;
+                }
+
+                _spriteCache[path] = sprite;
+            }
+
+            if (sprite == null)
+            {
+                return;
+            }
+
+            // CustomSprite.Draw() normalizes by the fixed 1280x720 base while this canvas
+            // works in the LemonUI 1080p-scaled space (1080*aspect wide, 1080 tall). Size,
+            // position and tint are re-applied on every call because one sprite instance is
+            // cached per path and shared by hotbar, grid, preview and drag ghost in the same
+            // frame; the values baked in at construction time must never be reused.
+            float xScale = 1280f / (1080f * Math.Max(1f, GameScreen.AspectRatio));
+            const float yScale = 720f / 1080f;
+            sprite.Centered = false;
+            sprite.Position = new PointF(x * xScale, y * yScale);
+            sprite.Size = new SizeF(w * xScale, h * yScale);
+            sprite.Color = color;
+            sprite.Draw();
+        }
+
+        /// <summary>Thin rectangular border built from four filled edges.</summary>
+        public void DrawOutline(float x, float y, float w, float h, float thickness, Color color)        {
             if (w <= 0f || h <= 0f || thickness <= 0f)
             {
                 return;

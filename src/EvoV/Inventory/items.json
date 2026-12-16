@@ -10,7 +10,7 @@
       "Useable": true,
       "MaxStack": 1,
       "WeaponHash": 515356503,
-      "IconName": ""
+      "IconName": "pistol"
     },
     {
       "Name": "combatpistol",
@@ -22,7 +22,7 @@
       "Useable": true,
       "MaxStack": 1,
       "WeaponHash": 1593438444,
-      "IconName": ""
+      "IconName": "combatpistol"
     },
     {
       "Name": "microsmg",
@@ -34,7 +34,7 @@
       "Useable": true,
       "MaxStack": 1,
       "WeaponHash": 324215364,
-      "IconName": ""
+      "IconName": "microsmg"
     },
     {
       "Name": "carbine",
@@ -46,7 +46,7 @@
       "Useable": true,
       "MaxStack": 1,
       "WeaponHash": 2210333304,
-      "IconName": ""
+      "IconName": "carbine"
     },
     {
       "Name": "pumpshotgun",
@@ -58,7 +58,7 @@
       "Useable": true,
       "MaxStack": 1,
       "WeaponHash": 487013001,
-      "IconName": ""
+      "IconName": "pumpshotgun"
     },
     {
       "Name": "ammo_pistol",
@@ -70,7 +70,7 @@
       "Useable": false,
       "MaxStack": 0,
       "WeaponHash": 0,
-      "IconName": ""
+      "IconName": "ammo_pistol"
     },
     {
       "Name": "ammo_rifle",
@@ -82,7 +82,7 @@
       "Useable": false,
       "MaxStack": 0,
       "WeaponHash": 0,
-      "IconName": ""
+      "IconName": "ammo_rifle"
     },
     {
       "Name": "water",
@@ -94,7 +94,7 @@
       "Useable": true,
       "MaxStack": 0,
       "WeaponHash": 0,
-      "IconName": "",
+      "IconName": "water",
       "HealAmount": 10
     },
     {
@@ -107,7 +107,7 @@
       "Useable": true,
       "MaxStack": 0,
       "WeaponHash": 0,
-      "IconName": "",
+      "IconName": "sandwich",
       "HealAmount": 15
     },
     {
@@ -120,7 +120,7 @@
       "Useable": true,
       "MaxStack": 0,
       "WeaponHash": 0,
-      "IconName": "",
+      "IconName": "bandage",
       "HealAmount": 25
     },
     {
@@ -133,7 +133,7 @@
       "Useable": true,
       "MaxStack": 0,
       "WeaponHash": 0,
-      "IconName": "",
+      "IconName": "armor",
       "ArmorAmount": 50
     },
     {
@@ -146,7 +146,7 @@
       "Useable": false,
       "MaxStack": 0,
       "WeaponHash": 0,
-      "IconName": ""
+      "IconName": "lockpick"
     },
     {
       "Name": "radio",
@@ -158,7 +158,7 @@
       "Useable": false,
       "MaxStack": 0,
       "WeaponHash": 0,
-      "IconName": ""
+      "IconName": "radio"
     },
     {
       "Name": "medkit",
@@ -170,7 +170,7 @@
       "Useable": true,
       "MaxStack": 0,
       "WeaponHash": 0,
-      "IconName": "",
+      "IconName": "medkit",
       "HealAmount": 100,
       "ArmorAmount": 0
     },
@@ -184,7 +184,7 @@
       "Useable": true,
       "MaxStack": 0,
       "WeaponHash": 0,
-      "IconName": "",
+      "IconName": "firstaid",
       "HealAmount": 50,
       "ArmorAmount": 0
     },
@@ -198,7 +198,7 @@
       "Useable": true,
       "MaxStack": 0,
       "WeaponHash": 0,
-      "IconName": "",
+      "IconName": "cola",
       "HealAmount": 5,
       "ArmorAmount": 0
     },
@@ -212,7 +212,7 @@
       "Useable": true,
       "MaxStack": 0,
       "WeaponHash": 0,
-      "IconName": "",
+      "IconName": "coffee",
       "HealAmount": 10,
       "ArmorAmount": 0
     },
@@ -226,7 +226,7 @@
       "Useable": true,
       "MaxStack": 0,
       "WeaponHash": 0,
-      "IconName": "",
+      "IconName": "snack_candy",
       "HealAmount": 3,
       "ArmorAmount": 0
     },
@@ -240,7 +240,7 @@
       "Useable": true,
       "MaxStack": 0,
       "WeaponHash": 0,
-      "IconName": "",
+      "IconName": "armor_heavy",
       "HealAmount": 0,
       "ArmorAmount": 100
     }

@@ -73,6 +73,7 @@
 
   <ItemGroup>
     <None Include="Inventory\items.json" CopyToOutputDirectory="PreserveNewest" Link="Inventory\items.json" />
+    <None Include="Inventory\icons\**\*.png" CopyToOutputDirectory="PreserveNewest" Link="Inventory\icons\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!--

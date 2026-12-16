@@ -1,0 +1,495 @@
+<!DOCTYPE html><html lang="id" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LemonUI Inventory HUD (Pink &amp; Black) — GTA V</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'accent': '#FF4B88',
+        'on-accent': '#1B000B',
+        'success': '#60E06C',
+        'on-success': '#002706',
+        'light-primary': '#B70054',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#DA296C',
+        'light-on-primary-container': '#FFFBFF',
+        'light-secondary': '#A63361',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FC77A6',
+        'light-on-secondary-container': '#74043B',
+        'light-tertiary': '#006B20',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#00872B',
+        'light-on-tertiary-container': '#F7FFF1',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FAF9FB',
+        'light-on-background': '#1B1C1E',
+        'light-surface': '#FAF9FB',
+        'light-surface-dim': '#DBD9DC',
+        'light-surface-bright': '#FAF9FB',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F5F3F6',
+        'light-surface-container': '#EFEDF0',
+        'light-surface-container-high': '#E9E7EA',
+        'light-surface-container-highest': '#E3E2E4',
+        'light-on-surface': '#1B1C1E',
+        'light-surface-variant': '#FFD9E0',
+        'light-on-surface-variant': '#5A4045',
+        'light-outline': '#8D6F75',
+        'light-outline-variant': '#E1BEC4',
+        'dark-primary': '#FFB1C2',
+        'dark-on-primary': '#66002C',
+        'dark-primary-container': '#FF4B88',
+        'dark-on-primary-container': '#48001D',
+        'dark-secondary': '#FFB1C7',
+        'dark-on-secondary': '#650032',
+        'dark-secondary-container': '#891B4B',
+        'dark-on-secondary-container': '#FF9ABA',
+        'dark-tertiary': '#60E06C',
+        'dark-on-tertiary': '#00390D',
+        'dark-tertiary-container': '#1BA73C',
+        'dark-on-tertiary-container': '#002706',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#121315',
+        'dark-on-background': '#E3E2E4',
+        'dark-surface': '#121315',
+        'dark-surface-dim': '#121315',
+        'dark-surface-bright': '#38393B',
+        'dark-surface-container-lowest': '#0D0E10',
+        'dark-surface-container-low': '#1B1C1E',
+        'dark-surface-container': '#1F2022',
+        'dark-surface-container-high': '#292A2C',
+        'dark-surface-container-highest': '#343537',
+        'dark-on-surface': '#E3E2E4',
+        'dark-surface-variant': '#5A4045',
+        'dark-on-surface-variant': '#E1BEC4',
+        'dark-outline': '#A9898F',
+        'dark-outline-variant': '#5A4045',
+      },
+      borderRadius: {
+        'sm': '2px',
+        'DEFAULT': '4px',
+        'md': '4px',
+        'lg': '6px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Sofia Sans Semi Condensed"', 'sans-serif'],
+        'headline': ['"Sofia Sans Semi Condensed"', 'sans-serif'],
+        'title': ['"Sofia Sans Semi Condensed"', 'sans-serif'],
+        'body': ['"Yanone Kaffeesatz"', 'sans-serif'],
+        'label': ['"Sofia Sans Semi Condensed"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '40px', letterSpacing: '0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '32px', letterSpacing: '0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '28px', letterSpacing: '0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'body-md': ['18px', { lineHeight: '24px', letterSpacing: '0.2px', fontWeight: '400' }],
+        'body-sm': ['15px', { lineHeight: '20px', letterSpacing: '0.2px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '16px', letterSpacing: '0.5px', fontWeight: '700' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'mono-md': ['14px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Semi+Condensed:wght@600;700&amp;family=Yanone+Kaffeesatz:wght@400;500&amp;family=Spline+Sans+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+  </style>
+</head>
+<body class="bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface font-body antialiased selection:bg-accent selection:text-on-accent">
+
+  <!-- Full-Screen LemonUI Inventory Interface -->
+  <div class="min-h-[1024px] w-full bg-dark-surface-container-lowest p-gutter-xl flex flex-col gap-gutter-lg" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+      <!-- Top Header Row -->
+      <header class="flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-lg">
+          <button type="button" onclick="showToast(&#39;Kembali ke Menu Utama LemonUI&#39;)" class="inline-flex items-center gap-gutter-xs text-dark-on-surface-variant hover:text-accent transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">chevron_left</span>
+            <span class="font-title text-title-md" data-design-text-token="title-md">Kembali</span>
+          </button>
+        </div>
+
+        <div class="flex items-center gap-gutter-md">
+          <div class="px-gutter-md py-gutter-xs rounded-sm bg-dark-surface-container-low border border-dark-outline-variant flex items-center gap-gutter-sm">
+            <span class="font-mono text-label-sm uppercase text-dark-on-surface-variant" data-design-text-token="label-sm">Muatan</span>
+            <div class="w-24 h-2 rounded-sm bg-dark-surface-container-highest overflow-hidden" role="progressbar" aria-label="Kapasitas muatan" aria-valuenow="47" aria-valuemin="0" aria-valuemax="100">
+              <div id="weight-bar" class="h-full bg-accent transition-all duration-state-change" style="width: 47%;"></div>
+            </div>
+            <span id="weight-display" class="font-mono text-mono-md text-accent tabular-nums" data-design-text-token="mono-md">14.2 / 30.0 kg</span>
+          </div>
+          <div class="px-gutter-md py-gutter-xs rounded-sm bg-dark-surface-container-low border border-dark-outline-variant">
+            <span class="font-mono text-mono-md text-success tabular-nums" data-design-text-token="mono-md">$24,580</span>
+          </div>
+        </div>
+      </header>
+
+      <!-- 2-Column Layout: Left (Quick Access + Grid) | Right (Detail Info) -->
+      <main class="flex-1 grid grid-cols-1 lg:grid-cols-[1.35fr_0.85fr] gap-gutter-xl items-stretch">
+
+        <!-- LEFT COLUMN: Quick Access + Category Tabs + 5x4 Item Grid -->
+        <section class="flex flex-col gap-gutter-lg">
+          <!-- Akses Cepat (5 Slots) -->
+          <div class="flex flex-col gap-gutter-sm">
+            <span class="font-title text-title-md text-dark-on-surface-variant" data-design-text-token="title-md">Akses Cepat</span>
+            <div class="flex items-stretch gap-gutter-xs">
+              <div class="flex-1 grid grid-cols-5 border border-dark-outline-variant rounded-sm bg-dark-surface-container-low divide-x divide-dark-outline-variant overflow-hidden">
+                <button type="button" onclick="selectQuickSlot(0)" data-qs="0" class="qs-slot relative aspect-square w-full p-gutter-sm flex items-center justify-center ring-2 ring-inset ring-accent bg-dark-surface-container-high transition-colors duration-state-change">
+                  <img src="https://lh3.googleusercontent.com/aida/ALJJyrC7EfxZ0qAb1NXL1mgXxSttXIRbr1RWk9ozQSAVU67NK9CrN-wEHrHauFiLkKfX_ubBHlCHmHwQEyGeGMVmqHsAG8O7gILbZvKJAolStzdb6kSunWrl0aBlmVrS8e6bcqeQJ631aynaNf2rtvmk4U4FpisgfveavtIA4JE53yMNzBd-ZzfZ6E5XEsqRvkjeLZRe7EOTbBW_6KKwo5R7gUuM-7e49lcnmM1Y5Kb_HM1ZlEPF0ccZ" alt="Heavy Pistol" class="w-full h-full object-contain rounded-sm">
+                  <span class="absolute top-1 left-1 px-1 rounded-sm bg-accent text-on-accent font-mono text-label-sm tabular-nums" data-design-text-token="label-sm">1</span>
+                </button>
+                <button type="button" onclick="selectQuickSlot(1)" data-qs="1" class="qs-slot relative aspect-square w-full p-gutter-sm flex items-center justify-center bg-dark-surface-container-low hover:bg-dark-surface-container transition-colors duration-state-change">
+                  <img src="https://lh3.googleusercontent.com/aida/ALJJyrAz9prUgcBoUMBmerJNKKICBBtqRhqrJ7QM4RxTBS6d512GbOaTxuTY5pf-2qvsvoVHtHTRmfvsPZV30J9bE63JD8zMJti4ob9pn6mPZIoBcz3txGe_hlQ-uEUR2OaWroUhHLcUWs-l-lr0dYA0mtfF7rxlLA4DFZsgal9Mb9jbOO7Qv2JU6hUP0VEqGQx8g-7nHcWgEWNXHioU59LlorwyhSWfSUZSd9F2VEm9uK3Xvxy361k" alt="Heavy Body Armor" class="w-full h-full object-contain rounded-sm">
+                  <span class="absolute top-1 left-1 px-1 rounded-sm bg-dark-surface-container-highest text-dark-on-surface font-mono text-label-sm tabular-nums" data-design-text-token="label-sm">2</span>
+                </button>
+                <button type="button" onclick="selectQuickSlot(2)" data-qs="2" class="qs-slot relative aspect-square w-full p-gutter-sm flex items-center justify-center bg-dark-surface-container-low hover:bg-dark-surface-container transition-colors duration-state-change">
+                  <img src="https://lh3.googleusercontent.com/aida/ALJJyrA3gKef1uImbD9ZoxcVeDE3AcbSpa3CeOYsD2eiyV9OPs3SsHOMdAQoIXqVlf_hUb4zWwEpRQwBbkPfQNcGG27g3Vd4mRxoTanu4M2svDSEHx1KDAj4TQO0QSl480JXlNoCvg2HVk9gPfAxcR9NoiRXF2dLPxUsjJfPl1Uf0okFduBebrzVbQ12sNskBGFYsRqbWNI_DKDoo5Vxa35YZn7WZq1zyPBDGVdnNDCqzRluVehS8Ymm" alt="Tactical Medkit" class="w-full h-full object-contain rounded-sm">
+                  <span class="absolute top-1 left-1 px-1 rounded-sm bg-dark-surface-container-highest text-dark-on-surface font-mono text-label-sm tabular-nums" data-design-text-token="label-sm">3</span>
+                </button>
+                <button type="button" onclick="selectQuickSlot(3)" data-qs="3" class="qs-slot relative aspect-square w-full p-gutter-sm flex items-center justify-center bg-dark-surface-container-low hover:bg-dark-surface-container transition-colors duration-state-change">
+                  <span class="font-mono text-label-sm text-dark-on-surface-variant" data-design-text-token="label-sm">4</span>
+                </button>
+                <button type="button" onclick="selectQuickSlot(4)" data-qs="4" class="qs-slot relative aspect-square w-full p-gutter-sm flex items-center justify-center bg-dark-surface-container-low hover:bg-dark-surface-container transition-colors duration-state-change">
+                  <span class="font-mono text-label-sm text-dark-on-surface-variant" data-design-text-token="label-sm">5</span>
+                </button>
+              </div>
+              <div class="w-1 shrink-0" aria-hidden="true"></div>
+            </div>
+          </div>
+
+          <!-- Category Tabs & 5x4 Tactical Grid -->
+          <div class="flex flex-col gap-gutter-sm flex-1">
+            <!-- COMPONENT: tabs-horizontal -->
+            <div data-component-id="tabs-horizontal" data-component-type="tabs" data-component-variant="horizontal">
+              <div role="tablist" aria-label="Kategori inventory" class="flex flex-wrap items-center gap-gutter-lg">
+                <button role="tab" data-cat="semua" aria-selected="true" onclick="filterCategory(&#39;semua&#39;)" class="cat-tab inline-flex items-center gap-gutter-xs font-label text-label-lg uppercase tracking-wider text-accent transition-colors duration-state-change">
+                  <span class="tab-dot w-1.5 h-1.5 rounded-sm bg-accent"></span>
+                  <span data-design-text-token="label-lg">Semua</span>
+                </button>
+                <button role="tab" data-cat="senjata" aria-selected="false" onclick="filterCategory(&#39;senjata&#39;)" class="cat-tab inline-flex items-center gap-gutter-xs font-label text-label-lg uppercase tracking-wider text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change">
+                  <span class="tab-dot w-1.5 h-1.5 rounded-sm bg-accent hidden"></span>
+                  <span data-design-text-token="label-lg">Senjata</span>
+                </button>
+                <button role="tab" data-cat="perlengkapan" aria-selected="false" onclick="filterCategory(&#39;perlengkapan&#39;)" class="cat-tab inline-flex items-center gap-gutter-xs font-label text-label-lg uppercase tracking-wider text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change">
+                  <span class="tab-dot w-1.5 h-1.5 rounded-sm bg-accent hidden"></span>
+                  <span data-design-text-token="label-lg">Perlengkapan</span>
+                </button>
+                <button role="tab" data-cat="lainnya" aria-selected="false" onclick="filterCategory(&#39;lainnya&#39;)" class="cat-tab inline-flex items-center gap-gutter-xs font-label text-label-lg uppercase tracking-wider text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change">
+                  <span class="tab-dot w-1.5 h-1.5 rounded-sm bg-accent hidden"></span>
+                  <span data-design-text-token="label-lg">Lainnya</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 5x4+ Scrollable Tactical Grid with Synced Pink Scroll Indicator -->
+            <div class="flex-1 flex items-stretch gap-gutter-xs">
+              <div id="pink-grid" onscroll="syncScrollThumb()" class="flex-1 max-h-[580px] overflow-y-auto scroll-smooth no-scrollbar grid grid-cols-5 border border-dark-outline-variant bg-dark-surface-container-low rounded-sm">
+                <!-- Rendered via JS (30 cells: 5 cols x 6 rows) -->
+              </div>
+              <div id="grid-scroll-track" onclick="jumpGridScroll(event)" class="relative w-1.5 shrink-0 rounded-full bg-dark-surface-container-high overflow-hidden cursor-pointer">
+                <div id="grid-scroll-thumb" class="absolute top-0 left-0 w-full h-1/2 bg-accent rounded-full transition-transform duration-state-change"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- RIGHT COLUMN: Detail Info Item -->
+        <aside aria-label="Detail info item" class="rounded-sm bg-dark-surface-container-low border border-dark-outline-variant p-gutter-lg flex flex-col justify-between gap-gutter-md">
+          <div class="flex flex-col gap-gutter-md">
+            <header class="flex items-start justify-between gap-gutter-sm border-b border-dark-outline-variant pb-gutter-sm">
+              <div class="flex flex-col gap-gutter-xs">
+                <span id="insp-cat" class="font-mono text-label-sm uppercase text-accent" data-design-text-token="label-sm">SENJATA</span>
+                <h2 id="insp-name" class="font-headline text-headline-lg text-dark-on-surface" data-design-text-token="headline-lg">Heavy Pistol</h2>
+              </div>
+              <span id="insp-qty" class="px-gutter-xs py-0.5 rounded-sm bg-dark-surface-container-lowest border border-dark-outline-variant font-mono text-label-sm text-accent tabular-nums" data-design-text-token="label-sm">x1</span>
+            </header>
+
+            <!-- Item Preview -->
+            <div class="w-full h-44 rounded-sm bg-dark-surface-container-lowest border border-dark-outline-variant overflow-hidden flex items-center justify-center">
+              <img id="insp-img" src="https://lh3.googleusercontent.com/aida/ALJJyrC7EfxZ0qAb1NXL1mgXxSttXIRbr1RWk9ozQSAVU67NK9CrN-wEHrHauFiLkKfX_ubBHlCHmHwQEyGeGMVmqHsAG8O7gILbZvKJAolStzdb6kSunWrl0aBlmVrS8e6bcqeQJ631aynaNf2rtvmk4U4FpisgfveavtIA4JE53yMNzBd-ZzfZ6E5XEsqRvkjeLZRe7EOTbBW_6KKwo5R7gUuM-7e49lcnmM1Y5Kb_HM1ZlEPF0ccZ" alt="Pratinjau Heavy Pistol" class="w-full h-full object-cover">
+            </div>
+
+            <!-- Item Description -->
+            <p id="insp-desc" class="font-body text-body-md text-dark-on-surface-variant text-pretty" data-design-text-token="body-md">
+              Pistol semi-otomatis kaliber besar dengan akurasi tinggi untuk pertempuran jarak menengah.
+            </p>
+
+            <!-- Tactical Stats -->
+            <div class="grid grid-cols-3 gap-gutter-xs border-y border-dark-outline-variant py-gutter-sm">
+              <div class="flex flex-col gap-0.5">
+                <span class="font-mono text-label-sm uppercase text-dark-on-surface-variant" data-design-text-token="label-sm">Stok</span>
+                <span id="insp-qty-stat" class="font-mono text-mono-md text-dark-on-surface tabular-nums" data-design-text-token="mono-md">x1</span>
+              </div>
+              <div class="flex flex-col gap-0.5">
+                <span class="font-mono text-label-sm uppercase text-dark-on-surface-variant" data-design-text-token="label-sm">Berat</span>
+                <span id="insp-weight" class="font-mono text-mono-md text-dark-on-surface tabular-nums" data-design-text-token="mono-md">1.4 kg</span>
+              </div>
+              <div class="flex flex-col gap-0.5">
+                <span class="font-mono text-label-sm uppercase text-dark-on-surface-variant" data-design-text-token="label-sm">Efek</span>
+                <span id="insp-effect" class="font-mono text-mono-md text-success tabular-nums" data-design-text-token="mono-md">45 DMG</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Actions & Footer -->
+          <div class="flex flex-col gap-gutter-sm">
+            <div class="grid grid-cols-2 gap-gutter-xs">
+              <!-- COMPONENT: button-primary -->
+              <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" onclick="useActiveItem()" class="py-gutter-xs px-gutter-md rounded bg-accent text-on-accent font-label text-label-lg uppercase tracking-wider hover:opacity-90 transition-colors duration-state-change">
+                <span id="insp-action-label" data-design-text-token="label-lg">Lengkapi</span>
+              </button>
+              <!-- COMPONENT: button-destructive -->
+              <button data-component-id="button-destructive" data-component-type="button" data-component-variant="destructive" type="button" onclick="dropActiveItem()" class="py-gutter-xs px-gutter-md rounded bg-dark-error-container text-dark-on-error-container font-label text-label-lg uppercase tracking-wider hover:opacity-90 transition-colors duration-state-change">
+                <span data-design-text-token="label-lg">Jatuhkan</span>
+              </button>
+            </div>
+
+            <div class="flex items-center justify-between gap-gutter-sm pt-gutter-xs">
+              <span id="pink-toast" class="font-body text-body-sm text-accent hidden" role="status"></span>
+              <button type="button" onclick="showToast(&#39;Inventory ditutup (ESC)&#39;)" class="ml-auto inline-flex items-stretch rounded-sm overflow-hidden border border-dark-outline-variant hover:border-accent transition-colors duration-state-change">
+                <span class="px-gutter-md py-gutter-xs bg-accent text-on-accent font-mono text-label-sm uppercase flex items-center" data-design-text-token="label-sm">ESC</span>
+                <span class="px-gutter-lg py-gutter-xs bg-dark-surface-container text-dark-on-surface font-label text-label-lg uppercase tracking-wider flex items-center" data-design-text-token="label-lg">Tutup</span>
+              </button>
+            </div>
+          </div>
+        </aside>
+
+      </main>
+  </div>
+
+  <script data-stitch-original-script="ca34b9690918b102===../../images/item_pistol.jpg|||a07a63119c866790===../../images/item_armor.jpg|||33191bb45d96f080===../../images/item_medkit.jpg|||178f01b45f61f7d2===../../images/item_snack.jpg|||f87ef8709572f397===../../images/item_parachute.jpg|||f64e65f382ef4b6b===../../images/item_lockpick.jpg">
+    const INVENTORY_ITEMS = [
+      { id: 'pistol', name: 'Heavy Pistol', category: 'senjata', categoryLabel: 'SENJATA', qty: 1, weight: 1.4, effect: '45 DMG', img: 'https://lh3.googleusercontent.com/aida/ALJJyrC7EfxZ0qAb1NXL1mgXxSttXIRbr1RWk9ozQSAVU67NK9CrN-wEHrHauFiLkKfX_ubBHlCHmHwQEyGeGMVmqHsAG8O7gILbZvKJAolStzdb6kSunWrl0aBlmVrS8e6bcqeQJ631aynaNf2rtvmk4U4FpisgfveavtIA4JE53yMNzBd-ZzfZ6E5XEsqRvkjeLZRe7EOTbBW_6KKwo5R7gUuM-7e49lcnmM1Y5Kb_HM1ZlEPF0ccZ', desc: 'Pistol semi-otomatis kaliber besar dengan akurasi tinggi untuk pertempuran jarak menengah.', action: 'Lengkapi' },
+      { id: 'armor', name: 'Heavy Body Armor', category: 'perlengkapan', categoryLabel: 'PERLENGKAPAN', qty: 2, weight: 2.5, effect: '+100 AP', img: 'https://lh3.googleusercontent.com/aida/ALJJyrAz9prUgcBoUMBmerJNKKICBBtqRhqrJ7QM4RxTBS6d512GbOaTxuTY5pf-2qvsvoVHtHTRmfvsPZV30J9bE63JD8zMJti4ob9pn6mPZIoBcz3txGe_hlQ-uEUR2OaWroUhHLcUWs-l-lr0dYA0mtfF7rxlLA4DFZsgal9Mb9jbOO7Qv2JU6hUP0VEqGQx8g-7nHcWgEWNXHioU59LlorwyhSWfSUZSd9F2VEm9uK3Xvxy361k', desc: 'Rompi pelindung balistik kelas berat standar taktis untuk menahan tembakan senapan serbu.', action: 'Pasang Armor' },
+      { id: 'medkit', name: 'Tactical Medkit', category: 'lainnya', categoryLabel: 'MEDIS', qty: 2, weight: 1.2, effect: '+100 HP', img: 'https://lh3.googleusercontent.com/aida/ALJJyrA3gKef1uImbD9ZoxcVeDE3AcbSpa3CeOYsD2eiyV9OPs3SsHOMdAQoIXqVlf_hUb4zWwEpRQwBbkPfQNcGG27g3Vd4mRxoTanu4M2svDSEHx1KDAj4TQO0QSl480JXlNoCvg2HVk9gPfAxcR9NoiRXF2dLPxUsjJfPl1Uf0okFduBebrzVbQ12sNskBGFYsRqbWNI_DKDoo5Vxa35YZn7WZq1zyPBDGVdnNDCqzRluVehS8Ymm', desc: 'Paket pertolongan pertama lapangan lengkap dengan perban kompresi pemulih HP penuh.', action: 'Gunakan' },
+      { id: 'snack', name: "P's & Q's", category: 'lainnya', categoryLabel: 'KONSUMSI', qty: 12, weight: 0.1, effect: '+25 HP', img: 'https://lh3.googleusercontent.com/aida/ALJJyrCRUh2l90GdkzZQ-Y7Kr-3AASTC3e3PYjBahyu3m7zrbA8mI3BhqLw6mmulz9OmFkQ-f79VEtFPpTjlduBYxt_2FA_C1EjhanVsQjKy2WnDwEWOIxJDaPz_24kBhfeGO4TVygohX1X_dW8gfm4l4VEJXTscezFwNs6GN4bFRK2M97yAAVUPVd-oABD7d3DkidqmyQ9UBFCsBFImY9zyrzAzRG21Pxh3P_PQHGV7tix4lTnEoE8', desc: 'Permen manis klasik Los Santos untuk memulihkan sebagian kecil HP di balik perlindungan.', action: 'Konsumsi' },
+      { id: 'parachute', name: 'Tactical Parachute', category: 'perlengkapan', categoryLabel: 'PERLENGKAPAN', qty: 1, weight: 3.0, effect: 'Terjun', img: 'https://lh3.googleusercontent.com/aida/ALJJyrCXkI9ZQWbXDIQ_NL9Nhw3_b9YdyX7t0zgdJwWyd-7uyMWG3aE1uaM5mJr4EawP10Y-utgKWz03Hz93Zy2goa3dveos5hKkVFDEOq2bUftQvx37IocGsq0jzhHTwcr15k3cIUAA31yofsICm5e91nlLO-AmceImnqY31WW6vd-ywuI5rSmPHTJK_Is8hX5Yty6HhFypMpDRkBwp6L-nsPkHPnMmmwD8akoxFmSfBYv0mPB7MQhCKpHoVg', desc: 'Ransel parasut hitam taktis untuk pendaratan presisi dari helikopter atau gedung tinggi.', action: 'Pasang' },
+      { id: 'lockpick', name: 'Lockpick Set', category: 'lainnya', categoryLabel: 'ALAT', qty: 4, weight: 0.3, effect: 'Buka Pintu', img: 'https://lh3.googleusercontent.com/aida/ALJJyrCbvjHBQqZDN33_QNX8LP4bKPx2l0dy5G1wDjXrHR1aQfrJDlhTfZJudY_EPRvQaSHFF167dDEqUPVfDQmcGvb3CW0KtMmZlY6H4HWvzcDwy4cCkJNNPj4OFFZC8GGjRQ5HcL1-zc12_MNHH0G8fClsZ2rFH91mKsYo1f9K4M8iKM11yHNpEStJaTpFt33DwKK3TSAHvS5uu3F2iWtW-jSlEADCmNnytNaMmtGKZKd0iZrGnkg-uLr7', desc: 'Alat pembuka kunci baja tahan karat untuk membobol pintu kendaraan atau brankas.', action: 'Gunakan' }
+    ];
+
+    let currentCat = 'semua';
+    let activeItemId = 'pistol';
+    let toastTimeout = null;
+
+    function showToast(msg) {
+      const el = document.getElementById('pink-toast');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => el.classList.add('hidden'), 2400);
+    }
+
+    function updateWeightDisplay() {
+      const total = INVENTORY_ITEMS.reduce((acc, it) => acc + (it.qty * it.weight), 0);
+      const max = 30.0;
+      const pct = Math.min(100, Math.round((total / max) * 100));
+      document.getElementById('weight-display').textContent = `${total.toFixed(1)} / ${max.toFixed(1)} kg`;
+      const bar = document.getElementById('weight-bar');
+      if (bar) bar.style.width = `${pct}%`;
+    }
+
+    function syncScrollThumb() {
+      const grid = document.getElementById('pink-grid');
+      const track = document.getElementById('grid-scroll-track');
+      const thumb = document.getElementById('grid-scroll-thumb');
+      if (!grid || !track || !thumb) return;
+      const maxScroll = grid.scrollHeight - grid.clientHeight;
+      if (maxScroll <= 0) {
+        thumb.style.height = '100%';
+        thumb.style.transform = 'translateY(0px)';
+        return;
+      }
+      const ratio = grid.clientHeight / grid.scrollHeight;
+      const thumbH = Math.max(32, Math.round(track.clientHeight * ratio));
+      const maxOffset = track.clientHeight - thumbH;
+      const offset = Math.round((grid.scrollTop / maxScroll) * maxOffset);
+      thumb.style.height = `${thumbH}px`;
+      thumb.style.transform = `translateY(${offset}px)`;
+    }
+
+    function jumpGridScroll(e) {
+      const grid = document.getElementById('pink-grid');
+      const track = document.getElementById('grid-scroll-track');
+      if (!grid || !track) return;
+      const rect = track.getBoundingClientRect();
+      const clickRatio = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+      const maxScroll = grid.scrollHeight - grid.clientHeight;
+      grid.scrollTo({ top: clickRatio * maxScroll, behavior: 'smooth' });
+    }
+
+    function renderGrid() {
+      const grid = document.getElementById('pink-grid');
+      const visible = INVENTORY_ITEMS.filter(it => it.qty > 0 && (currentCat === 'semua' || it.category === currentCat));
+      const totalCells = 30;
+      let html = '';
+
+      for (let i = 0; i < totalCells; i++) {
+        const item = visible[i];
+        const edgeBorders = `${i % 5 !== 4 ? 'border-r ' : ''}${i < totalCells - 5 ? 'border-b ' : ''}border-dark-outline-variant/60`;
+        if (item) {
+          const isSelected = item.id === activeItemId;
+          const stateStyle = isSelected
+            ? 'ring-2 ring-inset ring-accent bg-dark-surface-container-high'
+            : 'hover:bg-dark-surface-container';
+          html += `
+            <button
+              type="button"
+              onclick="selectGridItem('${item.id}')"
+              class="relative aspect-square w-full p-gutter-sm flex items-center justify-center ${edgeBorders} ${stateStyle} transition-colors duration-state-change"
+              title="${item.name}"
+            >
+              <img src="${item.img}" alt="${item.name}" class="w-full h-full object-contain rounded-sm" />
+              <span class="absolute bottom-1 right-1 px-1 rounded-sm bg-dark-surface-container-lowest/90 text-dark-on-surface font-mono text-label-sm tabular-nums">x${item.qty}</span>
+            </button>
+          `;
+        } else {
+          html += `<div class="aspect-square w-full ${edgeBorders} bg-dark-surface-container-lowest/40"></div>`;
+        }
+      }
+      grid.innerHTML = html;
+      requestAnimationFrame(syncScrollThumb);
+    }
+
+    function renderInspector() {
+      const item = INVENTORY_ITEMS.find(it => it.id === activeItemId && it.qty > 0) || INVENTORY_ITEMS.find(it => it.qty > 0);
+      if (!item) return;
+      activeItemId = item.id;
+      const catEl = document.getElementById('insp-cat');
+      if (catEl) catEl.textContent = item.categoryLabel;
+      const nameEl = document.getElementById('insp-name');
+      if (nameEl) nameEl.textContent = item.name;
+      const qtyEl = document.getElementById('insp-qty');
+      if (qtyEl) qtyEl.textContent = `x${item.qty}`;
+      const qtyStatEl = document.getElementById('insp-qty-stat');
+      if (qtyStatEl) qtyStatEl.textContent = `x${item.qty}`;
+      const weightEl = document.getElementById('insp-weight');
+      if (weightEl) weightEl.textContent = `${item.weight.toFixed(1)} kg`;
+      const effectEl = document.getElementById('insp-effect');
+      if (effectEl) effectEl.textContent = item.effect;
+      const imgEl = document.getElementById('insp-img');
+      if (imgEl) {
+        imgEl.src = item.img;
+        imgEl.alt = `Pratinjau ${item.name}`;
+      }
+      const descEl = document.getElementById('insp-desc');
+      if (descEl) descEl.textContent = item.desc;
+      const actEl = document.getElementById('insp-action-label');
+      if (actEl) actEl.textContent = item.action;
+    }
+
+    function filterCategory(cat) {
+      currentCat = cat;
+      document.querySelectorAll('.cat-tab').forEach(btn => {
+        const active = btn.dataset.cat === cat;
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+        btn.classList.toggle('text-accent', active);
+        btn.classList.toggle('text-dark-on-surface-variant', !active);
+        btn.querySelector('.tab-dot').classList.toggle('hidden', !active);
+      });
+      const first = INVENTORY_ITEMS.find(it => it.qty > 0 && (cat === 'semua' || it.category === cat));
+      if (first) activeItemId = first.id;
+      renderGrid();
+      renderInspector();
+    }
+
+    function selectGridItem(id) {
+      activeItemId = id;
+      renderGrid();
+      renderInspector();
+    }
+
+    function selectQuickSlot(idx) {
+      document.querySelectorAll('.qs-slot').forEach((slot, i) => {
+        const active = i === idx;
+        slot.classList.toggle('border-2', active);
+        slot.classList.toggle('border-accent', active);
+        slot.classList.toggle('bg-dark-surface-container-high', active);
+      });
+      showToast(`Slot Cepat ${idx + 1} dipilih`);
+    }
+
+    function selectBodySlot(label) {
+      showToast(`Slot tubuh: ${label}`);
+    }
+
+    function useActiveItem() {
+      const item = INVENTORY_ITEMS.find(it => it.id === activeItemId);
+      if (!item || item.qty <= 0) return;
+      if (item.category === 'lainnya') item.qty -= 1;
+      showToast(`${item.action}: ${item.name}`);
+      updateWeightDisplay();
+      renderGrid();
+      renderInspector();
+    }
+
+    function dropActiveItem() {
+      const item = INVENTORY_ITEMS.find(it => it.id === activeItemId);
+      if (!item || item.qty <= 0) return;
+      item.qty -= 1;
+      showToast(`Menjatuhkan 1x ${item.name}`);
+      updateWeightDisplay();
+      renderGrid();
+      renderInspector();
+    }
+
+    updateWeightDisplay();
+    renderGrid();
+    renderInspector();
+  </script>
+
+
+</body></html>
