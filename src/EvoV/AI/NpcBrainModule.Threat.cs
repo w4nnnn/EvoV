@@ -35,11 +35,16 @@ namespace EvoV.AI
         private readonly List<int> _aimThreatStaleBuffer = new List<int>(16);
         private readonly Random _reactionRollRandom = new Random();
 
+        /// <summary>Grace after the player stops aiming before the threat latch resets, in ms.</summary>
+        private const long ThreatPhaseResetGraceMs = 1000;
+
         /// <summary>
         /// Aim-threat reaction: while the player free-aims (right click) and the crosshair
-        /// rests on a tracked civilian, the NPC is frightened via the existing startle and
-        /// hold-up roll. The fear state is sticky for <see cref="AimThreatHoldMs"/> since the
-        /// last aimed-at frame and refreshes while the aim keeps resting on the ped.
+        /// rests on a tracked civilian, the NPC plays the startle exactly once (turn +
+        /// hands-up, ~<see cref="StartleHandsUpMs"/>), then a single hold-up roll latches
+        /// the outcome. Continued aiming never re-rolls; the latch resets only after the
+        /// player stops aiming for <see cref="ThreatPhaseResetGraceMs"/> past the sticky
+        /// fear window and the ped is back to Idle.
         /// </summary>
         private void HandleAimThreatReaction(long nowMs, Ped playerPed)
         {
@@ -51,7 +56,8 @@ namespace EvoV.AI
             try
             {
                 int playerId = Game.Player.Handle;
-                if (EvoVNatives.IsPlayerFreeAiming(playerId) &&
+                bool aiming = EvoVNatives.IsPlayerFreeAiming(playerId);
+                if (aiming &&
                     EvoVNatives.TryGetEntityPlayerIsFreeAimingAt(playerId, out int aimedHandle) &&
                     IsAimThreatCandidate(aimedHandle))
                 {
@@ -59,8 +65,9 @@ namespace EvoV.AI
                     ThreatenPed(aimedHandle, nowMs);
                 }
 
-                // Sticky fear: reissue hands-up while the window is live, drop the entry
-                // once it expires or the ped moved on to a state that owns its own pose.
+                // Sticky fear: advance the startle -> roll sequence and reissue hands-up
+                // only while the window is live. Drop the entry once it expires or the ped
+                // moved on to a state that owns its own pose.
                 _aimThreatStaleBuffer.Clear();
                 foreach (KeyValuePair<int, long> pair in _aimThreatUntilMs)
                 {
@@ -76,21 +83,35 @@ namespace EvoV.AI
                         continue;
                     }
 
-                    long lastReissueMs = _aimThreatLastReissueMs.TryGetValue(handle, out long stored)
-                        ? stored
-                        : 0L;
-                    // Only reissue when the current hands-up task is about to expire; a
-                    // mid-task reissue restarts the animation from frame 0.
-                    if (nowMs - lastReissueMs >= AimThreatReissueMs &&
-                        nowMs >= state.HandsUpTaskActiveUntilMs - HandsUpReissueMarginMs)
+                    // Startled phase: hold the pose, then fire the single outcome roll.
+                    if (state.ThreatPhase == ThreatPhase.Startled)
                     {
-                        EvoVNatives.TaskHandsUp(
-                            handle,
-                            StartleHandsUpMs,
-                            playerPed.Handle,
-                            StartleHandsUpMs);
-                        _aimThreatLastReissueMs[handle] = nowMs;
-                        state.HandsUpTaskActiveUntilMs = nowMs + StartleHandsUpMs;
+                        if (nowMs - state.ThreatStartledAtMs >= StartleHandsUpMs)
+                        {
+                            RollThreatOutcome(handle, state, nowMs, playerPed);
+                        }
+                    }
+                    // Resolved: outcome latched, no re-roll while aim holds. The surrender
+                    // escalation runs from ResetThreatLatchesAfterAimRelease.
+                    // Phase None: keep the fear pose alive while the sticky window runs.
+                    else
+                    {
+                        long lastReissueMs = _aimThreatLastReissueMs.TryGetValue(handle, out long stored)
+                            ? stored
+                            : 0L;
+                        // Only reissue when the current hands-up task is about to expire; a
+                        // mid-task reissue restarts the animation from frame 0.
+                        if (nowMs - lastReissueMs >= AimThreatReissueMs &&
+                            nowMs >= state.HandsUpTaskActiveUntilMs - HandsUpReissueMarginMs)
+                        {
+                            EvoVNatives.TaskHandsUp(
+                                handle,
+                                StartleHandsUpMs,
+                                playerPed.Handle,
+                                StartleHandsUpMs);
+                            _aimThreatLastReissueMs[handle] = nowMs;
+                            state.HandsUpTaskActiveUntilMs = nowMs + StartleHandsUpMs;
+                        }
                     }
                 }
 
@@ -99,10 +120,109 @@ namespace EvoV.AI
                     _aimThreatUntilMs.Remove(_aimThreatStaleBuffer[i]);
                     _aimThreatLastReissueMs.Remove(_aimThreatStaleBuffer[i]);
                 }
+
+                ResetThreatLatchesAfterAimRelease(nowMs);
             }
             catch (Exception ex)
             {
                 _logger?.Debug(ModuleName, "Aim threat reaction failed: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// One-shot outcome roll: classifies the player's weapon, rolls the reaction and
+        /// applies it. Called exactly once per aim engagement, after the startle pose
+        /// completes. Flee/combat transitions clear stale hands-up/turn tasks first so the
+        /// new task starts from a clean task stack.
+        /// </summary>
+        private void RollThreatOutcome(int handle, NpcTrackedState state, long nowMs, Ped playerPed)
+        {
+            state.ThreatPhase = ThreatPhase.Resolved;
+
+            Weapon currentWeapon = playerPed.Weapons.Current;
+            WeaponThreat threat = NpcThreatEvaluator.Classify(currentWeapon.Group);
+            NpcReactionRollOutcome outcome = NpcReactionRoll.Roll(
+                state.SocioTier,
+                threat,
+                wounded: false,
+                previouslyRobbed: false,
+                _reactionRollRandom);
+            ThreatResponse response = outcome == NpcReactionRollOutcome.Surrender
+                ? ThreatResponse.Surrender
+                : outcome == NpcReactionRollOutcome.Flee
+                    ? ThreatResponse.Flee
+                    : ThreatResponse.Combat;
+
+            if (response == ThreatResponse.Surrender)
+            {
+                state.ThreatSurrenderedAtMs = nowMs;
+                ApplySurrenderLock(nowMs, state, _config.SurrenderLockSeconds);
+            }
+            else
+            {
+                // Flee/combat: drop the startle turn + hands-up tasks so the flee/combat
+                // task is the only thing on the stack.
+                EvoVNatives.ClearPedTasks(handle);
+                state.HandsUpTaskActiveUntilMs = 0;
+            }
+
+            ApplyThreatResponse(nowMs, state, response);
+        }
+
+        /// <summary>
+        /// Resets the threat latch for peds whose aim window expired and whose state fell
+        /// back to Idle, so a fresh aim can run the reaction sequence again. Also runs the
+        /// one-shot surrender -> flee escalation while the aim stays on a surrendered ped.
+        /// </summary>
+        private void ResetThreatLatchesAfterAimRelease(long nowMs)
+        {
+            foreach (KeyValuePair<int, NpcTrackedState> pair in _registry.States)
+            {
+                NpcTrackedState state = pair.Value;
+                int handle = pair.Key;
+                if (state.ThreatPhase == ThreatPhase.None)
+                {
+                    continue;
+                }
+
+                if (state.CurrentState == NpcBehaviorState.Idle)
+                {
+                    // Aim window gone and ped back to Idle: latch can reset after the grace.
+                    if (!_aimThreatUntilMs.ContainsKey(handle) &&
+                        state.ThreatPhaseResetAtMs == 0)
+                    {
+                        state.ThreatPhaseResetAtMs = nowMs + ThreatPhaseResetGraceMs;
+                    }
+
+                    if (state.ThreatPhaseResetAtMs > 0 && nowMs >= state.ThreatPhaseResetAtMs)
+                    {
+                        state.ThreatPhase = ThreatPhase.None;
+                        state.ThreatPhaseResetAtMs = 0;
+                        state.ThreatSurrenderEscalated = false;
+                        state.ThreatNoticeUntilMs = 0;
+                    }
+                }
+                else
+                {
+                    state.ThreatPhaseResetAtMs = 0;
+                }
+
+                // One-shot escalation: aim still held on a surrendered ped past the
+                // escalate threshold. Fires once, then the outcome is final for the aim.
+                if (state.ThreatPhase == ThreatPhase.Resolved &&
+                    state.CurrentState == NpcBehaviorState.Surrendered &&
+                    !state.ThreatSurrenderEscalated &&
+                    _aimThreatUntilMs.ContainsKey(handle) &&
+                    state.ThreatSurrenderedAtMs > 0 &&
+                    nowMs - state.ThreatSurrenderedAtMs >= SurrenderEscalateToFleeAfterMs)
+                {
+                    state.ThreatSurrenderEscalated = true;
+                    EvoVNatives.ClearPedTasks(handle);
+                    // Release the surrender lock so the flee transition is accepted.
+                    state.SurrenderLockedUntilMs = 0;
+                    state.HandsUpTaskActiveUntilMs = 0;
+                    ApplyThreatResponse(nowMs, state, ThreatResponse.Flee);
+                }
             }
         }
 
@@ -127,8 +247,11 @@ namespace EvoV.AI
         }
 
         /// <summary>
-        /// Aim-threat entry: runs the hold-up reaction roll (startle + notice +
-        /// surrender/flee/combat) on a specific ped. Wounded peds take the wounded lock.
+        /// Aim-threat entry: plays the startle once (turn + hands-up + scared line), latches
+        /// the phase to Startled, and queues the single outcome roll to fire after the
+        /// startle completes (driven from <see cref="HandleAimThreatReaction"/>). Wounded
+        /// peds take the wounded lock. Once the phase is Resolved, this is a no-op for the
+        /// current aim engagement.
         /// </summary>
         public void ThreatenPed(int handle, long nowMs)
         {
@@ -165,48 +288,25 @@ namespace EvoV.AI
                 return;
             }
 
+            // Outcome already latched for this engagement: never re-roll while aim holds.
+            if (state.ThreatPhase != ThreatPhase.None)
+            {
+                return;
+            }
+
             if (_threatIntimidateCooldowns.TryGetValue(handle, out long cooldownUntil) &&
                 nowMs < cooldownUntil)
             {
                 return;
             }
 
-            if (state.ThreatNoticeUntilMs > nowMs)
-            {
-                return;
-            }
-
-            if (state.ThreatNoticeUntilMs == 0)
-            {
-                state.ThreatNoticeUntilMs = nowMs + ThreatIntimidateCooldownMs;
-                _threatIntimidateCooldowns[handle] = nowMs + ThreatIntimidateCooldownMs;
-                PlayStartleReaction(playerPed, ped);
-                return;
-            }
-
-            state.ThreatNoticeUntilMs = 0;
+            // First frame of the engagement: startle only, no roll yet.
+            state.ThreatPhase = ThreatPhase.Startled;
+            state.ThreatStartledAtMs = nowMs;
+            state.ThreatPhaseResetAtMs = 0;
+            state.ThreatSurrenderEscalated = false;
             _threatIntimidateCooldowns[handle] = nowMs + ThreatIntimidateCooldownMs;
-
-            Weapon currentWeapon = playerPed.Weapons.Current;
-            WeaponThreat threat = NpcThreatEvaluator.Classify(currentWeapon.Group);
-            NpcReactionRollOutcome outcome = NpcReactionRoll.Roll(
-                state.SocioTier,
-                threat,
-                wounded: false,
-                previouslyRobbed: false,
-                _reactionRollRandom);
-            ThreatResponse response = outcome == NpcReactionRollOutcome.Surrender
-                ? ThreatResponse.Surrender
-                : outcome == NpcReactionRollOutcome.Flee
-                    ? ThreatResponse.Flee
-                    : ThreatResponse.Combat;
-
-            if (response == ThreatResponse.Surrender)
-            {
-                ApplySurrenderLock(nowMs, state, _config.SurrenderLockSeconds);
-            }
-
-            ApplyThreatResponse(nowMs, state, response);
+            PlayStartleReaction(playerPed, ped);
         }
 
         /// <summary>
