@@ -44,6 +44,7 @@
     <Compile Include="..\..\src\EvoV\Inventory\ItemDefCatalog.cs" Link="Inventory\ItemDefCatalog.cs" />
     <Compile Include="..\..\src\EvoV\Inventory\InventoryItem.cs" Link="Inventory\InventoryItem.cs" />
     <Compile Include="..\..\src\EvoV\Inventory\InventoryData.cs" Link="Inventory\InventoryData.cs" />
+    <Compile Include="..\..\src\EvoV\Inventory\InventoryUiLayout.cs" Link="Inventory\InventoryUiLayout.cs" />
     <Compile Include="..\..\src\EvoV\Persistence\ConfigStore.cs" Link="Persistence\ConfigStore.cs" />
     <Compile Include="..\..\src\EvoV\Persistence\InventoryStore.cs" Link="Persistence\InventoryStore.cs" />
     <Compile Include="..\..\src\EvoV\Persistence\JsonCodec.cs" Link="Persistence\JsonCodec.cs" />

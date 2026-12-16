@@ -207,5 +207,77 @@ namespace EvoV.Tests.AI
             Assert.Single(loot);
             Assert.Equal("water", loot[0].DefName);
         }
+
+        [Fact]
+        public void TwoWayTransfer_MovesPlayerToNpcAndNpcToSpecificPlayerSlot()
+        {
+            var inventory = new InventoryData();
+            inventory.TryAddToSlot(Resolve("pistol"), 4, 1, "ser-1", 12);
+            var loot = new List<InventoryItem>
+            {
+                new InventoryItem { DefName = "water", Slot = 2, Amount = 1 }
+            };
+
+            // Player slot 4 -> NPC slot 10.
+            Assert.True(NpcLootEvaluator.TryTransferPlayerSlotToNpc(inventory, loot, 4, 10, Resolve, out bool swappedOut));
+            Assert.False(swappedOut);
+            Assert.Null(inventory.GetSlot(4));
+            InventoryItem movedToNpc = NpcLootEvaluator.GetLootAtSlot(loot, 10);
+            Assert.NotNull(movedToNpc);
+            Assert.Equal("pistol", movedToNpc.DefName);
+            Assert.Equal(12, movedToNpc.Ammo);
+
+            // NPC slot 2 -> Player slot 19.
+            Assert.True(NpcLootEvaluator.TryTransferNpcSlotToPlayer(inventory, loot, 2, 19, Resolve, out bool swappedIn));
+            Assert.False(swappedIn);
+            Assert.Null(NpcLootEvaluator.GetLootAtSlot(loot, 2));
+            Assert.Equal("water", inventory.GetSlot(19)?.DefName);
+        }
+
+        [Fact]
+        public void TwoWayTransfer_SwapsOccupiedSlotsAndRespectsNpcWeightLimit()
+        {
+            var inventory = new InventoryData();
+            inventory.TryAddToSlot(Resolve("lockpick"), 0, 1);
+            var loot = new List<InventoryItem>
+            {
+                new InventoryItem { DefName = "radio", Slot = 1, Amount = 1 }
+            };
+
+            // Drag NPC slot 1 (radio) onto Player slot 0 (lockpick) -> swaps slots.
+            Assert.True(NpcLootEvaluator.TryTransferNpcSlotToPlayer(inventory, loot, 1, 0, Resolve, out bool swapped));
+            Assert.True(swapped);
+            Assert.Equal("radio", inventory.GetSlot(0)?.DefName);
+            Assert.Equal("lockpick", NpcLootEvaluator.GetLootAtSlot(loot, 1)?.DefName);
+
+            // Reject Player -> NPC when exceeding NPC weight cap (15 kg).
+            ItemDef superHeavy = new ItemDef { Name = "crate", WeightGrams = 16000f, Type = ItemDef.TypeItem };
+            inventory.TryAddToSlot(superHeavy, 5, 1);
+            Assert.False(NpcLootEvaluator.TryTransferPlayerSlotToNpc(
+                inventory,
+                loot,
+                5,
+                12,
+                n => n == "crate" ? superHeavy : Resolve(n),
+                out _));
+            Assert.NotNull(inventory.GetSlot(5));
+        }
+
+        [Fact]
+        public void MoveNpcSlot_RearrangesAndStacksInsideNpcGrid()
+        {
+            var loot = new List<InventoryItem>
+            {
+                new InventoryItem { DefName = "sandwich", Slot = 0, Amount = 2 },
+                new InventoryItem { DefName = "sandwich", Slot = 5, Amount = 3 }
+            };
+
+            Assert.True(NpcLootEvaluator.MoveNpcSlot(loot, 0, 5, Resolve));
+            Assert.Single(loot);
+            Assert.Equal(5, NpcLootEvaluator.GetLootAtSlot(loot, 5)?.Amount);
+
+            Assert.True(NpcLootEvaluator.MoveNpcSlot(loot, 5, 28, Resolve));
+            Assert.Equal(5, NpcLootEvaluator.GetLootAtSlot(loot, 28)?.Amount);
+        }
     }
 }

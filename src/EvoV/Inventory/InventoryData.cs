@@ -168,6 +168,62 @@ namespace EvoV.Inventory
         }
 
         /// <summary>
+        /// Places or stacks <paramref name="amount"/> units directly at <paramref name="slot"/>.
+        /// Returns false without mutating when the slot is incompatible or weight exceeds budget.
+        /// </summary>
+        public bool TryAddToSlot(ItemDef def, int slot, int amount, string serial = null, int ammo = 0)
+        {
+            if (def == null || amount <= 0 || slot < 0 || slot >= MaxSlots)
+            {
+                return false;
+            }
+
+            float weightAfter = TotalWeightGrams() + amount * def.WeightGrams;
+            if (weightAfter > MaxWeightGrams + 0.0001f)
+            {
+                return false;
+            }
+
+            InventoryItem existing = GetSlot(slot);
+            if (existing == null)
+            {
+                if (def.Unique && amount != 1)
+                {
+                    return false;
+                }
+
+                if (def.MaxStack > 0 && amount > def.MaxStack)
+                {
+                    return false;
+                }
+
+                Items.Add(new InventoryItem
+                {
+                    DefName = def.Name,
+                    Slot = slot,
+                    Amount = amount,
+                    Serial = def.Unique ? (serial ?? Guid.NewGuid().ToString("N")) : string.Empty,
+                    Ammo = def.IsWeaponType ? ammo : 0
+                });
+                SortItems();
+                return true;
+            }
+
+            if (def.Unique || !string.Equals(existing.DefName, def.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            if (def.MaxStack > 0 && existing.Amount + amount > def.MaxStack)
+            {
+                return false;
+            }
+
+            existing.Amount += amount;
+            return true;
+        }
+
+        /// <summary>
         /// Removes up to <paramref name="amount"/> units from the given slot.
         /// Returns the number actually removed.
         /// </summary>

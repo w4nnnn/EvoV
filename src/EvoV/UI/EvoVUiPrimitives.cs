@@ -193,7 +193,104 @@ namespace EvoV.UI
             DrawText(safe, x + w * 0.5f, y + (h - 18f) * 0.5f - 1f, 0.21f, fg, Alignment.Center, Font.ChaletLondon);
         }
 
+        public float MeasureTextWidth(string content, float scale, Font font)
+        {
+            string safe = content ?? string.Empty;
+            if (safe.Length == 0)
+            {
+                return 0f;
+            }
+
+            if (!string.Equals(_text.Text, safe, StringComparison.Ordinal))
+            {
+                _text.Text = safe;
+            }
+
+            if (_text.WordWrap != 0f)
+            {
+                _text.WordWrap = 0f;
+            }
+
+            _text.Font = font;
+            _text.Scale = scale;
+            _text.Alignment = Alignment.Left;
+            return _text.Width;
+        }
+
+        public float GetLineHeight(float scale, Font font)
+        {
+            _text.Font = font;
+            _text.Scale = scale;
+            return _text.LineHeight;
+        }
+
+        public string FitTextWithEllipsis(string content, float maxWidth, float scale, Font font)
+        {
+            string safe = content ?? string.Empty;
+            if (safe.Length == 0 || maxWidth <= 0f)
+            {
+                return string.Empty;
+            }
+
+            if (MeasureTextWidth(safe, scale, font) <= maxWidth)
+            {
+                return safe;
+            }
+
+            const string ellipsis = "...";
+            if (MeasureTextWidth(ellipsis, scale, font) > maxWidth)
+            {
+                return string.Empty;
+            }
+
+            int lo = 0;
+            int hi = safe.Length;
+            while (lo < hi)
+            {
+                int mid = (lo + hi + 1) / 2;
+                string candidate = safe.Substring(0, mid).TrimEnd() + ellipsis;
+                if (MeasureTextWidth(candidate, scale, font) <= maxWidth)
+                {
+                    lo = mid;
+                }
+                else
+                {
+                    hi = mid - 1;
+                }
+            }
+
+            return lo > 0 ? safe.Substring(0, lo).TrimEnd() + ellipsis : ellipsis;
+        }
+
         public void DrawText(string content, float x, float y, float scale, Color color, Alignment alignment, Font font)
+        {
+            string safe = content ?? string.Empty;
+            if (!string.Equals(_text.Text, safe, StringComparison.Ordinal))
+            {
+                _text.Text = safe;
+            }
+
+            if (_text.WordWrap != 0f)
+            {
+                _text.WordWrap = 0f;
+            }
+
+            _text.Font = font;
+            _text.Scale = scale;
+            _text.Color = color;
+            _text.Alignment = alignment;
+            _text.Position = new PointF(x, y);
+            _text.Draw();
+        }
+
+        public void DrawTextCenteredY(string content, float x, float rectY, float rectH, float scale, Color color, Alignment alignment, Font font)
+        {
+            float lineH = GetLineHeight(scale, font);
+            float y = rectY + (rectH - lineH) * 0.5f - lineH * 0.22f;
+            DrawText(content, x, y, scale, color, alignment, font);
+        }
+
+        public void DrawWrappedText(string content, float x, float y, float maxWidth, float scale, Color color, Alignment alignment, Font font)
         {
             string safe = content ?? string.Empty;
             if (!string.Equals(_text.Text, safe, StringComparison.Ordinal))
@@ -206,7 +303,9 @@ namespace EvoV.UI
             _text.Color = color;
             _text.Alignment = alignment;
             _text.Position = new PointF(x, y);
+            _text.WordWrap = Math.Max(1f, maxWidth);
             _text.Draw();
+            _text.WordWrap = 0f;
         }
 
         public bool DrawPillButton(string label, float x, float y, float w, float h, bool active)

@@ -67,7 +67,9 @@ namespace EvoV.AI
                 GetOpenLoot,
                 IsBlocked,
                 GetOpenNpcMoney,
-                TransferAt,
+                TransferNpcToPlayer,
+                TransferPlayerToNpc,
+                MoveNpcSlot,
                 TakeAll,
                 () => CloseUi(_nowMs),
                 _logger);
@@ -339,38 +341,105 @@ namespace EvoV.AI
             _logger?.Debug(ModuleName, "Loot window closed.");
         }
 
-        private void TransferAt(int index)
+        private ItemDef ResolveDef(string name)
+        {
+            return _catalog.TryGet(name, out ItemDef def) ? def : null;
+        }
+
+        private bool TransferNpcToPlayer(int npcSlot, int targetPlayerSlot)
         {
             if (_openHandle == 0 || !_lootByHandle.TryGetValue(_openHandle, out List<InventoryItem> loot))
             {
-                return;
+                return false;
             }
 
-            if (index < 0 || index >= loot.Count)
+            InventoryItem npcEntry = NpcLootEvaluator.GetLootAtSlot(loot, npcSlot);
+            if (npcEntry == null || !_catalog.TryGet(npcEntry.DefName, out ItemDef npcDef))
             {
-                return;
+                return false;
             }
 
-            InventoryItem entry = loot[index];
-            if (entry == null || !_catalog.TryGet(entry.DefName, out ItemDef def))
+            // If targetPlayerSlot is occupied by a different item, this will swap -> snapshot weapon ammo first.
+            InventoryItem existingPlayer = targetPlayerSlot >= 0 ? _inventory.Inventory.GetSlot(targetPlayerSlot) : null;
+            ItemDef existingPlayerDef = existingPlayer != null ? ResolveDef(existingPlayer.DefName) : null;
+            if (existingPlayer != null && existingPlayerDef != null)
             {
-                return;
+                _inventory.SnapshotLiveWeaponAmmo(existingPlayer, existingPlayerDef);
             }
 
-            if (NpcLootEvaluator.TryTransfer(_inventory.Inventory, loot, index, def))
+            int amount = npcEntry.Amount;
+            if (NpcLootEvaluator.TryTransferNpcSlotToPlayer(
+                _inventory.Inventory,
+                loot,
+                npcSlot,
+                targetPlayerSlot,
+                ResolveDef,
+                out bool swapped))
             {
-                _inventory.SaveNow("loot-transfer");
-                _ui.Notify($"Took {entry.Amount}x {def.Label}", _nowMs);
-            }
-            else
-            {
-                _ui.Notify("Inventory full", _nowMs);
+                if (swapped && existingPlayer != null && existingPlayerDef != null)
+                {
+                    _inventory.CompleteExternalRemoval(existingPlayer, existingPlayerDef);
+                }
+                else
+                {
+                    _inventory.SaveNow("loot-transfer-in");
+                }
+
+                _ui.Notify(swapped ? $"Ditukar: {npcDef.Label}" : $"Diambil: {amount}x {npcDef.Label}", _nowMs);
+                return true;
             }
 
-            if (loot.Count == 0)
+            _ui.Notify("Tas penuh / berat melebihi batas", _nowMs);
+            return false;
+        }
+
+        private bool TransferPlayerToNpc(int playerSlot, int targetNpcSlot)
+        {
+            if (_openHandle == 0 || !_lootByHandle.TryGetValue(_openHandle, out List<InventoryItem> loot))
             {
-                CloseUi(_nowMs);
+                return false;
             }
+
+            InventoryItem playerItem = _inventory.Inventory.GetSlot(playerSlot);
+            if (playerItem == null || !_catalog.TryGet(playerItem.DefName, out ItemDef playerDef))
+            {
+                return false;
+            }
+
+            _inventory.SnapshotLiveWeaponAmmo(playerItem, playerDef);
+            InventoryItem snapshot = new InventoryItem
+            {
+                DefName = playerItem.DefName,
+                Amount = playerItem.Amount,
+                Serial = playerItem.Serial,
+                Ammo = playerItem.Ammo
+            };
+
+            if (NpcLootEvaluator.TryTransferPlayerSlotToNpc(
+                _inventory.Inventory,
+                loot,
+                playerSlot,
+                targetNpcSlot,
+                ResolveDef,
+                out bool swapped))
+            {
+                _inventory.CompleteExternalRemoval(snapshot, playerDef);
+                _ui.Notify(swapped ? $"Ditukar: {playerDef.Label}" : $"Ditaruh: {snapshot.Amount}x {playerDef.Label}", _nowMs);
+                return true;
+            }
+
+            _ui.Notify("Tas target penuh / berat melebihi batas", _nowMs);
+            return false;
+        }
+
+        private bool MoveNpcSlot(int fromSlot, int toSlot)
+        {
+            if (_openHandle == 0 || !_lootByHandle.TryGetValue(_openHandle, out List<InventoryItem> loot))
+            {
+                return false;
+            }
+
+            return NpcLootEvaluator.MoveNpcSlot(loot, fromSlot, toSlot, ResolveDef);
         }
 
         private void TakeAll()

@@ -43,6 +43,23 @@ Panduan desain UI/UX resmi untuk **EvoV** (GTA V Enhanced / SHVDNE `v1.1.0.6` / 
 - **Sandbox Badge:** `Font.ChaletComprimeCologne`, scale `0.36f`, warna `(235, 240, 210, 120)` (`#F0D278`), `Outline = true`, `Shadow = true`.
 - **Telemetry Overlay:** backdrop `(140, 10, 14, 20)`, teks normal `(245, 235, 240, 245)`, `[WRN]` `(255, 255, 220, 120)`, `[ERR]` `(255, 255, 115, 115)`.
 
+### 2.4 Inventory & Loot HUD Tokens (`InventoryPalette` — Matcha Noir & Hot Pink)
+Inventori dan jendela Geledah NPC memakai palet lokal **Matcha Noir & Hot Pink** semi-transparan agar dunia game di belakang HUD tetap terlihat jelas tanpa mengurangi keterbacaan teks.
+
+| Token | ARGB (`Color.FromArgb`) | Hex | Kegunaan |
+|---|---|---|---|
+| `Backdrop` | `(70, 8, 12, 9)` | `#080C09` | Tint layar penuh tipis di belakang card |
+| `Bg` / `BgSolid` | `(165, 16, 20, 17)` / `(215, 16, 20, 17)` | `#101411` | Shell card utama (~65%) / kotak pratinjau & badge (~84%) |
+| `SurfaceElevated` | `(145, 20, 26, 22)` | `#141A16` | Kontainer grid item (~57%) |
+| `Surface` | `(175, 26, 33, 28)` | `#1A211C` | Panel inspektor, panel tas, header pill (~69%) |
+| `Slot` / `Hover` / `Active` | `(185, 32, 41, 35)` / `(215, 42, 54, 46)` / `(230, 52, 67, 57)` | `#202923`–`#344339` | Sel item normal, hover, dan aktif terpilih |
+| `EmptySlot` | `(75, 16, 20, 17)` | `#101411` | Sel kosong grid (~29%) |
+| `Text` / `TextSecondary` / `TextMuted` | `(255, 232, 238, 232)` / `(255, 191, 214, 190)` / `(255, 134, 156, 137)` | `#E8EEE8` / `#BFD6BE` / `#869C89` | Teks utama, sekunder mint lembut, dan hint sage |
+| `Outline` / `OutlineVariant` | `(255, 103, 156, 63)` / `(255, 68, 89, 73)` | `#679C3F` / `#445949` | Outline hover Matcha green dan border moss standar |
+| `Accent` / `AccentHover` / `OnAccent` | `(255, 255, 75, 136)` / `(255, 255, 110, 158)` / `(255, 27, 0, 11)` | `#FF4B88` / `#FF6E9E` / `#1B000B` | Seleksi aktif, tab aktif, scrollbar, tombol primer, badge `GELEDAH` |
+| `Success` / `Matcha` | `(255, 124, 232, 117)` / `(255, 103, 156, 63)` | `#7CE875` / `#679C3F` | Uang tunai, efek heal/armor, bar muatan tas |
+| `Destructive` / `Hover` | `(255, 147, 0, 10)` / `(255, 185, 28, 28)` | `#93000A` / `#B91C1C` | Tombol buang/jatuhkan item |
+
 ---
 
 ## 3. Tipografi & Aturan Glyph (Wajib GTA V)
@@ -72,6 +89,10 @@ Panduan desain UI/UX resmi untuk **EvoV** (GTA V Enhanced / SHVDNE `v1.1.0.6` / 
   - Card terpusat (`MainMenuHubMath.ComputeCenteredBounds`): `W = 820f`, `H = 620f`, garis aksen atas `4px` (`AccentTeal`), padding dalam `24f` (`InnerW = 772f`).
   - Hierarki vertikal: Header (`68px` — judul `EVOV // SANDBOX HUB`, badge mode, `[ Close ]`), Quick Action Banner (`70px` — ringkasan profil aktif/terakhir + `Enter`/`Exit Sandbox` + `Edit Appearance`), Tab Bar (`44px` — `Characters` | `World Settings` | `Debug & Diagnostics`), Content Area (grid kartu profil 2 kolom × 2 baris terlihat dengan tombol `Up`/`Dn` + scroll wheel + konfirmasi hapus 2-klik), dan Footer (`48px`).
   - Klik kanan (`CursorCancel`) tidak boleh menutup Modal Hub; penutupan hanya via `F7` atau tombol `[ Close ]`.
+- **Inventory & NPC Loot HUD (`InventoryUi` & `NpcLootUi` — `InventoryUiLayout`):**
+  - Kedua jendela berbagi dimensi card terpusat yang sama persis (`1040 x 740 px` pada `16:9`, `Pad = 24px`, garis aksen atas `2px` `Accent`) dengan latar `Matcha Noir` semi-transparan tanpa footer keycap bawah (`Kembali` + `ESC` menutup jendela).
+  - **`InventoryUi`:** Header (`< Kembali`, pill `MUATAN` hijau Matcha, `$Cash`), kolom kiri (`Akses Cepat` 5 slot persegi 1:1 sejajar kolom grid, tab kategori `SEMUA` | `SENJATA` | `KONSUMSI` | `LAINNYA`, grid connected `5x4` scrollable ke 30 slot + scrollbar `6px`), dan panel kanan Inspektor (kategori, nama + `x{qty}`, kotak pratinjau `200px`, deskripsi word-wrap, strip 3 statistik, tombol aksi + menu konteks dinamis).
+  - **`NpcLootUi`:** Dua panel simetris (`TAS ANDA` kiri, `TAS TARGET` kanan), masing-masing memakai grid connected `5x5` scrollable ke seluruh 30 slot + scrollbar `6px`, mendukung transfer 2 arah (`Player <-> NPC`) via drag-and-drop, klik-cepat item NPC, klik-kanan kirim cepat, tombol `TARUH ->`, dan `AMBIL SEMUA` / `SPACE`.
 - **HUD Pojok (Non-Modal):** Wajib memakai `SafeZone.TopLeft` / `SafeZone.TopRight` dengan margin `24px`.
 
 ---
@@ -102,5 +123,7 @@ Panduan desain UI/UX resmi untuk **EvoV** (GTA V Enhanced / SHVDNE `v1.1.0.6` / 
 ---
 
 ## 7. Kapan Memakai Custom 2D UI vs `NativeMenu` LemonUI
-- **Custom 2D UI (`CreatorStudioUi` & `MainMenuHubUi`):** Gunakan untuk seluruh layar interaktif dan hub dashboard utama yang memakai sistem desain *Obsidian Glass + Teal Accent* (`EvoVUiPrimitives`): *Character Studio* (panel kiri + kontrol kamera 360°), *Centered F7 Sandbox Hub* (manajemen karakter, slider kepadatan dunia, dan diagnostik), *Clothing/Barber Shop*, serta *Inventory/Trunk Stash*.
+- **Custom 2D UI (`EvoVUiPrimitives`):**
+  - *Obsidian Glass + Teal Accent* (`EvoVUiTheme`): *Character Studio* (`CreatorStudioUi`), *Centered F7 Sandbox Hub* (`MainMenuHubUi`), serta *Clothing/Barber Shop*.
+  - *Matcha Noir & Hot Pink* (`InventoryPalette`): *Inventory HUD* (`InventoryUi`) dan *NPC Loot HUD* (`NpcLootUi`).
 - **LemonUI `NativeMenu` (Fallback Ringkas):** Gunakan hanya untuk daftar utilitas cepat satu-tingkat atau debug menu sementara yang tidak membutuhkan kartu, slider mouse, atau tata letak dashboard khusus.

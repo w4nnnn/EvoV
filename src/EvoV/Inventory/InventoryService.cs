@@ -412,6 +412,64 @@ namespace EvoV.Inventory
             profile?.Weapons?.RemoveAll(w => w.WeaponHash == def.WeaponHash);
         }
 
+        /// <summary>
+        /// Syncs live ped weapon ammo onto <paramref name="item"/> before an external transfer
+        /// moves it out of the player's inventory.
+        /// </summary>
+        internal void SnapshotLiveWeaponAmmo(InventoryItem item, ItemDef def)
+        {
+            if (item == null || def == null || !def.IsWeaponType)
+            {
+                return;
+            }
+
+            Ped ped = Game.Player?.Character;
+            if (ped == null || !ped.Exists())
+            {
+                return;
+            }
+
+            var weaponHash = (WeaponHash)def.WeaponHash;
+            Weapon weapon = ped.Weapons[weaponHash];
+            if (weapon != null && weapon.IsPresent)
+            {
+                item.Ammo = Math.Max(0, weapon.Ammo);
+            }
+        }
+
+        /// <summary>
+        /// Unequips a weapon from the player ped/profile if no copy of <paramref name="def"/>
+        /// remains in the player's inventory after an external transfer.
+        /// </summary>
+        internal void CompleteExternalRemoval(InventoryItem item, ItemDef def)
+        {
+            if (item == null || def == null)
+            {
+                return;
+            }
+
+            if (def.IsWeaponType)
+            {
+                bool stillOwned = false;
+                for (int slot = 0; slot < InventoryData.MaxSlots; slot++)
+                {
+                    InventoryItem remaining = _inventory.GetSlot(slot);
+                    if (remaining != null && string.Equals(remaining.DefName, def.Name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        stillOwned = true;
+                        break;
+                    }
+                }
+
+                if (!stillOwned)
+                {
+                    UnequipIfDropped(item, def);
+                }
+            }
+
+            SaveNow("loot-transfer");
+        }
+
         /// <summary>Minimum delay in ms between consecutive consumable uses.</summary>
         private const int ConsumableCooldownMs = 1000;
 
