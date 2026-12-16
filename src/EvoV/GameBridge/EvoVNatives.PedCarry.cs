@@ -23,14 +23,17 @@ namespace EvoV.GameBridge
 
         /// <summary>
         /// Attaches <paramref name="targetHandle"/> to a bone on <paramref name="carrierHandle"/>
-        /// using the standard scripted attach flags (fixed rotation, no soft pinning).
+        /// using scripted attach flags (basic ped attach so all 3 Euler axes apply, YXZ order,
+        /// relative offset, no soft pinning).
         /// </summary>
         public static void AttachEntityToEntity(
             int targetHandle,
             int carrierHandle,
             int boneIndex,
             Vector3 position,
-            Vector3 rotation)
+            Vector3 rotation,
+            bool useBasicAttachIfPed = true,
+            bool attachOffsetIsRelative = true)
         {
             if (targetHandle == 0 || carrierHandle == 0)
             {
@@ -51,9 +54,9 @@ namespace EvoV.GameBridge
                 0,
                 0,
                 0,
-                0,
+                useBasicAttachIfPed ? 1 : 0,
                 2,
-                0,
+                attachOffsetIsRelative ? 1 : 0,
                 0);
         }
 

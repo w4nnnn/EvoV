@@ -9,35 +9,24 @@ namespace EvoV.AI
 {
     /// <summary>
     /// Phase 3 body-carry module. Picks up, carries and drops a surrendered, wounded or dead
-    /// NPC on the configured key. Shoulder carry handles live NPCs; dead bodies are dragged.
+    /// NPC on the configured key using a unified fireman-style shoulder carry.
     /// </summary>
     public sealed class NpcCarryModule : IEvoVModule
     {
         private const string ModuleName = "NpcCarry";
 
-        // Shoulder carry: target attached to the carrier SKEL_Spine3 (upper chest) bone with a
-        // fireman-carry pose. Offsets are re-authored for the spine attach and still need
-        // in-game tuning.
-        private static readonly Vector3 ShoulderOffset = new Vector3(0.27f, 0.15f, 0.25f);
+        // Shoulder carry: attach target to the carrier root (SKEL_ROOT = 0) with relative offset
+        // and basic ped attach enabled so all three rotation axes apply cleanly without inheriting
+        // spine bone roll that twists the carried ped sideways.
+        private const int ShoulderAttachBoneIndex = 0;
+        private static readonly Vector3 ShoulderOffset = new Vector3(0.27f, 0.15f, 0.63f);
         private static readonly Vector3 ShoulderRotation = new Vector3(0.5f, 0.5f, 180f);
-
-        // Drag carry: attach the body to the carrier pelvis (SKEL_Pelvis bone tag 11816) and
-        // offset it behind/below the player. Values are a derived approximation; there is no
-        // in-game reference clip for this combination, so they are documented as untuned.
-        private const int DragAttachBoneTag = 11816; // SKEL_Pelvis
-        private const int ShoulderAttachBoneTag = 24818; // SKEL_Spine3 (0x60F2)
-        private static readonly Vector3 DragOffset = new Vector3(0.0f, 0.45f, -0.55f);
-        private static readonly Vector3 DragRotation = new Vector3(0f, 0f, 0f);
 
         // Animation dictionaries (game content, not natives). Verified by existence check at runtime.
         private const string ShoulderCarrierDict = "missfinale_c2mcs_1";
         private const string ShoulderCarrierClip = "fin_c2_mcs_1_camman";
         private const string ShoulderCarriedDict = "nm";
         private const string ShoulderCarriedClip = "firemans_carry";
-        private const string DragCarrierDict = "combat@drag_ped@";
-        private const string DragCarrierClip = "injured_drag_plyr";
-        private const string DragCarriedDict = "combat@drag_ped@";
-        private const string DragCarriedClip = "injured_drag_ped";
 
         private const float AnimBlendIn = 8.0f;
         private const float AnimBlendOut = -8.0f;
@@ -59,6 +48,8 @@ namespace EvoV.AI
         private int _carriedHandle;
         private int _carriedModelHash;
         private CarryPose _pose = CarryPose.None;
+        private bool _wasDeadAtPickup;
+        private bool _tempResurrected;
         private bool _loadStartPending;
         private bool _loadFailed;
         private bool _loadFailureLogged;
@@ -259,6 +250,8 @@ namespace EvoV.AI
                     _carriedHandle = 0;
                     _carriedModelHash = 0;
                     _pose = CarryPose.None;
+                    _wasDeadAtPickup = false;
+                    _tempResurrected = false;
                     return;
                 }
 
@@ -326,6 +319,7 @@ namespace EvoV.AI
                     ModuleName,
                     $"Carry anim dictionaries loaded: '{carrierDict}'=loaded, '{carriedDict}'=loaded.");
 
+                EnsureDeadBodyPlayableForCarry(body);
                 ApplyAttachment(body, player);
                 PlayPoseAnimations(player, body);
                 return;
@@ -485,6 +479,8 @@ namespace EvoV.AI
             _carriedHandle = handle;
             _carriedModelHash = target.Model.Hash;
             _pose = pose;
+            _wasDeadAtPickup = target.IsDead;
+            _tempResurrected = false;
             _registry.SetBeingCarried(handle, true);
 
             // Request both dictionaries now and wait across ticks (bounded). The attach only
@@ -506,35 +502,41 @@ namespace EvoV.AI
             _logger?.Debug(ModuleName, $"Started {pose} carry for ped {handle}; waiting for anim dictionaries.");
         }
 
+        private void EnsureDeadBodyPlayableForCarry(Ped body)
+        {
+            if (!_wasDeadAtPickup || _tempResurrected || !body.IsDead)
+            {
+                return;
+            }
+
+            // Dead peds cannot play scripted TASK_PLAY_ANIM clips cleanly in GTA V; temporarily
+            // resurrect at their current coordinates with AI/damage disabled, then restore death
+            // on drop. Setting coordinates prevents RESURRECT_PED from dropping them through ground.
+            Vector3 pos = body.Position;
+            EvoVNatives.SetEntityCoordsNoOffset(body.Handle, pos.X, pos.Y, pos.Z);
+            EvoVNatives.ResurrectPed(body.Handle);
+            if (body.IsDead)
+            {
+                EvoVNatives.ReviveInjuredPed(body.Handle);
+            }
+
+            EvoVNatives.SetEntityCoordsNoOffset(body.Handle, pos.X, pos.Y, pos.Z);
+            EvoVNatives.ClearPedTasksImmediately(body.Handle);
+            EvoVNatives.SetBlockingOfNonTemporaryEvents(body.Handle, true);
+            body.IsInvincible = true;
+            _tempResurrected = true;
+        }
+
         private void ApplyAttachment(Ped body, Ped player)
         {
-            if (_pose == CarryPose.Drag)
-            {
-                int boneIndex = EvoVNatives.GetPedBoneIndex(player.Handle, DragAttachBoneTag);
-                if (boneIndex < 0)
-                {
-                    boneIndex = 0;
-                }
-
-                EvoVNatives.AttachEntityToEntity(body.Handle, player.Handle, boneIndex, DragOffset, DragRotation);
-            }
-            else
-            {
-                // SKEL_Spine3 (24818) is the upper-chest bone; attaching to the root (0) put the
-                // body at hip level behind the player. Bone index resolved from the carrier.
-                int spineIndex = EvoVNatives.GetPedBoneIndex(player.Handle, ShoulderAttachBoneTag);
-                if (spineIndex < 0)
-                {
-                    spineIndex = 0;
-                }
-
-                EvoVNatives.AttachEntityToEntity(
-                    body.Handle,
-                    player.Handle,
-                    spineIndex,
-                    ShoulderOffset,
-                    ShoulderRotation);
-            }
+            EvoVNatives.AttachEntityToEntity(
+                body.Handle,
+                player.Handle,
+                ShoulderAttachBoneIndex,
+                ShoulderOffset,
+                ShoulderRotation,
+                useBasicAttachIfPed: true,
+                attachOffsetIsRelative: true);
 
             // Re-assert kinematic-free collision state after every attach refresh.
             EvoVNatives.SetEntityCollision(body.Handle, false, true);
@@ -623,26 +625,16 @@ namespace EvoV.AI
             }
         }
 
-        private void GetPoseAnimationSet(
+        private static void GetPoseAnimationSet(
             out string carrierDict,
             out string carrierClip,
             out string carriedDict,
             out string carriedClip)
         {
-            if (_pose == CarryPose.Drag)
-            {
-                carrierDict = DragCarrierDict;
-                carrierClip = DragCarrierClip;
-                carriedDict = DragCarriedDict;
-                carriedClip = DragCarriedClip;
-            }
-            else
-            {
-                carrierDict = ShoulderCarrierDict;
-                carrierClip = ShoulderCarrierClip;
-                carriedDict = ShoulderCarriedDict;
-                carriedClip = ShoulderCarriedClip;
-            }
+            carrierDict = ShoulderCarrierDict;
+            carrierClip = ShoulderCarrierClip;
+            carriedDict = ShoulderCarriedDict;
+            carriedClip = ShoulderCarriedClip;
         }
 
         private bool EnsureDict(string dict, string clip)
@@ -699,6 +691,13 @@ namespace EvoV.AI
                     EvoVNatives.SetPedCanRagdoll(body.Handle, true);
                     EvoVNatives.ClearPedTasksImmediately(body.Handle);
 
+                    if (_tempResurrected)
+                    {
+                        body.IsInvincible = false;
+                        EvoVNatives.SetBlockingOfNonTemporaryEvents(body.Handle, false);
+                        EvoVNatives.SetEntityHealth(body.Handle, 0);
+                    }
+
                     if (!body.IsDead)
                     {
                         EvoVNatives.SetPedToRagdoll(body.Handle, 2000, 3000, 0, false, false, false);
@@ -729,6 +728,8 @@ namespace EvoV.AI
                 _carriedHandle = 0;
                 _carriedModelHash = 0;
                 _pose = CarryPose.None;
+                _wasDeadAtPickup = false;
+                _tempResurrected = false;
             }
         }
 

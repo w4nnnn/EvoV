@@ -9,9 +9,9 @@ namespace EvoV.Tests.AI
         [InlineData(true, false, true, false, CarryPose.Shoulder)]  // live + surrendered
         [InlineData(true, true, false, false, CarryPose.Shoulder)]  // live + wounded
         [InlineData(true, true, true, false, CarryPose.Shoulder)]   // live + wounded + surrendered
-        [InlineData(false, false, false, true, CarryPose.Drag)]     // dead
-        [InlineData(false, true, false, true, CarryPose.Drag)]      // dead dominates stale wound flag
-        [InlineData(false, false, true, true, CarryPose.Drag)]      // dead dominates stale surrender flag
+        [InlineData(false, false, false, true, CarryPose.Shoulder)] // dead (unified shoulder carry)
+        [InlineData(false, true, false, true, CarryPose.Shoulder)]  // dead dominates stale wound flag
+        [InlineData(false, false, true, true, CarryPose.Shoulder)]  // dead dominates stale surrender flag
         [InlineData(true, false, false, false, CarryPose.None)]     // live but neither surrendered nor wounded
         [InlineData(false, false, false, false, CarryPose.None)]    // not alive and not dead
         [InlineData(true, true, true, true, CarryPose.None)]        // contradictory alive + dead
@@ -114,10 +114,10 @@ namespace EvoV.Tests.AI
         }
 
         [Fact]
-        public void ChoosePose_AllowsDeadCopToBeDragged()
+        public void ChoosePose_AllowsDeadCopToBeShouldered()
         {
             Assert.Equal(
-                CarryPose.Drag,
+                CarryPose.Shoulder,
                 NpcCarryEvaluator.ChoosePose(false, false, false, true, isCop: true));
         }
 

@@ -10,11 +10,8 @@ namespace EvoV.AI
         /// <summary>No valid carry pose: the NPC cannot be picked up.</summary>
         None = 0,
 
-        /// <summary>Fireman-style shoulder carry used for live, surrendered or wounded NPCs.</summary>
-        Shoulder = 1,
-
-        /// <summary>One-arm drag used for dead bodies.</summary>
-        Drag = 2
+        /// <summary>Fireman-style shoulder carry used for surrendered, wounded, or dead NPCs.</summary>
+        Shoulder = 1
     }
 
     /// <summary>
@@ -24,10 +21,10 @@ namespace EvoV.AI
     public static class NpcCarryEvaluator
     {
         /// <summary>
-        /// Chooses the carry pose for an NPC. Live NPCs are shouldered while surrendered or
-        /// wounded; dead NPCs are dragged. Contradictory inputs (alive and dead, dead but not
-        /// flagged dead, alive but neither surrendered nor wounded) yield <see cref="CarryPose.None"/>.
-        /// Active cops are never shouldered; a dead cop may still be dragged.
+        /// Chooses the carry pose for an NPC. Surrendered, wounded, and dead NPCs all share the
+        /// unified shoulder carry pose. Contradictory inputs (alive and dead, neither alive nor
+        /// dead, alive without surrender or wound) yield <see cref="CarryPose.None"/>.
+        /// Active cops are never carried; a dead cop may still be shouldered.
         /// </summary>
         public static CarryPose ChoosePose(
             bool isAlive,
@@ -44,12 +41,12 @@ namespace EvoV.AI
 
             if (!isAlive)
             {
-                return isDead ? CarryPose.Drag : CarryPose.None;
+                return isDead ? CarryPose.Shoulder : CarryPose.None;
             }
 
             if (isCop)
             {
-                // An active/live cop is never picked up; only their body may be dragged.
+                // An active/live cop is never picked up; only their body may be carried.
                 return CarryPose.None;
             }
 
@@ -83,7 +80,7 @@ namespace EvoV.AI
 
             if (isCop)
             {
-                // Caller passes true for an active (live) cop; their body may still be dragged
+                // Caller passes true for an active (live) cop; their body may still be carried
                 // by passing false here once the ped is dead.
                 return false;
             }
