@@ -56,7 +56,7 @@ namespace EvoV.AI
                     bool isDeadOrInjured = p.IsDead || p.IsInjured;
                     Weapon curWep = p.Weapons?.Current;
                     bool hasWeapon = curWep != null && curWep.Hash != WeaponHash.Unarmed;
-                    int money = Math.Max(0, p.Money);
+                    int money = EvoVNatives.GetPedMoney(handle);
 
                     _pedByHandleBuffer[handle] = p;
                     _scanBuffer.Add(new NpcObservation(
@@ -389,6 +389,45 @@ namespace EvoV.AI
                     _config.EnableWanted);
                 TriggerCrimeReport(nowMs, CrimeEventKind.VehicularAssault, playerPed, hitPos, excludedPedHandle: obs.PedHandle);
             }
+        }
+
+        internal void ClassifyPedRole(int pedHandle, out bool isCop, out bool isGangOrSecurity)
+        {
+            EnsureHashesInitialized();
+            if (pedHandle == 0)
+            {
+                isCop = false;
+                isGangOrSecurity = false;
+                return;
+            }
+
+            if (_registry.TryGetState(pedHandle, out NpcTrackedState state))
+            {
+                isCop = state.IsCop;
+                isGangOrSecurity = state.IsGangOrSecurity;
+                return;
+            }
+
+            int pedType = EvoVNatives.GetPedType(pedHandle);
+            uint relHash = EvoVNatives.GetPedRelationshipGroupHash(pedHandle);
+            isCop = pedType == 6 || pedType == 27 || (_copRelHashes != null && _copRelHashes.Contains(relHash));
+            isGangOrSecurity = !isCop && (pedType == 20 || pedType == 29 || (_gangRelHashes != null && _gangRelHashes.Contains(relHash)));
+        }
+
+        internal void ReportBodyLootCrime(long nowMs, Vector3 bodyPos, int victimHandle)
+        {
+            Ped playerPed = Game.Player?.Character;
+            if (playerPed == null || !playerPed.Exists() || playerPed.IsDead)
+            {
+                return;
+            }
+
+            TriggerCrimeReport(
+                nowMs,
+                CrimeEventKind.BodyLooting,
+                playerPed,
+                bodyPos,
+                excludedPedHandle: victimHandle);
         }
 
         private void TriggerCrimeReport(

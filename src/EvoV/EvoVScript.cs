@@ -109,7 +109,9 @@ namespace EvoV
                 _config,
                 _logger,
                 isBlocked: () => (_creatorMenu != null && _creatorMenu.IsOpen) || (_mainMenu != null && _mainMenu.IsOpen),
-                walletService: _walletService);
+                walletService: _walletService,
+                isExternalHudBlocked: () => _npcLootModule != null && _npcLootModule.IsOpen,
+                isExternalProgressActive: () => _npcLootModule != null && _npcLootModule.IsSearching);
             _walletService.BindCashBridge(
                 () => _inventoryService.GetCashTotal(),
                 (delta, reason) => _inventoryService.ApplyCashDelta(delta, reason));
@@ -158,6 +160,7 @@ namespace EvoV
                 _npcBrainModule,
                 isMenuOpen: () => _mainMenu != null && _mainMenu.IsOpen,
                 isCreatorOpen: () => _creatorMenu != null && _creatorMenu.IsOpen,
+                isCarrying: () => _npcCarryModule != null && _npcCarryModule.IsCarrying,
                 _logger);
             _scheduler.Register(_npcLootModule);
 
@@ -167,7 +170,7 @@ namespace EvoV
                     (_creatorMenu != null && _creatorMenu.IsOpen) ||
                     (_mainMenu != null && _mainMenu.IsOpen) ||
                     (_inventoryService != null && _inventoryService.IsOpen) ||
-                    (_npcLootModule != null && _npcLootModule.IsOpen),
+                    (_npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching)),
                 _logger);
             _scheduler.Register(_interiorModule);
 
@@ -326,6 +329,12 @@ namespace EvoV
                     && !_mainMenu.IsOpen
                     && (_inventoryService == null || !_inventoryService.IsOpen))
                 {
+                    if (e.KeyCode == Keys.Tab && (_npcLootModule == null || !_npcLootModule.IsOpen))
+                    {
+                        _inventoryService?.TriggerHotbarPeek();
+                        return;
+                    }
+
                     switch (e.KeyCode)
                     {
                         case Keys.D1:
@@ -357,7 +366,7 @@ namespace EvoV
                     {
                         _npcCarryModule?.ForceDrop();
                     }
-                    else
+                    else if (_npcLootModule == null || (!_npcLootModule.IsOpen && !_npcLootModule.IsSearching))
                     {
                         _npcCarryModule?.ToggleCarry();
                     }
@@ -390,8 +399,13 @@ namespace EvoV
                         _inventoryService.Close();
                         handled = true;
                     }
+                    else if (_inventoryService != null && _inventoryService.IsUsingItem)
+                    {
+                        _inventoryService.CancelActiveItemAction();
+                        handled = true;
+                    }
 
-                    if (_npcLootModule != null && _npcLootModule.IsOpen)
+                    if (_npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching))
                     {
                         _npcLootModule.CloseFromKeybind();
                         handled = true;
@@ -592,6 +606,8 @@ namespace EvoV
                        ped.IsRagdoll ||
                        (_creatorMenu != null && _creatorMenu.IsOpen) ||
                        (_mainMenu != null && _mainMenu.IsOpen) ||
+                       (_npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching)) ||
+                       (_inventoryService != null && _inventoryService.IsUsingItem) ||
                        (_interiorModule != null && _interiorModule.IsTransitioning);
             }
             catch

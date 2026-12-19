@@ -1,19 +1,186 @@
 using System;
 using System.Collections.Generic;
+using EvoV.Core;
 using EvoV.Inventory;
 
 namespace EvoV.AI
 {
     /// <summary>
-    /// Pure, runtime-independent logic for phase-1 NPC looting: eligibility of a surrendered
-    /// NPC as a search target, deterministic loot-table generation from the item catalog, and
-    /// the player-inventory transfer math. Kept free of GTA runtime calls so the full decision
-    /// surface is unit-testable; <see cref="NpcLootModule"/> owns the native plumbing.
+    /// Archetype driving role-specific body loot generation.
+    /// </summary>
+    public enum NpcLootRole
+    {
+        Civilian = 0,
+        Police = 1,
+        GangCriminal = 2
+    }
+
+    /// <summary>
+    /// Outcome of one tick of the body-search progress timer.
+    /// </summary>
+    public enum BodySearchTickResult
+    {
+        Idle = 0,
+        InProgress = 1,
+        Completed = 2,
+        Cancelled = 3
+    }
+
+    /// <summary>
+    /// Ephemeral per-ped loot container keyed by handle and guarded by model hash so a
+    /// recycled GTA handle never inherits an older ped's bag, and a surrendered NPC who is
+    /// searched and later dies reuses the same bag without double-looting.
+    /// </summary>
+    public sealed class NpcLootRecord
+    {
+        public int Handle { get; set; }
+        public int ModelHash { get; set; }
+        public NpcLootRole Role { get; set; }
+        public List<InventoryItem> Items { get; set; } = new List<InventoryItem>();
+        public bool WasDeadAtGeneration { get; set; }
+        public bool HasBeenSearched { get; set; }
+        public bool WeaponExtracted { get; set; }
+        public bool WitnessReported { get; set; }
+
+        /// <summary>True once the player has searched this bag and emptied all items.</summary>
+        public bool IsExhausted => HasBeenSearched && (Items == null || Items.Count == 0);
+    }
+
+    /// <summary>
+    /// Pure, runtime-independent progress and cancellation state machine for kneeling to
+    /// search a dead NPC body or surrendered NPC (~2.8 seconds). Cancels immediately if the
+    /// player moves, attacks, takes damage, enters a vehicle, dies/ragdolls, or if the target
+    /// invalidates.
+    /// </summary>
+    public sealed class BodySearchProgress
+    {
+        public const long DefaultDurationMs = 2800;
+        public const float MaxMoveDeltaMeters = 0.45f;
+
+        private float _startX;
+        private float _startY;
+        private float _startZ;
+        private int _minObservedHealth;
+
+        public bool IsActive { get; private set; }
+        public int TargetHandle { get; private set; }
+        public int TargetModelHash { get; private set; }
+        public bool IsDeadBody { get; private set; }
+        public long StartedAtMs { get; private set; }
+        public long DurationMs { get; private set; }
+        public float Progress { get; private set; }
+
+        public void Begin(
+            int targetHandle,
+            int targetModelHash,
+            float startX,
+            float startY,
+            float startZ,
+            int startPlayerHealth,
+            long nowMs,
+            long durationMs = DefaultDurationMs,
+            bool isDeadBody = true)
+        {
+            if (targetHandle == 0)
+            {
+                Cancel();
+                return;
+            }
+
+            IsActive = true;
+            TargetHandle = targetHandle;
+            TargetModelHash = targetModelHash;
+            IsDeadBody = isDeadBody;
+            _startX = startX;
+            _startY = startY;
+            _startZ = startZ;
+            _minObservedHealth = startPlayerHealth;
+            StartedAtMs = nowMs;
+            DurationMs = durationMs > 0 ? durationMs : DefaultDurationMs;
+            Progress = 0f;
+        }
+
+        public void Cancel()
+        {
+            IsActive = false;
+            TargetHandle = 0;
+            TargetModelHash = 0;
+            IsDeadBody = false;
+            StartedAtMs = 0;
+            DurationMs = DefaultDurationMs;
+            Progress = 0f;
+        }
+
+        public BodySearchTickResult Tick(
+            long nowMs,
+            bool targetValid,
+            float playerX,
+            float playerY,
+            float playerZ,
+            int playerHealth,
+            bool playerMovingInput,
+            bool playerAttacking,
+            bool playerInVehicle,
+            bool playerDeadOrRagdoll,
+            bool isBlocked,
+            bool cancelRequested = false)
+        {
+            if (!IsActive)
+            {
+                return BodySearchTickResult.Idle;
+            }
+
+            bool tookDamage = playerHealth < _minObservedHealth;
+            if (playerHealth > _minObservedHealth)
+            {
+                // Track increases (e.g., regen) only? Keep baseline so healing does not trigger false damage,
+                // while any subsequent drop below current health is caught.
+                _minObservedHealth = playerHealth;
+            }
+
+            float movedDist = EvoVMath.Distance(_startX, _startY, _startZ, playerX, playerY, playerZ);
+            bool movedTooFar = float.IsNaN(movedDist) || float.IsInfinity(movedDist) || movedDist > MaxMoveDeltaMeters;
+
+            if (!targetValid ||
+                cancelRequested ||
+                isBlocked ||
+                playerDeadOrRagdoll ||
+                playerInVehicle ||
+                playerAttacking ||
+                playerMovingInput ||
+                movedTooFar ||
+                tookDamage)
+            {
+                Cancel();
+                return BodySearchTickResult.Cancelled;
+            }
+
+            long elapsed = nowMs >= StartedAtMs ? nowMs - StartedAtMs : 0L;
+            Progress = Math.Max(0f, Math.Min(1f, (float)elapsed / DurationMs));
+            if (elapsed >= DurationMs)
+            {
+                Progress = 1f;
+                return BodySearchTickResult.Completed;
+            }
+
+            return BodySearchTickResult.InProgress;
+        }
+    }
+
+    /// <summary>
+    /// Pure, runtime-independent logic for NPC looting (surrendered civilians and dead/incapacitated
+    /// bodies, including dead cops): target eligibility, handle+modelHash recycling guard, role-based
+    /// and real-weapon loot generation with magazine + reserve ammo sync, anti-double-loot record
+    /// reuse, and two-way player-inventory transfer math. Kept free of GTA runtime calls so the full
+    /// decision surface is unit-testable; <see cref="NpcLootModule"/> owns the native plumbing.
     /// </summary>
     public static class NpcLootEvaluator
     {
         /// <summary>Player must be this close to a surrendered NPC to search it.</summary>
         public const float LootInteractRangeMeters = 1.5f;
+
+        /// <summary>Player must be this close to a dead/incapacitated body to search it.</summary>
+        public const float DeadBodyInteractRangeMeters = 1.8f;
 
         /// <summary>A surrendered NPC is pre-rolled for loot once inside this radius.</summary>
         public const float LootGenerateRadiusMeters = 15f;
@@ -21,32 +188,191 @@ namespace EvoV.AI
         /// <summary>Latch applied to <c>RecentRobberyUntilMs</c> after a search window opens, in ms.</summary>
         public const long LootRobberyLatchMs = 3000;
 
+        /// <summary>Default NPC loot capacity in grams (15.0 kg).</summary>
+        public const float DefaultNpcMaxWeightGrams = 15000f;
+
         private const int MaxLootItemsDefault = 3;
         private const int MinLootAmount = 1;
         private const int MaxLootAmount = 2;
+        private const int MaxExtractedWeaponsPerBody = 2;
+
+        // Common GTA V NPC weapon hashes mapped to the closest items.json catalog weapon name.
+        private static readonly Dictionary<uint, string> FallbackWeaponHashToItemName = new Dictionary<uint, string>
+        {
+            // Pistols
+            { 0x5EF9FEC4U, "pistol" },       // WEAPON_COMBATPISTOL (LSPD standard)
+            { 0x99AEEB3BU, "pistol" },       // WEAPON_PISTOL50
+            { 0xD205520EU, "pistol" },       // WEAPON_HEAVYPISTOL
+            { 0xBFD21232U, "pistol" },       // WEAPON_SNSPISTOL
+            { 0x083839C4U, "pistol" },       // WEAPON_VINTAGEPISTOL
+            { 0xBFE256D4U, "pistol" },       // WEAPON_PISTOL_MK2
+            { 0x22D8FE39U, "pistol" },       // WEAPON_APPISTOL
+            { 0x2B5EF5ECU, "pistol" },       // WEAPON_CERAMICPISTOL
+            { 0xC1B3C3D1U, "pistol" },       // WEAPON_REVOLVER
+
+            // Micro SMGs
+            { 0xBD248B55U, "microsmg" },     // WEAPON_MINISMG
+            { 0xDB1AA450U, "microsmg" },     // WEAPON_MACHINEPISTOL
+
+            // SMGs
+            { 0x0A3D4D34U, "smg" },          // WEAPON_COMBATPDW
+            { 0xEFE7E2DFU, "smg" },          // WEAPON_ASSAULTSMG
+            { 0x78A97CD0U, "smg" },          // WEAPON_SMG_MK2
+
+            // Carbines / Assault rifles
+            { 0xC0A3098DU, "carbine" },      // WEAPON_SPECIALCARBINE
+            { 0xAF113F99U, "carbine" },      // WEAPON_ADVANCEDRIFLE
+            { 0x7F229F94U, "carbine" },      // WEAPON_BULLPUPRIFLE
+            { 0xFAD1F1C9U, "carbine" },      // WEAPON_CARBINERIFLE_MK2
+            { 0x624FE830U, "assaultrifle" }, // WEAPON_COMPACTRIFLE
+            { 0x394F415CU, "assaultrifle" }, // WEAPON_ASSAULTRIFLE_MK2
+
+            // Shotguns
+            { 0x7846A318U, "pumpshotgun" },  // WEAPON_SAWNOFFSHOTGUN
+            { 0xE284C527U, "pumpshotgun" },  // WEAPON_ASSAULTSHOTGUN
+            { 0x9D61E50FU, "pumpshotgun" },  // WEAPON_BULLPUPSHOTGUN
+            { 0x3AABBBAAU, "pumpshotgun" },  // WEAPON_HEAVYSHOTGUN
+            { 0x555AF99AU, "pumpshotgun" },  // WEAPON_PUMPSHOTGUN_MK2
+
+            // Snipers
+            { 0x0C472FE2U, "sniperrifle" },  // WEAPON_HEAVYSNIPER
+            { 0xC734385AU, "sniperrifle" },  // WEAPON_MARKSMANRIFLE
+
+            // Melee
+            { 0x678B81B1U, "bat" },          // WEAPON_NIGHTSTICK (LSPD baton fallback)
+            { 0x4E875F73U, "bat" },          // WEAPON_HAMMER
+            { 0x19044EE0U, "crowbar" },      // WEAPON_WRENCH
+            { 0xDFE37640U, "knife" },        // WEAPON_SWITCHBLADE
+            { 0xDD5DF8D9U, "knife" }         // WEAPON_MACHETE
+        };
 
         /// <summary>
-        /// True when <paramref name="state"/> is an alive, un-locked, not-carried surrendered
-        /// civilian inside the interaction radius.
+        /// True when <paramref name="state"/> is either:
+        /// - a dead/injured NPC (including a dead cop) not currently being carried within
+        ///   <see cref="DeadBodyInteractRangeMeters"/>, OR
+        /// - an alive, non-cop, not-carried surrendered civilian within
+        ///   <see cref="LootInteractRangeMeters"/>.
         /// </summary>
         public static bool IsLootCandidate(NpcTrackedState state, float distanceMeters, long nowMs)
         {
-            if (state == null)
+            if (state == null || state.IsBeingCarried)
             {
                 return false;
             }
 
-            if (state.IsDeadOrInjured || state.IsCop || state.IsBeingCarried)
+            if (float.IsNaN(distanceMeters) || float.IsInfinity(distanceMeters) || distanceMeters < 0f)
             {
                 return false;
             }
 
-            if (state.CurrentState != NpcBehaviorState.Surrendered)
+            if (state.IsDeadOrInjured)
+            {
+                return distanceMeters <= DeadBodyInteractRangeMeters;
+            }
+
+            if (state.IsCop || state.CurrentState != NpcBehaviorState.Surrendered)
             {
                 return false;
             }
 
             return distanceMeters <= LootInteractRangeMeters;
+        }
+
+        /// <summary>
+        /// Standalone eligibility predicate for dead/incapacitated bodies discovered by world
+        /// ped scans (including bodies not tracked in <see cref="NpcRegistry"/> and dead cops).
+        /// </summary>
+        public static bool IsDeadBodyLootCandidate(
+            bool pedExists,
+            bool isDeadOrInjured,
+            bool isBeingCarried,
+            bool isInVehicle,
+            bool isExhausted,
+            float distanceMeters)
+        {
+            if (!pedExists || !isDeadOrInjured || isBeingCarried || isInVehicle || isExhausted)
+            {
+                return false;
+            }
+
+            if (float.IsNaN(distanceMeters) || float.IsInfinity(distanceMeters) || distanceMeters < 0f)
+            {
+                return false;
+            }
+
+            return distanceMeters <= DeadBodyInteractRangeMeters;
+        }
+
+        /// <summary>
+        /// Guards against recycled GTA ped handles: the stored model hash must still match
+        /// the current entity model before reusing loot records or keeping the loot UI open.
+        /// Mirrors <see cref="NpcCarryEvaluator.MatchesCarriedBody"/>.
+        /// </summary>
+        public static bool MatchesLootTarget(bool exists, int expectedModelHash, int currentModelHash)
+        {
+            if (!exists)
+            {
+                return false;
+            }
+
+            return expectedModelHash == currentModelHash;
+        }
+
+        /// <summary>
+        /// Returns true when a cached <see cref="NpcLootRecord"/> can safely be pruned from
+        /// the loot cache. Dead/incapacitated bodies and any ped that has already been searched
+        /// are never pruned solely because the player walked away or left <see cref="NpcRegistry"/>;
+        /// they are only pruned when the entity no longer exists in the engine or its model hash
+        /// changed (recycled handle).
+        /// </summary>
+        public static bool ShouldPruneLootRecord(
+            NpcLootRecord record,
+            bool pedExists,
+            int currentModelHash,
+            bool isDeadOrInjured,
+            bool isTrackedSurrendered,
+            bool isActiveTarget)
+        {
+            if (isActiveTarget)
+            {
+                return false;
+            }
+
+            if (record == null || !MatchesLootTarget(pedExists, record.ModelHash, currentModelHash))
+            {
+                return true;
+            }
+
+            if (isDeadOrInjured || record.HasBeenSearched || record.WasDeadAtGeneration)
+            {
+                return false;
+            }
+
+            return !isTrackedSurrendered;
+        }
+
+        /// <summary>
+        /// Maps ped flags into a loot role archetype.
+        /// </summary>
+        public static NpcLootRole ClassifyRole(bool isCop, bool isGangOrSecurity)
+        {
+            if (isCop)
+            {
+                return NpcLootRole.Police;
+            }
+
+            return isGangOrSecurity ? NpcLootRole.GangCriminal : NpcLootRole.Civilian;
+        }
+
+        /// <summary>
+        /// True when body-looting witness detection should fire for this search action.
+        /// </summary>
+        public static bool ShouldTriggerBodyLootWitness(
+            bool isDeadBody,
+            bool alreadyReportedForBody,
+            bool isStartingSearch)
+        {
+            return isDeadBody && isStartingSearch && !alreadyReportedForBody;
         }
 
         /// <summary>
@@ -69,9 +395,129 @@ namespace EvoV.AI
         }
 
         /// <summary>
+        /// Maps a GTA weapon hash to an <see cref="ItemDef"/> in <paramref name="defs"/>:
+        /// prefers an exact <see cref="ItemDef.WeaponHash"/> match, then falls back to common
+        /// GTA V NPC weapon variants (e.g., Combat Pistol -> <c>pistol</c>).
+        /// </summary>
+        public static ItemDef ResolveWeaponItemDef(uint weaponHash, IReadOnlyList<ItemDef> defs)
+        {
+            if (weaponHash == 0 || weaponHash == WeaponAmmoSync.UnarmedWeaponHash || defs == null)
+            {
+                return null;
+            }
+
+            for (int i = 0; i < defs.Count; i++)
+            {
+                ItemDef def = defs[i];
+                if (def != null && def.IsWeaponType && def.WeaponHash == weaponHash)
+                {
+                    return def;
+                }
+            }
+
+            if (FallbackWeaponHashToItemName.TryGetValue(weaponHash, out string fallbackName))
+            {
+                return FindDefByName(defs, fallbackName);
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Rolls a realistic loaded-magazine round count for a firearm <paramref name="weaponDef"/>,
+        /// clamped to <paramref name="reportedMaxClip"/> when provided. Returns 0 for melee/non-ammo weapons.
+        /// </summary>
+        public static int RollRealisticMagazineAmmo(ItemDef weaponDef, int reportedMaxClip, Random rng)
+        {
+            if (weaponDef == null || rng == null)
+            {
+                return 0;
+            }
+
+            string ammoDef = WeaponAmmoSync.ResolveAmmoDefName(weaponDef);
+            if (string.IsNullOrEmpty(ammoDef))
+            {
+                return 0;
+            }
+
+            int minMag;
+            int maxMag;
+            string name = (weaponDef.Name ?? string.Empty).Trim().ToLowerInvariant();
+            switch (name)
+            {
+                case "pistol":
+                    minMag = 6;
+                    maxMag = 12;
+                    break;
+                case "microsmg":
+                    minMag = 10;
+                    maxMag = 16;
+                    break;
+                case "smg":
+                    minMag = 15;
+                    maxMag = 30;
+                    break;
+                case "carbine":
+                case "assaultrifle":
+                    minMag = 15;
+                    maxMag = 30;
+                    break;
+                case "pumpshotgun":
+                    minMag = 4;
+                    maxMag = 8;
+                    break;
+                case "sniperrifle":
+                    minMag = 4;
+                    maxMag = 10;
+                    break;
+                default:
+                    minMag = 6;
+                    maxMag = 15;
+                    break;
+            }
+
+            if (reportedMaxClip > 0)
+            {
+                maxMag = Math.Min(maxMag, reportedMaxClip);
+                minMag = Math.Min(minMag, maxMag);
+            }
+
+            if (maxMag < 1)
+            {
+                return 0;
+            }
+
+            return rng.Next(Math.Max(1, minMag), maxMag + 1);
+        }
+
+        /// <summary>
+        /// Rolls a realistic reserve <c>ammo_*</c> stack amount for the given ammo definition.
+        /// </summary>
+        public static int RollReserveAmmoAmount(string ammoDefName, Random rng)
+        {
+            if (string.IsNullOrWhiteSpace(ammoDefName) || rng == null)
+            {
+                return 0;
+            }
+
+            switch (ammoDefName.Trim().ToLowerInvariant())
+            {
+                case "ammo_pistol":
+                    return rng.Next(12, 25);
+                case "ammo_smg":
+                    return rng.Next(20, 46);
+                case "ammo_rifle":
+                    return rng.Next(20, 46);
+                case "ammo_shotgun":
+                    return rng.Next(6, 15);
+                default:
+                    return rng.Next(10, 21);
+            }
+        }
+
+        /// <summary>
         /// Rolls a 1..maxItems loot table of distinct consumable/item stacks (no weapons or
-        /// ammo for the MVP). Amount per stack is 1..2. Deterministic for a given
-        /// <paramref name="rng"/> sequence.
+        /// ammo) for alive surrendered civilians. Deterministic for a given <paramref name="rng"/>.
         /// </summary>
         public static List<InventoryItem> GenerateLoot(
             IReadOnlyList<ItemDef> defs,
@@ -128,8 +574,158 @@ namespace EvoV.AI
             return loot;
         }
 
-        /// <summary>Default NPC loot capacity in grams (15.0 kg).</summary>
-        public const float DefaultNpcMaxWeightGrams = 15000f;
+        /// <summary>
+        /// Generates a role-based loot table for a dead/incapacitated NPC body, mapping their
+        /// actual carried weapons into catalog items with realistic magazine ammo and matching
+        /// <c>ammo_*</c> reserve stacks (ready for Live Sync Ammo), plus role-appropriate cash
+        /// and gear. Deterministic for a given <paramref name="rng"/> sequence.
+        /// </summary>
+        public static List<InventoryItem> GenerateBodyLoot(
+            IReadOnlyList<ItemDef> defs,
+            NpcLootRole role,
+            NpcSocioTier socioTier,
+            IReadOnlyList<uint> carriedWeaponHashes,
+            int existingPedMoney,
+            bool cashAlreadyExtracted,
+            Random rng,
+            Func<uint, int> maxClipResolver = null)
+        {
+            var loot = new List<InventoryItem>();
+            if (defs == null || rng == null)
+            {
+                return loot;
+            }
+
+            // 1. Real weapons + magazine ammo + reserve ammo_* stacks.
+            int weaponsAdded = AppendWeaponsAndReserveAmmo(loot, defs, carriedWeaponHashes, rng, maxClipResolver);
+
+            // Police officers always carry a service sidearm even if GTA stripped their weapon on death.
+            if (role == NpcLootRole.Police && weaponsAdded == 0)
+            {
+                ItemDef servicePistol = FindDefByName(defs, "pistol");
+                if (servicePistol != null)
+                {
+                    AppendWeaponsAndReserveAmmo(loot, defs, new[] { servicePistol.WeaponHash }, rng, maxClipResolver);
+                }
+            }
+
+            // 2. Cash item replacing native money drop (skipped if already extorted while alive).
+            if (!cashAlreadyExtracted && FindDefByName(defs, ItemDef.NameCash) != null)
+            {
+                int cashAmount = existingPedMoney > 0
+                    ? existingPedMoney
+                    : RollRoleCashAmount(role, socioTier, rng);
+                if (cashAmount > 0)
+                {
+                    AddOrStackLootItem(loot, ItemDef.NameCash, cashAmount, defs);
+                }
+            }
+
+            // 3. Role-specific gear and consumables.
+            switch (role)
+            {
+                case NpcLootRole.Police:
+                    TryRollItem(loot, defs, "handcuffs", chance: 0.85, minAmt: 1, maxAmt: 1, rng);
+                    TryRollItem(loot, defs, "radio", chance: 0.80, minAmt: 1, maxAmt: 1, rng);
+                    TryRollItem(loot, defs, "bandage", chance: 0.60, minAmt: 1, maxAmt: 2, rng);
+                    TryRollItem(loot, defs, "armor", chance: 0.15, minAmt: 1, maxAmt: 1, rng);
+                    break;
+
+                case NpcLootRole.GangCriminal:
+                    if (FindDefByName(defs, ItemDef.NameDirtyMoney) != null && rng.NextDouble() < 0.80)
+                    {
+                        AddOrStackLootItem(loot, ItemDef.NameDirtyMoney, rng.Next(50, 251), defs);
+                    }
+
+                    TryRollItem(loot, defs, "lockpick", chance: 0.45, minAmt: 1, maxAmt: 2, rng);
+                    TryRollItem(loot, defs, "painkillers", chance: 0.50, minAmt: 1, maxAmt: 2, rng);
+                    break;
+
+                default:
+                    TryRollItem(loot, defs, "phone", chance: 0.65, minAmt: 1, maxAmt: 1, rng);
+                    TryRollItem(loot, defs, "id_card", chance: 0.55, minAmt: 1, maxAmt: 1, rng);
+                    RollCivilianConsumables(loot, defs, rng);
+                    break;
+            }
+
+            EnsureDistinctSlots(loot);
+            return loot;
+        }
+
+        /// <summary>
+        /// Resolves an existing loot record or generates a fresh one while enforcing:
+        /// - Handle + modelHash matching (recycled handles discard stale bags).
+        /// - Anti-double-loot: a surrendered NPC who was already searched (or had loot rolled)
+        ///   and later dies reuses the exact same record without re-rolling cash or items.
+        ///   If they had not yet been searched and had a carried weapon, only the weapon+ammo
+        ///   is extracted once on death.
+        /// </summary>
+        public static NpcLootRecord ResolveOrReuseLootRecord(
+            NpcLootRecord existing,
+            int handle,
+            int currentModelHash,
+            bool isDeadTarget,
+            NpcLootRole role,
+            NpcSocioTier socioTier,
+            IReadOnlyList<ItemDef> defs,
+            IReadOnlyList<uint> carriedWeaponHashes,
+            int existingPedMoney,
+            bool cashAlreadyExtracted,
+            Random rng,
+            Func<uint, int> maxClipResolver = null)
+        {
+            if (existing != null && MatchesLootTarget(true, existing.ModelHash, currentModelHash))
+            {
+                if (isDeadTarget && !existing.WasDeadAtGeneration)
+                {
+                    existing.WasDeadAtGeneration = true;
+                    // Only extract carried weapon if the player hasn't already searched this NPC.
+                    if (!existing.HasBeenSearched && !existing.WeaponExtracted && defs != null && rng != null)
+                    {
+                        AppendWeaponsAndReserveAmmo(existing.Items, defs, carriedWeaponHashes, rng, maxClipResolver);
+                        EnsureDistinctSlots(existing.Items);
+                        existing.WeaponExtracted = true;
+                    }
+                }
+
+                return existing;
+            }
+
+            List<InventoryItem> items;
+            if (isDeadTarget)
+            {
+                items = GenerateBodyLoot(
+                    defs,
+                    role,
+                    socioTier,
+                    carriedWeaponHashes,
+                    existingPedMoney,
+                    cashAlreadyExtracted,
+                    rng,
+                    maxClipResolver);
+            }
+            else
+            {
+                items = GenerateLoot(defs, rng);
+                if (!cashAlreadyExtracted && existingPedMoney > 0 && FindDefByName(defs, ItemDef.NameCash) != null)
+                {
+                    AddOrStackLootItem(items, ItemDef.NameCash, existingPedMoney, defs);
+                    EnsureDistinctSlots(items);
+                }
+            }
+
+            return new NpcLootRecord
+            {
+                Handle = handle,
+                ModelHash = currentModelHash,
+                Role = role,
+                Items = items,
+                WasDeadAtGeneration = isDeadTarget,
+                HasBeenSearched = false,
+                WeaponExtracted = isDeadTarget,
+                WitnessReported = false
+            };
+        }
 
         /// <summary>
         /// Ensures every item in <paramref name="loot"/> holds a unique valid grid slot
@@ -595,6 +1191,182 @@ namespace EvoV.AI
             }
 
             return moved;
+        }
+
+        private static int AppendWeaponsAndReserveAmmo(
+            List<InventoryItem> loot,
+            IReadOnlyList<ItemDef> defs,
+            IReadOnlyList<uint> carriedWeaponHashes,
+            Random rng,
+            Func<uint, int> maxClipResolver)
+        {
+            if (carriedWeaponHashes == null || carriedWeaponHashes.Count == 0)
+            {
+                return 0;
+            }
+
+            var seenWeaponNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            int added = 0;
+            for (int i = 0; i < carriedWeaponHashes.Count && added < MaxExtractedWeaponsPerBody; i++)
+            {
+                uint hash = carriedWeaponHashes[i];
+                ItemDef weaponDef = ResolveWeaponItemDef(hash, defs);
+                if (weaponDef == null || !seenWeaponNames.Add(weaponDef.Name))
+                {
+                    continue;
+                }
+
+                int maxClip = maxClipResolver != null ? maxClipResolver(hash) : 0;
+                int magAmmo = RollRealisticMagazineAmmo(weaponDef, maxClip, rng);
+
+                loot.Add(new InventoryItem
+                {
+                    DefName = weaponDef.Name,
+                    Slot = -1,
+                    Amount = 1,
+                    Ammo = magAmmo
+                });
+                added++;
+
+                string ammoDefName = WeaponAmmoSync.ResolveAmmoDefName(weaponDef);
+                if (!string.IsNullOrEmpty(ammoDefName) && FindDefByName(defs, ammoDefName) != null)
+                {
+                    int reserve = RollReserveAmmoAmount(ammoDefName, rng);
+                    if (reserve > 0)
+                    {
+                        AddOrStackLootItem(loot, ammoDefName, reserve, defs);
+                    }
+                }
+            }
+
+            return added;
+        }
+
+        private static int RollRoleCashAmount(NpcLootRole role, NpcSocioTier tier, Random rng)
+        {
+            switch (role)
+            {
+                case NpcLootRole.Police:
+                    return rng.Next(20, 66);
+                case NpcLootRole.GangCriminal:
+                    return rng.Next(30, 121);
+                default:
+                    switch (tier)
+                    {
+                        case NpcSocioTier.High:
+                            return rng.Next(70, 181);
+                        case NpcSocioTier.Low:
+                            return rng.Next(10, 36);
+                        default:
+                            return rng.Next(25, 81);
+                    }
+            }
+        }
+
+        private static void RollCivilianConsumables(List<InventoryItem> loot, IReadOnlyList<ItemDef> defs, Random rng)
+        {
+            string[] candidates = { "water", "snack", "coffee" };
+            var available = new List<string>(candidates.Length);
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                if (FindDefByName(defs, candidates[i]) != null)
+                {
+                    available.Add(candidates[i]);
+                }
+            }
+
+            if (available.Count == 0)
+            {
+                return;
+            }
+
+            int picks = rng.Next(1, Math.Min(2, available.Count) + 1);
+            for (int p = 0; p < picks; p++)
+            {
+                int swap = p + rng.Next(available.Count - p);
+                string tmp = available[p];
+                available[p] = available[swap];
+                available[swap] = tmp;
+
+                AddOrStackLootItem(loot, available[p], rng.Next(1, 3), defs);
+            }
+        }
+
+        private static void TryRollItem(
+            List<InventoryItem> loot,
+            IReadOnlyList<ItemDef> defs,
+            string defName,
+            double chance,
+            int minAmt,
+            int maxAmt,
+            Random rng)
+        {
+            if (FindDefByName(defs, defName) == null)
+            {
+                return;
+            }
+
+            if (rng.NextDouble() < chance)
+            {
+                int amount = minAmt >= maxAmt ? minAmt : rng.Next(minAmt, maxAmt + 1);
+                if (amount > 0)
+                {
+                    AddOrStackLootItem(loot, defName, amount, defs);
+                }
+            }
+        }
+
+        private static void AddOrStackLootItem(
+            List<InventoryItem> loot,
+            string defName,
+            int amount,
+            IReadOnlyList<ItemDef> defs)
+        {
+            if (amount <= 0 || string.IsNullOrWhiteSpace(defName))
+            {
+                return;
+            }
+
+            ItemDef def = FindDefByName(defs, defName);
+            if (def != null && !def.Unique)
+            {
+                for (int i = 0; i < loot.Count; i++)
+                {
+                    InventoryItem existing = loot[i];
+                    if (existing != null &&
+                        string.Equals(existing.DefName, defName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        existing.Amount += amount;
+                        return;
+                    }
+                }
+            }
+
+            loot.Add(new InventoryItem
+            {
+                DefName = defName,
+                Slot = -1,
+                Amount = amount
+            });
+        }
+
+        private static ItemDef FindDefByName(IReadOnlyList<ItemDef> defs, string name)
+        {
+            if (defs == null || string.IsNullOrWhiteSpace(name))
+            {
+                return null;
+            }
+
+            for (int i = 0; i < defs.Count; i++)
+            {
+                ItemDef def = defs[i];
+                if (def != null && string.Equals(def.Name, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return def;
+                }
+            }
+
+            return null;
         }
 
         private static bool IsLootableType(string type)

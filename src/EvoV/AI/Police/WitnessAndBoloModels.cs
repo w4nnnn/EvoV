@@ -7,7 +7,8 @@ namespace EvoV.AI
         VehicleTheft = 2,
         Assault = 3,
         VehicularAssault = 4,
-        Murder = 5
+        Murder = 5,
+        BodyLooting = 6
     }
 
     public enum BoloPhase

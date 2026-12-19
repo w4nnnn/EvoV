@@ -56,8 +56,16 @@ namespace EvoV.Inventory
         private readonly WalletIsolationService _walletService;
         private readonly EvoVConfig _config;
         private readonly EvoVLogger _logger;
+        private readonly Func<bool> _isBlocked;
+        private readonly Func<bool> _isExternalHudBlocked;
+        private readonly Func<bool> _isExternalProgressActive;
         private readonly InventoryUi _ui;
         private readonly EquippedWeaponTracker _equipped = new EquippedWeaponTracker();
+        private readonly ItemToastQueue _toasts = new ItemToastQueue();
+        private readonly ItemActionProgress _activeAction = new ItemActionProgress();
+        private readonly HotbarPeekState _hotbarPeek = new HotbarPeekState();
+        private readonly InventoryFeedbackHud _feedbackHud = new InventoryFeedbackHud();
+        private readonly Dictionary<string, bool> _animDictExists = new Dictionary<string, bool>(StringComparer.Ordinal);
 
         private InventoryData _inventory = new InventoryData();
         private string _boundProfileId;
@@ -71,6 +79,10 @@ namespace EvoV.Inventory
         private long _lastWeaponAuditMs;
         private long _combatSuppressUntilMs;
         private long _nowMs;
+        private bool _reloadHudActive;
+        private long _reloadStartedAtMs;
+        private long _reloadDurationMs = 1600;
+        private ItemDef _reloadWeaponDef;
 
         public InventoryService(
             InventoryStore store,
@@ -79,7 +91,9 @@ namespace EvoV.Inventory
             EvoVConfig config,
             EvoVLogger logger = null,
             Func<bool> isBlocked = null,
-            WalletIsolationService walletService = null)
+            WalletIsolationService walletService = null,
+            Func<bool> isExternalHudBlocked = null,
+            Func<bool> isExternalProgressActive = null)
         {
             _store = store ?? throw new ArgumentNullException(nameof(store));
             _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
@@ -87,6 +101,9 @@ namespace EvoV.Inventory
             _walletService = walletService;
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _logger = logger;
+            _isBlocked = isBlocked;
+            _isExternalHudBlocked = isExternalHudBlocked;
+            _isExternalProgressActive = isExternalProgressActive;
             _ui = new InventoryUi(this, catalog, logger, isBlocked);
             InventoryData.SetWeightResolver(name =>
                 catalog.TryGet(name, out ItemDef def) ? def.WeightGrams : 0f);
@@ -100,9 +117,72 @@ namespace EvoV.Inventory
 
         public bool IsOpen => _isOpen;
 
+        public bool IsUsingItem => _activeAction.IsActive;
+
         public int EquippedWeaponSlot => _equipped.EquippedSlot;
 
         public bool IsSlotEquipped(int slot) => _equipped.IsSlotEquipped(slot);
+
+        /// <summary>Shows (or refreshes) the Tab hotbar peek HUD strip at the bottom of the screen.</summary>
+        public void TriggerHotbarPeek(long durationMs = HotbarPeekState.DefaultVisibleDurationMs)
+        {
+            if (_isOpen)
+            {
+                return;
+            }
+
+            long now = _nowMs > 0 ? _nowMs : 1;
+            _hotbarPeek.Trigger(now, durationMs);
+        }
+
+        /// <summary>Cancels any active timed consumable usage and stops its upper-body animation.</summary>
+        public void CancelActiveItemAction(bool showCancelledToast = true)
+        {
+            if (!_activeAction.IsActive)
+            {
+                return;
+            }
+
+            ItemActionSpec spec = _activeAction.Spec;
+            string defName = _activeAction.DefName;
+            string label = _activeAction.Label;
+            string iconName = _activeAction.IconName;
+            string itemType = _activeAction.ItemType;
+
+            _activeAction.Cancel();
+            StopItemActionAnim(Game.Player?.Character, spec);
+
+            if (showCancelledToast)
+            {
+                _toasts.Push(
+                    _nowMs,
+                    defName,
+                    label,
+                    iconName,
+                    itemType,
+                    ItemToastKind.Cancelled,
+                    "DIBATALKAN");
+            }
+        }
+
+        /// <summary>Pushes an instant bottom-center item toast notification.</summary>
+        public void NotifyItemToast(ItemDef def, ItemToastKind kind, string actionBadge, string detailText = "")
+        {
+            if (def == null)
+            {
+                return;
+            }
+
+            _toasts.Push(
+                _nowMs,
+                def.Name,
+                def.Label,
+                def.IconName,
+                def.Type,
+                kind,
+                actionBadge,
+                detailText);
+        }
 
         /// <summary>Total carried cash summed across all <c>cash</c> item stacks in the inventory.</summary>
         public int GetCashTotal() => _inventory.GetTotalAmount(ItemDef.NameCash);
@@ -193,6 +273,12 @@ namespace EvoV.Inventory
             _catalog.Load();
             _equipped.Clear();
             ResetLiveAmmoSyncState();
+            _activeAction.Cancel();
+            _toasts.Clear();
+            _hotbarPeek.Hide();
+            _animDictExists.Clear();
+            _reloadHudActive = false;
+            _reloadWeaponDef = null;
             StripPedWeaponsAndClearProfile();
             SyncCashMirror();
             _hasSaveBaseline = false;
@@ -203,6 +289,11 @@ namespace EvoV.Inventory
 
         public void OnSandboxExit()
         {
+            CancelActiveItemAction(showCancelledToast: false);
+            _toasts.Clear();
+            _hotbarPeek.Hide();
+            _reloadHudActive = false;
+            _reloadWeaponDef = null;
             Close();
             SyncEquippedAmmoToInventory();
             _equipped.Clear();
@@ -217,9 +308,12 @@ namespace EvoV.Inventory
             _nowMs = nowMs;
             SuppressNativeWeaponWheelThisFrame();
             SyncEquippedStateTick(nowMs);
+            UpdateActiveConsumableAction(nowMs);
+            UpdateReloadHud(nowMs);
 
             if (_isOpen)
             {
+                _hotbarPeek.Hide();
                 _ui.UpdateAndDraw();
                 if (!_isOpen)
                 {
@@ -228,6 +322,8 @@ namespace EvoV.Inventory
                 }
                 return;
             }
+
+            DrawFeedbackHud(nowMs);
 
             if (SuppressCombatDuringGrace(nowMs))
             {
@@ -334,6 +430,7 @@ namespace EvoV.Inventory
             }
 
             SaveNow("drop-slot");
+            NotifyItemToast(def, ItemToastKind.Dropped, "DIJATUHKAN", item.Amount > 1 ? $"x{item.Amount}" : string.Empty);
             _logger?.Info(ComponentName, $"Dropped {item.Amount}x {def.Label} from slot {slot}.");
             return true;
         }
@@ -386,6 +483,7 @@ namespace EvoV.Inventory
                 return false;
             }
 
+            TriggerHotbarPeek(1800);
             int slot = GetHotbarSlot(index);
             return slot >= 0 && UseSlot(slot);
         }
@@ -723,6 +821,7 @@ namespace EvoV.Inventory
                 ResetLiveAmmoSyncState();
                 StripPedWeaponsAndClearProfile();
                 SaveNow("holster-weapon");
+                NotifyItemToast(def, ItemToastKind.Holstered, "DISIMPAN");
                 _logger?.Info(ComponentName, $"Holstered {def.Label} from slot {slot} (mag={item.Ammo}).");
                 return true;
             }
@@ -787,6 +886,8 @@ namespace EvoV.Inventory
             }
 
             SaveNow(outcome == WeaponToggleResult.Switched ? "switch-weapon" : "equip-weapon");
+            string ammoDetail = !string.IsNullOrEmpty(ammoDefName) ? $"{item.Ammo} peluru" : string.Empty;
+            NotifyItemToast(def, ItemToastKind.Equipped, "DILENGKAPI", ammoDetail);
             _logger?.Info(ComponentName, $"Equipped {def.Label} from slot {slot} (mag={item.Ammo}, reserve={_lastSyncedPedReserve}).");
             return true;
         }
@@ -849,7 +950,12 @@ namespace EvoV.Inventory
         private bool ApplyConsumable(int slot, ItemDef def)
         {
             Ped ped = Game.Player?.Character;
-            if (ped == null || !ped.Exists())
+            if (ped == null || !ped.Exists() || ped.IsDead || Game.Player.IsDead || ped.IsRagdoll)
+            {
+                return false;
+            }
+
+            if (_activeAction.IsActive)
             {
                 return false;
             }
@@ -859,6 +965,103 @@ namespace EvoV.Inventory
             {
                 _logger?.Info(ComponentName, $"Consumable use blocked by cooldown: {def.Name}.");
                 return false;
+            }
+
+            ItemActionSpec spec = ItemActionSpec.ResolveConsumable(def);
+            if (_isOpen)
+            {
+                Close();
+            }
+
+            long startMs = _nowMs > 0 ? _nowMs : 1;
+            _activeAction.Begin(slot, def, spec, startMs);
+            StartItemActionAnim(ped, spec);
+            _logger?.Debug(ComponentName, $"Started consumable action '{def.Name}' ({spec.Category}, {spec.DurationMs} ms).");
+            return true;
+        }
+
+        private void UpdateActiveConsumableAction(long nowMs)
+        {
+            if (!_activeAction.IsActive)
+            {
+                return;
+            }
+
+            Ped ped = Game.Player?.Character;
+            bool pedExists = ped != null && ped.Exists();
+            bool deadOrRagdoll = !pedExists || ped.IsDead || (Game.Player != null && Game.Player.IsDead) || ped.IsRagdoll;
+
+            InventoryItem slotItem = _inventory.GetSlot(_activeAction.Slot);
+            bool slotStillHasItem = slotItem != null &&
+                                    slotItem.Amount > 0 &&
+                                    string.Equals(slotItem.DefName, _activeAction.DefName, StringComparison.OrdinalIgnoreCase);
+
+            bool attackingOrAiming =
+                EvoVNatives.IsDisabledControlPressed(0, (int)Control.Attack) ||
+                EvoVNatives.IsDisabledControlPressed(0, (int)Control.Attack2) ||
+                EvoVNatives.IsDisabledControlPressed(0, (int)Control.Aim) ||
+                EvoVNatives.IsDisabledControlPressed(0, (int)Control.MeleeAttackLight) ||
+                EvoVNatives.IsDisabledControlPressed(0, (int)Control.MeleeAttackHeavy) ||
+                (pedExists && (EvoVNatives.IsPedShooting(ped.Handle) || ped.IsPerformingMeleeAction));
+
+            bool sprintingOrJumping =
+                EvoVNatives.IsDisabledControlPressed(0, (int)Control.Sprint) ||
+                EvoVNatives.IsDisabledControlPressed(0, (int)Control.Jump);
+
+            bool blocked = (_isBlocked != null && _isBlocked()) ||
+                           (_isExternalHudBlocked != null && _isExternalHudBlocked()) ||
+                           (_isExternalProgressActive != null && _isExternalProgressActive());
+
+            ItemActionSpec spec = _activeAction.Spec;
+            int slot = _activeAction.Slot;
+            string defName = _activeAction.DefName;
+            string label = _activeAction.Label;
+            string iconName = _activeAction.IconName;
+            string itemType = _activeAction.ItemType;
+
+            ItemActionTickResult result = _activeAction.Tick(
+                nowMs,
+                slotStillHasItem,
+                deadOrRagdoll,
+                attackingOrAiming,
+                sprintingOrJumping,
+                blocked);
+
+            if (result == ItemActionTickResult.Cancelled)
+            {
+                StopItemActionAnim(ped, spec);
+                _toasts.Push(nowMs, defName, label, iconName, itemType, ItemToastKind.Cancelled, "DIBATALKAN");
+                _logger?.Debug(ComponentName, $"Consumable action '{defName}' cancelled.");
+                return;
+            }
+
+            if (result == ItemActionTickResult.Completed)
+            {
+                _activeAction.Cancel();
+                StopItemActionAnim(ped, spec);
+                CompleteConsumableAction(ped, slot, defName, nowMs);
+                return;
+            }
+
+            if (result == ItemActionTickResult.InProgress)
+            {
+                MaintainItemActionAnim(ped, spec);
+            }
+        }
+
+        private void CompleteConsumableAction(Ped ped, int slot, string defName, long nowMs)
+        {
+            if (ped == null || !ped.Exists() || ped.IsDead)
+            {
+                return;
+            }
+
+            InventoryItem item = _inventory.GetSlot(slot);
+            if (item == null || item.Amount <= 0 ||
+                !string.Equals(item.DefName, defName, StringComparison.OrdinalIgnoreCase) ||
+                !_catalog.TryGet(defName, out ItemDef def))
+            {
+                return;
             }
 
             try
@@ -873,22 +1076,177 @@ namespace EvoV.Inventory
                     int maxArmor = Game.Player != null ? Game.Player.MaxArmor : 100;
                     ped.Armor = Math.Min(maxArmor, ped.Armor + def.ArmorAmount);
                 }
-
-                if (def.HealAmount <= 0 && def.ArmorAmount <= 0)
-                {
-                    _logger?.Warn(ComponentName, $"Consumable {def.Name} has no effect (HealAmount/ArmorAmount both 0).");
-                }
             }
             catch (Exception ex)
             {
-                _logger?.Error(ComponentName, $"Consumable use failed for {def.Name}.", ex);
-                return false;
+                _logger?.Error(ComponentName, $"Consumable completion failed for {def.Name}.", ex);
+                return;
             }
 
             _inventory.RemoveFromSlot(slot, 1);
             SaveNow("use-consumable");
-            _logger?.Info(ComponentName, $"Used {def.Label} (1 remaining: {Math.Max(0, _inventory.GetSlot(slot)?.Amount ?? 0)}).");
+            string effect = ItemActionSpec.FormatConsumableEffect(def);
+            _toasts.Push(nowMs, def.Name, def.Label, def.IconName, def.Type, ItemToastKind.Used, "DIGUNAKAN", effect);
+            _logger?.Info(ComponentName, $"Used {def.Label} (remaining: {Math.Max(0, _inventory.GetSlot(slot)?.Amount ?? 0)}).");
+        }
+
+        private void UpdateReloadHud(long nowMs)
+        {
+            Ped ped = Game.Player?.Character;
+            if (!_equipped.HasEquippedWeapon || ped == null || !ped.Exists() || ped.IsDead || _activeAction.IsActive)
+            {
+                _reloadHudActive = false;
+                _reloadWeaponDef = null;
+                return;
+            }
+
+            bool isReloading = EvoVNatives.IsPedReloading(ped.Handle);
+            if (isReloading)
+            {
+                if (!_reloadHudActive)
+                {
+                    _reloadHudActive = true;
+                    _reloadStartedAtMs = nowMs;
+                    InventoryItem eqItem = _inventory.GetSlot(_equipped.EquippedSlot);
+                    _reloadWeaponDef = eqItem != null && _catalog.TryGet(eqItem.DefName, out ItemDef wDef) ? wDef : null;
+                    _reloadDurationMs = ItemActionSpec.ResolveReloadDurationMs(_reloadWeaponDef);
+                }
+            }
+            else if (_reloadHudActive)
+            {
+                _reloadHudActive = false;
+                _reloadWeaponDef = null;
+            }
+        }
+
+        private void DrawFeedbackHud(long nowMs)
+        {
+            bool suppressAll = (_isBlocked != null && _isBlocked()) ||
+                               (_isExternalHudBlocked != null && _isExternalHudBlocked());
+            bool suppressProgress = _isExternalProgressActive != null && _isExternalProgressActive();
+
+            bool showProgress = false;
+            string progressLabel = string.Empty;
+            ItemDef progressDef = null;
+            float progressVal = 0f;
+
+            if (_activeAction.IsActive)
+            {
+                showProgress = true;
+                progressLabel = _activeAction.Spec.ProgressLabel;
+                _catalog.TryGet(_activeAction.DefName, out progressDef);
+                progressVal = _activeAction.Progress;
+            }
+            else if (_reloadHudActive)
+            {
+                showProgress = true;
+                string wLabel = _reloadWeaponDef != null && !string.IsNullOrWhiteSpace(_reloadWeaponDef.Label)
+                    ? _reloadWeaponDef.Label
+                    : "Weapon";
+                progressLabel = $"Reloading {wLabel}...";
+                progressDef = _reloadWeaponDef;
+                long elapsed = nowMs >= _reloadStartedAtMs ? nowMs - _reloadStartedAtMs : 0L;
+                progressVal = Math.Max(0f, Math.Min(1f, (float)elapsed / Math.Max(1L, _reloadDurationMs)));
+            }
+
+            _feedbackHud.Draw(
+                nowMs,
+                _inventory,
+                _catalog,
+                _equipped.EquippedSlot,
+                _toasts,
+                _hotbarPeek,
+                showProgress,
+                progressLabel,
+                progressDef,
+                progressVal,
+                suppressAll,
+                suppressProgress);
+        }
+
+        private bool EnsureAnimDictReady(string dict)
+        {
+            if (string.IsNullOrEmpty(dict))
+            {
+                return false;
+            }
+
+            if (!_animDictExists.TryGetValue(dict, out bool exists))
+            {
+                exists = EvoVNatives.DoesAnimDictExist(dict);
+                _animDictExists[dict] = exists;
+            }
+
+            if (!exists)
+            {
+                return false;
+            }
+
+            if (!EvoVNatives.HasAnimDictLoaded(dict))
+            {
+                EvoVNatives.RequestAnimDict(dict);
+                return EvoVNatives.HasAnimDictLoaded(dict);
+            }
+
             return true;
+        }
+
+        private void StartItemActionAnim(Ped ped, ItemActionSpec spec)
+        {
+            if (ped == null || !ped.Exists() || !spec.HasScriptedAnimation)
+            {
+                return;
+            }
+
+            if (EnsureAnimDictReady(spec.AnimDict))
+            {
+                EvoVNatives.TaskPlayAnim(
+                    ped.Handle,
+                    spec.AnimDict,
+                    spec.AnimClip,
+                    8.0f,
+                    -4.0f,
+                    -1,
+                    spec.AnimFlag);
+            }
+        }
+
+        private void MaintainItemActionAnim(Ped ped, ItemActionSpec spec)
+        {
+            if (ped == null || !ped.Exists() || !spec.HasScriptedAnimation)
+            {
+                return;
+            }
+
+            if (!EnsureAnimDictReady(spec.AnimDict))
+            {
+                return;
+            }
+
+            if (!EvoVNatives.IsEntityPlayingAnim(ped.Handle, spec.AnimDict, spec.AnimClip, 3))
+            {
+                EvoVNatives.TaskPlayAnim(
+                    ped.Handle,
+                    spec.AnimDict,
+                    spec.AnimClip,
+                    8.0f,
+                    -4.0f,
+                    -1,
+                    spec.AnimFlag);
+            }
+        }
+
+        private static void StopItemActionAnim(Ped ped, ItemActionSpec spec)
+        {
+            if (ped == null || !ped.Exists() || !spec.HasScriptedAnimation)
+            {
+                return;
+            }
+
+            if (EvoVNatives.IsEntityPlayingAnim(ped.Handle, spec.AnimDict, spec.AnimClip, 3))
+            {
+                EvoVNatives.StopAnimTask(ped.Handle, spec.AnimDict, spec.AnimClip, -4.0f);
+            }
         }
     }
 }

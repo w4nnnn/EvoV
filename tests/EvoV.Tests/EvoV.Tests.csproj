@@ -31,6 +31,7 @@
     <Compile Remove="..\..\src\EvoV\AI\**\*Module.cs" />
     <Compile Remove="..\..\src\EvoV\Character\AppearanceService.cs" />
     <Compile Remove="..\..\src\EvoV\Inventory\InventoryService.cs" />
+    <Compile Remove="..\..\src\EvoV\Inventory\UI\InventoryFeedbackHud.cs" />
     <Compile Remove="..\..\src\EvoV\Inventory\UI\InventoryPalette.cs" />
     <Compile Remove="..\..\src\EvoV\Inventory\UI\InventorySlotPainter.cs" />
     <Compile Remove="..\..\src\EvoV\Inventory\UI\InventoryUi.cs" />

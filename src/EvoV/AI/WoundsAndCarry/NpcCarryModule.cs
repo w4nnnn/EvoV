@@ -75,6 +75,8 @@ namespace EvoV.AI
 
         public int IntervalMs => 0;
 
+        public bool IsCarrying => _carriedHandle != 0 || _loadStartPending;
+
         public void OnSandboxEnter()
         {
             // Entering a new sandbox must never inherit a stale attach from a previous session.

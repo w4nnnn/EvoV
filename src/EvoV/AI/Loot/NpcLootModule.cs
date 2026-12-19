@@ -7,23 +7,62 @@ using EvoV.Inventory;
 using EvoV.UI;
 using GTA;
 using GTA.Math;
+using LemonUI.Tools;
+using Alignment = GTA.UI.Alignment;
+using Font = GTA.UI.Font;
 
 namespace EvoV.AI
 {
     /// <summary>
-    /// Phase-1 NPC looting module. Pre-rolls an ephemeral loot table the first time a
-    /// surrendered NPC is seen up close, surfaces a "Press E to search" prompt when the
-    /// player is within interaction range, and hands off to <see cref="NpcLootUi"/> on E.
-    /// Loot never persists: it lives in a handle-keyed dictionary pruned against the registry.
+    /// NPC looting module supporting both live surrendered civilians and dead/incapacitated
+    /// bodies (including dead cops). Uses handle+modelHash validation to guard against
+    /// recycled handles, reuses the same <c>_lootByHandle</c> record across surrender -> death
+    /// to prevent double-looting, plays a kneel search animation with a ~2.8s progress bar
+    /// styled in the Matcha Noir &amp; Hot Pink palette (DESIGN.md), and triggers witness crime
+    /// detection if seen looting a body by NPCs or police.
     /// </summary>
     public sealed class NpcLootModule : IEvoVModule
     {
         private const string ModuleName = "NpcLoot";
-        private const string SearchPrompt = "Press E to search";
+        private const string SearchSurrenderedPrompt = "Press E to search";
+        private const string SearchBodyPrompt = "Press E to search body";
+        private const string KneelAnimDict = "amb@medic@standing@kneel@base";
+        private const string KneelAnimClip = "base";
+        private const int KneelAnimLoopFlag = 1;
+
         private const long LootUiGraceAfterCloseMs = 250;
         private const long CombatSuppressAfterCloseMs = 400;
         private const long SurrenderHoldWhileOpenMs = 1000;
         private const float UiAutoCloseSlackMeters = 2.0f;
+        private const float DeadScanPaddingMeters = 0.7f;
+        private const float MoveInputCancelThreshold = 0.15f;
+        private const int AnimPlayingFlag = 3;
+
+        // Common GTA V NPC weapon hashes checked in addition to catalog WeaponHashes.
+        private static readonly uint[] ExtraNpcWeaponHashes =
+        {
+            0x5EF9FEC4U, // WEAPON_COMBATPISTOL (LSPD standard)
+            0x99AEEB3BU, // WEAPON_PISTOL50
+            0xD205520EU, // WEAPON_HEAVYPISTOL
+            0xBFD21232U, // WEAPON_SNSPISTOL
+            0x083839C4U, // WEAPON_VINTAGEPISTOL
+            0xBFE256D4U, // WEAPON_PISTOL_MK2
+            0x22D8FE39U, // WEAPON_APPISTOL
+            0xBD248B55U, // WEAPON_MINISMG
+            0xDB1AA450U, // WEAPON_MACHINEPISTOL
+            0x0A3D4D34U, // WEAPON_COMBATPDW
+            0xEFE7E2DFU, // WEAPON_ASSAULTSMG
+            0xC0A3098DU, // WEAPON_SPECIALCARBINE
+            0xAF113F99U, // WEAPON_ADVANCEDRIFLE
+            0x7F229F94U, // WEAPON_BULLPUPRIFLE
+            0x624FE830U, // WEAPON_COMPACTRIFLE
+            0x7846A318U, // WEAPON_SAWNOFFSHOTGUN
+            0xE284C527U, // WEAPON_ASSAULTSHOTGUN
+            0x9D61E50FU, // WEAPON_BULLPUPSHOTGUN
+            0x0C472FE2U, // WEAPON_HEAVYSNIPER
+            0xC734385AU, // WEAPON_MARKSMANRIFLE
+            0x678B81B1U  // WEAPON_NIGHTSTICK
+        };
 
         private readonly NpcRegistry _registry;
         private readonly InventoryService _inventory;
@@ -31,18 +70,42 @@ namespace EvoV.AI
         private readonly NpcBrainModule _brain;
         private readonly Func<bool> _isMenuOpen;
         private readonly Func<bool> _isCreatorOpen;
+        private readonly Func<bool> _isCarrying;
         private readonly EvoVLogger _logger;
 
-        private readonly Dictionary<int, List<InventoryItem>> _lootByHandle = new Dictionary<int, List<InventoryItem>>(32);
+        private readonly Dictionary<int, NpcLootRecord> _lootByHandle = new Dictionary<int, NpcLootRecord>(32);
         private readonly List<int> _pruneBuffer = new List<int>(32);
+        private readonly List<uint> _weaponHashBuffer = new List<uint>(8);
         private readonly Random _rng = new Random();
+        private readonly BodySearchProgress _searchProgress = new BodySearchProgress();
+        private readonly EvoVUiCanvas _progressCanvas = new EvoVUiCanvas();
         private readonly NpcLootUi _ui;
 
         private int _openHandle;
+        private int _openModelHash;
+        private bool _openIsDeadBody;
         private int _promptHandle;
+        private string _activePromptText = string.Empty;
         private long _uiClosedAtMs;
         private long _combatSuppressUntilMs;
         private long _nowMs;
+        private bool? _kneelDictExists;
+
+        private readonly struct LootCandidate
+        {
+            public LootCandidate(int handle, int modelHash, bool isDeadBody, float distance)
+            {
+                Handle = handle;
+                ModelHash = modelHash;
+                IsDeadBody = isDeadBody;
+                Distance = distance;
+            }
+
+            public int Handle { get; }
+            public int ModelHash { get; }
+            public bool IsDeadBody { get; }
+            public float Distance { get; }
+        }
 
         public NpcLootModule(
             NpcRegistry registry,
@@ -51,6 +114,7 @@ namespace EvoV.AI
             NpcBrainModule brain,
             Func<bool> isMenuOpen = null,
             Func<bool> isCreatorOpen = null,
+            Func<bool> isCarrying = null,
             EvoVLogger logger = null)
         {
             _registry = registry ?? throw new ArgumentNullException(nameof(registry));
@@ -59,6 +123,7 @@ namespace EvoV.AI
             _brain = brain;
             _isMenuOpen = isMenuOpen;
             _isCreatorOpen = isCreatorOpen;
+            _isCarrying = isCarrying;
             _logger = logger;
 
             _ui = new NpcLootUi(
@@ -81,12 +146,22 @@ namespace EvoV.AI
 
         public bool IsOpen => _openHandle != 0;
 
+        public bool IsSearching => _searchProgress.IsActive;
+
         /// <summary>
-        /// Esc keybind path: closes the loot window if open. Runs the same close bookkeeping
-        /// as the in-UI Esc handling so a held Esc cannot reopen the pause menu.
+        /// Esc keybind path: cancels an active body search or closes the loot window if open.
+        /// Runs the same close bookkeeping as in-UI Esc handling so a held Esc cannot reopen
+        /// the pause menu.
         /// </summary>
         public void CloseFromKeybind()
         {
+            if (IsSearching)
+            {
+                CancelBodySearch(Game.Player?.Character);
+                EvoVNatives.DisableControlAction(0, (int)Control.FrontendPauseAlternate, true);
+                return;
+            }
+
             if (!IsOpen)
             {
                 return;
@@ -99,17 +174,28 @@ namespace EvoV.AI
         public void OnSandboxEnter()
         {
             _lootByHandle.Clear();
+            _searchProgress.Cancel();
             _openHandle = 0;
+            _openModelHash = 0;
+            _openIsDeadBody = false;
             _promptHandle = 0;
+            _activePromptText = string.Empty;
             _uiClosedAtMs = 0;
             _combatSuppressUntilMs = 0;
+            _kneelDictExists = null;
         }
 
         public void OnSandboxExit()
         {
+            Ped playerPed = Game.Player?.Character;
+            CancelBodySearch(playerPed);
+            StopKneelAnimation(playerPed);
             _lootByHandle.Clear();
             _openHandle = 0;
+            _openModelHash = 0;
+            _openIsDeadBody = false;
             _promptHandle = 0;
+            _activePromptText = string.Empty;
             _combatSuppressUntilMs = 0;
         }
 
@@ -119,13 +205,24 @@ namespace EvoV.AI
 
             if (IsOpen)
             {
-                HoldSurrenderedNpc(nowMs);
+                if (!_openIsDeadBody)
+                {
+                    HoldSurrenderedNpc(_openHandle, nowMs);
+                }
+
+                MaintainKneelAnimation(Game.Player?.Character);
                 _ui.UpdateAndDraw(nowMs);
                 if (IsOpen && !IsOpenStillValid())
                 {
                     CloseUi(nowMs);
                 }
 
+                return;
+            }
+
+            if (IsSearching)
+            {
+                UpdateBodySearch(nowMs);
                 return;
             }
 
@@ -137,28 +234,29 @@ namespace EvoV.AI
                 return;
             }
 
-            if (IsBlocked() || (_inventory != null && _inventory.IsOpen))
+            if (IsBlocked() || (_inventory != null && _inventory.IsOpen) || (_isCarrying != null && _isCarrying()))
             {
                 ClearPrompt();
                 return;
             }
 
             Ped playerPed = Game.Player?.Character;
-            if (playerPed == null || !playerPed.Exists() || playerPed.IsDead || Game.Player.IsDead)
+            if (playerPed == null || !playerPed.Exists() || playerPed.IsDead || Game.Player.IsDead || playerPed.IsInVehicle())
             {
                 ClearPrompt();
                 PruneLoot();
                 return;
             }
 
-            if (FindBestCandidate(playerPed, playerPed.Position, nowMs, out int candidateHandle))
+            if (FindBestCandidate(playerPed, playerPed.Position, nowMs, out LootCandidate candidate))
             {
-                SetPrompt();
+                EnsureKneelAnimDictRequested();
+                SetPrompt(candidate.IsDeadBody ? SearchBodyPrompt : SearchSurrenderedPrompt);
                 EvoVNatives.DisableControlAction(0, (int)Control.Context, true);
                 if (nowMs - _uiClosedAtMs >= LootUiGraceAfterCloseMs &&
                     EvoVNatives.IsDisabledControlJustPressed(0, (int)Control.Context))
                 {
-                    OpenUi(candidateHandle, nowMs);
+                    BeginSearch(playerPed, candidate, nowMs);
                 }
             }
             else
@@ -167,26 +265,305 @@ namespace EvoV.AI
             }
         }
 
-        private bool FindBestCandidate(Ped playerPed, Vector3 playerPos, long nowMs, out int bestHandle)
+        private void BeginSearch(Ped playerPed, LootCandidate candidate, long nowMs)
+        {
+            Ped targetPed = Entity.FromHandle(candidate.Handle) as Ped;
+            if (targetPed == null || !targetPed.Exists() ||
+                !NpcLootEvaluator.MatchesLootTarget(true, candidate.ModelHash, targetPed.Model.Hash))
+            {
+                return;
+            }
+
+            if (!candidate.IsDeadBody && !_registry.TryGetState(candidate.Handle, out _))
+            {
+                return;
+            }
+
+            NpcLootRecord record = EnsureLootRecord(targetPed, candidate.IsDeadBody);
+            if (record == null || record.IsExhausted)
+            {
+                return;
+            }
+
+            if (!candidate.IsDeadBody)
+            {
+                HoldSurrenderedNpc(candidate.Handle, nowMs);
+            }
+
+            Vector3 pos = playerPed.Position;
+            _searchProgress.Begin(
+                candidate.Handle,
+                candidate.ModelHash,
+                pos.X,
+                pos.Y,
+                pos.Z,
+                playerPed.Health,
+                nowMs,
+                BodySearchProgress.DefaultDurationMs,
+                isDeadBody: candidate.IsDeadBody);
+
+            ClearPrompt();
+
+            if (NpcLootEvaluator.ShouldTriggerBodyLootWitness(
+                    isDeadBody: candidate.IsDeadBody,
+                    alreadyReportedForBody: record.WitnessReported,
+                    isStartingSearch: true))
+            {
+                record.WitnessReported = true;
+                _brain?.ReportBodyLootCrime(nowMs, targetPed.Position, targetPed.Handle);
+            }
+
+            StartKneelAnimation(playerPed);
+            _logger?.Debug(ModuleName, $"Started {(candidate.IsDeadBody ? "body" : "surrender")} search for ped {candidate.Handle} (role={record.Role}).");
+        }
+
+        private void UpdateBodySearch(long nowMs)
+        {
+            ClearPrompt();
+
+            int targetHandle = _searchProgress.TargetHandle;
+            int targetModelHash = _searchProgress.TargetModelHash;
+            bool isDeadBody = _searchProgress.IsDeadBody;
+
+            if (!isDeadBody)
+            {
+                HoldSurrenderedNpc(targetHandle, nowMs);
+            }
+
+            Ped playerPed = Game.Player?.Character;
+            bool playerExists = playerPed != null && playerPed.Exists();
+            bool playerDeadOrRagdoll = !playerExists || playerPed.IsDead || Game.Player.IsDead || playerPed.IsRagdoll;
+            bool playerInVehicle = playerExists && playerPed.IsInVehicle();
+            Vector3 playerPos = playerExists ? playerPed.Position : Vector3.Zero;
+            int playerHealth = playerExists ? playerPed.Health : 0;
+
+            bool blocked = IsBlocked() ||
+                           (_inventory != null && _inventory.IsOpen) ||
+                           (_isCarrying != null && _isCarrying());
+
+            Ped targetPed = Entity.FromHandle(targetHandle) as Ped;
+            bool targetValid = targetPed != null &&
+                               targetPed.Exists() &&
+                               NpcLootEvaluator.MatchesLootTarget(true, targetModelHash, targetPed.Model.Hash) &&
+                               !IsPedCarried(targetHandle);
+
+            if (targetValid)
+            {
+                if (isDeadBody)
+                {
+                    targetValid = targetPed.IsDead || targetPed.IsInjured;
+                }
+                else
+                {
+                    targetValid = !targetPed.IsDead &&
+                                  !targetPed.IsInjured &&
+                                  _registry.TryGetState(targetHandle, out NpcTrackedState state) &&
+                                  state.CurrentState == NpcBehaviorState.Surrendered;
+                }
+            }
+
+            bool movingInput =
+                Math.Abs(EvoVNatives.GetDisabledControlNormal(0, (int)Control.MoveUpDown)) > MoveInputCancelThreshold ||
+                Math.Abs(EvoVNatives.GetDisabledControlNormal(0, (int)Control.MoveLeftRight)) > MoveInputCancelThreshold ||
+                EvoVNatives.IsDisabledControlPressed(0, (int)Control.Jump) ||
+                EvoVNatives.IsDisabledControlPressed(0, (int)Control.Sprint);
+
+            bool attacking =
+                EvoVNatives.IsDisabledControlPressed(0, (int)Control.Attack) ||
+                EvoVNatives.IsDisabledControlPressed(0, (int)Control.Attack2) ||
+                EvoVNatives.IsDisabledControlPressed(0, (int)Control.Aim) ||
+                EvoVNatives.IsDisabledControlPressed(0, (int)Control.MeleeAttackLight) ||
+                EvoVNatives.IsDisabledControlPressed(0, (int)Control.MeleeAttackHeavy) ||
+                (playerExists && (EvoVNatives.IsPedShooting(playerPed.Handle) || playerPed.IsPerformingMeleeAction));
+
+            BodySearchTickResult result = _searchProgress.Tick(
+                nowMs,
+                targetValid,
+                playerPos.X,
+                playerPos.Y,
+                playerPos.Z,
+                playerHealth,
+                movingInput,
+                attacking,
+                playerInVehicle,
+                playerDeadOrRagdoll,
+                blocked);
+
+            if (result == BodySearchTickResult.Cancelled)
+            {
+                StopKneelAnimation(playerPed);
+                _logger?.Debug(ModuleName, $"Search cancelled for ped {targetHandle}.");
+                return;
+            }
+
+            if (result == BodySearchTickResult.Completed)
+            {
+                _searchProgress.Cancel();
+                OpenUi(targetHandle, targetModelHash, isDeadBody, nowMs);
+                if (!IsOpen)
+                {
+                    StopKneelAnimation(playerPed);
+                }
+
+                return;
+            }
+
+            if (result == BodySearchTickResult.InProgress)
+            {
+                MaintainKneelAnimation(playerPed);
+                DrawSearchProgressBar(_searchProgress.Progress, isDeadBody);
+            }
+        }
+
+        private void CancelBodySearch(Ped playerPed)
+        {
+            if (!_searchProgress.IsActive)
+            {
+                return;
+            }
+
+            _searchProgress.Cancel();
+            StopKneelAnimation(playerPed);
+        }
+
+        private void EnsureKneelAnimDictRequested()
+        {
+            if (!_kneelDictExists.HasValue)
+            {
+                _kneelDictExists = EvoVNatives.DoesAnimDictExist(KneelAnimDict);
+            }
+
+            if (_kneelDictExists.Value && !EvoVNatives.HasAnimDictLoaded(KneelAnimDict))
+            {
+                EvoVNatives.RequestAnimDict(KneelAnimDict);
+            }
+        }
+
+        private void StartKneelAnimation(Ped playerPed)
+        {
+            if (playerPed == null || !playerPed.Exists())
+            {
+                return;
+            }
+
+            EnsureKneelAnimDictRequested();
+            if (_kneelDictExists != true)
+            {
+                return;
+            }
+
+            if (EvoVNatives.HasAnimDictLoaded(KneelAnimDict))
+            {
+                EvoVNatives.TaskPlayAnim(
+                    playerPed.Handle,
+                    KneelAnimDict,
+                    KneelAnimClip,
+                    8.0f,
+                    -4.0f,
+                    -1,
+                    KneelAnimLoopFlag);
+            }
+        }
+
+        private void MaintainKneelAnimation(Ped playerPed)
+        {
+            if (playerPed == null || !playerPed.Exists())
+            {
+                return;
+            }
+
+            EnsureKneelAnimDictRequested();
+            if (_kneelDictExists != true || !EvoVNatives.HasAnimDictLoaded(KneelAnimDict))
+            {
+                return;
+            }
+
+            if (!EvoVNatives.IsEntityPlayingAnim(playerPed.Handle, KneelAnimDict, KneelAnimClip, AnimPlayingFlag))
+            {
+                EvoVNatives.TaskPlayAnim(
+                    playerPed.Handle,
+                    KneelAnimDict,
+                    KneelAnimClip,
+                    8.0f,
+                    -4.0f,
+                    -1,
+                    KneelAnimLoopFlag);
+            }
+        }
+
+        private static void StopKneelAnimation(Ped playerPed)
+        {
+            if (playerPed == null || !playerPed.Exists())
+            {
+                return;
+            }
+
+            if (EvoVNatives.IsEntityPlayingAnim(playerPed.Handle, KneelAnimDict, KneelAnimClip, AnimPlayingFlag))
+            {
+                EvoVNatives.StopAnimTask(playerPed.Handle, KneelAnimDict, KneelAnimClip, -4.0f);
+                EvoVNatives.ClearPedTasks(playerPed.Handle);
+            }
+        }
+
+        private void DrawSearchProgressBar(float progress, bool isDeadBody)
+        {
+            float clamped = Math.Max(0f, Math.Min(1f, progress));
+            float screenW = 1080f * Math.Max(1.0f, GameScreen.AspectRatio);
+            const float barW = 300f;
+            const float barH = 10f;
+            const float padX = 20f;
+            const float padTop = 14f;
+            const float textToBarGap = 32f;
+            const float padBottom = 16f;
+            const float panelW = barW + padX * 2f;
+            const float panelH = padTop + textToBarGap + barH + padBottom;
+            float panelX = (screenW - panelW) * 0.5f;
+            float panelY = 876f;
+            float barX = panelX + padX;
+            float barY = panelY + padTop + textToBarGap;
+
+            _progressCanvas.DrawRect(panelX, panelY, panelW, panelH, InventoryPalette.Bg);
+            _progressCanvas.DrawOutline(panelX, panelY, panelW, panelH, 1f, InventoryPalette.OutlineVariant);
+            _progressCanvas.DrawText(
+                isDeadBody ? "Searching body..." : "Searching...",
+                screenW * 0.5f,
+                panelY + padTop,
+                0.28f,
+                InventoryPalette.Text,
+                Alignment.Center,
+                Font.ChaletLondon);
+
+            _progressCanvas.DrawRect(barX, barY, barW, barH, InventoryPalette.BgSolid);
+            _progressCanvas.DrawOutline(barX, barY, barW, barH, 1f, InventoryPalette.OutlineVariant);
+            if (clamped > 0.001f)
+            {
+                _progressCanvas.DrawRect(barX, barY, barW * clamped, barH, InventoryPalette.Accent);
+            }
+        }
+
+        private bool FindBestCandidate(Ped playerPed, Vector3 playerPos, long nowMs, out LootCandidate best)
         {
             float bestDist = float.MaxValue;
-            bestHandle = 0;
+            best = default;
 
+            // 1. Live surrendered NPCs from NpcRegistry (with pre-generation in radius).
             foreach (KeyValuePair<int, NpcTrackedState> pair in _registry.States)
             {
                 NpcTrackedState state = pair.Value;
-                if (state == null)
+                if (state == null || state.IsDeadOrInjured)
                 {
                     continue;
                 }
 
                 float dist = EvoVMath.Distance(playerPos.X, playerPos.Y, playerPos.Z, state.X, state.Y, state.Z);
 
-                // Pre-roll the table a bit before the player can interact, so the first E
-                // press never opens an empty window.
                 if (NpcLootEvaluator.ShouldPreGenerateLoot(state, dist, nowMs) && !_lootByHandle.ContainsKey(pair.Key))
                 {
-                    EnsureLootTable(pair.Key);
+                    Ped prePed = Entity.FromHandle(pair.Key) as Ped;
+                    if (prePed != null && prePed.Exists())
+                    {
+                        EnsureLootRecord(prePed, isDeadBody: false);
+                    }
                 }
 
                 if (!NpcLootEvaluator.IsLootCandidate(state, dist, nowMs))
@@ -197,7 +574,7 @@ namespace EvoV.AI
                 if (dist < bestDist)
                 {
                     Ped target = Entity.FromHandle(pair.Key) as Ped;
-                    if (target == null || !target.Exists())
+                    if (target == null || !target.Exists() || IsPedCarried(pair.Key))
                     {
                         continue;
                     }
@@ -207,57 +584,282 @@ namespace EvoV.AI
                         continue;
                     }
 
+                    int modelHash = target.Model.Hash;
+                    if (IsRecordExhausted(pair.Key, modelHash))
+                    {
+                        continue;
+                    }
+
                     bestDist = dist;
-                    bestHandle = pair.Key;
+                    best = new LootCandidate(pair.Key, modelHash, isDeadBody: false, dist);
                 }
             }
 
-            return bestHandle != 0;
+            // 2. Nearby dead/incapacitated bodies (scanned directly from world, not limited to NpcRegistry).
+            Ped[] nearby = World.GetNearbyPeds(playerPed, NpcLootEvaluator.DeadBodyInteractRangeMeters + DeadScanPaddingMeters);
+            if (nearby != null)
+            {
+                for (int i = 0; i < nearby.Length; i++)
+                {
+                    Ped candidate = nearby[i];
+                    if (candidate == null || !candidate.Exists() || candidate.IsPlayer || !candidate.IsHuman)
+                    {
+                        continue;
+                    }
+
+                    bool isDeadOrInjured = candidate.IsDead || candidate.IsInjured;
+                    if (!isDeadOrInjured)
+                    {
+                        continue;
+                    }
+
+                    int handle = candidate.Handle;
+                    int modelHash = candidate.Model.Hash;
+                    bool isCarried = IsPedCarried(handle);
+                    bool isExhausted = IsRecordExhausted(handle, modelHash);
+                    Vector3 cPos = candidate.Position;
+                    float dist = EvoVMath.Distance(playerPos.X, playerPos.Y, playerPos.Z, cPos.X, cPos.Y, cPos.Z);
+
+                    if (!NpcLootEvaluator.IsDeadBodyLootCandidate(
+                            pedExists: true,
+                            isDeadOrInjured: true,
+                            isBeingCarried: isCarried,
+                            isInVehicle: candidate.IsInVehicle(),
+                            isExhausted: isExhausted,
+                            distanceMeters: dist))
+                    {
+                        continue;
+                    }
+
+                    if (dist >= bestDist)
+                    {
+                        continue;
+                    }
+
+                    if (dist > 1.25f && !EvoVNatives.HasEntityClearLosToEntityAdjustForCover(playerPed.Handle, handle))
+                    {
+                        continue;
+                    }
+
+                    bestDist = dist;
+                    best = new LootCandidate(handle, modelHash, isDeadBody: true, dist);
+                }
+            }
+
+            return best.Handle != 0;
         }
 
-        private void EnsureLootTable(int handle)
+        private bool IsPedCarried(int handle)
         {
-            if (_lootByHandle.ContainsKey(handle))
+            if (handle == 0)
+            {
+                return false;
+            }
+
+            if (_registry.IsBeingCarried(handle))
+            {
+                return true;
+            }
+
+            return EvoVNatives.IsEntityAttached(handle);
+        }
+
+        private bool IsRecordExhausted(int handle, int currentModelHash)
+        {
+            if (_lootByHandle.TryGetValue(handle, out NpcLootRecord record) &&
+                NpcLootEvaluator.MatchesLootTarget(true, record.ModelHash, currentModelHash))
+            {
+                return record.IsExhausted;
+            }
+
+            return false;
+        }
+
+        private NpcLootRecord EnsureLootRecord(Ped ped, bool isDeadBody)
+        {
+            if (ped == null || !ped.Exists())
+            {
+                return null;
+            }
+
+            int handle = ped.Handle;
+            int modelHash = ped.Model.Hash;
+            _lootByHandle.TryGetValue(handle, out NpcLootRecord existing);
+
+            bool isCop = false;
+            bool isGang = false;
+            NpcSocioTier socioTier = NpcSocioTier.Mid;
+            int existingMoney = EvoVNatives.GetPedMoney(handle);
+            bool cashAlreadyExtracted = false;
+
+            if (_registry.TryGetState(handle, out NpcTrackedState state))
+            {
+                isCop = state.IsCop;
+                isGang = state.IsGangOrSecurity;
+                socioTier = state.SocioTier;
+                existingMoney = Math.Max(state.PedMoney, existingMoney);
+                cashAlreadyExtracted = state.CashDroppedForExtortion;
+            }
+            else if (_brain != null)
+            {
+                _brain.ClassifyPedRole(handle, out isCop, out isGang);
+                socioTier = NpcProfileClassifier.ClassifySocioTier(
+                    EvoVNatives.GetNameOfZone(ped.Position.X, ped.Position.Y, ped.Position.Z),
+                    EvoVNatives.GetPedType(handle),
+                    existingMoney,
+                    isGang);
+            }
+
+            NpcLootRole role = NpcLootEvaluator.ClassifyRole(isCop, isGang);
+            IReadOnlyList<ItemDef> defs = _catalog.GetAll();
+            IReadOnlyList<uint> carriedWeapons = isDeadBody
+                ? CollectPedWeapons(ped, defs)
+                : Array.Empty<uint>();
+
+            bool reused = existing != null && NpcLootEvaluator.MatchesLootTarget(true, existing.ModelHash, modelHash);
+
+            NpcLootRecord record = NpcLootEvaluator.ResolveOrReuseLootRecord(
+                existing,
+                handle,
+                modelHash,
+                isDeadBody,
+                role,
+                socioTier,
+                defs,
+                carriedWeapons,
+                existingMoney,
+                cashAlreadyExtracted,
+                _rng,
+                hash => TryGetMaxClipForWeapon(ped, hash));
+
+            _lootByHandle[handle] = record;
+
+            // Zero native ped money & extortion flag once materialized so cash is never duplicated.
+            if (!reused && !cashAlreadyExtracted)
+            {
+                if (state != null)
+                {
+                    state.PedMoney = 0;
+                    state.PendingExtortionDropAmount = 0;
+                    state.CashDroppedForExtortion = true;
+                }
+
+                EvoVNatives.SetPedMoney(handle, 0);
+            }
+
+            if (!reused)
+            {
+                _logger?.Debug(ModuleName, $"Rolled {(isDeadBody ? "body" : "surrender")} loot for ped {handle} (role={role}, items={record.Items.Count}).");
+            }
+
+            return record;
+        }
+
+        private IReadOnlyList<uint> CollectPedWeapons(Ped ped, IReadOnlyList<ItemDef> defs)
+        {
+            _weaponHashBuffer.Clear();
+            if (ped == null || !ped.Exists() || ped.Weapons == null)
+            {
+                return _weaponHashBuffer;
+            }
+
+            try
+            {
+                Weapon current = ped.Weapons.Current;
+                if (current != null && current.Hash != WeaponHash.Unarmed)
+                {
+                    AddUniqueWeaponHash(unchecked((uint)current.Hash));
+                }
+
+                Weapon best = ped.Weapons.BestWeapon;
+                if (best != null && best.Hash != WeaponHash.Unarmed)
+                {
+                    AddUniqueWeaponHash(unchecked((uint)best.Hash));
+                }
+
+                if (defs != null)
+                {
+                    for (int i = 0; i < defs.Count; i++)
+                    {
+                        ItemDef def = defs[i];
+                        if (def == null || !def.IsWeaponType || def.WeaponHash == 0)
+                        {
+                            continue;
+                        }
+
+                        var wh = (WeaponHash)def.WeaponHash;
+                        if (ped.Weapons.HasWeapon(wh))
+                        {
+                            AddUniqueWeaponHash(def.WeaponHash);
+                        }
+                    }
+                }
+
+                for (int i = 0; i < ExtraNpcWeaponHashes.Length; i++)
+                {
+                    uint extraHash = ExtraNpcWeaponHashes[i];
+                    if (ped.Weapons.HasWeapon((WeaponHash)extraHash))
+                    {
+                        AddUniqueWeaponHash(extraHash);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger?.Warn(ModuleName, $"Failed to inspect weapons on ped {ped.Handle}: {ex.Message}");
+            }
+
+            return _weaponHashBuffer;
+        }
+
+        private void AddUniqueWeaponHash(uint hash)
+        {
+            if (hash == 0 || hash == WeaponAmmoSync.UnarmedWeaponHash)
             {
                 return;
             }
 
-            IReadOnlyList<ItemDef> defs = _catalog.GetAll();
-            List<InventoryItem> loot = NpcLootEvaluator.GenerateLoot(defs, _rng);
-
-            // Materialize the NPC's carried cash once into their loot bag and zero the native
-            // ped money + extortion drop flag so the same cash can never be dropped twice.
-            if (_registry.TryGetState(handle, out NpcTrackedState state) &&
-                !state.CashDroppedForExtortion &&
-                state.PedMoney > 0 &&
-                _catalog.TryGet(ItemDef.NameCash, out _))
+            for (int i = 0; i < _weaponHashBuffer.Count; i++)
             {
-                int cashSlot = NpcLootEvaluator.FirstFreeLootSlot(loot);
-                if (cashSlot >= 0)
+                if (_weaponHashBuffer[i] == hash)
                 {
-                    int amount = state.PedMoney;
-                    loot.Add(new InventoryItem
-                    {
-                        DefName = ItemDef.NameCash,
-                        Slot = cashSlot,
-                        Amount = amount
-                    });
-                    state.PedMoney = 0;
-                    state.PendingExtortionDropAmount = 0;
-                    state.CashDroppedForExtortion = true;
-                    EvoVNatives.SetPedMoney(handle, 0);
+                    return;
                 }
             }
 
-            _lootByHandle[handle] = loot;
-            _logger?.Debug(ModuleName, $"Rolled loot for ped {handle}.");
+            _weaponHashBuffer.Add(hash);
+        }
+
+        private static int TryGetMaxClipForWeapon(Ped ped, uint weaponHash)
+        {
+            if (ped == null || !ped.Exists() || ped.Weapons == null || weaponHash == 0)
+            {
+                return 0;
+            }
+
+            try
+            {
+                Weapon wep = ped.Weapons[(WeaponHash)weaponHash];
+                if (wep != null && wep.IsPresent && wep.MaxAmmoInClip > 0)
+                {
+                    return wep.MaxAmmoInClip;
+                }
+            }
+            catch
+            {
+                // Ignore native weapon query failures; evaluator uses realistic defaults.
+            }
+
+            return 0;
         }
 
         private IReadOnlyList<InventoryItem> GetOpenLoot()
         {
-            if (_openHandle != 0 && _lootByHandle.TryGetValue(_openHandle, out List<InventoryItem> list))
+            if (_openHandle != 0 &&
+                _lootByHandle.TryGetValue(_openHandle, out NpcLootRecord record) &&
+                record.Items != null)
             {
-                return list;
+                return record.Items;
             }
 
             return Array.Empty<InventoryItem>();
@@ -268,51 +870,74 @@ namespace EvoV.AI
         /// </summary>
         private int GetOpenNpcMoney()
         {
-            if (_openHandle != 0 && _lootByHandle.TryGetValue(_openHandle, out List<InventoryItem> list))
+            if (_openHandle != 0 &&
+                _lootByHandle.TryGetValue(_openHandle, out NpcLootRecord record) &&
+                record.Items != null)
             {
-                return NpcLootEvaluator.GetTotalAmount(list, ItemDef.NameCash);
+                return NpcLootEvaluator.GetTotalAmount(record.Items, ItemDef.NameCash);
             }
 
             return -1;
         }
 
-        private void OpenUi(int handle, long nowMs)
+        private void OpenUi(int handle, int expectedModelHash, bool isDeadBody, long nowMs)
         {
-            if (handle == 0 || !_registry.TryGetState(handle, out NpcTrackedState state))
+            if (handle == 0)
             {
                 return;
             }
 
-            if (!_lootByHandle.ContainsKey(handle))
+            Ped targetPed = Entity.FromHandle(handle) as Ped;
+            if (targetPed == null || !targetPed.Exists() ||
+                !NpcLootEvaluator.MatchesLootTarget(true, expectedModelHash, targetPed.Model.Hash))
             {
-                EnsureLootTable(handle);
+                return;
             }
 
+            NpcTrackedState state = null;
+            if (!isDeadBody && !_registry.TryGetState(handle, out state))
+            {
+                return;
+            }
+
+            NpcLootRecord record = EnsureLootRecord(targetPed, isDeadBody);
+            if (record == null)
+            {
+                return;
+            }
+
+            record.HasBeenSearched = true;
             _openHandle = handle;
+            _openModelHash = expectedModelHash;
+            _openIsDeadBody = isDeadBody;
             _ui.ResetInputState();
-            _ui.SetTitle(BuildTitle(handle));
+            _ui.SetTitle(BuildTitle(targetPed, isDeadBody, record.Role));
 
-            // Latch the robbery window so the brain/carry modules do not re-roll this NPC.
-            state.RecentRobberyUntilMs = Math.Max(state.RecentRobberyUntilMs, nowMs + NpcLootEvaluator.LootRobberyLatchMs);
+            if (!isDeadBody && state != null)
+            {
+                // Latch the robbery window so the brain/carry modules do not re-roll this NPC.
+                state.RecentRobberyUntilMs = Math.Max(state.RecentRobberyUntilMs, nowMs + NpcLootEvaluator.LootRobberyLatchMs);
 
-            // Pin the surrender while the window is open. The aim-threat refresh cannot run
-            // here because Aim is disabled by the UI, so without this the 8000ms surrender /
-            // 9000ms extortion windows expire mid-loot and force the window to auto-close.
-            long holdUntil = nowMs + SurrenderHoldWhileOpenMs;
-            state.SurrenderLockedUntilMs = Math.Max(state.SurrenderLockedUntilMs, holdUntil);
-            state.StateExpiresAtMs = Math.Max(state.StateExpiresAtMs, holdUntil);
+                // Pin the surrender while the window is open. The aim-threat refresh cannot run
+                // here because Aim is disabled by the UI, so without this the 8000ms surrender /
+                // 9000ms extortion windows expire mid-loot and force the window to auto-close.
+                long holdUntil = nowMs + SurrenderHoldWhileOpenMs;
+                state.SurrenderLockedUntilMs = Math.Max(state.SurrenderLockedUntilMs, holdUntil);
+                state.StateExpiresAtMs = Math.Max(state.StateExpiresAtMs, holdUntil);
+            }
 
             ClearPrompt();
-            _logger?.Debug(ModuleName, $"Loot window opened for ped {handle}.");
+            _logger?.Debug(ModuleName, $"Loot window opened for {(isDeadBody ? "body" : "ped")} {handle}.");
         }
 
         /// <summary>
-        /// Keeps the open NPC surrendered while the player is searching, refreshing the lock so
-        /// neither the surrender nor the extortion expiry can pull it out of the pose.
+        /// Keeps the target NPC surrendered while the player is searching (both during the
+        /// progress bar and while the loot window is open), refreshing the lock so neither
+        /// the surrender nor the extortion expiry can pull it out of the pose.
         /// </summary>
-        private void HoldSurrenderedNpc(long nowMs)
+        private void HoldSurrenderedNpc(int handle, long nowMs)
         {
-            if (_openHandle == 0 || !_registry.TryGetState(_openHandle, out NpcTrackedState state))
+            if (handle == 0 || !_registry.TryGetState(handle, out NpcTrackedState state))
             {
                 return;
             }
@@ -325,9 +950,21 @@ namespace EvoV.AI
         private bool SuppressCombatDuringGrace(long nowMs) =>
             EvoVUiCanvas.SuppressCombatDuringGrace(ref _combatSuppressUntilMs, nowMs);
 
-        private static string BuildTitle(int handle)
+        private static string BuildTitle(Ped ped, bool isDeadBody, NpcLootRole role)
         {
-            Ped ped = Entity.FromHandle(handle) as Ped;
+            if (isDeadBody)
+            {
+                switch (role)
+                {
+                    case NpcLootRole.Police:
+                        return "SEARCHING BODY (POLICE)";
+                    case NpcLootRole.GangCriminal:
+                        return "SEARCHING BODY (GANG)";
+                    default:
+                        return "SEARCHING BODY";
+                }
+            }
+
             string label = ped != null && ped.Exists() ? ped.Model.ToString() : "NPC";
             return $"SEARCHING: {label}";
         }
@@ -340,9 +977,12 @@ namespace EvoV.AI
             }
 
             _openHandle = 0;
+            _openModelHash = 0;
+            _openIsDeadBody = false;
             _uiClosedAtMs = nowMs;
             _combatSuppressUntilMs = nowMs + CombatSuppressAfterCloseMs;
             _ui.ResetInputState();
+            StopKneelAnimation(Game.Player?.Character);
             PruneLoot();
             _logger?.Debug(ModuleName, "Loot window closed.");
         }
@@ -354,11 +994,12 @@ namespace EvoV.AI
 
         private bool TransferNpcToPlayer(int npcSlot, int targetPlayerSlot)
         {
-            if (_openHandle == 0 || !_lootByHandle.TryGetValue(_openHandle, out List<InventoryItem> loot))
+            if (_openHandle == 0 || !_lootByHandle.TryGetValue(_openHandle, out NpcLootRecord record))
             {
                 return false;
             }
 
+            List<InventoryItem> loot = record.Items;
             InventoryItem npcEntry = NpcLootEvaluator.GetLootAtSlot(loot, npcSlot);
             if (npcEntry == null || !_catalog.TryGet(npcEntry.DefName, out ItemDef npcDef))
             {
@@ -413,11 +1054,12 @@ namespace EvoV.AI
 
         private bool TransferPlayerToNpc(int playerSlot, int targetNpcSlot)
         {
-            if (_openHandle == 0 || !_lootByHandle.TryGetValue(_openHandle, out List<InventoryItem> loot))
+            if (_openHandle == 0 || !_lootByHandle.TryGetValue(_openHandle, out NpcLootRecord record))
             {
                 return false;
             }
 
+            List<InventoryItem> loot = record.Items;
             InventoryItem playerItem = _inventory.Inventory.GetSlot(playerSlot);
             if (playerItem == null || !_catalog.TryGet(playerItem.DefName, out ItemDef playerDef))
             {
@@ -458,21 +1100,22 @@ namespace EvoV.AI
 
         private bool MoveNpcSlot(int fromSlot, int toSlot)
         {
-            if (_openHandle == 0 || !_lootByHandle.TryGetValue(_openHandle, out List<InventoryItem> loot))
+            if (_openHandle == 0 || !_lootByHandle.TryGetValue(_openHandle, out NpcLootRecord record))
             {
                 return false;
             }
 
-            return NpcLootEvaluator.MoveNpcSlot(loot, fromSlot, toSlot, ResolveDef);
+            return NpcLootEvaluator.MoveNpcSlot(record.Items, fromSlot, toSlot, ResolveDef);
         }
 
         private void TakeAll()
         {
-            if (_openHandle == 0 || !_lootByHandle.TryGetValue(_openHandle, out List<InventoryItem> loot))
+            if (_openHandle == 0 || !_lootByHandle.TryGetValue(_openHandle, out NpcLootRecord record))
             {
                 return;
             }
 
+            List<InventoryItem> loot = record.Items;
             int before = loot.Count;
             int moved = NpcLootEvaluator.TransferAll(
                 _inventory.Inventory,
@@ -492,6 +1135,7 @@ namespace EvoV.AI
             {
                 _ui.Notify($"Took {moved}/{before} stacks (bag full)", _nowMs);
             }
+
             if (moved > 0)
             {
                 _inventory.SyncCashMirror();
@@ -506,18 +1150,38 @@ namespace EvoV.AI
                 return false;
             }
 
+            Ped playerPed = Game.Player?.Character;
+            if (playerPed == null || !playerPed.Exists() || playerPed.IsDead || Game.Player.IsDead)
+            {
+                return false;
+            }
+
+            Ped targetPed = Entity.FromHandle(_openHandle) as Ped;
+            if (targetPed == null || !targetPed.Exists() ||
+                !NpcLootEvaluator.MatchesLootTarget(true, _openModelHash, targetPed.Model.Hash) ||
+                IsPedCarried(_openHandle))
+            {
+                return false;
+            }
+
+            if (_openIsDeadBody)
+            {
+                if (!targetPed.IsDead && !targetPed.IsInjured)
+                {
+                    return false;
+                }
+
+                Vector3 tPos = targetPed.Position;
+                float bodyDist = EvoVMath.Distance(playerPed.Position.X, playerPed.Position.Y, playerPed.Position.Z, tPos.X, tPos.Y, tPos.Z);
+                return bodyDist <= NpcLootEvaluator.DeadBodyInteractRangeMeters + UiAutoCloseSlackMeters;
+            }
+
             if (!_registry.TryGetState(_openHandle, out NpcTrackedState state))
             {
                 return false;
             }
 
             if (state.CurrentState != NpcBehaviorState.Surrendered || state.IsDeadOrInjured)
-            {
-                return false;
-            }
-
-            Ped playerPed = Game.Player?.Character;
-            if (playerPed == null || !playerPed.Exists())
             {
                 return false;
             }
@@ -536,13 +1200,17 @@ namespace EvoV.AI
             return _isCreatorOpen != null && _isCreatorOpen();
         }
 
-        private void SetPrompt()
+        private void SetPrompt(string promptText)
         {
             _promptHandle = 1;
+            _activePromptText = promptText ?? string.Empty;
 
-            if (_brain == null || _brain.CurrentContextPrompt.Length == 0)
+            if (_brain == null ||
+                _brain.CurrentContextPrompt.Length == 0 ||
+                _brain.CurrentContextPrompt == SearchSurrenderedPrompt ||
+                _brain.CurrentContextPrompt == SearchBodyPrompt)
             {
-                _brain?.SetContextPrompt(SearchPrompt);
+                _brain?.SetContextPrompt(_activePromptText);
             }
         }
 
@@ -556,10 +1224,15 @@ namespace EvoV.AI
             _promptHandle = 0;
 
             // Only clear our own search hint, never a prompt the brain currently owns.
-            if (_brain != null && _brain.CurrentContextPrompt == SearchPrompt)
+            if (_brain != null &&
+                (_brain.CurrentContextPrompt == SearchSurrenderedPrompt ||
+                 _brain.CurrentContextPrompt == SearchBodyPrompt ||
+                 _brain.CurrentContextPrompt == _activePromptText))
             {
                 _brain.SetContextPrompt(string.Empty);
             }
+
+            _activePromptText = string.Empty;
         }
 
         private void PruneLoot()
@@ -570,16 +1243,23 @@ namespace EvoV.AI
             }
 
             _pruneBuffer.Clear();
-            foreach (KeyValuePair<int, List<InventoryItem>> pair in _lootByHandle)
+            foreach (KeyValuePair<int, NpcLootRecord> pair in _lootByHandle)
             {
-                if (pair.Key == _openHandle)
-                {
-                    continue;
-                }
+                bool isActiveTarget = pair.Key == _openHandle || pair.Key == _searchProgress.TargetHandle;
+                Ped ped = Entity.FromHandle(pair.Key) as Ped;
+                bool pedExists = ped != null && ped.Exists();
+                int currentModelHash = pedExists ? ped.Model.Hash : 0;
+                bool isDeadOrInjured = pedExists && (ped.IsDead || ped.IsInjured);
+                bool isTrackedSurrendered = _registry.TryGetState(pair.Key, out NpcTrackedState state) &&
+                                            state.CurrentState == NpcBehaviorState.Surrendered;
 
-                if (!_registry.TryGetState(pair.Key, out NpcTrackedState state) ||
-                    state.IsDeadOrInjured ||
-                    state.CurrentState != NpcBehaviorState.Surrendered)
+                if (NpcLootEvaluator.ShouldPruneLootRecord(
+                        pair.Value,
+                        pedExists,
+                        currentModelHash,
+                        isDeadOrInjured,
+                        isTrackedSurrendered,
+                        isActiveTarget))
                 {
                     _pruneBuffer.Add(pair.Key);
                 }

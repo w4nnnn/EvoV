@@ -33,8 +33,8 @@ EvoV menambahkan **Mode Sandbox** terpisah di dalam GTA V Story Mode. Anda bisa 
   - Karakter baru selalu mulai dengan **`$0`** dan **tangan kosong**.
   - Progres tersimpan lewat **auto-save** otomatis.
   - Jika mati, karakter akan bangun di rumah sakit terdekat dengan tampilan tetap sama, tetapi **uang tunai kembali ke `$0`** dan **senjata yang dibawa hilang**.
-- **Tas / Inventory & Slot Cepat (`I`, `1`–`5`):** Tas berisi 30 slot dengan batas berat. Bisa drag-and-drop, memakai makanan, minuman, perban, medkit, dan armor langsung dari tas atau tombol `1`–`5`, serta membawa senjata sebagai item.
-- **Todong & Geledah NPC (`Klik Kanan` + `E`):** Arahkan senjata ke NPC dan mereka akan bereaksi secara dinamis — kaget, angkat tangan, kabur, atau melawan tergantung situasi. Saat NPC menyerah, dekati lalu tekan `E` untuk menggeledah tas/kantongnya atau meminta uang.
+- **Tas / Inventory & Slot Cepat (`I`, `1`–`5`, `Tab`):** Tas berisi 30 slot dengan batas berat, ikon item kustom, uang sebagai item, serta sinkronisasi amunisi langsung. Bisa drag-and-drop, tekan `Tab` untuk mengintip hotbar `1`–`5`, serta memakai makanan, minuman, perban, medkit, armor, dan reload dengan animasi, progress bar, dan notifikasi toast.
+- **Todong & Geledah NPC (`Klik Kanan` + `E`):** Arahkan senjata ke NPC dan mereka akan bereaksi secara dinamis — kaget, angkat tangan, kabur, atau melawan tergantung situasi. Dekati NPC yang **menyerah atau mati** lalu tekan `E` untuk menggeledah tubuhnya (progress bar) guna mengambil loot sesuai peran (warga, geng, atau polisi), transfer item dua arah, atau meminta uang.
 - **Luka & Gendong Tubuh NPC (`G`):** NPC yang tertembak bisa masuk kondisi terluka/pincang, dan Anda bisa menekan `G` untuk menggendong tubuh NPC yang menyerah, terluka, atau sudah mati.
 - **Pengaturan Dunia (`F7`):** Atur kepadatan pejalan kaki, kepadatan kendaraan, serta aktif/nonaktif polisi langsung dari menu pengaturan.
 
@@ -47,8 +47,9 @@ EvoV menambahkan **Mode Sandbox** terpisah di dalam GTA V Story Mode. Anda bisa 
 | `Esc` | Tutup menu EvoV yang aktif / batalkan Character Creator |
 | `I` | Buka / tutup Tas (Inventory) |
 | `1`–`5` | Pakai cepat item di slot hotbar |
+| `Tab` | Intip strip hotbar (`1`–`5`) |
 | `Klik Kanan` (Aim) | Intimidasi NPC (kaget, menyerah, kabur, atau melawan) |
-| `E` | Geledah NPC menyerah (menu loot), palak uang, atau masuk/keluar pintu interior |
+| `E` | Geledah NPC menyerah atau mati (menu loot), palak uang, atau masuk/keluar pintu interior |
 | `G` | Angkat / turunkan tubuh NPC (menyerah, terluka, atau mati) |
 | `T` | Ikat / lepaskan NPC yang menyerah |
 
@@ -145,8 +146,8 @@ chmod +x tools/build.sh
 | Mode Sandbox terpisah & kembali aman ke Story Mode (`F7`) | ✅ Sudah Bisa Dicoba | Karakter Story Mode kembali normal saat keluar |
 | Slot karakter kustom & Character Creator Studio | ✅ Sudah Bisa Dicoba | Wajah, rambut, pakaian, dan pilihan lokasi awal |
 | Survival ketat, auto-save & respawn rumah sakit | ✅ Sudah Bisa Dicoba | Mulai dari `$0`, uang & senjata hilang saat mati |
-| Tas / Inventory (`I`), hotbar (`1`–`5`), item pakai & ikon | ✅ Sudah Bisa Dicoba | Daftar item bisa diubah lewat `items.json` |
-| Geledah & ambil barang NPC yang menyerah (`E`) | ✅ Sudah Bisa Dicoba | Tampilan tas dua sisi + tombol `TAKE ALL` |
+| Tas / Inventory (`I`), hotbar (`1`–`5`, `Tab`), item pakai & ikon | ✅ Sudah Bisa Dicoba | Ikon kustom, uang sebagai item, sync amunisi live, animasi & progress bar item/reload, toast & shared/throttled texture cache aman untuk DXVK |
+| Geledah & ambil barang NPC menyerah / mati (`E`) | ✅ Sudah Bisa Dicoba | Penggeledahan bertahap, loot sesuai peran (warga/geng/polisi), transfer tas dua arah + tombol `TAKE ALL` |
 | Intimidasi senjata, reaksi takut NPC & kondisi luka/pincang | ✅ Sudah Bisa Dicoba | Masih terus disempurnakan keseimbangannya di game |
 | Angkat & gendong tubuh NPC (`G`) | ✅ Sudah Bisa Dicoba | Bisa untuk NPC menyerah, terluka, maupun mati |
 | Ikat & lepaskan NPC yang menyerah (`T`) | ✅ Sudah Bisa Dicoba | Menahan NPC yang sudah angkat tangan |

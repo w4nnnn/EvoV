@@ -17,9 +17,11 @@ namespace EvoV.GameBridge
         private const ulong HashGetPedPropIndex = 0x898CC20EA75BACD8UL;
         private const ulong HashGetPedPropTextureIndex = 0xE131A28626F81AB2UL;
         private const ulong HashGetNameOfZone = 0xCD90657D4C30E1CAUL;
+        private const ulong HashGetPedMoney = 0x3F69145BBA87BAE7UL;
         private const ulong HashSetPedMoney = 0xA9C8960E8684C1B5UL;
         private const ulong HashCreateMoneyPickups = 0x0589B5E791CE9B2BUL;
         private const ulong HashIsPedShooting = 0x34616828CD07F1A1UL;
+        private const ulong HashIsPedReloading = 0x24B100C68C645951UL;
         private const ulong HashIsPedJacking = 0x4AE4FF911DFB61DAUL;
         private const ulong HashHasEntityClearLosToEntityInFront = 0x0267D00AF114F17AUL;
         private const ulong HashHasEntityClearLosToEntity = 0xFCDFF7B72D23A1ACUL;
@@ -104,6 +106,16 @@ namespace EvoV.GameBridge
             return Function.Call<string>((Hash)HashGetNameOfZone, x, y, z) ?? string.Empty;
         }
 
+        public static int GetPedMoney(int pedHandle)
+        {
+            if (pedHandle == 0)
+            {
+                return 0;
+            }
+
+            return Math.Max(0, Function.Call<int>((Hash)HashGetPedMoney, pedHandle));
+        }
+
         public static void SetPedMoney(int pedHandle, int amount)
         {
             if (pedHandle == 0)
@@ -122,6 +134,11 @@ namespace EvoV.GameBridge
         public static bool IsPedShooting(int pedHandle)
         {
             return pedHandle != 0 && Function.Call<bool>((Hash)HashIsPedShooting, pedHandle);
+        }
+
+        public static bool IsPedReloading(int pedHandle)
+        {
+            return pedHandle != 0 && Function.Call<bool>((Hash)HashIsPedReloading, pedHandle);
         }
 
         public static bool IsPedJacking(int pedHandle)

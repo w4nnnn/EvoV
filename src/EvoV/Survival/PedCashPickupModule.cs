@@ -89,7 +89,7 @@ namespace EvoV.Survival
 
                     Weapon currentWeapon = p.Weapons?.Current;
                     bool hasWeapon = currentWeapon != null && currentWeapon.Hash != WeaponHash.Unarmed;
-                    int money = Math.Max(0, p.Money);
+                    int money = EvoVNatives.GetPedMoney(p.Handle);
 
                     pedObs.Add(new PedCashObservation(
                         p.Handle,

@@ -43,10 +43,13 @@ namespace EvoV.UI
     internal sealed class EvoVUiCanvas
     {
         private static readonly Control[] DisabledControls = BuildDisabledControls();
+        private static readonly Dictionary<string, CustomSprite> _spriteCache =
+            new Dictionary<string, CustomSprite>(StringComparer.OrdinalIgnoreCase);
+        private static readonly TextureLoadBudget _textureLoadBudget =
+            new TextureLoadBudget(TextureLoadBudget.DefaultMaxCreatesPerFrame);
 
         private readonly ScaledRectangle _rect = new ScaledRectangle(PointF.Empty, SizeF.Empty);
         private readonly ScaledText _text = new ScaledText(PointF.Empty, string.Empty, 0.34f, Font.ChaletLondon);
-        private readonly Dictionary<string, CustomSprite> _spriteCache = new Dictionary<string, CustomSprite>(StringComparer.Ordinal);
         private const float VirtualCursorSpeed = 240f;
         private PointF _virtualCursor;
         private bool _virtualCursorInitialized;
@@ -146,10 +149,12 @@ namespace EvoV.UI
 
         /// <summary>
         /// Draws a PNG texture at (x, y) in the 1080-scaled space. Textures are loaded once
-        /// and cached per path (zero allocation per frame); a missing or unloadable file
-        /// caches a null and the call becomes a silent no-op.
+        /// into a process-wide shared cache per path (zero allocation per frame); new native
+        /// texture creations are throttled to at most 3 per frame to prevent D3D11/DXVK
+        /// spikes. A throttled texture is skipped without caching null so it loads on a later
+        /// frame; a missing or unloadable file caches null and becomes a silent no-op.
         /// </summary>
-        public void DrawTexture(string path, float x, float y, float w, float h, Color color)
+        public void DrawTexture(string path, float x, float y, float w, float h, Color color, bool bypassThrottle = false)
         {
             if (string.IsNullOrEmpty(path) || w <= 0f || h <= 0f)
             {
@@ -158,13 +163,21 @@ namespace EvoV.UI
 
             if (!_spriteCache.TryGetValue(path, out CustomSprite sprite))
             {
+                if (!System.IO.File.Exists(path))
+                {
+                    _spriteCache[path] = null;
+                    return;
+                }
+
+                if (!_textureLoadBudget.TryConsumeSlot(Game.FrameCount, bypassThrottle))
+                {
+                    return;
+                }
+
                 sprite = null;
                 try
                 {
-                    if (System.IO.File.Exists(path))
-                    {
-                        sprite = new CustomSprite(path, SizeF.Empty, PointF.Empty, color);
-                    }
+                    sprite = new CustomSprite(path, SizeF.Empty, PointF.Empty, color);
                 }
                 catch (Exception)
                 {
@@ -182,8 +195,8 @@ namespace EvoV.UI
             // CustomSprite.Draw() normalizes by the fixed 1280x720 base while this canvas
             // works in the LemonUI 1080p-scaled space (1080*aspect wide, 1080 tall). Size,
             // position and tint are re-applied on every call because one sprite instance is
-            // cached per path and shared by hotbar, grid, preview and drag ghost in the same
-            // frame; the values baked in at construction time must never be reused.
+            // cached per path and shared across all UIs (hotbar, grid, loot, feedback, drag
+            // ghost) in the same frame; construction-time values must never be reused.
             float xScale = 1280f / (1080f * Math.Max(1f, GameScreen.AspectRatio));
             const float yScale = 720f / 1080f;
             sprite.Centered = false;
@@ -197,6 +210,7 @@ namespace EvoV.UI
         /// Draws the single CustomSprite cursor at the current virtual pointer position
         /// above all CustomSprite item icons. Call at the very end of the frame when
         /// <see cref="BeginFrame"/> was invoked with <c>useVirtualCursor: true</c>.
+        /// Bypasses per-frame texture throttling so the cursor appears on the first frame.
         /// </summary>
         public void DrawCursorOverlay(string cursorPath)
         {
@@ -205,7 +219,7 @@ namespace EvoV.UI
                 return;
             }
 
-            DrawTexture(cursorPath, Cursor.X, Cursor.Y, 26f, 26f, Color.White);
+            DrawTexture(cursorPath, Cursor.X, Cursor.Y, 26f, 26f, Color.White, bypassThrottle: true);
         }
 
         /// <summary>Thin rectangular border built from four filled edges.</summary>

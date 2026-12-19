@@ -33,8 +33,8 @@ EvoV adds an optional **Sandbox Mode** inside GTA V Story Mode. You can turn it 
   - Every new character starts with **`$0`** and **empty hands**.
   - Progress **auto-saves** automatically — there is no manual save scumming.
   - If you die, you wake up at the nearest hospital with your appearance intact, but your **cash resets to `$0`** and **carried weapons are lost**.
-- **Bag / Inventory & Quick Slots (`I`, `1`–`5`):** Carry items in a 30-slot bag with a weight limit. Drag and drop items, use food, drinks, bandages, medkits, and armor from your bag or `1`–`5` hotbar, and manage weapons directly as items.
-- **Rob & Search Surrendered NPCs (`Aim` + `E`):** Aim a weapon at an NPC and they will react dynamically — panicking, putting their hands up, running away, or fighting back depending on the situation. When an NPC surrenders, walk up and press `E` to search their pockets and take items, or demand cash.
+- **Bag / Inventory & Quick Slots (`I`, `1`–`5`, `Tab`):** Carry items (including cash and ammo) in a 30-slot bag with a weight limit and custom item icons. Drag and drop items, tap `Tab` to peek your `1`–`5` hotbar, use food, drinks, bandages, medkits, and armor with timed animations, progress bars, and toast notifications, and manage weapons with live ammo sync.
+- **Rob & Search NPCs (`Aim` + `E`):** Aim a weapon at an NPC and they will react dynamically — panicking, putting their hands up, running away, or fighting back depending on the situation. Walk up to a **surrendered or dead** NPC and press `E` to run a timed body search for role-based loot (civilian, gang, or police gear), transfer items both ways, or demand cash.
 - **Wounds & Body Carry (`G`):** Injured NPCs can enter a wounded/limping state instead of instantly dying, and you can press `G` to pick up and carry a surrendered, wounded, or dead body over your shoulder.
 - **World Controls (`F7`):** Adjust pedestrian density, traffic density, and toggle police response directly from the in-game settings menu.
 
@@ -47,8 +47,9 @@ EvoV adds an optional **Sandbox Mode** inside GTA V Story Mode. You can turn it 
 | `Esc` | Close active EvoV menu / cancel Character Creator |
 | `I` | Open / close Inventory bag |
 | `1`–`5` | Quick-use items in hotbar slots |
+| `Tab` | Peek hotbar strip (`1`–`5`) |
 | `Right Click` (Aim) | Intimidate an NPC (startle, surrender, flee, or fight back) |
-| `E` | Search a surrendered NPC (loot UI), demand cash, or enter/exit interior doors |
+| `E` | Search a surrendered or dead NPC (loot UI), demand cash, or enter/exit interior doors |
 | `G` | Pick up / drop a surrendered, wounded, or dead body |
 | `T` | Restrain / release a surrendered NPC |
 
@@ -145,8 +146,8 @@ chmod +x tools/build.sh
 | Separate Sandbox Mode & safe Story Mode return (`F7`) | ✅ Playable Now | Story character is restored on exit |
 | Custom character slots & Creator Studio | ✅ Playable Now | Face, hair, outfits, and spawn presets |
 | Hardcore survival economy, auto-save & hospital respawn | ✅ Playable Now | Starts at `$0`, loses cash & weapons on death |
-| Bag / Inventory (`I`), hotbar (`1`–`5`), consumables & icons | ✅ Playable Now | Editable item list via `items.json` |
-| Search & loot surrendered NPCs (`E`) | ✅ Playable Now | Split-screen bag transfer + `TAKE ALL` |
+| Bag / Inventory (`I`), hotbar (`1`–`5`, `Tab`), consumables & icons | ✅ Playable Now | Custom icons, cash-as-item, live ammo sync, timed item/reload animations, toasts & DXVK-safe throttled texture cache |
+| Search & loot surrendered / dead NPCs (`E`) | ✅ Playable Now | Timed body search, role-based loot (civilian/gang/police), two-way bag transfer + `TAKE ALL` |
 | Aim intimidation, NPC fear reactions & wound/limp state | ✅ Playable Now | Ongoing in-game balance & tuning |
 | Pick up & carry NPC bodies (`G`) | ✅ Playable Now | Works on surrendered, wounded, and dead NPCs |
 | Restrain / release surrendered NPCs (`T`) | ✅ Playable Now | Tie up surrendered NPCs on foot |
