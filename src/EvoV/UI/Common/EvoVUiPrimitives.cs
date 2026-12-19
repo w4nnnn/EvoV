@@ -47,6 +47,9 @@ namespace EvoV.UI
         private readonly ScaledRectangle _rect = new ScaledRectangle(PointF.Empty, SizeF.Empty);
         private readonly ScaledText _text = new ScaledText(PointF.Empty, string.Empty, 0.34f, Font.ChaletLondon);
         private readonly Dictionary<string, CustomSprite> _spriteCache = new Dictionary<string, CustomSprite>(StringComparer.Ordinal);
+        private const float VirtualCursorSpeed = 240f;
+        private PointF _virtualCursor;
+        private bool _virtualCursorInitialized;
 
         public PointF Cursor { get; private set; }
 
@@ -60,12 +63,31 @@ namespace EvoV.UI
 
         public string ActiveSliderId { get; set; }
 
-        public void BeginFrame(bool waitAcceptRelease, out bool isAcceptStillHeld)
+        public void BeginFrame(bool waitAcceptRelease, out bool isAcceptStillHeld, bool useVirtualCursor = false)
         {
             DisableGameplayControlsKeepingCursor();
-            GameScreen.ShowCursorThisFrame();
 
-            Cursor = GameScreen.Cursor;
+            if (useVirtualCursor)
+            {
+                float screenW = 1080f * Math.Max(1f, GameScreen.AspectRatio);
+                if (!_virtualCursorInitialized)
+                {
+                    _virtualCursor = new PointF(screenW * 0.5f, 540f);
+                    _virtualCursorInitialized = true;
+                }
+
+                float dx = EvoVNatives.GetDisabledControlNormal(0, (int)Control.LookLeftRight);
+                float dy = EvoVNatives.GetDisabledControlNormal(0, (int)Control.LookUpDown);
+                _virtualCursor = new PointF(
+                    ClampFloat(_virtualCursor.X + dx * VirtualCursorSpeed, 0f, screenW),
+                    ClampFloat(_virtualCursor.Y + dy * VirtualCursorSpeed, 0f, 1080f));
+                Cursor = _virtualCursor;
+            }
+            else
+            {
+                GameScreen.ShowCursorThisFrame();
+                Cursor = GameScreen.Cursor;
+            }
 
             bool rawLeftJustPressed = EvoVNatives.IsDisabledControlJustPressed(0, (int)Control.CursorAccept);
             bool rawLeftPressed = EvoVNatives.IsDisabledControlPressed(0, (int)Control.CursorAccept);
@@ -101,6 +123,7 @@ namespace EvoV.UI
             LeftPressed = false;
             ScrollUp = false;
             ScrollDown = false;
+            _virtualCursorInitialized = false;
         }
 
         public bool Hit(float x, float y, float w, float h)
@@ -168,6 +191,21 @@ namespace EvoV.UI
             sprite.Size = new SizeF(w * xScale, h * yScale);
             sprite.Color = color;
             sprite.Draw();
+        }
+
+        /// <summary>
+        /// Draws the single CustomSprite cursor at the current virtual pointer position
+        /// above all CustomSprite item icons. Call at the very end of the frame when
+        /// <see cref="BeginFrame"/> was invoked with <c>useVirtualCursor: true</c>.
+        /// </summary>
+        public void DrawCursorOverlay(string cursorPath)
+        {
+            if (string.IsNullOrEmpty(cursorPath))
+            {
+                return;
+            }
+
+            DrawTexture(cursorPath, Cursor.X, Cursor.Y, 26f, 26f, Color.White);
         }
 
         /// <summary>Thin rectangular border built from four filled edges.</summary>
@@ -430,8 +468,10 @@ namespace EvoV.UI
         public static float ClampFloat(float value, float min, float max) => EvoVMath.ClampFloat(value, min, max);
 
         /// <summary>
-        /// Keeps Attack / Aim disabled while the post-close combat grace is active, holding
-        /// until the left button is released and the grace deadline has elapsed.
+        /// Keeps Attack / Aim and Pause (ESC) disabled while the post-close grace is active,
+        /// holding until both the left mouse button and ESC are released and the grace
+        /// deadline has elapsed so closing a custom HUD never leaks into firing or opening
+        /// the native GTA pause menu.
         /// </summary>
         public static bool SuppressCombatDuringGrace(ref long combatSuppressUntilMs, long nowMs)
         {
@@ -441,7 +481,10 @@ namespace EvoV.UI
             }
 
             bool leftHeld = EvoVNatives.IsDisabledControlPressed(0, (int)Control.CursorAccept);
-            if (!leftHeld && nowMs >= combatSuppressUntilMs)
+            bool pauseHeld =
+                EvoVNatives.IsDisabledControlPressed(0, (int)Control.FrontendPause) ||
+                EvoVNatives.IsDisabledControlPressed(0, (int)Control.FrontendPauseAlternate);
+            if (!leftHeld && !pauseHeld && nowMs >= combatSuppressUntilMs)
             {
                 combatSuppressUntilMs = 0;
                 return false;
@@ -471,14 +514,17 @@ namespace EvoV.UI
         }
 
         /// <summary>
-        /// One-frame disable of the combat mouse controls. Used on the frame a window closes
-        /// (or is force-closed) so a still-held left click cannot leak into the weapon.
+        /// One-frame disable of combat mouse and pause controls. Used on the frame a window
+        /// closes (or is force-closed) and during post-close grace so a still-held left click
+        /// or ESC keypress cannot leak into weapon fire or the native pause menu.
         /// </summary>
         public static void SuppressCombatControls()
         {
             EvoVNatives.DisableControlAction(0, (int)Control.Attack, true);
             EvoVNatives.DisableControlAction(0, (int)Control.Aim, true);
             EvoVNatives.DisableControlAction(0, (int)Control.Attack2, true);
+            EvoVNatives.DisableControlAction(0, (int)Control.FrontendPause, true);
+            EvoVNatives.DisableControlAction(0, (int)Control.FrontendPauseAlternate, true);
         }
 
         private static void DisableGameplayControlsKeepingCursor()

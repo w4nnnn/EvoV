@@ -29,7 +29,7 @@ namespace EvoV.Tests.Inventory
 
         [Theory]
         [InlineData("water", 10, 0)]
-        [InlineData("sandwich", 15, 0)]
+        [InlineData("burger", 20, 0)]
         [InlineData("bandage", 25, 0)]
         [InlineData("armor", 0, 50)]
         public void FallbackDefs_HaveDataDrivenConsumableEffects(string name, int heal, int armor)
@@ -43,11 +43,10 @@ namespace EvoV.Tests.Inventory
 
         [Theory]
         [InlineData("medkit", "Medkit", 2000f, 100, 0)]
-        [InlineData("firstaid", "First Aid Kit", 800f, 50, 0)]
-        [InlineData("cola", "eCola", 350f, 5, 0)]
+        [InlineData("energy_drink", "Energy Drink", 350f, 10, 0)]
         [InlineData("coffee", "Coffee", 250f, 10, 0)]
-        [InlineData("snack_candy", "Candy Bar", 60f, 3, 0)]
-        [InlineData("armor_heavy", "Heavy Armor", 6000f, 0, 100)]
+        [InlineData("painkillers", "Painkillers", 80f, 35, 0)]
+        [InlineData("snack", "Snack", 100f, 8, 0)]
         public void NewConsumables_LoadFromCatalog(
             string name, string label, float weight, int heal, int armor)
         {

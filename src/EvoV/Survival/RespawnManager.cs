@@ -297,6 +297,7 @@ namespace EvoV.Survival
             }
 
             DeathPenaltyCalculator.ApplyHardcorePenalty(profile, hospital, _inventoryProvider?.Invoke()?.Inventory);
+            _inventoryProvider?.Invoke()?.ClearEquippedWeaponState();
             _penaltyApplied = true;
             _survival.ForceAutoSave("death-penalty");
             _inventoryProvider?.Invoke()?.SaveNow("death-penalty");

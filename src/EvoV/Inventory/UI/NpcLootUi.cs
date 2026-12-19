@@ -139,7 +139,7 @@ namespace EvoV.Inventory
 
         public void UpdateAndDraw(long nowMs)
         {
-            _ui.BeginFrame(_waitAcceptRelease, out _waitAcceptRelease);
+            _ui.BeginFrame(_waitAcceptRelease, out _waitAcceptRelease, useVirtualCursor: true);
 
             if (EvoVNatives.IsDisabledControlJustPressed(0, (int)Control.FrontendPauseAlternate))
             {
@@ -185,6 +185,7 @@ namespace EvoV.Inventory
 
             HandlePointerGestures(layout, loot);
             DrawDragGhost(loot);
+            _ui.DrawCursorOverlay(InventorySlotPainter.GetCursorIconPath(_catalog?.CatalogPath));
         }
 
         private bool DrawHeader(InventoryUiLayout.RectF header)

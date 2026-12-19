@@ -53,6 +53,26 @@ namespace EvoV.Inventory
         }
 
         /// <summary>
+        /// Resolves the CustomSprite cursor overlay icon path (<c>icons/cursor.png</c>)
+        /// next to the item catalog so the pointer renders above CustomSprite item icons.
+        /// </summary>
+        public static string GetCursorIconPath(string catalogPath)
+        {
+            if (string.IsNullOrWhiteSpace(catalogPath))
+            {
+                return null;
+            }
+
+            string catalogDir = Path.GetDirectoryName(Path.GetFullPath(catalogPath));
+            if (string.IsNullOrEmpty(catalogDir))
+            {
+                return null;
+            }
+
+            return Path.Combine(catalogDir, "icons", "cursor.png");
+        }
+
+        /// <summary>
         /// Draws the item icon: PNG texture when the def has an IconName and the texture
         /// exists, otherwise the type-colored initial fallback (no asset dependency).
         /// </summary>

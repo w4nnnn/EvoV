@@ -9,20 +9,8 @@
       "Unique": true,
       "Useable": true,
       "MaxStack": 1,
-      "WeaponHash": 515356503,
-      "IconName": "pistol"
-    },
-    {
-      "Name": "combatpistol",
-      "Label": "Combat Pistol",
-      "Description": "Heavy duty service pistol.",
-      "WeightGrams": 1250.0,
-      "Type": "weapon",
-      "Unique": true,
-      "Useable": true,
-      "MaxStack": 1,
-      "WeaponHash": 1593438444,
-      "IconName": "combatpistol"
+      "WeaponHash": 453432689,
+      "IconName": "weapon_pistol"
     },
     {
       "Name": "microsmg",
@@ -34,7 +22,7 @@
       "Useable": true,
       "MaxStack": 1,
       "WeaponHash": 324215364,
-      "IconName": "microsmg"
+      "IconName": "weapon_microsmg"
     },
     {
       "Name": "carbine",
@@ -46,7 +34,7 @@
       "Useable": true,
       "MaxStack": 1,
       "WeaponHash": 2210333304,
-      "IconName": "carbine"
+      "IconName": "weapon_carbinerifle"
     },
     {
       "Name": "pumpshotgun",
@@ -58,7 +46,7 @@
       "Useable": true,
       "MaxStack": 1,
       "WeaponHash": 487013001,
-      "IconName": "pumpshotgun"
+      "IconName": "weapon_pumpshotgun"
     },
     {
       "Name": "ammo_pistol",
@@ -96,19 +84,6 @@
       "WeaponHash": 0,
       "IconName": "water",
       "HealAmount": 10
-    },
-    {
-      "Name": "sandwich",
-      "Label": "Sandwich",
-      "Description": "Restores health.",
-      "WeightGrams": 250.0,
-      "Type": "consumable",
-      "Unique": false,
-      "Useable": true,
-      "MaxStack": 0,
-      "WeaponHash": 0,
-      "IconName": "sandwich",
-      "HealAmount": 15
     },
     {
       "Name": "bandage",
@@ -175,34 +150,6 @@
       "ArmorAmount": 0
     },
     {
-      "Name": "firstaid",
-      "Label": "First Aid Kit",
-      "Description": "Basic first aid supplies; restores 50 health.",
-      "WeightGrams": 800.0,
-      "Type": "consumable",
-      "Unique": false,
-      "Useable": true,
-      "MaxStack": 0,
-      "WeaponHash": 0,
-      "IconName": "firstaid",
-      "HealAmount": 50,
-      "ArmorAmount": 0
-    },
-    {
-      "Name": "cola",
-      "Label": "eCola",
-      "Description": "Fizzy sugar rush; restores 5 health.",
-      "WeightGrams": 350.0,
-      "Type": "consumable",
-      "Unique": false,
-      "Useable": true,
-      "MaxStack": 0,
-      "WeaponHash": 0,
-      "IconName": "cola",
-      "HealAmount": 5,
-      "ArmorAmount": 0
-    },
-    {
       "Name": "coffee",
       "Label": "Coffee",
       "Description": "Hot black coffee; restores 10 health.",
@@ -217,32 +164,324 @@
       "ArmorAmount": 0
     },
     {
-      "Name": "snack_candy",
-      "Label": "Candy Bar",
-      "Description": "Quick sweet snack; restores 3 health.",
-      "WeightGrams": 60.0,
+      "Name": "assaultrifle",
+      "Label": "Assault Rifle",
+      "Description": "Reliable 7.62mm automatic assault rifle.",
+      "WeightGrams": 3800.0,
+      "Type": "weapon",
+      "Unique": true,
+      "Useable": true,
+      "MaxStack": 1,
+      "WeaponHash": 3220176749,
+      "IconName": "weapon_assaultrifle"
+    },
+    {
+      "Name": "smg",
+      "Label": "SMG",
+      "Description": "Versatile tactical submachine gun.",
+      "WeightGrams": 2900.0,
+      "Type": "weapon",
+      "Unique": true,
+      "Useable": true,
+      "MaxStack": 1,
+      "WeaponHash": 736523883,
+      "IconName": "weapon_smg"
+    },
+    {
+      "Name": "sniperrifle",
+      "Label": "Sniper Rifle",
+      "Description": "High-powered bolt-action precision rifle.",
+      "WeightGrams": 5500.0,
+      "Type": "weapon",
+      "Unique": true,
+      "Useable": true,
+      "MaxStack": 1,
+      "WeaponHash": 100416529,
+      "IconName": "weapon_sniperrifle"
+    },
+    {
+      "Name": "stungun",
+      "Label": "Stun Gun",
+      "Description": "Non-lethal electroshock incapacitator.",
+      "WeightGrams": 800.0,
+      "Type": "weapon",
+      "Unique": true,
+      "Useable": true,
+      "MaxStack": 1,
+      "WeaponHash": 911657153,
+      "IconName": "weapon_stungun"
+    },
+    {
+      "Name": "knife",
+      "Label": "Knife",
+      "Description": "Sharp carbon-steel combat blade.",
+      "WeightGrams": 300.0,
+      "Type": "weapon",
+      "Unique": true,
+      "Useable": true,
+      "MaxStack": 1,
+      "WeaponHash": 2578778090,
+      "IconName": "weapon_knife"
+    },
+    {
+      "Name": "bat",
+      "Label": "Baseball Bat",
+      "Description": "Heavy aluminum baseball bat.",
+      "WeightGrams": 1100.0,
+      "Type": "weapon",
+      "Unique": true,
+      "Useable": true,
+      "MaxStack": 1,
+      "WeaponHash": 2508868239,
+      "IconName": "weapon_bat"
+    },
+    {
+      "Name": "crowbar",
+      "Label": "Crowbar",
+      "Description": "Heavy forged steel pry bar.",
+      "WeightGrams": 1600.0,
+      "Type": "weapon",
+      "Unique": true,
+      "Useable": true,
+      "MaxStack": 1,
+      "WeaponHash": 2227010557,
+      "IconName": "weapon_crowbar"
+    },
+    {
+      "Name": "flashlight",
+      "Label": "Flashlight",
+      "Description": "Heavy-duty tactical flashlight.",
+      "WeightGrams": 450.0,
+      "Type": "weapon",
+      "Unique": true,
+      "Useable": true,
+      "MaxStack": 1,
+      "WeaponHash": 2343591895,
+      "IconName": "weapon_flashlight"
+    },
+    {
+      "Name": "ammo_shotgun",
+      "Label": "Shotgun Ammo",
+      "Description": "Box of 12 gauge buckshot shells.",
+      "WeightGrams": 20.0,
+      "Type": "ammo",
+      "Unique": false,
+      "Useable": false,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "ammo_shotgun"
+    },
+    {
+      "Name": "ammo_smg",
+      "Label": "SMG Ammo",
+      "Description": "Box of submachine gun rounds.",
+      "WeightGrams": 9.0,
+      "Type": "ammo",
+      "Unique": false,
+      "Useable": false,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "ammo_smg"
+    },
+    {
+      "Name": "burger",
+      "Label": "Burger",
+      "Description": "Hearty grilled burger; restores 20 health.",
+      "WeightGrams": 300.0,
       "Type": "consumable",
       "Unique": false,
       "Useable": true,
       "MaxStack": 0,
       "WeaponHash": 0,
-      "IconName": "snack_candy",
-      "HealAmount": 3,
+      "IconName": "burger",
+      "HealAmount": 20,
       "ArmorAmount": 0
     },
     {
-      "Name": "armor_heavy",
-      "Label": "Heavy Armor",
-      "Description": "Reinforced ballistic plating; restores 100 armor.",
-      "WeightGrams": 6000.0,
+      "Name": "energy_drink",
+      "Label": "Energy Drink",
+      "Description": "Caffeinated energy boost; restores 10 health.",
+      "WeightGrams": 350.0,
       "Type": "consumable",
       "Unique": false,
       "Useable": true,
       "MaxStack": 0,
       "WeaponHash": 0,
-      "IconName": "armor_heavy",
-      "HealAmount": 0,
-      "ArmorAmount": 100
+      "IconName": "energy_drink",
+      "HealAmount": 10,
+      "ArmorAmount": 0
+    },
+    {
+      "Name": "painkillers",
+      "Label": "Painkillers",
+      "Description": "Strong analgesics; restores 35 health.",
+      "WeightGrams": 80.0,
+      "Type": "consumable",
+      "Unique": false,
+      "Useable": true,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "painkillers",
+      "HealAmount": 35,
+      "ArmorAmount": 0
+    },
+    {
+      "Name": "snack",
+      "Label": "Snack",
+      "Description": "Packaged savory snack; restores 8 health.",
+      "WeightGrams": 100.0,
+      "Type": "consumable",
+      "Unique": false,
+      "Useable": true,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "snack",
+      "HealAmount": 8,
+      "ArmorAmount": 0
+    },
+    {
+      "Name": "apartment_key",
+      "Label": "Apartment Key",
+      "Description": "Key for a residential apartment.",
+      "WeightGrams": 30.0,
+      "Type": "item",
+      "Unique": false,
+      "Useable": false,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "apartment_key"
+    },
+    {
+      "Name": "briefcase",
+      "Label": "Briefcase",
+      "Description": "Reinforced carry briefcase.",
+      "WeightGrams": 2500.0,
+      "Type": "item",
+      "Unique": false,
+      "Useable": false,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "briefcase"
+    },
+    {
+      "Name": "business_keycard",
+      "Label": "Business Keycard",
+      "Description": "Electronic access card for commercial premises.",
+      "WeightGrams": 15.0,
+      "Type": "item",
+      "Unique": false,
+      "Useable": false,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "business_keycard"
+    },
+    {
+      "Name": "car_key",
+      "Label": "Car Key",
+      "Description": "Key fob for a personal vehicle.",
+      "WeightGrams": 40.0,
+      "Type": "item",
+      "Unique": false,
+      "Useable": false,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "car_key"
+    },
+    {
+      "Name": "cargo_box",
+      "Label": "Cargo Box",
+      "Description": "Sealed transport crate.",
+      "WeightGrams": 5000.0,
+      "Type": "item",
+      "Unique": false,
+      "Useable": false,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "cargo_box"
+    },
+    {
+      "Name": "cash",
+      "Label": "Cash",
+      "Description": "Clean banknotes.",
+      "WeightGrams": 1.0,
+      "Type": "item",
+      "Unique": false,
+      "Useable": false,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "cash"
+    },
+    {
+      "Name": "dirty_money",
+      "Label": "Dirty Money",
+      "Description": "Unmarked bills of questionable origin.",
+      "WeightGrams": 1.0,
+      "Type": "item",
+      "Unique": false,
+      "Useable": false,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "dirty_money"
+    },
+    {
+      "Name": "handcuffs",
+      "Label": "Handcuffs",
+      "Description": "Steel restraints for detaining suspects.",
+      "WeightGrams": 400.0,
+      "Type": "item",
+      "Unique": false,
+      "Useable": false,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "handcuffs"
+    },
+    {
+      "Name": "id_card",
+      "Label": "ID Card",
+      "Description": "Official state identification card.",
+      "WeightGrams": 10.0,
+      "Type": "item",
+      "Unique": false,
+      "Useable": false,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "id_card"
+    },
+    {
+      "Name": "jerrycan",
+      "Label": "Jerrycan",
+      "Description": "Portable fuel container.",
+      "WeightGrams": 4500.0,
+      "Type": "item",
+      "Unique": false,
+      "Useable": false,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "jerrycan"
+    },
+    {
+      "Name": "phone",
+      "Label": "Phone",
+      "Description": "Personal smartphone.",
+      "WeightGrams": 200.0,
+      "Type": "item",
+      "Unique": false,
+      "Useable": false,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "phone"
+    },
+    {
+      "Name": "repair_kit",
+      "Label": "Repair Kit",
+      "Description": "Basic mechanical tools for field repairs.",
+      "WeightGrams": 2200.0,
+      "Type": "item",
+      "Unique": false,
+      "Useable": false,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "repair_kit"
     }
   ]
 }

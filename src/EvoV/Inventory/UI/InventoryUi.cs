@@ -94,7 +94,7 @@ namespace EvoV.Inventory
 
         public void UpdateAndDraw()
         {
-            _ui.BeginFrame(_waitAcceptRelease, out _waitAcceptRelease);
+            _ui.BeginFrame(_waitAcceptRelease, out _waitAcceptRelease, useVirtualCursor: true);
 
             if (EvoVNatives.IsDisabledControlJustPressed(0, (int)Control.FrontendPauseAlternate))
             {
@@ -140,6 +140,7 @@ namespace EvoV.Inventory
             HandlePointerGestures(layout);
             DrawDragGhost();
             DrawContextMenu(layout.ScreenW);
+            _ui.DrawCursorOverlay(InventorySlotPainter.GetCursorIconPath(_catalog?.CatalogPath));
         }
 
         private void RefreshHotbarMap()
@@ -274,6 +275,7 @@ namespace EvoV.Inventory
 
                 bool hovered = !_contextOpen && _ui.Hit(sx, sy, slotSize, slotSize);
                 bool selected = realSlot >= 0 && realSlot == _selectedSlot;
+                bool isEquipped = realSlot >= 0 && _service.IsSlotEquipped(realSlot);
 
                 if (hovered && item != null)
                 {
@@ -294,6 +296,10 @@ namespace EvoV.Inventory
                 {
                     _ui.DrawOutline(sx, sy, slotSize, slotSize, 2f, InventoryPalette.Accent);
                 }
+                else if (isEquipped)
+                {
+                    _ui.DrawOutline(sx, sy, slotSize, slotSize, 2f, InventoryPalette.Success);
+                }
                 else if (hovered && item != null)
                 {
                     _ui.DrawOutline(sx, sy, slotSize, slotSize, 1f, InventoryPalette.Outline);
@@ -313,6 +319,11 @@ namespace EvoV.Inventory
                     Color badgeFg = selected ? InventoryPalette.OnAccent : InventoryPalette.Text;
                     _ui.DrawRect(bx, by, badgeSize, badgeSize, badgeBg);
                     _ui.DrawTextCenteredY((i + 1).ToString(), bx + badgeSize * 0.5f, by, badgeSize, 0.19f, badgeFg, Alignment.Center, Font.ChaletLondon);
+
+                    if (isEquipped)
+                    {
+                        DrawEquippedBadge(sx, sy, slotSize);
+                    }
                 }
                 else
                 {
@@ -477,6 +488,7 @@ namespace EvoV.Inventory
                     bool isSelected = realSlot >= 0 && realSlot == _selectedSlot;
                     bool isDragged = realSlot >= 0 && realSlot == _dragSlot;
                     bool isDropTarget = hovered && _dragSlot >= 0 && realSlot >= 0 && realSlot != _dragSlot;
+                    bool isEquipped = realSlot >= 0 && _service.IsSlotEquipped(realSlot);
 
                     if (item == null)
                     {
@@ -504,6 +516,10 @@ namespace EvoV.Inventory
                     {
                         _ui.DrawOutline(sx, sy, cellSize, cellSize, 2f, InventoryPalette.AccentHover);
                     }
+                    else if (isEquipped)
+                    {
+                        _ui.DrawOutline(sx, sy, cellSize, cellSize, 2f, InventoryPalette.Success);
+                    }
                     else if (hovered)
                     {
                         _ui.DrawOutline(sx, sy, cellSize, cellSize, 1f, InventoryPalette.Outline);
@@ -528,6 +544,12 @@ namespace EvoV.Inventory
                         _ui.DrawRect(sx + 4f, sy + 4f, hbSize, hbSize, InventoryPalette.BadgeBg);
                         _ui.DrawOutline(sx + 4f, sy + 4f, hbSize, hbSize, 1f, InventoryPalette.OutlineVariant);
                         _ui.DrawTextCenteredY((hotbarIdx + 1).ToString(), sx + 4f + hbSize * 0.5f, sy + 4f, hbSize, 0.17f, InventoryPalette.Accent, Alignment.Center, Font.ChaletLondon);
+                    }
+
+                    // Top-right equipped indicator chip for active weapon slot.
+                    if (isEquipped)
+                    {
+                        DrawEquippedBadge(sx, sy, cellSize);
                     }
 
                     // Bottom-right quantity badge (x1, x12, etc.).
@@ -575,6 +597,20 @@ namespace EvoV.Inventory
 
             _ui.DrawRect(bx, by, bW, bH, InventoryPalette.BadgeBg);
             _ui.DrawTextCenteredY(label, bx + bW * 0.5f, by, bH, 0.19f, InventoryPalette.Text, Alignment.Center, Font.ChaletLondon);
+        }
+
+        private void DrawEquippedBadge(float sx, float sy, float cellSize)
+        {
+            const string label = "AKTIF";
+            float textW = _ui.MeasureTextWidth(label, 0.16f, Font.ChaletLondon);
+            float bW = Math.Max(34f, textW + 8f);
+            const float bH = 16f;
+            float bx = sx + cellSize - bW - 4f;
+            float by = sy + 4f;
+
+            _ui.DrawRect(bx, by, bW, bH, InventoryPalette.BadgeBg);
+            _ui.DrawOutline(bx, by, bW, bH, 1f, InventoryPalette.Success);
+            _ui.DrawTextCenteredY(label, bx + bW * 0.5f, by, bH, 0.16f, InventoryPalette.Success, Alignment.Center, Font.ChaletLondon);
         }
 
         private void DrawScrollbar(InventoryUiLayout.RectF track, int scrollRow, int totalRows, int maxScroll)
@@ -816,7 +852,10 @@ namespace EvoV.Inventory
 
             // Primary + Destructive action buttons.
             float btnW = (innerW - 8f) * 0.5f;
-            string primaryLabel = def.Useable ? InventoryPalette.ActionLabel(def) : "PAKAI";
+            bool isEquipped = _service.IsSlotEquipped(displaySlot);
+            string primaryLabel = isEquipped
+                ? "SIMPAN"
+                : (def.Useable ? InventoryPalette.ActionLabel(def) : "PAKAI");
             if (DrawPinkButton(primaryLabel, innerX, btnY, btnW, btnH, InventoryPalette.Accent, InventoryPalette.AccentHover, InventoryPalette.OnAccent, def.Useable))
             {
                 TriggerUseSlot(displaySlot);
@@ -839,10 +878,22 @@ namespace EvoV.Inventory
         private void TriggerUseSlot(int slot)
         {
             InventoryItem item = _service.Inventory.GetSlot(slot);
-            string label = item != null && _catalog.TryGet(item.DefName, out ItemDef def) ? def.Label : "Item";
+            ItemDef def = null;
+            bool hasDef = item != null && _catalog.TryGet(item.DefName, out def);
+            string label = hasDef ? def.Label : "Item";
+            bool isWeapon = hasDef && def.IsWeaponType;
+            bool wasEquipped = _service.IsSlotEquipped(slot);
+
             if (_service.UseSlot(slot))
             {
-                ShowToast($"Dipakai: {label}");
+                if (isWeapon)
+                {
+                    ShowToast(wasEquipped ? $"Disimpan: {label}" : $"Dipasang: {label}");
+                }
+                else
+                {
+                    ShowToast($"Dipakai: {label}");
+                }
             }
             else
             {
@@ -928,7 +979,10 @@ namespace EvoV.Inventory
             float rowY = rect.Y + 44f;
             float innerW = rect.W - pad * 2f;
 
-            string primaryLabel = def.Useable ? InventoryPalette.ActionLabel(def) : "PAKAI";
+            bool isEquipped = _service.IsSlotEquipped(_contextSlot);
+            string primaryLabel = isEquipped
+                ? "SIMPAN"
+                : (def.Useable ? InventoryPalette.ActionLabel(def) : "PAKAI");
             if (DrawContextButton(primaryLabel, rect.X + pad, rowY, innerW, btnH, def.Useable, isAccent: true))
             {
                 TriggerUseSlot(_contextSlot);

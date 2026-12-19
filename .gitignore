@@ -9,3 +9,6 @@ obj/
 *.suo
 TestResults/
 *.log
+
+# Raw downloaded high-res asset sources (processed outputs live in assets/icons/)
+assets/download/

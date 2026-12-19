@@ -5,9 +5,10 @@ Icon untuk item katalog (`src/EvoV/Inventory/items.json`) diambil dari [game-ico
 **Atribusi wajib (CC BY 3.0):** setiap icon adalah karya penulisnya masing-masing (kolom *Author*). Atribusi harus mencantumkan nama author dan tautan ke game-icons.net, contoh: `Icon "glock" by skoll, dari game-icons.net (CC BY 3.0)`. Lihat juga lisensi lengkap di https://game-icons.net/about.html
 
 File:
-- PNG 128x128 transparan: `src/EvoV/Inventory/icons/<IconName>.png`
-- SVG sumber (putih): `src/EvoV/Inventory/icons/svg/<IconName>.svg`
-- Field `IconName` di `items.json` = nama file tanpa ekstensi.
+- PNG 128x128 transparan (aktif di build, 1:1 dengan `items.json`): `src/EvoV/Inventory/icons/<IconName>.png` (39 icon kustom + `cursor.png`)
+- SVG sumber lama (putih, game-icons.net, arsip): `src/EvoV/Inventory/icons/svg/<IconName>.svg`
+- PNG 128x128 transparan (arsip hasil proses dari `assets/download/`): `assets/icons/<IconName>.png`
+- Field `IconName` di `items.json` = nama file tanpa ekstensi (tepat 39 item aktif, 1:1 dengan `assets/icons/`).
 
 | Item (Name) | Label | Type | IconName | Icon game-icons.net | Author | Lisensi/Atribusi | URL | SVG |
 |---|---|---|---|---|---|---|---|---|
@@ -34,6 +35,57 @@ File:
 ## Icon yang TIDAK ditemukan di game-icons.net
 
 (tidak ada - semua 19 item berhasil dipetakan ke icon game-icons.net)
+
+## Aset Icon Kustom (`assets/icons/`)
+
+Diproses dari 39 file mentah `2048x2048` RGBA di `assets/download/` (total 173,54 MB) menjadi PNG `128x128` RGBA transparan teroptimasi di `assets/icons/` (total 547,0 KB), lalu seluruhnya telah disalin ke `src/EvoV/Inventory/icons/` dan didaftarkan di `src/EvoV/Inventory/items.json`:
+- **Pembersihan alpha:** piksel noise latar (`alpha <= 10`) dibersihkan ke transparan penuh.
+- **Crop & padding seragam:** dipotong ke *bounding box* konten, diskalakan proporsional dengan filter `LANCZOS` agar sisi terpanjang maksimal `112px`, lalu dipusatkan pada kanvas `128x128` (margin minimum `8px` di setiap sisi).
+- **Kompresi:** PNG teroptimasi (`optimize=True`, `compress_level=9`).
+
+| IconName | Item (`Name`) | Kategori | Dimensi | Ukuran | Status | Preview |
+|---|---|---|---|---|---|---|
+| `ammo_pistol` | `ammo_pistol` | ammo | 128x128 | 16.3 KB | aktif (diperbarui) | ![](../assets/icons/ammo_pistol.png) |
+| `ammo_rifle` | `ammo_rifle` | ammo | 128x128 | 20.4 KB | aktif (diperbarui) | ![](../assets/icons/ammo_rifle.png) |
+| `ammo_shotgun` | `ammo_shotgun` | ammo | 128x128 | 17.2 KB | aktif (baru) | ![](../assets/icons/ammo_shotgun.png) |
+| `ammo_smg` | `ammo_smg` | ammo | 128x128 | 17.6 KB | aktif (baru) | ![](../assets/icons/ammo_smg.png) |
+| `apartment_key` | `apartment_key` | item | 128x128 | 11.6 KB | aktif (baru) | ![](../assets/icons/apartment_key.png) |
+| `armor` | `armor` | consumable | 128x128 | 18.0 KB | aktif (diperbarui) | ![](../assets/icons/armor.png) |
+| `bandage` | `bandage` | consumable | 128x128 | 17.5 KB | aktif (diperbarui) | ![](../assets/icons/bandage.png) |
+| `briefcase` | `briefcase` | item | 128x128 | 17.3 KB | aktif (baru) | ![](../assets/icons/briefcase.png) |
+| `burger` | `burger` | consumable | 128x128 | 20.2 KB | aktif (baru) | ![](../assets/icons/burger.png) |
+| `business_keycard` | `business_keycard` | item | 128x128 | 11.9 KB | aktif (baru) | ![](../assets/icons/business_keycard.png) |
+| `car_key` | `car_key` | item | 128x128 | 18.0 KB | aktif (baru) | ![](../assets/icons/car_key.png) |
+| `cargo_box` | `cargo_box` | item | 128x128 | 16.9 KB | aktif (baru) | ![](../assets/icons/cargo_box.png) |
+| `cash` | `cash` | item | 128x128 | 16.4 KB | aktif (baru) | ![](../assets/icons/cash.png) |
+| `coffee` | `coffee` | consumable | 128x128 | 14.0 KB | aktif (diperbarui) | ![](../assets/icons/coffee.png) |
+| `dirty_money` | `dirty_money` | item | 128x128 | 20.1 KB | aktif (baru) | ![](../assets/icons/dirty_money.png) |
+| `energy_drink` | `energy_drink` | consumable | 128x128 | 12.7 KB | aktif (baru) | ![](../assets/icons/energy_drink.png) |
+| `handcuffs` | `handcuffs` | item | 128x128 | 11.6 KB | aktif (baru) | ![](../assets/icons/handcuffs.png) |
+| `id_card` | `id_card` | item | 128x128 | 16.3 KB | aktif (baru) | ![](../assets/icons/id_card.png) |
+| `jerrycan` | `jerrycan` | item | 128x128 | 15.2 KB | aktif (baru) | ![](../assets/icons/jerrycan.png) |
+| `lockpick` | `lockpick` | item | 128x128 | 16.0 KB | aktif (diperbarui) | ![](../assets/icons/lockpick.png) |
+| `medkit` | `medkit` | consumable | 128x128 | 19.1 KB | aktif (diperbarui) | ![](../assets/icons/medkit.png) |
+| `painkillers` | `painkillers` | consumable | 128x128 | 14.0 KB | aktif (baru) | ![](../assets/icons/painkillers.png) |
+| `phone` | `phone` | item | 128x128 | 9.6 KB | aktif (baru) | ![](../assets/icons/phone.png) |
+| `radio` | `radio` | item | 128x128 | 12.1 KB | aktif (diperbarui) | ![](../assets/icons/radio.png) |
+| `repair_kit` | `repair_kit` | item | 128x128 | 18.5 KB | aktif (baru) | ![](../assets/icons/repair_kit.png) |
+| `snack` | `snack` | consumable | 128x128 | 12.6 KB | aktif (baru) | ![](../assets/icons/snack.png) |
+| `water` | `water` | consumable | 128x128 | 12.0 KB | aktif (diperbarui) | ![](../assets/icons/water.png) |
+| `weapon_assaultrifle` | `assaultrifle` | weapon | 128x128 | 8.3 KB | aktif (baru) | ![](../assets/icons/weapon_assaultrifle.png) |
+| `weapon_bat` | `bat` | weapon | 128x128 | 8.1 KB | aktif (baru) | ![](../assets/icons/weapon_bat.png) |
+| `weapon_carbinerifle` | `carbine` | weapon | 128x128 | 9.3 KB | aktif (diperbarui) | ![](../assets/icons/weapon_carbinerifle.png) |
+| `weapon_crowbar` | `crowbar` | weapon | 128x128 | 6.4 KB | aktif (baru) | ![](../assets/icons/weapon_crowbar.png) |
+| `weapon_flashlight` | `flashlight` | weapon | 128x128 | 10.9 KB | aktif (baru) | ![](../assets/icons/weapon_flashlight.png) |
+| `weapon_knife` | `knife` | weapon | 128x128 | 10.4 KB | aktif (baru) | ![](../assets/icons/weapon_knife.png) |
+| `weapon_microsmg` | `microsmg` | weapon | 128x128 | 13.7 KB | aktif (diperbarui) | ![](../assets/icons/weapon_microsmg.png) |
+| `weapon_pistol` | `pistol` | weapon | 128x128 | 15.4 KB | aktif (diperbarui) | ![](../assets/icons/weapon_pistol.png) |
+| `weapon_pumpshotgun` | `pumpshotgun` | weapon | 128x128 | 6.3 KB | aktif (diperbarui) | ![](../assets/icons/weapon_pumpshotgun.png) |
+| `weapon_smg` | `smg` | weapon | 128x128 | 11.3 KB | aktif (baru) | ![](../assets/icons/weapon_smg.png) |
+| `weapon_sniperrifle` | `sniperrifle` | weapon | 128x128 | 7.9 KB | aktif (baru) | ![](../assets/icons/weapon_sniperrifle.png) |
+| `weapon_stungun` | `stungun` | weapon | 128x128 | 15.5 KB | aktif (baru) | ![](../assets/icons/weapon_stungun.png) |
+
+**Katalog 1:1:** Seluruh 39 item aktif di `src/EvoV/Inventory/items.json` (serta fallback `ItemDefCatalog.cs`) kini berpasangan tepat 1:1 dengan 39 icon di `assets/icons/` dan `src/EvoV/Inventory/icons/` (6 item lama yang tidak punya aset khusus — `combatpistol`, `sandwich`, `firstaid`, `cola`, `snack_candy`, `armor_heavy` — telah dipangkas). Overlay kursor `src/EvoV/Inventory/icons/cursor.png` juga ditambahkan agar kursor mouse tetap dirender di atas `CustomSprite` icon.
 
 ## SVG Source
 

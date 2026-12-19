@@ -7,6 +7,7 @@ using EvoV.Persistence;
 using EvoV.Survival;
 using EvoV.UI;
 using GTA;
+using GTA.UI;
 
 namespace EvoV.Inventory
 {
@@ -22,12 +23,39 @@ namespace EvoV.Inventory
         private const int HotbarSize = 5;
         private const long CombatSuppressAfterCloseMs = 400;
 
+        // Native weapon wheel & weapon-switch controls suppressed every frame in Sandbox so
+        // weapons are exclusively drawn/holstered through Inventory USE or hotbar 1-5.
+        private static readonly Control[] SuppressedWeaponControls =
+        {
+            Control.SelectWeapon,
+            Control.WeaponWheelUpDown,
+            Control.WeaponWheelLeftRight,
+            Control.WeaponWheelNext,
+            Control.WeaponWheelPrev,
+            Control.SelectNextWeapon,
+            Control.SelectPrevWeapon,
+            Control.NextWeapon,
+            Control.PrevWeapon,
+            Control.VehicleSelectNextWeapon,
+            Control.VehicleSelectPrevWeapon,
+            Control.SelectWeaponUnarmed,
+            Control.SelectWeaponMelee,
+            Control.SelectWeaponHandgun,
+            Control.SelectWeaponShotgun,
+            Control.SelectWeaponSmg,
+            Control.SelectWeaponAutoRifle,
+            Control.SelectWeaponSniper,
+            Control.SelectWeaponHeavy,
+            Control.SelectWeaponSpecial
+        };
+
         private readonly InventoryStore _store;
         private readonly ItemDefCatalog _catalog;
         private readonly SurvivalStateService _survivalState;
         private readonly EvoVConfig _config;
         private readonly EvoVLogger _logger;
         private readonly InventoryUi _ui;
+        private readonly EquippedWeaponTracker _equipped = new EquippedWeaponTracker();
 
         private InventoryData _inventory = new InventoryData();
         private string _boundProfileId;
@@ -63,7 +91,17 @@ namespace EvoV.Inventory
 
         public bool IsOpen => _isOpen;
 
+        public int EquippedWeaponSlot => _equipped.EquippedSlot;
+
+        public bool IsSlotEquipped(int slot) => _equipped.IsSlotEquipped(slot);
+
         internal InventoryUi Ui => _ui;
+
+        public void ClearEquippedWeaponState()
+        {
+            _equipped.Clear();
+            StripPedWeaponsAndClearProfile();
+        }
 
         public void OnSandboxEnter()
         {
@@ -71,6 +109,8 @@ namespace EvoV.Inventory
             _boundProfileId = profile?.Id ?? string.Empty;
             _inventory = _store.Load(_boundProfileId);
             _catalog.Load();
+            _equipped.Clear();
+            StripPedWeaponsAndClearProfile();
             _hasSaveBaseline = false;
             _logger?.Info(
                 ComponentName,
@@ -80,6 +120,8 @@ namespace EvoV.Inventory
         public void OnSandboxExit()
         {
             Close();
+            SyncEquippedAmmoToInventory();
+            _equipped.Clear();
             SaveNow("exit-sandbox");
             _boundProfileId = null;
             _inventory = new InventoryData();
@@ -88,6 +130,9 @@ namespace EvoV.Inventory
         public void Update(long nowMs)
         {
             _nowMs = nowMs;
+            SuppressNativeWeaponWheelThisFrame();
+            SyncEquippedStateTick();
+
             if (_isOpen)
             {
                 _ui.UpdateAndDraw();
@@ -150,9 +195,9 @@ namespace EvoV.Inventory
         }
 
         /// <summary>
-        /// Uses (or equips) the stack in the given slot. Consumables apply a simple
-        /// health/armor effect; weapons are equipped onto the ped and mirrored into the
-        /// profile weapon loadout.
+        /// Uses (or toggles equip/holster for) the stack in the given slot. Consumables
+        /// apply a simple health/armor effect; weapons toggle between equipped on the ped
+        /// and holstered back into the inventory slot.
         /// </summary>
         public bool UseSlot(int slot)
         {
@@ -164,12 +209,7 @@ namespace EvoV.Inventory
 
             if (def.IsWeaponType)
             {
-                bool equipped = EquipWeapon(item, def);
-                if (equipped)
-                {
-                    SaveNow("use-weapon");
-                }
-                return equipped;
+                return ToggleWeaponSlot(slot, item, def);
             }
 
             if (def.IsConsumableType)
@@ -190,11 +230,19 @@ namespace EvoV.Inventory
             if (item == null || !_catalog.TryGet(item.DefName, out ItemDef def))
             {
                 return false;
+            }
 
+            if (_equipped.IsSlotEquipped(slot))
+            {
+                SyncEquippedAmmoToInventory();
             }
 
             _inventory.RemoveFromSlot(slot, item.Amount);
-            UnequipIfDropped(item, def);
+            if (_equipped.OnSlotRemoved(slot, out _))
+            {
+                StripPedWeaponsAndClearProfile();
+            }
+
             SaveNow("drop-slot");
             _logger?.Info(ComponentName, $"Dropped {item.Amount}x {def.Label} from slot {slot}.");
             return true;
@@ -215,6 +263,7 @@ namespace EvoV.Inventory
             bool moved = _inventory.MoveSlot(from, to);
             if (moved)
             {
+                _equipped.OnSlotMoved(from, to);
                 SaveNow("move-slot");
             }
             return moved;
@@ -329,7 +378,85 @@ namespace EvoV.Inventory
             }
         }
 
-        private bool EquipWeapon(InventoryItem item, ItemDef def)
+        private void SuppressNativeWeaponWheelThisFrame()
+        {
+            for (int i = 0; i < SuppressedWeaponControls.Length; i++)
+            {
+                EvoVNatives.DisableControlAction(0, (int)SuppressedWeaponControls[i], true);
+            }
+
+            Hud.HideComponentThisFrame(HudComponent.WeaponWheel);
+            Hud.HideComponentThisFrame(HudComponent.WeaponWheelStats);
+        }
+
+        private void SyncEquippedStateTick()
+        {
+            if (!_equipped.HasEquippedWeapon)
+            {
+                return;
+            }
+
+            Ped ped = Game.Player?.Character;
+            if (ped == null || !ped.Exists() || ped.IsDead)
+            {
+                _equipped.Clear();
+                return;
+            }
+
+            SyncEquippedAmmoToInventory();
+        }
+
+        private void SyncEquippedAmmoToInventory()
+        {
+            if (!_equipped.HasEquippedWeapon)
+            {
+                return;
+            }
+
+            InventoryItem item = _inventory.GetSlot(_equipped.EquippedSlot);
+            if (item == null)
+            {
+                return;
+            }
+
+            SyncWeaponAmmoToItem(_equipped.EquippedWeaponHash, item);
+        }
+
+        private static void SyncWeaponAmmoToItem(uint weaponHashValue, InventoryItem item)
+        {
+            if (item == null || weaponHashValue == 0)
+            {
+                return;
+            }
+
+            Ped ped = Game.Player?.Character;
+            if (ped == null || !ped.Exists())
+            {
+                return;
+            }
+
+            var weaponHash = (WeaponHash)weaponHashValue;
+            Weapon weapon = ped.Weapons[weaponHash];
+            if (weapon != null && weapon.IsPresent)
+            {
+                item.Ammo = Math.Max(0, weapon.Ammo);
+            }
+        }
+
+        private void StripPedWeaponsAndClearProfile()
+        {
+            Ped ped = Game.Player?.Character;
+            if (ped != null && ped.Exists())
+            {
+                ped.Weapons.RemoveAll();
+                ped.Weapons.Select(WeaponHash.Unarmed, true);
+            }
+
+            CharacterProfile profile = _survivalState.ActiveProfile;
+            profile?.Weapons?.Clear();
+        }
+
+        private bool ToggleWeaponSlot(int slot, InventoryItem item, ItemDef def)
         {
             Ped ped = Game.Player?.Character;
             if (ped == null || !ped.Exists())
@@ -344,51 +471,48 @@ namespace EvoV.Inventory
                 return false;
             }
 
-            // Give to ped with the stored ammo count, then mirror into the profile loadout
-            // via the same sync path the survival service uses.
-            ped.Weapons.Give(weaponHash, Math.Max(0, item.Ammo), false, true);
+            WeaponToggleResult outcome = _equipped.ResolveToggle(slot, def.WeaponHash, out int prevSlot, out uint prevHash);
+            if (outcome == WeaponToggleResult.None)
+            {
+                return false;
+            }
+
+            if (outcome == WeaponToggleResult.Holstered)
+            {
+                SyncWeaponAmmoToItem(prevHash, item);
+                StripPedWeaponsAndClearProfile();
+                SaveNow("holster-weapon");
+                _logger?.Info(ComponentName, $"Holstered {def.Label} from slot {slot} (ammo={item.Ammo}).");
+                return true;
+            }
+
+            if (outcome == WeaponToggleResult.Switched && prevSlot >= 0)
+            {
+                InventoryItem prevItem = _inventory.GetSlot(prevSlot);
+                SyncWeaponAmmoToItem(prevHash, prevItem);
+            }
+
+            ped.Weapons.RemoveAll();
+            int ammo = Math.Max(0, item.Ammo);
+            ped.Weapons.Give(weaponHash, ammo, false, true);
+            ped.Weapons.Select(weaponHash, true);
 
             CharacterProfile profile = _survivalState.ActiveProfile;
             if (profile?.Weapons != null)
             {
-                profile.Weapons.RemoveAll(w => w.WeaponHash == def.WeaponHash);
+                profile.Weapons.Clear();
                 profile.Weapons.Add(new WeaponLoadoutEntry
                 {
                     WeaponHash = def.WeaponHash,
-                    Ammo = Math.Max(0, item.Ammo),
+                    Ammo = ammo,
                     TintIndex = 0,
                     Components = new List<uint>()
                 });
             }
 
-            _logger?.Info(ComponentName, $"Equipped {def.Label} (ammo={item.Ammo}).");
+            SaveNow(outcome == WeaponToggleResult.Switched ? "switch-weapon" : "equip-weapon");
+            _logger?.Info(ComponentName, $"Equipped {def.Label} from slot {slot} (ammo={ammo}).");
             return true;
-        }
-
-        private void UnequipIfDropped(InventoryItem item, ItemDef def)
-        {
-            if (!def.IsWeaponType)
-            {
-                return;
-            }
-
-            Ped ped = Game.Player?.Character;
-            if (ped == null || !ped.Exists())
-            {
-                return;
-            }
-
-            var weaponHash = (WeaponHash)def.WeaponHash;
-            Weapon weapon = ped.Weapons[weaponHash];
-            if (weapon != null && weapon.IsPresent)
-            {
-                // Preserve live rounds on the dropped stack so re-equipping restores them.
-                item.Ammo = Math.Max(0, weapon.Ammo);
-                ped.Weapons.Remove(weaponHash);
-            }
-
-            CharacterProfile profile = _survivalState.ActiveProfile;
-            profile?.Weapons?.RemoveAll(w => w.WeaponHash == def.WeaponHash);
         }
 
         /// <summary>
@@ -402,23 +526,12 @@ namespace EvoV.Inventory
                 return;
             }
 
-            Ped ped = Game.Player?.Character;
-            if (ped == null || !ped.Exists())
-            {
-                return;
-            }
-
-            var weaponHash = (WeaponHash)def.WeaponHash;
-            Weapon weapon = ped.Weapons[weaponHash];
-            if (weapon != null && weapon.IsPresent)
-            {
-                item.Ammo = Math.Max(0, weapon.Ammo);
-            }
+            SyncWeaponAmmoToItem(def.WeaponHash, item);
         }
 
         /// <summary>
-        /// Unequips a weapon from the player ped/profile if no copy of <paramref name="def"/>
-        /// remains in the player's inventory after an external transfer.
+        /// Unequips the active weapon from the player ped/profile if its tracked slot is no
+        /// longer occupied by that weapon after an external transfer.
         /// </summary>
         internal void CompleteExternalRemoval(InventoryItem item, ItemDef def)
         {
@@ -427,22 +540,17 @@ namespace EvoV.Inventory
                 return;
             }
 
-            if (def.IsWeaponType)
+            if (def.IsWeaponType && _equipped.HasEquippedWeapon)
             {
-                bool stillOwned = false;
-                for (int slot = 0; slot < InventoryData.MaxSlots; slot++)
-                {
-                    InventoryItem remaining = _inventory.GetSlot(slot);
-                    if (remaining != null && string.Equals(remaining.DefName, def.Name, StringComparison.OrdinalIgnoreCase))
-                    {
-                        stillOwned = true;
-                        break;
-                    }
-                }
+                InventoryItem equippedItem = _inventory.GetSlot(_equipped.EquippedSlot);
+                bool stillMatches = equippedItem != null
+                    && _catalog.TryGet(equippedItem.DefName, out ItemDef equippedDef)
+                    && equippedDef.IsWeaponType
+                    && equippedDef.WeaponHash == _equipped.EquippedWeaponHash;
 
-                if (!stillOwned)
+                if (!stillMatches)
                 {
-                    UnequipIfDropped(item, def);
+                    ClearEquippedWeaponState();
                 }
             }
 

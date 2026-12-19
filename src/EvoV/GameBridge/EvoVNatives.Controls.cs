@@ -23,6 +23,12 @@ namespace EvoV.GameBridge
         private const ulong HashSetRandomEventFlag = 0x971927086CFD2158UL;
         private const ulong HashTerminateAllScriptsWithThisName = 0x9DC711BC69C548DFUL;
         private const ulong HashGetNumberOfThreadsRunningScriptWithThisHash = 0x2C83A9DA6BFFC4F9UL;
+        private const ulong HashGetDisabledControlNormal = 0x11E65974A982637CUL;
+
+        public static float GetDisabledControlNormal(int padIndex, int control)
+        {
+            return Function.Call<float>((Hash)HashGetDisabledControlNormal, padIndex, control);
+        }
 
         public static void DisableControlAction(int padIndex, int control, bool disableRelatedActions = true)
         {
