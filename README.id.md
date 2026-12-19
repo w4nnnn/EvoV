@@ -48,8 +48,9 @@ EvoV menambahkan **Mode Sandbox** terpisah di dalam GTA V Story Mode. Anda bisa 
 | `I` | Buka / tutup Tas (Inventory) |
 | `1`–`5` | Pakai cepat item di slot hotbar |
 | `Klik Kanan` (Aim) | Intimidasi NPC (kaget, menyerah, kabur, atau melawan) |
-| `E` | Geledah NPC yang menyerah (buka menu loot) atau palak uang |
+| `E` | Geledah NPC menyerah (menu loot), palak uang, atau masuk/keluar pintu interior |
 | `G` | Angkat / turunkan tubuh NPC (menyerah, terluka, atau mati) |
+| `T` | Ikat / lepaskan NPC yang menyerah |
 
 *(Tombol bawaan bisa diubah di `scripts/EvoV/config.json`.)*
 
@@ -148,7 +149,9 @@ chmod +x tools/build.sh
 | Geledah & ambil barang NPC yang menyerah (`E`) | ✅ Sudah Bisa Dicoba | Tampilan tas dua sisi + tombol `TAKE ALL` |
 | Intimidasi senjata, reaksi takut NPC & kondisi luka/pincang | ✅ Sudah Bisa Dicoba | Masih terus disempurnakan keseimbangannya di game |
 | Angkat & gendong tubuh NPC (`G`) | ✅ Sudah Bisa Dicoba | Bisa untuk NPC menyerah, terluka, maupun mati |
-| Saksi mata kejahatan, patroli polisi & status buronan/DPO | 🚧 Sedang Dikembangkan | Sistem inti sudah ada, masih dalam tahap penyempurnaan |
+| Ikat & lepaskan NPC yang menyerah (`T`) | ✅ Sudah Bisa Dicoba | Menahan NPC yang sudah angkat tangan |
+| Saksi mata kejahatan, patroli polisi & status buronan/DPO | ✅ Sudah Bisa Dicoba | Pelaporan saksi, zona pencarian polisi & status DPO |
+| Sistem interior data-driven (teleport pintu `E`) | 🚧 Sedang Dikembangkan | Pondasi + 1 Apartemen Kecil uji coba siap; selanjutnya diperluas ke properti & bisnis |
 | Simulasi dunia & fitur roleplay single-player lebih dalam | 🗺️ Rencana Ke Depan | Pembaruan mendatang |
 
 ---

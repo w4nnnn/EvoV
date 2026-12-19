@@ -48,8 +48,9 @@ EvoV adds an optional **Sandbox Mode** inside GTA V Story Mode. You can turn it 
 | `I` | Open / close Inventory bag |
 | `1`–`5` | Quick-use items in hotbar slots |
 | `Right Click` (Aim) | Intimidate an NPC (startle, surrender, flee, or fight back) |
-| `E` | Search a surrendered NPC (loot UI) or demand cash |
+| `E` | Search a surrendered NPC (loot UI), demand cash, or enter/exit interior doors |
 | `G` | Pick up / drop a surrendered, wounded, or dead body |
+| `T` | Restrain / release a surrendered NPC |
 
 *(Default keys can be changed in `scripts/EvoV/config.json`.)*
 
@@ -148,7 +149,9 @@ chmod +x tools/build.sh
 | Search & loot surrendered NPCs (`E`) | ✅ Playable Now | Split-screen bag transfer + `TAKE ALL` |
 | Aim intimidation, NPC fear reactions & wound/limp state | ✅ Playable Now | Ongoing in-game balance & tuning |
 | Pick up & carry NPC bodies (`G`) | ✅ Playable Now | Works on surrendered, wounded, and dead NPCs |
-| Crime witnesses, police BOLO & wanted/DPO patrols | 🚧 In Progress | Core systems built, still being refined in-game |
+| Restrain / release surrendered NPCs (`T`) | ✅ Playable Now | Tie up surrendered NPCs on foot |
+| Crime witnesses, police BOLO & wanted/DPO patrols | ✅ Playable Now | Witness reporting, police search zones & persistent DPO |
+| Data-driven interior system (`E` door teleport) | 🚧 In Progress | Foundation + Low-End Apartment test location ready; expanding to properties & businesses |
 | Deeper living-world & single-player roleplay systems | 🗺️ Planned | Future updates |
 
 ---
