@@ -15,57 +15,37 @@
     </PackageReference>
   </ItemGroup>
 
+  <!--
+    Compile every runtime-independent source file (pure C#, no GTA/SHVDN/LemonUI/WinForms
+    dependency) and exclude the runtime-bound ones. New pure logic files are picked up
+    automatically; a new runtime-bound file only needs one line here.
+  -->
   <ItemGroup>
-    <Compile Include="..\..\src\EvoV\AI\NpcBehaviorModels.cs" Link="AI\NpcBehaviorModels.cs" />
-    <Compile Include="..\..\src\EvoV\AI\NpcExtortionEvaluator.cs" Link="AI\NpcExtortionEvaluator.cs" />
-    <Compile Include="..\..\src\EvoV\AI\NpcThreatEvaluator.cs" Link="AI\NpcThreatEvaluator.cs" />
-    <Compile Include="..\..\src\EvoV\AI\NpcWoundEvaluator.cs" Link="AI\NpcWoundEvaluator.cs" />
-    <Compile Include="..\..\src\EvoV\AI\NpcReactionRoll.cs" Link="AI\NpcReactionRoll.cs" />
-    <Compile Include="..\..\src\EvoV\AI\ThreatTargetSelector.cs" Link="AI\ThreatTargetSelector.cs" />
-    <Compile Include="..\..\src\EvoV\AI\NpcSurrenderAnimSpec.cs" Link="AI\NpcSurrenderAnimSpec.cs" />
-    <Compile Include="..\..\src\EvoV\AI\NpcCarryEvaluator.cs" Link="AI\NpcCarryEvaluator.cs" />
-    <Compile Include="..\..\src\EvoV\AI\NpcCarryAnimFlags.cs" Link="AI\NpcCarryAnimFlags.cs" />
-    <Compile Include="..\..\src\EvoV\AI\PlayerWeaponAnimSpec.cs" Link="AI\PlayerWeaponAnimSpec.cs" />
-    <Compile Include="..\..\src\EvoV\AI\CarryLoadTracker.cs" Link="AI\CarryLoadTracker.cs" />
-    <Compile Include="..\..\src\EvoV\AI\WitnessAndBoloModels.cs" Link="AI\WitnessAndBoloModels.cs" />
-    <Compile Include="..\..\src\EvoV\AI\NpcLoot.cs" Link="AI\NpcLoot.cs" />
-    <Compile Include="..\..\src\EvoV\AI\CrimeWitnessAndBoloEngine.cs" Link="AI\CrimeWitnessAndBoloEngine.cs" />
-    <Compile Include="..\..\src\EvoV\AI\BoloPatrolPlanner.cs" Link="AI\BoloPatrolPlanner.cs" />
-    <Compile Include="..\..\src\EvoV\AI\PoliceStations.cs" Link="AI\PoliceStations.cs" />
-    <Compile Include="..\..\src\EvoV\AI\DpoPatrolTuning.cs" Link="AI\DpoPatrolTuning.cs" />
-    <Compile Include="..\..\src\EvoV\AI\CrimeWitnessAndBoloEngine.Matching.cs" Link="AI\CrimeWitnessAndBoloEngine.Matching.cs" />
-    <Compile Include="..\..\src\EvoV\AI\CrimeWitnessAndBoloEngine.Witness.cs" Link="AI\CrimeWitnessAndBoloEngine.Witness.cs" />
-    <Compile Include="..\..\src\EvoV\Core\*.cs" Link="Core\%(Filename)%(Extension)" />
-    <Compile Include="..\..\src\EvoV\Character\AppearanceDataValidator.cs" Link="Character\AppearanceDataValidator.cs" />
-    <Compile Include="..\..\src\EvoV\Character\CreatorPresets.cs" Link="Character\CreatorPresets.cs" />
-    <Compile Include="..\..\src\EvoV\Diagnostics\*.cs" Link="Diagnostics\%(Filename)%(Extension)" />
-    <Compile Include="..\..\src\EvoV\Inventory\ItemDef.cs" Link="Inventory\ItemDef.cs" />
-    <Compile Include="..\..\src\EvoV\Inventory\ConsumableCooldown.cs" Link="Inventory\ConsumableCooldown.cs" />
-    <Compile Include="..\..\src\EvoV\Inventory\ItemDefCatalog.cs" Link="Inventory\ItemDefCatalog.cs" />
-    <Compile Include="..\..\src\EvoV\Inventory\InventoryItem.cs" Link="Inventory\InventoryItem.cs" />
-    <Compile Include="..\..\src\EvoV\Inventory\InventoryData.cs" Link="Inventory\InventoryData.cs" />
-    <Compile Include="..\..\src\EvoV\Inventory\InventoryUiLayout.cs" Link="Inventory\InventoryUiLayout.cs" />
-    <Compile Include="..\..\src\EvoV\Persistence\ConfigStore.cs" Link="Persistence\ConfigStore.cs" />
-    <Compile Include="..\..\src\EvoV\Persistence\InventoryStore.cs" Link="Persistence\InventoryStore.cs" />
-    <Compile Include="..\..\src\EvoV\Persistence\JsonCodec.cs" Link="Persistence\JsonCodec.cs" />
-    <Compile Include="..\..\src\EvoV\Persistence\ProfileStore.cs" Link="Persistence\ProfileStore.cs" />
-    <Compile Include="..\..\src\EvoV\Persistence\StoragePathResolver.cs" Link="Persistence\StoragePathResolver.cs" />
-    <Compile Include="..\..\src\EvoV\Persistence\StoryCashBackupStore.cs" Link="Persistence\StoryCashBackupStore.cs" />
-    <Compile Include="..\..\src\EvoV\Sandbox\StoryScriptCatalog.cs" Link="Sandbox\StoryScriptCatalog.cs" />
-    <Compile Include="..\..\src\EvoV\Sandbox\SandboxDriftGuardMath.cs" Link="Sandbox\SandboxDriftGuardMath.cs" />
-    <Compile Include="..\..\src\EvoV\Sandbox\WorldDensityMath.cs" Link="Sandbox\WorldDensityMath.cs" />
-    <Compile Include="..\..\src\EvoV\Survival\EconomyService.cs" Link="Survival\EconomyService.cs" />
-    <Compile Include="..\..\src\EvoV\Survival\HospitalLocations.cs" Link="Survival\HospitalLocations.cs" />
-    <Compile Include="..\..\src\EvoV\Survival\PedCashPickupTracker.cs" Link="Survival\PedCashPickupTracker.cs" />
-    <Compile Include="..\..\src\EvoV\Survival\PedCashPickupModels.cs" Link="Survival\PedCashPickupModels.cs" />
-    <Compile Include="..\..\src\EvoV\Survival\DeathPenaltyCalculator.cs" Link="Survival\DeathPenaltyCalculator.cs" />
-    <Compile Include="..\..\src\EvoV\Survival\WalletIsolationMath.cs" Link="Survival\WalletIsolationMath.cs" />
-    <Compile Include="..\..\src\EvoV\Survival\WalletIsolationService.cs" Link="Survival\WalletIsolationService.cs" />
-    <Compile Include="..\..\src\EvoV\Survival\StatStore.cs" Link="Survival\StatStore.cs" />
-    <Compile Include="..\..\src\EvoV\UI\CreatorCameraMath.cs" Link="UI\CreatorCameraMath.cs" />
-    <Compile Include="..\..\src\EvoV\UI\CreatorStudioMath.cs" Link="UI\CreatorStudioMath.cs" />
-    <Compile Include="..\..\src\EvoV\UI\HudFormatter.cs" Link="UI\HudFormatter.cs" />
-    <Compile Include="..\..\src\EvoV\UI\MainMenuHubMath.cs" Link="UI\MainMenuHubMath.cs" />
-    <Compile Include="..\..\src\EvoV\UI\MainMenuLayout.cs" Link="UI\MainMenuLayout.cs" />
+    <Compile Include="..\..\src\EvoV\**\*.cs" Exclude="..\..\src\EvoV\obj\**\*.cs;..\..\src\EvoV\bin\**\*.cs" Link="Src\%(RecursiveDir)%(Filename)%(Extension)" />
+
+    <!-- Runtime-bound: SHVDN natives, Script entrypoint, LemonUI screens, GTA coupling. -->
+    <Compile Remove="..\..\src\EvoV\EvoVScript*.cs" />
+    <Compile Remove="..\..\src\EvoV\GameBridge\**\*.cs" />
+    <Compile Remove="..\..\src\EvoV\AI\NpcBrainModule*.cs" />
+    <Compile Remove="..\..\src\EvoV\AI\*Module.cs" />
+    <Compile Remove="..\..\src\EvoV\Character\AppearanceService.cs" />
+    <Compile Remove="..\..\src\EvoV\Inventory\InventoryService.cs" />
+    <Compile Remove="..\..\src\EvoV\Inventory\InventoryPalette.cs" />
+    <Compile Remove="..\..\src\EvoV\Inventory\InventorySlotPainter.cs" />
+    <Compile Remove="..\..\src\EvoV\Inventory\InventoryUi.cs" />
+    <Compile Remove="..\..\src\EvoV\Inventory\NpcLootUi.cs" />
+    <Compile Remove="..\..\src\EvoV\Sandbox\*Module.cs" />
+    <Compile Remove="..\..\src\EvoV\Survival\NativeStatStore.cs" />
+    <Compile Remove="..\..\src\EvoV\Survival\*Module.cs" />
+    <Compile Remove="..\..\src\EvoV\Survival\RespawnManager.cs" />
+    <Compile Remove="..\..\src\EvoV\Survival\SurvivalStateService.cs" />
+    <Compile Remove="..\..\src\EvoV\UI\CharacterCreatorMenu*.cs" />
+    <Compile Remove="..\..\src\EvoV\UI\CreatorStudioUi*.cs" />
+    <Compile Remove="..\..\src\EvoV\UI\MainMenuHubUi*.cs" />
+    <Compile Remove="..\..\src\EvoV\UI\EvoVMainMenu.cs" />
+    <Compile Remove="..\..\src\EvoV\UI\SurvivalHud.cs" />
+    <Compile Remove="..\..\src\EvoV\UI\EvoVUiPrimitives.cs" />
+    <Compile Remove="..\..\src\EvoV\UI\CreatorCameraController.cs" />
+    <Compile Remove="..\..\src\EvoV\UI\CreatorStudioEnvironment.cs" />
   </ItemGroup>
 </Project>

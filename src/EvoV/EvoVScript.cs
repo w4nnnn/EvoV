@@ -82,11 +82,11 @@ namespace EvoV
             _configStore = new ConfigStore(configPath, _logger);
             _config = _configStore.LoadOrCreate();
             _cachedToggleKeyRaw = _config.ToggleMenuKey;
-            _cachedToggleKey = ParseToggleMenuKey(_config.ToggleMenuKey);
+            _cachedToggleKey = ParseKey(_config.ToggleMenuKey, Keys.F7);
             _cachedCarryKeyRaw = _config.CarryBodyKey;
-            _cachedCarryKey = ParseCarryKey(_config.CarryBodyKey);
+            _cachedCarryKey = ParseKey(_config.CarryBodyKey, Keys.G);
             _cachedInventoryKeyRaw = _config.InventoryToggleKey;
-            _cachedInventoryKey = ParseInventoryKey(_config.InventoryToggleKey);
+            _cachedInventoryKey = ParseKey(_config.InventoryToggleKey, Keys.I);
 
             _profileStore = new ProfileStore(profilesDir, _logger);
             _storySnapshot = new StorySnapshot();

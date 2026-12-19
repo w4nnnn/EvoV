@@ -182,65 +182,31 @@ namespace EvoV
 
         private Keys GetToggleMenuKey()
         {
-            string configured = _config?.ToggleMenuKey;
-            if (!string.Equals(configured, _cachedToggleKeyRaw, StringComparison.Ordinal))
-            {
-                _cachedToggleKeyRaw = configured;
-                _cachedToggleKey = ParseToggleMenuKey(configured);
-            }
-
-            return _cachedToggleKey;
-        }
-
-        private static Keys ParseToggleMenuKey(string rawKey)
-        {
-            if (!string.IsNullOrWhiteSpace(rawKey)
-                && Enum.TryParse(rawKey.Trim(), ignoreCase: true, out Keys parsed)
-                && parsed != Keys.None)
-            {
-                return parsed;
-            }
-
-            return Keys.F7;
+            return GetCachedKey(_config?.ToggleMenuKey, Keys.F7, ref _cachedToggleKeyRaw, ref _cachedToggleKey);
         }
 
         private Keys GetCarryKey()
         {
-            string configured = _config?.CarryBodyKey;
-            if (!string.Equals(configured, _cachedCarryKeyRaw, StringComparison.Ordinal))
-            {
-                _cachedCarryKeyRaw = configured;
-                _cachedCarryKey = ParseCarryKey(configured);
-            }
-
-            return _cachedCarryKey;
-        }
-
-        private static Keys ParseCarryKey(string rawKey)
-        {
-            if (!string.IsNullOrWhiteSpace(rawKey)
-                && Enum.TryParse(rawKey.Trim(), ignoreCase: true, out Keys parsed)
-                && parsed != Keys.None)
-            {
-                return parsed;
-            }
-
-            return Keys.G;
+            return GetCachedKey(_config?.CarryBodyKey, Keys.G, ref _cachedCarryKeyRaw, ref _cachedCarryKey);
         }
 
         private Keys GetInventoryKey()
         {
-            string configured = _config?.InventoryToggleKey;
-            if (!string.Equals(configured, _cachedInventoryKeyRaw, StringComparison.Ordinal))
-            {
-                _cachedInventoryKeyRaw = configured;
-                _cachedInventoryKey = ParseInventoryKey(configured);
-            }
-
-            return _cachedInventoryKey;
+            return GetCachedKey(_config?.InventoryToggleKey, Keys.I, ref _cachedInventoryKeyRaw, ref _cachedInventoryKey);
         }
 
-        private static Keys ParseInventoryKey(string rawKey)
+        private static Keys GetCachedKey(string configured, Keys fallback, ref string cachedRaw, ref Keys cachedKey)
+        {
+            if (!string.Equals(configured, cachedRaw, StringComparison.Ordinal))
+            {
+                cachedRaw = configured;
+                cachedKey = ParseKey(configured, fallback);
+            }
+
+            return cachedKey;
+        }
+
+        private static Keys ParseKey(string rawKey, Keys fallback)
         {
             if (!string.IsNullOrWhiteSpace(rawKey)
                 && Enum.TryParse(rawKey.Trim(), ignoreCase: true, out Keys parsed)
@@ -249,7 +215,7 @@ namespace EvoV
                 return parsed;
             }
 
-            return Keys.I;
+            return fallback;
         }
     }
 }
