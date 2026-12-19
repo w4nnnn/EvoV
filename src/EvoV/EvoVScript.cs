@@ -108,7 +108,11 @@ namespace EvoV
                 _survivalState,
                 _config,
                 _logger,
-                isBlocked: () => (_creatorMenu != null && _creatorMenu.IsOpen) || (_mainMenu != null && _mainMenu.IsOpen));
+                isBlocked: () => (_creatorMenu != null && _creatorMenu.IsOpen) || (_mainMenu != null && _mainMenu.IsOpen),
+                walletService: _walletService);
+            _walletService.BindCashBridge(
+                () => _inventoryService.GetCashTotal(),
+                (delta, reason) => _inventoryService.ApplyCashDelta(delta, reason));
 
             _scheduler = new TickScheduler((name, ex) =>
                 _logger.Error("Scheduler:" + name, $"Module tick failed ({BuildDiagnosticContext()}).", ex));

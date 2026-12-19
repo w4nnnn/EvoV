@@ -6,6 +6,7 @@ using Xunit;
 
 namespace EvoV.Tests.Inventory
 {
+    [Collection("InventoryWeightResolver")]
     public class InventoryDataTests : IDisposable
     {
         private readonly List<ItemDef> _defs = new List<ItemDef>
@@ -57,7 +58,7 @@ namespace EvoV.Tests.Inventory
             Assert.True(inv.AddItem(sandwich, 5));
             Assert.True(inv.AddItem(sandwich, 3));
 
-            Assert.Equal(1, inv.Items.Count);
+            Assert.Single(inv.Items);
             Assert.Equal(5 + 3, inv.Items[0].Amount);
             Assert.Equal(0, inv.Items[0].Slot);
         }
@@ -162,6 +163,71 @@ namespace EvoV.Tests.Inventory
         }
 
         [Fact]
+        public void MoveSlot_MergesSameStackableItemsCompletely()
+        {
+            var inv = new InventoryData();
+            var water = _defs[0]; // MaxStack = 0 (unlimited)
+            inv.AddItem(water, 10);
+            Assert.True(inv.SplitStack(0, 4)); // slot 0 = 6, slot 1 = 4
+
+            Assert.True(inv.MoveSlot(1, 0, ResolveDef));
+
+            Assert.Single(inv.Items);
+            Assert.Equal(10, inv.GetSlot(0).Amount);
+            Assert.Null(inv.GetSlot(1));
+        }
+
+        [Fact]
+        public void MoveSlot_PartiallyMergesUpToMaxStack()
+        {
+            var inv = new InventoryData();
+            var sandwich = _defs[1]; // MaxStack = 10
+            Assert.True(inv.TryAddToSlot(sandwich, 0, 7));
+            Assert.True(inv.TryAddToSlot(sandwich, 1, 6));
+
+            Assert.True(inv.MoveSlot(1, 0, ResolveDef));
+
+            Assert.Equal(2, inv.Items.Count);
+            Assert.Equal(10, inv.GetSlot(0).Amount);
+            Assert.Equal(3, inv.GetSlot(1).Amount);
+        }
+
+        [Fact]
+        public void MoveSlot_SwapsWhenUniqueOrTargetStackIsFull()
+        {
+            var inv = new InventoryData();
+            var pistol = _defs[2]; // Unique = true
+            Assert.True(inv.AddItem(pistol, 1, serial: "pistol-1")); // slot 0
+            Assert.True(inv.AddItem(pistol, 1, serial: "pistol-2")); // slot 1
+
+            Assert.True(inv.MoveSlot(0, 1, ResolveDef));
+            Assert.Equal("pistol-2", inv.GetSlot(0).Serial);
+            Assert.Equal("pistol-1", inv.GetSlot(1).Serial);
+
+            var sandwich = _defs[1]; // MaxStack = 10
+            Assert.True(inv.TryAddToSlot(sandwich, 2, 10));
+            Assert.True(inv.TryAddToSlot(sandwich, 3, 4));
+
+            // Target slot 2 is already at MaxStack=10 -> swaps instead of merging.
+            Assert.True(inv.MoveSlot(3, 2, ResolveDef));
+            Assert.Equal(4, inv.GetSlot(2).Amount);
+            Assert.Equal(10, inv.GetSlot(3).Amount);
+        }
+
+        private ItemDef ResolveDef(string name)
+        {
+            for (int i = 0; i < _defs.Count; i++)
+            {
+                if (string.Equals(_defs[i].Name, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return _defs[i];
+                }
+            }
+
+            return null;
+        }
+
+        [Fact]
         public void SplitStack_MovesRemainderToFirstFreeSlot()
         {
             var inv = new InventoryData();
@@ -224,6 +290,65 @@ namespace EvoV.Tests.Inventory
             Assert.True(inv.CanAdd(heavy, 1));
             Assert.True(inv.AddItem(heavy, 1));
             Assert.False(inv.CanAdd(heavy, 1));
+        }
+
+        [Fact]
+        public void MaxStackZero_TopsUpExistingStackEvenWhenAllSlotsOccupied()
+        {
+            var inv = new InventoryData();
+            var cash = new ItemDef { Name = ItemDef.NameCash, Label = "Cash", WeightGrams = 0f, Type = ItemDef.TypeItem, MaxStack = 0, Unique = false };
+            var pistol = _defs[2];
+
+            Assert.True(inv.AddItem(cash, 500));
+            for (int i = 0; i < InventoryData.MaxSlots - 1; i++)
+            {
+                Assert.True(inv.AddItem(pistol, 1));
+            }
+
+            Assert.Equal(0, inv.FreeSlotCount());
+            Assert.True(inv.CanAdd(cash, 100000));
+            Assert.True(inv.AddItem(cash, 100000));
+            Assert.Equal(100500, inv.GetTotalAmount(ItemDef.NameCash));
+            Assert.Single(inv.Items, x => x.DefName == ItemDef.NameCash);
+        }
+
+        [Fact]
+        public void TryRemoveAmount_SpansSplitStacksAtomically()
+        {
+            var inv = new InventoryData();
+            var cash = new ItemDef { Name = ItemDef.NameCash, Label = "Cash", WeightGrams = 0f, Type = ItemDef.TypeItem, MaxStack = 0, Unique = false };
+
+            Assert.True(inv.AddItem(cash, 1000));
+            Assert.True(inv.SplitStack(0, 400)); // slot 0 = 600, slot 1 = 400
+
+            Assert.Equal(1000, inv.GetTotalAmount(ItemDef.NameCash));
+
+            // Insufficient funds leaves all stacks untouched.
+            Assert.False(inv.TryRemoveAmount(ItemDef.NameCash, 1001));
+            Assert.Equal(600, inv.GetSlot(0).Amount);
+            Assert.Equal(400, inv.GetSlot(1).Amount);
+
+            // Deducting 550 clears slot 1 (400) and takes 150 from slot 0 (leaving 450).
+            Assert.True(inv.TryRemoveAmount(ItemDef.NameCash, 550));
+            Assert.Equal(450, inv.GetTotalAmount(ItemDef.NameCash));
+            Assert.Equal(450, inv.GetSlot(0).Amount);
+            Assert.Null(inv.GetSlot(1));
+        }
+
+        [Fact]
+        public void RemoveAllByName_RemovesEveryMatchingStack()
+        {
+            var inv = new InventoryData();
+            var cash = new ItemDef { Name = ItemDef.NameCash, Label = "Cash", WeightGrams = 0f, Type = ItemDef.TypeItem, MaxStack = 0, Unique = false };
+
+            inv.AddItem(cash, 500);
+            inv.SplitStack(0, 200);
+            inv.AddItem(_defs[0], 2);
+
+            int removed = inv.RemoveAllByName(ItemDef.NameCash);
+            Assert.Equal(500, removed);
+            Assert.Equal(0, inv.GetTotalAmount(ItemDef.NameCash));
+            Assert.Single(inv.Items, x => x.DefName == "water");
         }
     }
 }

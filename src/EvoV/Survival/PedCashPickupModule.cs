@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using EvoV.Core;
 using EvoV.Diagnostics;
+using EvoV.GameBridge;
 using GTA;
 using GTA.Math;
 
@@ -39,11 +40,13 @@ namespace EvoV.Survival
         public void OnSandboxEnter()
         {
             _tracker.Reset();
+            EvoVNatives.SetAmbientPedsDropMoney(false);
         }
 
         public void OnSandboxExit()
         {
             _tracker.Reset();
+            EvoVNatives.SetAmbientPedsDropMoney(true);
         }
 
         public void RegisterExternalCashDrop(long nowMs, float x, float y, float z, int cashValue, int sourcePedHandle = 0)
@@ -77,6 +80,13 @@ namespace EvoV.Survival
 
                     Vector3 pos = p.Position;
                     bool isDeadOrInjured = p.IsDead || p.IsInjured;
+                    if (!isDeadOrInjured)
+                    {
+                        // Prevent NPCs (including cops) from spawning native weapon pickups on death;
+                        // dead-NPC looting will be handled through the dedicated EvoV loot UI.
+                        EvoVNatives.SetPedDropsWeaponsWhenDead(p.Handle, false);
+                    }
+
                     Weapon currentWeapon = p.Weapons?.Current;
                     bool hasWeapon = currentWeapon != null && currentWeapon.Hash != WeaponHash.Unarmed;
                     int money = Math.Max(0, p.Money);

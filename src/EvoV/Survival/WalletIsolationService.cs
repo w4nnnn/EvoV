@@ -30,6 +30,8 @@ namespace EvoV.Survival
         private int _lastStatCreditAmount;
         private long _lastDirectCreditMs;
         private int _lastDirectCreditAmount;
+        private Func<int> _cashBridgeGet;
+        private Func<int, string, bool> _cashBridgeApply;
 
         public WalletIsolationService(
             StoryCashBackupStore backupStore,
@@ -56,6 +58,29 @@ namespace EvoV.Survival
         public bool IsIsolated => _isIsolated;
 
         public EconomyService Economy => _economy;
+
+        /// <summary>
+        /// Binds an authoritative external cash ledger (e.g. inventory-backed cash-as-item) so all
+        /// observed stat deltas and pickup credits mutate that single source of truth instead of
+        /// mutating <see cref="CharacterProfile.Cash"/> independently.
+        /// </summary>
+        public void BindCashBridge(Func<int> getCash, Func<int, string, bool> applyDelta)
+        {
+            if (getCash == null && applyDelta == null)
+            {
+                _cashBridgeGet = null;
+                _cashBridgeApply = null;
+                return;
+            }
+
+            if (getCash == null || applyDelta == null)
+            {
+                throw new ArgumentException("Both getCash and applyDelta must be provided when binding a cash bridge.");
+            }
+
+            _cashBridgeGet = getCash;
+            _cashBridgeApply = applyDelta;
+        }
 
         public void RecoverPendingBackupIfPresent()
         {
@@ -181,8 +206,10 @@ namespace EvoV.Survival
                 }
             }
 
+            int currentCash = _cashBridgeGet != null ? Math.Max(0, _cashBridgeGet()) : profile.Cash;
+
             MultiSlotDeltaResult result = WalletIsolationMath.EvaluateMultiSlotDeltas(
-                profile.Cash,
+                currentCash,
                 _baselines,
                 observed,
                 readable,
@@ -205,8 +232,35 @@ namespace EvoV.Survival
                     (nowMs - _lastDirectCreditMs) <= 1200)
                 {
                     _lastDirectCreditAmount = 0;
-                    PushProfileCash(profile.Cash);
+                    PushProfileCash(currentCash);
                     return false;
+                }
+
+                string source = "pickup:" + WalletIsolationMath.FormatSlotNames(result.ChangedSlotMask);
+                if (_cashBridgeApply != null)
+                {
+                    bool applied = _cashBridgeApply(result.AcceptedDelta, source);
+                    int afterCash = Math.Max(0, _cashBridgeGet());
+                    profile.Cash = afterCash;
+                    PushProfileCash(afterCash);
+                    if (!applied)
+                    {
+                        _logger?.Warn(
+                            ComponentName,
+                            $"Skipped Sandbox cash delta {(result.AcceptedDelta >= 0 ? "+" : string.Empty)}${result.AcceptedDelta} ({source}): inventory rejected mutation.");
+                        return false;
+                    }
+
+                    if (result.AcceptedDelta > 0)
+                    {
+                        _lastStatCreditMs = nowMs;
+                        _lastStatCreditAmount = result.AcceptedDelta;
+                    }
+
+                    _logger?.Info(
+                        ComponentName,
+                        $"Synced Sandbox cash {(result.AcceptedDelta >= 0 ? "+" : string.Empty)}${result.AcceptedDelta} ({source}) -> ${afterCash}.");
+                    return true;
                 }
 
                 if (result.AcceptedDelta > 0)
@@ -215,7 +269,6 @@ namespace EvoV.Survival
                     _lastStatCreditAmount = result.AcceptedDelta;
                 }
 
-                string source = "pickup:" + WalletIsolationMath.FormatSlotNames(result.ChangedSlotMask);
                 _economy.ApplyGameplayDelta(profile, result.AcceptedDelta, source);
                 PushProfileCash(profile.Cash);
                 _logger?.Info(
@@ -226,7 +279,7 @@ namespace EvoV.Survival
 
             if (result.HadSuspiciousDelta)
             {
-                PushProfileCash(profile.Cash);
+                PushProfileCash(currentCash);
             }
 
             return false;
@@ -244,6 +297,24 @@ namespace EvoV.Survival
             {
                 _lastStatCreditAmount = 0;
                 return false;
+            }
+
+            if (_cashBridgeApply != null)
+            {
+                bool applied = _cashBridgeApply(amount, source);
+                int afterCash = Math.Max(0, _cashBridgeGet());
+                profile.Cash = afterCash;
+                PushProfileCash(afterCash);
+                if (!applied)
+                {
+                    _logger?.Warn(ComponentName, $"Skipped NPC pickup +${amount} ({source}): inventory full.");
+                    return false;
+                }
+
+                _lastDirectCreditMs = nowMs;
+                _lastDirectCreditAmount = amount;
+                _logger?.Info(ComponentName, $"Credited NPC pickup +${amount} ({source}) -> ${afterCash}.");
+                return true;
             }
 
             _economy.AddCash(profile, amount, source);

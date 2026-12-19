@@ -304,22 +304,5 @@ namespace EvoV.Inventory
             float thumbY = trackY + (trackH - thumbH) * progress;
             return (thumbY, thumbH);
         }
-
-        public static RectF ClampPopupToScreen(float cursorX, float cursorY, float width, float height, float screenW, float screenH = 1080f)
-        {
-            float mx = cursorX + 12f;
-            float my = cursorY + 12f;
-            if (mx + width > screenW - 8f)
-            {
-                mx = Math.Max(8f, screenW - width - 8f);
-            }
-
-            if (my + height > screenH - 8f)
-            {
-                my = Math.Max(8f, screenH - height - 8f);
-            }
-
-            return new RectF(mx, my, width, height);
-        }
     }
 }

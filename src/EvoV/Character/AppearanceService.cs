@@ -41,7 +41,7 @@ namespace EvoV.Character
                 {
                     ApplyAppearance(currentPed, profile);
                     EvoVNatives.SetPlayerCanCollectDroppedMoney(Game.Player.Handle, true);
-                    EvoVNatives.SetAmbientPedsDropMoney(true);
+                    EvoVNatives.SetAmbientPedsDropMoney(false);
                     return true;
                 }
 
@@ -82,7 +82,7 @@ namespace EvoV.Character
                 EvoVNatives.SetPedDefaultComponentVariation(ped.Handle);
                 ApplyAppearance(ped, profile);
                 EvoVNatives.SetPlayerCanCollectDroppedMoney(Game.Player.Handle, true);
-                EvoVNatives.SetAmbientPedsDropMoney(true);
+                EvoVNatives.SetAmbientPedsDropMoney(false);
                 return true;
             }
             catch (Exception ex)

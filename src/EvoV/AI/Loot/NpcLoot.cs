@@ -93,7 +93,7 @@ namespace EvoV.AI
                     continue;
                 }
 
-                if (!IsLootableType(def.Type))
+                if (!IsLootableType(def.Type) || ItemDef.IsCashName(def.Name))
                 {
                     continue;
                 }
@@ -219,6 +219,33 @@ namespace EvoV.AI
             return -1;
         }
 
+        public static int GetTotalAmount(IReadOnlyList<InventoryItem> loot, string defName)
+        {
+            if (loot == null || string.IsNullOrWhiteSpace(defName))
+            {
+                return 0;
+            }
+
+            long total = 0;
+            for (int i = 0; i < loot.Count; i++)
+            {
+                InventoryItem item = loot[i];
+                if (item == null || item.Amount <= 0 ||
+                    !string.Equals(item.DefName, defName, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                total += item.Amount;
+                if (total >= int.MaxValue)
+                {
+                    return int.MaxValue;
+                }
+            }
+
+            return (int)total;
+        }
+
         public static float TotalWeightGrams(IReadOnlyList<InventoryItem> loot, Func<string, ItemDef> resolveDef)
         {
             if (loot == null || resolveDef == null)
@@ -271,13 +298,23 @@ namespace EvoV.AI
 
             InventoryItem target = loot[toIdx];
             ItemDef def = resolveDef?.Invoke(source.DefName);
-            if (def != null && !def.Unique &&
-                string.Equals(source.DefName, target.DefName, StringComparison.OrdinalIgnoreCase) &&
-                (def.MaxStack == 0 || target.Amount + source.Amount <= def.MaxStack))
+            if (def != null && !def.Unique && (def.MaxStack == 0 || def.MaxStack > 1) &&
+                string.Equals(source.DefName, target.DefName, StringComparison.OrdinalIgnoreCase))
             {
-                target.Amount += source.Amount;
-                loot.RemoveAt(fromIdx);
-                return true;
+                int cap = def.MaxStack > 0 ? def.MaxStack : int.MaxValue;
+                int space = cap - target.Amount;
+                if (space > 0)
+                {
+                    int move = Math.Min(space, source.Amount);
+                    target.Amount += move;
+                    source.Amount -= move;
+                    if (source.Amount <= 0)
+                    {
+                        loot.RemoveAt(fromIdx);
+                    }
+
+                    return true;
+                }
             }
 
             source.Slot = toSlot;

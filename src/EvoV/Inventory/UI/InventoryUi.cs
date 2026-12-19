@@ -18,7 +18,7 @@ namespace EvoV.Inventory
     /// tactical grid (30 slots total) + synced pink scrollbar on the left, and an item
     /// inspector panel on the right.
     /// Input model: click = sticky select, drag past threshold = move/swap/stack,
-    /// double-click = use/equip, right-click = context menu, Esc = close (context first).
+    /// double-click = use/equip, split/use/drop actions live in the right-side inspector, Esc = close.
     /// </summary>
     internal sealed class InventoryUi
     {
@@ -40,10 +40,9 @@ namespace EvoV.Inventory
         private int _hoverCellSlot = -1;
         private int _selectedSlot = -1;
         private int _dragSlot = -1;
-        private int _contextSlot = -1;
+        private int _splitSlot = -1;
         private bool _waitAcceptRelease;
         private bool _autoSelectPending = true;
-        private bool _contextOpen;
         private float _splitFraction = 0.5f;
         private int _activeTab;
         private int _scrollRow;
@@ -89,7 +88,8 @@ namespace EvoV.Inventory
             _waitAcceptRelease = true;
             _toastMsg = string.Empty;
             _toastUntilMs = 0;
-            CloseContext();
+            _splitSlot = -1;
+            _splitFraction = 0.5f;
         }
 
         public void UpdateAndDraw()
@@ -98,15 +98,8 @@ namespace EvoV.Inventory
 
             if (EvoVNatives.IsDisabledControlJustPressed(0, (int)Control.FrontendPauseAlternate))
             {
-                if (_contextOpen)
-                {
-                    CloseContext();
-                }
-                else
-                {
-                    _service.Close();
-                    return;
-                }
+                _service.Close();
+                return;
             }
 
             if (_isBlocked != null && _isBlocked())
@@ -139,7 +132,6 @@ namespace EvoV.Inventory
 
             HandlePointerGestures(layout);
             DrawDragGhost();
-            DrawContextMenu(layout.ScreenW);
             _ui.DrawCursorOverlay(InventorySlotPainter.GetCursorIconPath(_catalog?.CatalogPath));
         }
 
@@ -204,7 +196,7 @@ namespace EvoV.Inventory
             float backW = 14f + 10f + labelW + 14f;
             float btnH = 34f;
             float btnY = header.Y + (header.H - btnH) * 0.5f;
-            bool backHovered = !_contextOpen && _ui.Hit(header.X, btnY, backW, btnH);
+            bool backHovered = _ui.Hit(header.X, btnY, backW, btnH);
             Color backFg = backHovered ? InventoryPalette.Accent : InventoryPalette.TextSecondary;
 
             InventoryPalette.DrawChevronLeft(_ui, header.X + 4f, btnY + (btnH - 11f) * 0.5f, backFg);
@@ -220,7 +212,7 @@ namespace EvoV.Inventory
             float pillH = 34f;
             float pillY = header.Y + (header.H - pillH) * 0.5f;
 
-            string cashText = InventoryPalette.Cash(Game.Player.Money);
+            string cashText = InventoryPalette.Cash(_service.GetCashTotal());
             float cashTextW = _ui.MeasureTextWidth(cashText, 0.24f, Font.ChaletLondon);
             float cashW = Math.Max(88f, cashTextW + 24f);
             float cashX = header.Right - cashW;
@@ -273,7 +265,7 @@ namespace EvoV.Inventory
                 int realSlot = _hotbarSlotMap[i];
                 InventoryItem item = realSlot >= 0 ? _service.Inventory.GetSlot(realSlot) : null;
 
-                bool hovered = !_contextOpen && _ui.Hit(sx, sy, slotSize, slotSize);
+                bool hovered = _ui.Hit(sx, sy, slotSize, slotSize);
                 bool selected = realSlot >= 0 && realSlot == _selectedSlot;
                 bool isEquipped = realSlot >= 0 && _service.IsSlotEquipped(realSlot);
 
@@ -344,7 +336,7 @@ namespace EvoV.Inventory
                 float textW = _ui.MeasureTextWidth(label, 0.24f, Font.ChaletLondon);
                 float dotArea = active ? 14f : 0f;
                 float tabW = dotArea + textW + 12f;
-                bool hovered = !_contextOpen && _ui.Hit(tabX, tabsRow.Y, tabW, tabsRow.H);
+                bool hovered = _ui.Hit(tabX, tabsRow.Y, tabW, tabsRow.H);
 
                 Color fg = active
                     ? InventoryPalette.Accent
@@ -419,7 +411,7 @@ namespace EvoV.Inventory
 
             // Handle mouse wheel over grid or while actively dragging an item.
             bool pointerOverGridArea = _ui.Hit(layout.GridBox.X, layout.GridBox.Y, layout.ScrollTrack.Right - layout.GridBox.X, layout.GridBox.H);
-            if (!_contextOpen && maxScroll > 0 && (pointerOverGridArea || _dragSlot >= 0))
+            if (maxScroll > 0 && (pointerOverGridArea || _dragSlot >= 0))
             {
                 if (_ui.ScrollUp)
                 {
@@ -432,7 +424,7 @@ namespace EvoV.Inventory
             }
 
             // Auto-scroll when dragging near top/bottom edge of visible grid.
-            if (!_contextOpen && _dragSlot >= 0 && maxScroll > 0 && pointerOverGridArea)
+            if (_dragSlot >= 0 && maxScroll > 0 && pointerOverGridArea)
             {
                 int nowMs = Game.GameTime;
                 if (nowMs - _lastAutoScrollMs >= AutoScrollIntervalMs)
@@ -474,7 +466,7 @@ namespace EvoV.Inventory
                     float sy = box.Y + 1f + vRow * cellSize;
 
                     InventoryItem item = realSlot >= 0 ? _service.Inventory.GetSlot(realSlot) : null;
-                    bool hovered = !_contextOpen && _ui.Hit(sx, sy, cellSize, cellSize);
+                    bool hovered = _ui.Hit(sx, sy, cellSize, cellSize);
 
                     if (hovered && realSlot >= 0)
                     {
@@ -552,8 +544,8 @@ namespace EvoV.Inventory
                         DrawEquippedBadge(sx, sy, cellSize);
                     }
 
-                    // Bottom-right quantity badge (x1, x12, etc.).
-                    DrawCellQtyBadge(item.Amount, sx, sy, cellSize);
+                    // Bottom-right quantity badge ($500/$12.5K for currency, x1/x12 for items).
+                    DrawCellQtyBadge(def, item.Amount, sx, sy, cellSize);
 
                     // Bottom-left weapon ammo count if applicable.
                     if (def.IsWeaponType && item.Ammo > 0)
@@ -586,9 +578,10 @@ namespace EvoV.Inventory
             }
         }
 
-        private void DrawCellQtyBadge(int amount, float sx, float sy, float cellSize)
+        private void DrawCellQtyBadge(ItemDef def, int amount, float sx, float sy, float cellSize)
         {
-            string label = amount > 999 ? "999+" : "x" + amount;
+            string label = InventoryPalette.FormatCellBadge(def, amount);
+            Color fg = def != null && def.IsMoneyItem ? InventoryPalette.Success : InventoryPalette.Text;
             float textW = _ui.MeasureTextWidth(label, 0.19f, Font.ChaletLondon);
             float bW = Math.Max(24f, textW + 10f);
             const float bH = 19f;
@@ -596,7 +589,7 @@ namespace EvoV.Inventory
             float by = sy + cellSize - bH - 4f;
 
             _ui.DrawRect(bx, by, bW, bH, InventoryPalette.BadgeBg);
-            _ui.DrawTextCenteredY(label, bx + bW * 0.5f, by, bH, 0.19f, InventoryPalette.Text, Alignment.Center, Font.ChaletLondon);
+            _ui.DrawTextCenteredY(label, bx + bW * 0.5f, by, bH, 0.19f, fg, Alignment.Center, Font.ChaletLondon);
         }
 
         private void DrawEquippedBadge(float sx, float sy, float cellSize)
@@ -631,7 +624,7 @@ namespace EvoV.Inventory
                 totalRows,
                 InventoryUiLayout.VisibleInventoryRows);
 
-            bool trackHit = !_contextOpen && _ui.Hit(track.X - 4f, track.Y, track.W + 8f, track.H);
+            bool trackHit = _ui.Hit(track.X - 4f, track.Y, track.W + 8f, track.H);
             if (trackHit && _ui.LeftJustPressed)
             {
                 _draggingScrollbar = true;
@@ -663,30 +656,8 @@ namespace EvoV.Inventory
         {
             // Reset frame-level hotbar/grid hover for next frame's Hotbar pass; note that
             // _hoverSlot currently holds this frame's combined hotbar+grid hover!
-            if (_contextOpen)
-            {
-                _leftHeldPrev = _ui.LeftPressed;
-                _hoverSlot = -1;
-                return;
-            }
-
             int nowMs = Game.GameTime;
             PointF cursor = _ui.Cursor;
-
-            // Right-click opens context menu on hovered (or selected) item.
-            if (EvoVNatives.IsDisabledControlJustPressed(0, (int)Control.CursorCancel))
-            {
-                int target = _hoverSlot >= 0 ? _hoverSlot : _selectedSlot;
-                InventoryItem targetItem = target >= 0 ? _service.Inventory.GetSlot(target) : null;
-                if (targetItem != null && _catalog.TryGet(targetItem.DefName, out _))
-                {
-                    _selectedSlot = target;
-                    OpenContext(target);
-                    _leftHeldPrev = _ui.LeftPressed;
-                    _hoverSlot = -1;
-                    return;
-                }
-            }
 
             // 1. Left press on an occupied slot: sticky select + arm drag + double-click use.
             if (_ui.LeftJustPressed && _hoverSlot >= 0 && _service.Inventory.GetSlot(_hoverSlot) != null)
@@ -784,11 +755,21 @@ namespace EvoV.Inventory
                 return;
             }
 
+            if (displaySlot != _splitSlot)
+            {
+                _splitSlot = displaySlot;
+                _splitFraction = 0.5f;
+                _ui.ActiveSliderId = null;
+            }
+
+            bool canSplit = item.Amount > 1;
+
             // Header: Category tag + qty pill + fitted title + bottom divider.
             string catLabel = InventoryPalette.CategoryLabel(def.Type);
             _ui.DrawText(catLabel, innerX, curY, 0.20f, InventoryPalette.Accent, Alignment.Left, Font.ChaletLondon);
 
-            string qtyBadge = "x" + item.Amount;
+            string qtyBadge = InventoryPalette.FormatDetailQuantity(def, item.Amount);
+            Color qtyBadgeFg = def.IsMoneyItem ? InventoryPalette.Success : InventoryPalette.Accent;
             float qtyTextW = _ui.MeasureTextWidth(qtyBadge, 0.21f, Font.ChaletLondon);
             float badgeW = Math.Max(34f, qtyTextW + 16f);
             const float badgeH = 24f;
@@ -796,7 +777,7 @@ namespace EvoV.Inventory
             float badgeY = curY + 14f;
             _ui.DrawRect(badgeX, badgeY, badgeW, badgeH, InventoryPalette.BgSolid);
             _ui.DrawOutline(badgeX, badgeY, badgeW, badgeH, 1f, InventoryPalette.OutlineVariant);
-            _ui.DrawTextCenteredY(qtyBadge, badgeX + badgeW * 0.5f, badgeY, badgeH, 0.21f, InventoryPalette.Accent, Alignment.Center, Font.ChaletLondon);
+            _ui.DrawTextCenteredY(qtyBadge, badgeX + badgeW * 0.5f, badgeY, badgeH, 0.21f, qtyBadgeFg, Alignment.Center, Font.ChaletLondon);
 
             string fittedTitle = _ui.FitTextWithEllipsis(def.Label, innerW - badgeW - 12f, 0.42f, Font.ChaletComprimeCologne);
             _ui.DrawText(fittedTitle, innerX, curY + 16f, 0.42f, InventoryPalette.Text, Alignment.Left, Font.ChaletComprimeCologne);
@@ -804,28 +785,32 @@ namespace EvoV.Inventory
             float headerBottomY = curY + 54f;
             _ui.DrawRect(innerX, headerBottomY, innerW, 1f, InventoryPalette.OutlineVariant);
 
-            // Preview box.
+            // Preview box (slightly more compact when split controls are shown).
             float previewY = headerBottomY + 14f;
-            const float previewH = 200f;
+            float previewH = canSplit ? 128f : 200f;
             _ui.DrawRect(innerX, previewY, innerW, previewH, InventoryPalette.BgSolid);
             _ui.DrawOutline(innerX, previewY, innerW, previewH, 1f, InventoryPalette.OutlineVariant);
-            const float previewIconSize = 124f;
+            float previewIconSize = canSplit ? 86f : 124f;
             DrawItemIcon(def, innerX + (innerW - previewIconSize) * 0.5f, previewY + (previewH - previewIconSize) * 0.5f, previewIconSize, InventoryPalette.White);
 
             // Description (true wrapped text).
-            float descY = previewY + previewH + 12f;
+            float descY = previewY + previewH + 10f;
             _ui.DrawWrappedText(def.Description, innerX, descY, innerW, 0.24f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
 
-            // Anchor stats & action buttons cleanly at the bottom of the inspector.
+            // Anchor stats, split block (when stack > 1), and action buttons at the bottom of the inspector.
             const float btnH = 38f;
             float btnY = insp.Bottom - pad - btnH;
             const float statsH = 56f;
-            float statsY = btnY - 16f - statsH;
+            const float splitBtnH = 32f;
+            const float sliderH = 54f;
+            float splitBtnY = btnY - 12f - splitBtnH;
+            float sliderY = splitBtnY - 6f - sliderH;
+            float statsY = canSplit ? (sliderY - 12f - statsH) : (btnY - 16f - statsH);
 
             if (!string.IsNullOrEmpty(_toastMsg) && Game.GameTime <= _toastUntilMs)
             {
                 string fittedToast = _ui.FitTextWithEllipsis(_toastMsg, innerW, 0.20f, Font.ChaletLondon);
-                _ui.DrawText(fittedToast, innerX, statsY - 24f, 0.20f, InventoryPalette.Accent, Alignment.Left, Font.ChaletLondon);
+                _ui.DrawText(fittedToast, innerX, statsY - 22f, 0.20f, InventoryPalette.Accent, Alignment.Left, Font.ChaletLondon);
             }
 
             _ui.DrawRect(innerX, statsY, innerW, 1f, InventoryPalette.OutlineVariant);
@@ -833,10 +818,10 @@ namespace EvoV.Inventory
 
             float colW = innerW / 3f;
             string effectVal = InventoryPalette.Effect(def);
-            string[] statLabels = { "STOK", "BERAT", "EFEK" };
+            string[] statLabels = { def.IsMoneyItem ? "NOMINAL" : "STOK", "BERAT", "EFEK" };
             string[] statValues =
             {
-                "x" + item.Amount,
+                InventoryPalette.FormatDetailQuantity(def, item.Amount),
                 InventoryPalette.UnitWeight(def.WeightGrams),
                 effectVal
             };
@@ -848,6 +833,39 @@ namespace EvoV.Inventory
                 Color valCol = i == 2 && effectVal != "-" ? InventoryPalette.Success : InventoryPalette.Text;
                 string fittedVal = _ui.FitTextWithEllipsis(statValues[i], colW - 8f, 0.23f, Font.ChaletLondon);
                 _ui.DrawText(fittedVal, cx, statsY + 28f, 0.23f, valCol, Alignment.Left, Font.ChaletLondon);
+            }
+
+            // Inline split controls in the right-side inspector when stack > 1.
+            if (canSplit)
+            {
+                int maxSplit = item.Amount - 1;
+                int splitAmount = Math.Max(1, Math.Min(maxSplit, (int)Math.Round(_splitFraction * maxSplit)));
+                string splitDisplay = def.IsMoneyItem ? InventoryPalette.Cash(splitAmount) : splitAmount.ToString();
+                DrawPinkSlider(
+                    "inv-split",
+                    splitDisplay,
+                    innerX,
+                    sliderY,
+                    innerW,
+                    sliderH,
+                    ref _splitFraction);
+
+                splitAmount = Math.Max(1, Math.Min(maxSplit, (int)Math.Round(_splitFraction * maxSplit)));
+                splitDisplay = def.IsMoneyItem ? InventoryPalette.Cash(splitAmount) : splitAmount.ToString();
+                if (DrawSplitButton($"PECAH {splitDisplay}", innerX, splitBtnY, innerW, splitBtnH))
+                {
+                    if (_service.SplitSlot(displaySlot, splitAmount))
+                    {
+                        string toastDetail = def.IsMoneyItem ? InventoryPalette.Cash(splitAmount) : $"{splitAmount}x {def.Label}";
+                        ShowToast($"Dipecah: {toastDetail}");
+                        _splitFraction = 0.5f;
+                        _ui.ActiveSliderId = null;
+                    }
+                    else
+                    {
+                        ShowToast("Slot kosong penuh");
+                    }
+                }
             }
 
             // Primary + Destructive action buttons.
@@ -909,7 +927,7 @@ namespace EvoV.Inventory
 
         private bool DrawPinkButton(string label, float x, float y, float w, float h, Color normal, Color hover, Color fg, bool enabled)
         {
-            bool hovered = !_contextOpen && enabled && _ui.Hit(x, y, w, h);
+            bool hovered = enabled && _ui.Hit(x, y, w, h);
             Color bg = !enabled ? InventoryPalette.ActionDisabledBg : (hovered ? hover : normal);
             Color textCol = !enabled ? InventoryPalette.ActionDisabledFg : fg;
 
@@ -940,139 +958,17 @@ namespace EvoV.Inventory
             DrawItemIcon(def, gx + 6f, gy + 6f, ghostSize - 12f, Color.FromArgb(230, 255, 255, 255));
         }
 
-        private void DrawContextMenu(float screenW)
+        private bool DrawSplitButton(string label, float x, float y, float w, float h)
         {
-            if (!_contextOpen || _contextSlot < 0)
-            {
-                return;
-            }
-
-            InventoryItem item = _service.Inventory.GetSlot(_contextSlot);
-            if (item == null || !_catalog.TryGet(item.DefName, out ItemDef def))
-            {
-                CloseContext();
-                return;
-            }
-
-            bool canSplit = item.Amount > 1;
-            const float menuW = 246f;
-            const float pad = 12f;
-            const float btnH = 32f;
-            const float gap = 6f;
-
-            float menuH = 44f + btnH + gap + (canSplit ? (20f + 56f + gap + btnH + gap) : 0f) + btnH + gap + btnH + pad;
-            InventoryUiLayout.RectF rect = InventoryUiLayout.ClampPopupToScreen(_ui.Cursor.X, _ui.Cursor.Y, menuW, menuH, screenW);
-
-            // Click outside closes context menu.
-            if (_ui.LeftJustPressed && !rect.Contains(_ui.Cursor.X, _ui.Cursor.Y))
-            {
-                CloseContext();
-                return;
-            }
-
-            _ui.DrawRect(rect.X, rect.Y, rect.W, rect.H, InventoryPalette.Surface);
-            _ui.DrawOutline(rect.X, rect.Y, rect.W, rect.H, 1f, InventoryPalette.OutlineVariant);
-
-            string fittedName = _ui.FitTextWithEllipsis(def.Label, rect.W - pad * 2f, 0.28f, Font.ChaletComprimeCologne);
-            _ui.DrawText(fittedName, rect.X + pad, rect.Y + 12f, 0.28f, InventoryPalette.Text, Alignment.Left, Font.ChaletComprimeCologne);
-
-            float rowY = rect.Y + 44f;
-            float innerW = rect.W - pad * 2f;
-
-            bool isEquipped = _service.IsSlotEquipped(_contextSlot);
-            string primaryLabel = isEquipped
-                ? "SIMPAN"
-                : (def.Useable ? InventoryPalette.ActionLabel(def) : "PAKAI");
-            if (DrawContextButton(primaryLabel, rect.X + pad, rowY, innerW, btnH, def.Useable, isAccent: true))
-            {
-                TriggerUseSlot(_contextSlot);
-                CloseContext();
-                return;
-            }
-
-            rowY += btnH + gap;
-
-            if (canSplit)
-            {
-                _ui.DrawText("Pecah jumlah", rect.X + pad, rowY, 0.21f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
-                rowY += 20f;
-
-                int splitAmount = Math.Max(1, (int)Math.Round(_splitFraction * (item.Amount - 1)));
-                DrawPinkSlider(
-                    "inv-split",
-                    splitAmount.ToString(),
-                    rect.X + pad,
-                    rowY,
-                    innerW,
-                    56f,
-                    ref _splitFraction);
-                rowY += 56f + gap;
-
-                splitAmount = Math.Max(1, (int)Math.Round(_splitFraction * (item.Amount - 1)));
-                if (DrawContextButton($"PECAH {splitAmount}", rect.X + pad, rowY, innerW, btnH, splitAmount > 0, isAccent: false))
-                {
-                    if (_service.SplitSlot(_contextSlot, splitAmount))
-                    {
-                        ShowToast($"Dipecah: {splitAmount}x {def.Label}");
-                    }
-                    CloseContext();
-                    return;
-                }
-
-                rowY += btnH + gap;
-            }
-
-            if (DrawContextButton("JATUHKAN", rect.X + pad, rowY, innerW, btnH, true, isDestructive: true))
-            {
-                if (_service.DropSlot(_contextSlot))
-                {
-                    ShowToast($"Dibuang: {def.Label}");
-                }
-                CloseContext();
-                return;
-            }
-
-            rowY += btnH + gap;
-            if (DrawContextButton("BATAL", rect.X + pad, rowY, innerW, btnH, true))
-            {
-                CloseContext();
-            }
-        }
-
-        private bool DrawContextButton(string label, float x, float y, float w, float h, bool enabled, bool isAccent = false, bool isDestructive = false)
-        {
-            bool hovered = enabled && _ui.Hit(x, y, w, h);
-            Color bg;
-            Color fg;
-            if (!enabled)
-            {
-                bg = InventoryPalette.ActionDisabledBg;
-                fg = InventoryPalette.ActionDisabledFg;
-            }
-            else if (isAccent)
-            {
-                bg = hovered ? InventoryPalette.AccentHover : InventoryPalette.Accent;
-                fg = InventoryPalette.OnAccent;
-            }
-            else if (isDestructive)
-            {
-                bg = hovered ? InventoryPalette.DestructiveHover : InventoryPalette.Destructive;
-                fg = InventoryPalette.OnDestructive;
-            }
-            else
-            {
-                bg = hovered ? InventoryPalette.SlotActive : InventoryPalette.Slot;
-                fg = InventoryPalette.Text;
-            }
+            bool hovered = _ui.Hit(x, y, w, h);
+            Color bg = hovered ? InventoryPalette.SlotActive : InventoryPalette.Slot;
+            Color border = hovered ? InventoryPalette.Accent : InventoryPalette.OutlineVariant;
 
             _ui.DrawRect(x, y, w, h, bg);
-            if (!isAccent && !isDestructive)
-            {
-                _ui.DrawOutline(x, y, w, h, 1f, hovered ? InventoryPalette.Outline : InventoryPalette.OutlineVariant);
-            }
+            _ui.DrawOutline(x, y, w, h, 1f, border);
 
             string fitted = _ui.FitTextWithEllipsis(label, w - 12f, 0.22f, Font.ChaletLondon);
-            _ui.DrawTextCenteredY(fitted, x + w * 0.5f, y, h, 0.22f, fg, Alignment.Center, Font.ChaletLondon);
+            _ui.DrawTextCenteredY(fitted, x + w * 0.5f, y, h, 0.22f, InventoryPalette.Text, Alignment.Center, Font.ChaletLondon);
             return hovered && _ui.LeftJustPressed;
         }
 
@@ -1083,12 +979,12 @@ namespace EvoV.Inventory
 
             _ui.DrawRect(x, y, w, h, (hovered || active) ? InventoryPalette.SlotHover : InventoryPalette.Slot);
             _ui.DrawOutline(x, y, w, h, 1f, active ? InventoryPalette.Accent : InventoryPalette.OutlineVariant);
-            _ui.DrawText("Jumlah", x + 10f, y + 6f, 0.21f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawText("Pecah jumlah", x + 10f, y + 6f, 0.21f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
             _ui.DrawText(valueText, x + w - 10f, y + 6f, 0.22f, InventoryPalette.Accent, Alignment.Right, Font.ChaletLondon);
 
             float trackX = x + 10f;
             float trackW = w - 20f;
-            float trackY = y + 36f;
+            float trackY = y + 34f;
             const float trackH = 6f;
 
             _ui.DrawRect(trackX, trackY, trackW, trackH, InventoryPalette.BgSolid);
@@ -1114,19 +1010,6 @@ namespace EvoV.Inventory
         {
             string iconPath = InventorySlotPainter.GetIconPath(def, _catalog.CatalogPath);
             InventorySlotPainter.DrawItemIcon(_ui, def, x, y, size, tint, iconPath);
-        }
-
-        private void OpenContext(int slot)
-        {
-            _contextSlot = slot;
-            _contextOpen = true;
-            _splitFraction = 0.5f;
-        }
-
-        private void CloseContext()
-        {
-            _contextOpen = false;
-            _contextSlot = -1;
         }
     }
 }

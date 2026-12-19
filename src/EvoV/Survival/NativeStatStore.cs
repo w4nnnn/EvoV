@@ -26,7 +26,6 @@ namespace EvoV.Survival
         public void SetPedMoneyCollectionEnabled(bool toggle)
         {
             EvoVNatives.SetPlayerCanCollectDroppedMoney(Game.Player.Handle, toggle);
-            EvoVNatives.SetAmbientPedsDropMoney(toggle);
         }
     }
 }

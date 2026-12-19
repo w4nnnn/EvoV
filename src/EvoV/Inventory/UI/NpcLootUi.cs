@@ -325,11 +325,12 @@ namespace EvoV.Inventory
                 else
                 {
                     float stackKg = (selDef.WeightGrams * Math.Max(1, selectedPlayerItem.Amount)) / 1000f;
+                    string qtyLabel = InventoryPalette.FormatDetailQuantity(selDef, selectedPlayerItem.Amount);
                     string info = string.Format(
                         System.Globalization.CultureInfo.InvariantCulture,
-                        "{0} · x{1} ({2:0.0} kg)",
+                        "{0} · {1} ({2:0.0} kg)",
                         selDef.Label,
-                        selectedPlayerItem.Amount,
+                        qtyLabel,
                         stackKg);
                     string fitted = _ui.FitTextWithEllipsis(info, sendX - bar.X - 10f, 0.20f, Font.ChaletLondon);
                     _ui.DrawTextCenteredY(fitted, bar.X, bar.Y, bar.H, 0.20f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
@@ -540,13 +541,14 @@ namespace EvoV.Inventory
                     InventorySlotPainter.DrawItemIcon(_ui, def, sx + iconInset, sy + iconInset - 2f, iconSize, iconTint, iconPath);
 
                     // Bottom-right quantity badge (matching InventoryUi).
-                    string qty = item.Amount > 999 ? "999+" : "x" + Math.Max(1, item.Amount);
+                    string qty = InventoryPalette.FormatCellBadge(def, item.Amount);
+                    Color qtyFg = def.IsMoneyItem ? InventoryPalette.Success : InventoryPalette.Text;
                     float qtyW = Math.Max(22f, _ui.MeasureTextWidth(qty, 0.18f, Font.ChaletLondon) + 8f);
                     const float qtyH = 18f;
                     float qx = sx + cellSize - qtyW - 3f;
                     float qy = sy + cellSize - qtyH - 3f;
                     _ui.DrawRect(qx, qy, qtyW, qtyH, InventoryPalette.BadgeBg);
-                    _ui.DrawTextCenteredY(qty, qx + qtyW * 0.5f, qy, qtyH, 0.18f, InventoryPalette.Text, Alignment.Center, Font.ChaletLondon);
+                    _ui.DrawTextCenteredY(qty, qx + qtyW * 0.5f, qy, qtyH, 0.18f, qtyFg, Alignment.Center, Font.ChaletLondon);
 
                     if (def.IsWeaponType && item.Ammo > 0)
                     {

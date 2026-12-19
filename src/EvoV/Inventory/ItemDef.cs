@@ -15,6 +15,16 @@ namespace EvoV.Inventory
         public const string TypeAmmo = "ammo";
         public const string TypeConsumable = "consumable";
 
+        public const string NameCash = "cash";
+        public const string NameDirtyMoney = "dirty_money";
+
+        public static bool IsCashName(string defName) =>
+            System.String.Equals(defName, NameCash, System.StringComparison.OrdinalIgnoreCase);
+
+        public static bool IsMoneyName(string defName) =>
+            IsCashName(defName) ||
+            System.String.Equals(defName, NameDirtyMoney, System.StringComparison.OrdinalIgnoreCase);
+
         [DataMember]
         public string Name { get; set; } = string.Empty;
 
@@ -48,6 +58,10 @@ namespace EvoV.Inventory
         [DataMember]
         public uint WeaponHash { get; set; }
 
+        /// <summary>Optional inventory ammo item name (e.g. "ammo_pistol") used for live reserve sync.</summary>
+        [DataMember]
+        public string AmmoItemName { get; set; } = string.Empty;
+
         /// <summary>Optional icon name; the core UI renders a type-colored initial fallback.</summary>
         [DataMember]
         public string IconName { get; set; } = string.Empty;
@@ -63,5 +77,9 @@ namespace EvoV.Inventory
         public bool IsWeaponType => string.Equals(Type, TypeWeapon, System.StringComparison.OrdinalIgnoreCase);
 
         public bool IsConsumableType => string.Equals(Type, TypeConsumable, System.StringComparison.OrdinalIgnoreCase);
+
+        public bool IsCashItem => IsCashName(Name);
+
+        public bool IsMoneyItem => IsMoneyName(Name);
     }
 }

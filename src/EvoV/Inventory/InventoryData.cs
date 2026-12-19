@@ -49,7 +49,7 @@ namespace EvoV.Inventory
             }
 
             int slotsNeeded = ComputeSlotsNeeded(def, amount);
-            if (slotsNeeded <= 0 || slotsNeeded > FreeSlotCount())
+            if (slotsNeeded < 0 || slotsNeeded > FreeSlotCount())
             {
                 return false;
             }
@@ -115,7 +115,7 @@ namespace EvoV.Inventory
                 return false;
             }
 
-            if (def.MaxStack > 1)
+            if (def.MaxStack == 0 || def.MaxStack > 1)
             {
                 for (int i = 0; i < Items.Count && remaining > 0; i++)
                 {
@@ -125,7 +125,8 @@ namespace EvoV.Inventory
                         continue;
                     }
 
-                    int space = def.MaxStack - item.Amount;
+                    int cap = def.MaxStack > 0 ? def.MaxStack : int.MaxValue;
+                    int space = cap - item.Amount;
                     if (space <= 0)
                     {
                         continue;
@@ -253,10 +254,13 @@ namespace EvoV.Inventory
 
         /// <summary>
         /// Moves the stack at <paramref name="from"/> to <paramref name="to"/>.
-        /// Swaps with the target stack when the target is occupied. Returns false when
-        /// the source is empty or the target is out of range.
+        /// When <paramref name="to"/> holds the same stackable item, merges as many units as fit
+        /// into <paramref name="to"/> (removing <paramref name="from"/> if fully merged).
+        /// Swaps with the target stack when occupied by a different item, a unique/non-stackable
+        /// item, or a stack that is already full. Returns false when the source is empty or
+        /// either slot is out of range.
         /// </summary>
-        public bool MoveSlot(int from, int to)
+        public bool MoveSlot(int from, int to, Func<string, ItemDef> resolveDef = null)
         {
             if (from < 0 || from >= MaxSlots || to < 0 || to >= MaxSlots || from == to)
             {
@@ -270,6 +274,34 @@ namespace EvoV.Inventory
             }
 
             InventoryItem target = GetSlot(to);
+            if (target != null &&
+                string.Equals(source.DefName, target.DefName, StringComparison.OrdinalIgnoreCase))
+            {
+                ItemDef def = resolveDef?.Invoke(source.DefName);
+                bool canStack = def != null
+                    ? (!def.Unique && (def.MaxStack == 0 || def.MaxStack > 1))
+                    : (string.IsNullOrEmpty(source.Serial) && string.IsNullOrEmpty(target.Serial));
+
+                if (canStack)
+                {
+                    int cap = (def != null && def.MaxStack > 0) ? def.MaxStack : int.MaxValue;
+                    int space = cap - target.Amount;
+                    if (space > 0)
+                    {
+                        int move = Math.Min(space, source.Amount);
+                        target.Amount += move;
+                        source.Amount -= move;
+                        if (source.Amount <= 0)
+                        {
+                            Items.Remove(source);
+                        }
+
+                        SortItems();
+                        return true;
+                    }
+                }
+            }
+
             source.Slot = to;
             if (target != null)
             {
@@ -357,6 +389,127 @@ namespace EvoV.Inventory
             return null;
         }
 
+        /// <summary>
+        /// Returns the total quantity across all occupied slots matching <paramref name="defName"/>
+        /// (clamped to <see cref="int.MaxValue"/>).
+        /// </summary>
+        public int GetTotalAmount(string defName)
+        {
+            if (string.IsNullOrWhiteSpace(defName))
+            {
+                return 0;
+            }
+
+            long total = 0;
+            for (int i = 0; i < Items.Count; i++)
+            {
+                InventoryItem item = Items[i];
+                if (item == null || item.Amount <= 0 ||
+                    !string.Equals(item.DefName, defName, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                total += item.Amount;
+                if (total >= int.MaxValue)
+                {
+                    return int.MaxValue;
+                }
+            }
+
+            return (int)total;
+        }
+
+        /// <summary>
+        /// Atomically removes <paramref name="amount"/> units across stacks matching
+        /// <paramref name="defName"/> (highest slot first to keep primary low-slot stacks intact).
+        /// Leaves the inventory untouched and returns false when the total available is insufficient.
+        /// </summary>
+        public bool TryRemoveAmount(string defName, int amount)
+        {
+            if (string.IsNullOrWhiteSpace(defName) || amount < 0)
+            {
+                return false;
+            }
+
+            if (amount == 0)
+            {
+                return true;
+            }
+
+            if (GetTotalAmount(defName) < amount)
+            {
+                return false;
+            }
+
+            int remaining = amount;
+            bool removedAnySlot = false;
+            for (int i = Items.Count - 1; i >= 0 && remaining > 0; i--)
+            {
+                InventoryItem item = Items[i];
+                if (item == null || item.Amount <= 0 ||
+                    !string.Equals(item.DefName, defName, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                int take = Math.Min(remaining, item.Amount);
+                item.Amount -= take;
+                remaining -= take;
+
+                if (item.Amount <= 0)
+                {
+                    Items.RemoveAt(i);
+                    removedAnySlot = true;
+                }
+            }
+
+            if (removedAnySlot)
+            {
+                SortItems();
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Removes every stack matching <paramref name="defName"/> and returns the total removed.
+        /// </summary>
+        public int RemoveAllByName(string defName)
+        {
+            if (string.IsNullOrWhiteSpace(defName))
+            {
+                return 0;
+            }
+
+            long removed = 0;
+            bool removedAny = false;
+            for (int i = Items.Count - 1; i >= 0; i--)
+            {
+                InventoryItem item = Items[i];
+                if (item == null ||
+                    !string.Equals(item.DefName, defName, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (item.Amount > 0)
+                {
+                    removed += item.Amount;
+                }
+
+                Items.RemoveAt(i);
+                removedAny = true;
+            }
+
+            if (removedAny)
+            {
+                SortItems();
+            }
+
+            return removed >= int.MaxValue ? int.MaxValue : (int)removed;
+        }
+
         private int ComputeSlotsNeeded(ItemDef def, int amount)
         {
             if (def.Unique)
@@ -364,7 +517,28 @@ namespace EvoV.Inventory
                 return amount;
             }
 
-            if (def.MaxStack <= 1)
+            if (def.MaxStack == 0)
+            {
+                long existingRoom = 0;
+                for (int i = 0; i < Items.Count; i++)
+                {
+                    InventoryItem item = Items[i];
+                    if (item == null || !string.Equals(item.DefName, def.Name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    existingRoom += Math.Max(0, int.MaxValue - item.Amount);
+                    if (existingRoom >= amount)
+                    {
+                        return 0;
+                    }
+                }
+
+                return 1;
+            }
+
+            if (def.MaxStack == 1)
             {
                 // Each unit gets its own slot when stacking is disabled for the type.
                 return amount;

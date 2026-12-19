@@ -86,7 +86,7 @@ namespace EvoV.Sandbox
             {
                 _survivalState.ApplyLoadoutToPed();
                 EvoVNatives.SetPlayerCanCollectDroppedMoney(Game.Player.Handle, true);
-                EvoVNatives.SetAmbientPedsDropMoney(true);
+                EvoVNatives.SetAmbientPedsDropMoney(false);
             }
         }
     }

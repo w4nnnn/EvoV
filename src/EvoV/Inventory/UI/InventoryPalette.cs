@@ -100,6 +100,34 @@ namespace EvoV.Inventory
             return "$" + System.Math.Max(0, value).ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
         }
 
+        /// <summary>Compact cell badge text: <c>$1.2K</c> for currency items, <c>x12</c> for normal stacks.</summary>
+        public static string FormatCellBadge(ItemDef def, int amount)
+        {
+            if (def != null && def.IsMoneyItem)
+            {
+                int safe = System.Math.Max(0, amount);
+                if (safe >= 1000000)
+                {
+                    return string.Format(System.Globalization.CultureInfo.InvariantCulture, "${0:0.#}M", safe / 1000000.0);
+                }
+
+                if (safe >= 1000)
+                {
+                    return string.Format(System.Globalization.CultureInfo.InvariantCulture, "${0:0.#}K", safe / 1000.0);
+                }
+
+                return "$" + safe.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            return amount > 999 ? "999+" : "x" + System.Math.Max(1, amount);
+        }
+
+        /// <summary>Detailed quantity text for inspectors and selection bars.</summary>
+        public static string FormatDetailQuantity(ItemDef def, int amount)
+        {
+            return def != null && def.IsMoneyItem ? Cash(amount) : "x" + amount;
+        }
+
         /// <summary>Weight text, e.g. <c>14.2 / 45.0 kg</c>.</summary>
         public static string Weight(float currentKg, float maxKg)
         {

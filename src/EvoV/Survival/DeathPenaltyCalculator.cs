@@ -45,7 +45,7 @@ namespace EvoV.Survival
                     {
                         continue;
                     }
-                    if (item.IsWeaponItem)
+                    if (item.IsWeaponItem || ItemDef.IsMoneyName(item.DefName))
                     {
                         inventory.Items.RemoveAt(i);
                     }

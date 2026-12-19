@@ -22,6 +22,7 @@ namespace EvoV.Inventory
         private const int PollIntervalMs = 0;
         private const int HotbarSize = 5;
         private const long CombatSuppressAfterCloseMs = 400;
+        private const long WeaponAuditIntervalMs = 200;
 
         // Native weapon wheel & weapon-switch controls suppressed every frame in Sandbox so
         // weapons are exclusively drawn/holstered through Inventory USE or hotbar 1-5.
@@ -52,6 +53,7 @@ namespace EvoV.Inventory
         private readonly InventoryStore _store;
         private readonly ItemDefCatalog _catalog;
         private readonly SurvivalStateService _survivalState;
+        private readonly WalletIsolationService _walletService;
         private readonly EvoVConfig _config;
         private readonly EvoVLogger _logger;
         private readonly InventoryUi _ui;
@@ -59,9 +61,14 @@ namespace EvoV.Inventory
 
         private InventoryData _inventory = new InventoryData();
         private string _boundProfileId;
+        private string _equippedAmmoDefName;
+        private int _lastSyncedPedReserve;
+        private int _pendingEquipClip;
+        private bool _equipSyncArmed;
         private bool _isOpen;
         private bool _hasSaveBaseline;
         private long _lastSaveMs;
+        private long _lastWeaponAuditMs;
         private long _combatSuppressUntilMs;
         private long _nowMs;
 
@@ -71,11 +78,13 @@ namespace EvoV.Inventory
             SurvivalStateService survivalState,
             EvoVConfig config,
             EvoVLogger logger = null,
-            Func<bool> isBlocked = null)
+            Func<bool> isBlocked = null,
+            WalletIsolationService walletService = null)
         {
             _store = store ?? throw new ArgumentNullException(nameof(store));
             _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
             _survivalState = survivalState ?? throw new ArgumentNullException(nameof(survivalState));
+            _walletService = walletService;
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _logger = logger;
             _ui = new InventoryUi(this, catalog, logger, isBlocked);
@@ -95,12 +104,85 @@ namespace EvoV.Inventory
 
         public bool IsSlotEquipped(int slot) => _equipped.IsSlotEquipped(slot);
 
+        /// <summary>Total carried cash summed across all <c>cash</c> item stacks in the inventory.</summary>
+        public int GetCashTotal() => _inventory.GetTotalAmount(ItemDef.NameCash);
+
+        /// <summary>
+        /// Mirrors the authoritative inventory cash total one-way into <see cref="CharacterProfile.Cash"/>
+        /// and GTA V native cash stats via <see cref="WalletIsolationService.PushProfileCash"/> so
+        /// stat baselines never drift and echo back as duplicate deltas.
+        /// </summary>
+        public void SyncCashMirror()
+        {
+            int total = GetCashTotal();
+            CharacterProfile profile = _survivalState.ActiveProfile;
+            if (profile != null)
+            {
+                profile.Cash = total;
+            }
+
+            _walletService?.PushProfileCash(total);
+        }
+
+        /// <summary>
+        /// Single-entry-point cash mutation for external gameplay deltas (pickups, vanilla shop spends).
+        /// Returns false without mutating when adding cash cannot fit in any inventory slot.
+        /// </summary>
+        public bool ApplyCashDelta(int delta, string reason = "cash-delta")
+        {
+            if (delta == 0)
+            {
+                SyncCashMirror();
+                return true;
+            }
+
+            if (delta > 0)
+            {
+                if (!_catalog.TryGet(ItemDef.NameCash, out ItemDef cashDef))
+                {
+                    _logger?.Warn(ComponentName, $"Cannot credit +${delta} ({reason}): 'cash' item definition missing.");
+                    return false;
+                }
+
+                if (!_inventory.CanAdd(cashDef, delta) || !_inventory.AddItem(cashDef, delta))
+                {
+                    _logger?.Warn(ComponentName, $"Cannot credit +${delta} ({reason}): inventory full.");
+                    return false;
+                }
+
+                SyncCashMirror();
+                SaveNow(reason);
+                return true;
+            }
+
+            int requestedSpend = -delta;
+            int available = GetCashTotal();
+            int removable = Math.Min(requestedSpend, available);
+            if (removable > 0)
+            {
+                _inventory.TryRemoveAmount(ItemDef.NameCash, removable);
+            }
+
+            SyncCashMirror();
+            SaveNow(reason);
+            return true;
+        }
+
         internal InventoryUi Ui => _ui;
 
         public void ClearEquippedWeaponState()
         {
             _equipped.Clear();
+            ResetLiveAmmoSyncState();
             StripPedWeaponsAndClearProfile();
+        }
+
+        private void ResetLiveAmmoSyncState()
+        {
+            _equippedAmmoDefName = null;
+            _lastSyncedPedReserve = 0;
+            _pendingEquipClip = 0;
+            _equipSyncArmed = false;
         }
 
         public void OnSandboxEnter()
@@ -110,11 +192,13 @@ namespace EvoV.Inventory
             _inventory = _store.Load(_boundProfileId);
             _catalog.Load();
             _equipped.Clear();
+            ResetLiveAmmoSyncState();
             StripPedWeaponsAndClearProfile();
+            SyncCashMirror();
             _hasSaveBaseline = false;
             _logger?.Info(
                 ComponentName,
-                $"Inventory loaded for profile '{_boundProfileId}' ({_inventory.Items.Count} stacks, {_inventory.TotalWeightGrams() / 1000f:F2} kg).");
+                $"Inventory loaded for profile '{_boundProfileId}' ({_inventory.Items.Count} stacks, {_inventory.TotalWeightGrams() / 1000f:F2} kg, cash=${GetCashTotal()}).");
         }
 
         public void OnSandboxExit()
@@ -122,6 +206,7 @@ namespace EvoV.Inventory
             Close();
             SyncEquippedAmmoToInventory();
             _equipped.Clear();
+            ResetLiveAmmoSyncState();
             SaveNow("exit-sandbox");
             _boundProfileId = null;
             _inventory = new InventoryData();
@@ -131,7 +216,7 @@ namespace EvoV.Inventory
         {
             _nowMs = nowMs;
             SuppressNativeWeaponWheelThisFrame();
-            SyncEquippedStateTick();
+            SyncEquippedStateTick(nowMs);
 
             if (_isOpen)
             {
@@ -243,6 +328,11 @@ namespace EvoV.Inventory
                 StripPedWeaponsAndClearProfile();
             }
 
+            if (ItemDef.IsCashName(item.DefName))
+            {
+                SyncCashMirror();
+            }
+
             SaveNow("drop-slot");
             _logger?.Info(ComponentName, $"Dropped {item.Amount}x {def.Label} from slot {slot}.");
             return true;
@@ -260,7 +350,7 @@ namespace EvoV.Inventory
 
         public bool MoveSlot(int from, int to)
         {
-            bool moved = _inventory.MoveSlot(from, to);
+            bool moved = _inventory.MoveSlot(from, to, name => _catalog.TryGet(name, out ItemDef def) ? def : null);
             if (moved)
             {
                 _equipped.OnSlotMoved(from, to);
@@ -276,7 +366,13 @@ namespace EvoV.Inventory
                 return false;
             }
 
-            return _inventory.AddItem(def, amount);
+            bool added = _inventory.AddItem(def, amount);
+            if (added && def.IsCashItem)
+            {
+                SyncCashMirror();
+            }
+
+            return added;
         }
 
         /// <summary>
@@ -389,21 +485,90 @@ namespace EvoV.Inventory
             Hud.HideComponentThisFrame(HudComponent.WeaponWheelStats);
         }
 
-        private void SyncEquippedStateTick()
+        private void SyncEquippedStateTick(long nowMs)
         {
+            Ped ped = Game.Player?.Character;
+            if (ped == null || !ped.Exists() || ped.IsDead)
+            {
+                if (_equipped.HasEquippedWeapon)
+                {
+                    _equipped.Clear();
+                    ResetLiveAmmoSyncState();
+                }
+
+                return;
+            }
+
+            EnforceAuthorizedPedWeapons(ped, nowMs);
+
             if (!_equipped.HasEquippedWeapon)
             {
                 return;
             }
 
-            Ped ped = Game.Player?.Character;
-            if (ped == null || !ped.Exists() || ped.IsDead)
+            SyncEquippedAmmoToInventory();
+        }
+
+        private void EnforceAuthorizedPedWeapons(Ped ped, long nowMs)
+        {
+            Weapon current = ped.Weapons.Current;
+            uint currentHash = current != null ? unchecked((uint)current.Hash) : WeaponAmmoSync.UnarmedWeaponHash;
+            bool currentIsUnauthorized =
+                currentHash != 0 &&
+                currentHash != WeaponAmmoSync.UnarmedWeaponHash &&
+                (!_equipped.HasEquippedWeapon || currentHash != _equipped.EquippedWeaponHash);
+
+            bool dueForAudit = nowMs < _lastWeaponAuditMs || (nowMs - _lastWeaponAuditMs) >= WeaponAuditIntervalMs;
+            if (!currentIsUnauthorized && !dueForAudit)
             {
-                _equipped.Clear();
                 return;
             }
 
-            SyncEquippedAmmoToInventory();
+            _lastWeaponAuditMs = nowMs;
+
+            WeaponHash[] allHashes = ped.Weapons.GetAllWeaponHashes();
+            if (allHashes == null || allHashes.Length == 0)
+            {
+                return;
+            }
+
+            var rawHashes = new uint[allHashes.Length];
+            for (int i = 0; i < allHashes.Length; i++)
+            {
+                rawHashes[i] = unchecked((uint)allHashes[i]);
+            }
+
+            List<uint> unauthorized = WeaponAmmoSync.FindUnauthorizedWeapons(
+                rawHashes,
+                _equipped.HasEquippedWeapon,
+                _equipped.EquippedWeaponHash);
+
+            if (unauthorized.Count == 0 && !currentIsUnauthorized)
+            {
+                return;
+            }
+
+            for (int i = 0; i < unauthorized.Count; i++)
+            {
+                ped.Weapons.Remove((WeaponHash)unauthorized[i]);
+            }
+
+            if (currentIsUnauthorized)
+            {
+                if (_equipped.HasEquippedWeapon)
+                {
+                    ped.Weapons.Select((WeaponHash)_equipped.EquippedWeaponHash, true);
+                }
+                else
+                {
+                    ped.Weapons.Select(WeaponHash.Unarmed, true);
+                }
+            }
+
+            if (unauthorized.Count > 0)
+            {
+                _logger?.Debug(ComponentName, $"Removed {unauthorized.Count} unauthorized native weapon pickup(s) from player ped.");
+            }
         }
 
         private void SyncEquippedAmmoToInventory()
@@ -419,7 +584,77 @@ namespace EvoV.Inventory
                 return;
             }
 
-            SyncWeaponAmmoToItem(_equipped.EquippedWeaponHash, item);
+            if (string.IsNullOrEmpty(_equippedAmmoDefName) ||
+                !_catalog.TryGet(_equippedAmmoDefName, out ItemDef ammoDef))
+            {
+                SyncWeaponAmmoToItem(_equipped.EquippedWeaponHash, item);
+                return;
+            }
+
+            Ped ped = Game.Player?.Character;
+            if (ped == null || !ped.Exists())
+            {
+                return;
+            }
+
+            Weapon currentWeapon = ped.Weapons.Current;
+            if (currentWeapon == null || (uint)currentWeapon.Hash != _equipped.EquippedWeaponHash)
+            {
+                // Weapon draw/select transition still in progress; do not read transient AmmoInClip=0.
+                return;
+            }
+
+            Weapon weapon = ped.Weapons[(WeaponHash)_equipped.EquippedWeaponHash];
+            if (weapon == null || !weapon.IsPresent)
+            {
+                return;
+            }
+
+            if (!_equipSyncArmed)
+            {
+                // Once the weapon is actually active in the ped's hand, finalize exact clip + reserve
+                // before arming tick reconciliation so GTA's initial equip frame cannot skew deltas.
+                int maxTotal = weapon.MaxAmmo > 0 ? weapon.MaxAmmo : WeaponAmmoSync.DefaultMaxTotalAmmo;
+                int invReserve = _inventory.GetTotalAmount(ammoDef.Name);
+                int clip = Math.Min(Math.Max(0, _pendingEquipClip), maxTotal);
+                int pedReserve = Math.Min(invReserve, Math.Max(0, maxTotal - clip));
+                int pedTotal = clip + pedReserve;
+
+                weapon.Ammo = pedTotal;
+                weapon.AmmoInClip = clip;
+                item.Ammo = clip;
+                _lastSyncedPedReserve = pedReserve;
+                _equipSyncArmed = true;
+                return;
+            }
+
+            WeaponAmmoSync.ReconcileTick(
+                weapon.Ammo,
+                weapon.AmmoInClip,
+                weapon.MaxAmmo,
+                _lastSyncedPedReserve,
+                _inventory,
+                ammoDef,
+                out int newClip,
+                out int newPedReserve,
+                out bool shouldApplyToPed,
+                out int applyTotal,
+                out int applyClip,
+                out bool inventoryMutated);
+
+            item.Ammo = newClip;
+            _lastSyncedPedReserve = newPedReserve;
+
+            if (shouldApplyToPed)
+            {
+                weapon.Ammo = applyTotal;
+                weapon.AmmoInClip = applyClip;
+            }
+
+            if (inventoryMutated)
+            {
+                SaveNow("ammo-sync");
+            }
         }
 
         private static void SyncWeaponAmmoToItem(uint weaponHashValue, InventoryItem item)
@@ -471,7 +706,13 @@ namespace EvoV.Inventory
                 return false;
             }
 
-            WeaponToggleResult outcome = _equipped.ResolveToggle(slot, def.WeaponHash, out int prevSlot, out uint prevHash);
+            // Sync the currently equipped weapon (magazine + reserve) before toggling or switching.
+            if (_equipped.HasEquippedWeapon)
+            {
+                SyncEquippedAmmoToInventory();
+            }
+
+            WeaponToggleResult outcome = _equipped.ResolveToggle(slot, def.WeaponHash, out _, out _);
             if (outcome == WeaponToggleResult.None)
             {
                 return false;
@@ -479,23 +720,58 @@ namespace EvoV.Inventory
 
             if (outcome == WeaponToggleResult.Holstered)
             {
-                SyncWeaponAmmoToItem(prevHash, item);
+                ResetLiveAmmoSyncState();
                 StripPedWeaponsAndClearProfile();
                 SaveNow("holster-weapon");
-                _logger?.Info(ComponentName, $"Holstered {def.Label} from slot {slot} (ammo={item.Ammo}).");
+                _logger?.Info(ComponentName, $"Holstered {def.Label} from slot {slot} (mag={item.Ammo}).");
                 return true;
             }
 
-            if (outcome == WeaponToggleResult.Switched && prevSlot >= 0)
-            {
-                InventoryItem prevItem = _inventory.GetSlot(prevSlot);
-                SyncWeaponAmmoToItem(prevHash, prevItem);
-            }
-
             ped.Weapons.RemoveAll();
-            int ammo = Math.Max(0, item.Ammo);
-            ped.Weapons.Give(weaponHash, ammo, false, true);
-            ped.Weapons.Select(weaponHash, true);
+
+            int ammoForProfile;
+            string ammoDefName = WeaponAmmoSync.ResolveAmmoDefName(def);
+            if (!string.IsNullOrEmpty(ammoDefName) && _catalog.TryGet(ammoDefName, out ItemDef ammoDef))
+            {
+                ped.Weapons.Give(weaponHash, 0, false, true);
+                ped.Weapons.Select(weaponHash, true);
+
+                Weapon weapon = ped.Weapons[weaponHash];
+                int maxClip = weapon != null && weapon.IsPresent ? weapon.MaxAmmoInClip : 0;
+                int maxTotal = weapon != null && weapon.IsPresent && weapon.MaxAmmo > 0
+                    ? weapon.MaxAmmo
+                    : WeaponAmmoSync.DefaultMaxTotalAmmo;
+
+                WeaponAmmoSync.PrepareEquip(
+                    item,
+                    maxClip,
+                    maxTotal,
+                    _inventory,
+                    ammoDef,
+                    out int clip,
+                    out int pedTotal,
+                    out int pedReserve);
+
+                if (weapon != null && weapon.IsPresent)
+                {
+                    weapon.Ammo = pedTotal;
+                    weapon.AmmoInClip = clip;
+                }
+
+                _equippedAmmoDefName = ammoDefName;
+                _lastSyncedPedReserve = pedReserve;
+                _pendingEquipClip = clip;
+                _equipSyncArmed = false;
+                ammoForProfile = pedTotal;
+            }
+            else
+            {
+                int ammo = Math.Max(0, item.Ammo);
+                ped.Weapons.Give(weaponHash, ammo, false, true);
+                ped.Weapons.Select(weaponHash, true);
+                ResetLiveAmmoSyncState();
+                ammoForProfile = ammo;
+            }
 
             CharacterProfile profile = _survivalState.ActiveProfile;
             if (profile?.Weapons != null)
@@ -504,14 +780,14 @@ namespace EvoV.Inventory
                 profile.Weapons.Add(new WeaponLoadoutEntry
                 {
                     WeaponHash = def.WeaponHash,
-                    Ammo = ammo,
+                    Ammo = ammoForProfile,
                     TintIndex = 0,
                     Components = new List<uint>()
                 });
             }
 
             SaveNow(outcome == WeaponToggleResult.Switched ? "switch-weapon" : "equip-weapon");
-            _logger?.Info(ComponentName, $"Equipped {def.Label} from slot {slot} (ammo={ammo}).");
+            _logger?.Info(ComponentName, $"Equipped {def.Label} from slot {slot} (mag={item.Ammo}, reserve={_lastSyncedPedReserve}).");
             return true;
         }
 
@@ -526,7 +802,10 @@ namespace EvoV.Inventory
                 return;
             }
 
-            SyncWeaponAmmoToItem(def.WeaponHash, item);
+            if (_equipped.HasEquippedWeapon && _equipped.EquippedWeaponHash == def.WeaponHash)
+            {
+                SyncEquippedAmmoToInventory();
+            }
         }
 
         /// <summary>
@@ -552,6 +831,11 @@ namespace EvoV.Inventory
                 {
                     ClearEquippedWeaponState();
                 }
+            }
+
+            if (def.IsCashItem)
+            {
+                SyncCashMirror();
             }
 
             SaveNow("loot-transfer");

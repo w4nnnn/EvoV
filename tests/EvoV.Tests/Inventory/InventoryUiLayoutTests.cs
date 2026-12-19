@@ -85,14 +85,5 @@ namespace EvoV.Tests.Inventory
             Assert.Equal(th0, th2);
             Assert.Equal(500f, ty2 + th2, 3);
         }
-
-        [Fact]
-        public void ClampPopupToScreen_PreventsEdgeOverflow()
-        {
-            InventoryUiLayout.RectF r = InventoryUiLayout.ClampPopupToScreen(1900f, 1050f, 240f, 280f, 1920f, 1080f);
-            Assert.True(r.Right <= 1920f);
-            Assert.True(r.Bottom <= 1080f);
-            Assert.True(r.X >= 8f && r.Y >= 8f);
-        }
     }
 }

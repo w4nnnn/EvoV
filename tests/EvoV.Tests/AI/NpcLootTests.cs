@@ -7,6 +7,7 @@ using Xunit;
 
 namespace EvoV.Tests.AI
 {
+    [Collection("InventoryWeightResolver")]
     public class NpcLootTests : IDisposable
     {
         private readonly List<ItemDef> _defs = new List<ItemDef>
@@ -131,9 +132,26 @@ namespace EvoV.Tests.AI
             var onlyWeapons = new List<ItemDef>
             {
                 new ItemDef { Name = "pistol", Type = ItemDef.TypeWeapon, Unique = true },
-                new ItemDef { Name = "ammo", Type = ItemDef.TypeAmmo }
+                new ItemDef { Name = "ammo", Type = ItemDef.TypeAmmo },
+                new ItemDef { Name = ItemDef.NameCash, Type = ItemDef.TypeItem }
             };
             Assert.Empty(NpcLootEvaluator.GenerateLoot(onlyWeapons, new Random(1)));
+        }
+
+        [Fact]
+        public void GenerateLoot_NeverRollsCashFromRandomPool()
+        {
+            var defsWithCash = new List<ItemDef>(_defs)
+            {
+                new ItemDef { Name = ItemDef.NameCash, Label = "Cash", WeightGrams = 0f, Type = ItemDef.TypeItem, MaxStack = 0 }
+            };
+
+            var rng = new Random(42);
+            for (int run = 0; run < 100; run++)
+            {
+                List<InventoryItem> loot = NpcLootEvaluator.GenerateLoot(defsWithCash, rng);
+                Assert.DoesNotContain(loot, x => ItemDef.IsCashName(x.DefName));
+            }
         }
 
         [Fact]

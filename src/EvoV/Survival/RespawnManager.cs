@@ -179,7 +179,11 @@ namespace EvoV.Survival
                 {
                     if (!_penaltyApplied)
                     {
-                        DeathPenaltyCalculator.ApplyHardcorePenalty(profile, hospital);
+                        Inventory.InventoryService inv = _inventoryProvider?.Invoke();
+                        DeathPenaltyCalculator.ApplyHardcorePenalty(profile, hospital, inv?.Inventory);
+                        inv?.ClearEquippedWeaponState();
+                        inv?.SyncCashMirror();
+                        inv?.SaveNow("death-penalty");
                         _penaltyApplied = true;
                     }
 
@@ -296,11 +300,13 @@ namespace EvoV.Survival
                 _targetHospital = hospital;
             }
 
-            DeathPenaltyCalculator.ApplyHardcorePenalty(profile, hospital, _inventoryProvider?.Invoke()?.Inventory);
-            _inventoryProvider?.Invoke()?.ClearEquippedWeaponState();
+            Inventory.InventoryService inv = _inventoryProvider?.Invoke();
+            DeathPenaltyCalculator.ApplyHardcorePenalty(profile, hospital, inv?.Inventory);
+            inv?.ClearEquippedWeaponState();
+            inv?.SyncCashMirror();
             _penaltyApplied = true;
             _survival.ForceAutoSave("death-penalty");
-            _inventoryProvider?.Invoke()?.SaveNow("death-penalty");
+            inv?.SaveNow("death-penalty");
         }
 
         private void FinishToFadeIn(long nowMs)

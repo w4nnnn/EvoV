@@ -259,13 +259,20 @@ namespace EvoV
                     // attach would survive while the IsBeingCarried flag is wiped.
                     _npcCarryModule?.OnSandboxExit();
                     _npcBrainModule?.OnSandboxExit();
+                    _npcLootModule?.OnSandboxExit();
+                    _inventoryService?.OnSandboxExit();
                     EvoVNatives.ClearPlayerWantedLevel();
                     _npcBrainModule?.OnSandboxEnter();
                     _npcCarryModule?.OnSandboxEnter();
-                    _walletService.PushProfileCash(profile.Cash);
+                    _npcLootModule?.OnSandboxEnter();
                 }
 
                 _survivalState.BindProfile(profile);
+                if (wasSandboxActive)
+                {
+                    _inventoryService?.OnSandboxEnter();
+                }
+
                 _survivalState.ApplyLoadoutToPed();
 
                 if (!wasSandboxActive)

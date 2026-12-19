@@ -223,7 +223,33 @@ namespace EvoV.AI
             }
 
             IReadOnlyList<ItemDef> defs = _catalog.GetAll();
-            _lootByHandle[handle] = NpcLootEvaluator.GenerateLoot(defs, _rng);
+            List<InventoryItem> loot = NpcLootEvaluator.GenerateLoot(defs, _rng);
+
+            // Materialize the NPC's carried cash once into their loot bag and zero the native
+            // ped money + extortion drop flag so the same cash can never be dropped twice.
+            if (_registry.TryGetState(handle, out NpcTrackedState state) &&
+                !state.CashDroppedForExtortion &&
+                state.PedMoney > 0 &&
+                _catalog.TryGet(ItemDef.NameCash, out _))
+            {
+                int cashSlot = NpcLootEvaluator.FirstFreeLootSlot(loot);
+                if (cashSlot >= 0)
+                {
+                    int amount = state.PedMoney;
+                    loot.Add(new InventoryItem
+                    {
+                        DefName = ItemDef.NameCash,
+                        Slot = cashSlot,
+                        Amount = amount
+                    });
+                    state.PedMoney = 0;
+                    state.PendingExtortionDropAmount = 0;
+                    state.CashDroppedForExtortion = true;
+                    EvoVNatives.SetPedMoney(handle, 0);
+                }
+            }
+
+            _lootByHandle[handle] = loot;
             _logger?.Debug(ModuleName, $"Rolled loot for ped {handle}.");
         }
 
@@ -238,13 +264,13 @@ namespace EvoV.AI
         }
 
         /// <summary>
-        /// NPC cash for the header money box, read from the registry state; -1 hides the box.
+        /// NPC cash for the header money box, summed live from the open NPC's loot bag; -1 hides the box.
         /// </summary>
         private int GetOpenNpcMoney()
         {
-            if (_openHandle != 0 && _registry.TryGetState(_openHandle, out NpcTrackedState state))
+            if (_openHandle != 0 && _lootByHandle.TryGetValue(_openHandle, out List<InventoryItem> list))
             {
-                return Math.Max(0, state.PedMoney);
+                return NpcLootEvaluator.GetTotalAmount(list, ItemDef.NameCash);
             }
 
             return -1;
@@ -356,16 +382,28 @@ namespace EvoV.AI
                 ResolveDef,
                 out bool swapped))
             {
+                bool cashMoved = npcDef.IsCashItem || (existingPlayerDef != null && existingPlayerDef.IsCashItem);
                 if (swapped && existingPlayer != null && existingPlayerDef != null)
                 {
                     _inventory.CompleteExternalRemoval(existingPlayer, existingPlayerDef);
                 }
                 else
                 {
+                    if (cashMoved)
+                    {
+                        _inventory.SyncCashMirror();
+                    }
+
                     _inventory.SaveNow("loot-transfer-in");
                 }
 
-                _ui.Notify(swapped ? $"Ditukar: {npcDef.Label}" : $"Diambil: {amount}x {npcDef.Label}", _nowMs);
+                if (cashMoved && swapped)
+                {
+                    _inventory.SyncCashMirror();
+                }
+
+                string takenText = npcDef.IsMoneyItem ? InventoryPalette.Cash(amount) : $"{amount}x {npcDef.Label}";
+                _ui.Notify(swapped ? $"Ditukar: {npcDef.Label}" : $"Diambil: {takenText}", _nowMs);
                 return true;
             }
 
@@ -404,7 +442,13 @@ namespace EvoV.AI
                 out bool swapped))
             {
                 _inventory.CompleteExternalRemoval(snapshot, playerDef);
-                _ui.Notify(swapped ? $"Ditukar: {playerDef.Label}" : $"Ditaruh: {snapshot.Amount}x {playerDef.Label}", _nowMs);
+                if (swapped)
+                {
+                    _inventory.SyncCashMirror();
+                }
+
+                string sentText = playerDef.IsMoneyItem ? InventoryPalette.Cash(snapshot.Amount) : $"{snapshot.Amount}x {playerDef.Label}";
+                _ui.Notify(swapped ? $"Ditukar: {playerDef.Label}" : $"Ditaruh: {sentText}", _nowMs);
                 return true;
             }
 
@@ -450,6 +494,7 @@ namespace EvoV.AI
             }
             if (moved > 0)
             {
+                _inventory.SyncCashMirror();
                 _inventory.SaveNow("loot-take-all");
             }
         }
