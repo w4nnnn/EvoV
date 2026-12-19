@@ -28,21 +28,46 @@
   - UI Library (kedua edisi): **LemonUI v2.2** (`LemonUI.SHVDN3.dll`)
   - Pilih edisi saat build: `./tools/build.sh` (Enhanced) atau `./tools/build.sh legacy`, atau `dotnet build src/EvoV/EvoV.csproj -c Release -p:Edition=Legacy`. Output terpisah: `bin/Release-Enhanced/` dan `bin/Release-Legacy/`.
   - **Build game yang didukung:** Legacy `1.0.3889.0` didukung ScriptHookV (install aktif); Enhanced `1.0.1158.13` juga didukung, namun Enhanced `1.0.1158.16` **belum** didukung ScriptHookV.
-- **Bahasa & Build:**
+- **Bahasa, Build & Testing:**
   - C# menargetkan **.NET Framework 4.8** (`net48`)
   - Build di Linux menggunakan `dotnet` SDK + `Microsoft.NETFramework.ReferenceAssemblies`, mereferensikan DLL di `libs/`
-  - Jangan memakai DLL jadi atau API yang hanya ada di SHVDN nightly upstream jika tidak tersedia di SHVDNE `v1.1.0.6`
+  - Unit test di `tests/EvoV.Tests/EvoV.Tests.csproj` (xUnit, saat ini 516 test) menargetkan `net10.0` dengan `<RollForward>Major</RollForward>` agar `./tools/build.sh` dan `dotnet test` berjalan mulus di host .NET 10 maupun .NET 11+.
+  - CI workflow tersedia di `.github/workflows/build.yml`.
+  - Jangan memakai DLL jadi atau API yang hanya ada di SHVDN nightly upstream jika tidak tersedia di SHVDNE `v1.1.0.6` (misalnya tetap pertahankan `Ped.Money` dibanding `Ped.MoneyCarried`).
 - **Target Hardware:** NVIDIA GTX 1650 4GB, Intel Core i3-12100F, RAM 16GB
   - Wajib menjaga efisiensi CPU & frame time (gunakan *tick throttling*, *spatial scanning* radius terbatas, dan *entity pooling/caching*).
 
 ---
 
-## 3. Arsitektur Framework (`EvoV`)
-Kembangkan semua fitur di dalam `src/` sebagai **satu framework modular terpadu**, bukan script `.dll` terpisah yang saling bertabrakan:
-- **Core Loop & Tick Scheduler:** Mengatur interval update per modul (misal pemindaian NPC setiap 250–500 ms, bukan tiap frame) agar FPS tetap stabil.
+## 3. Arsitektur Framework & Struktur Direktori (`EvoV`)
+Kembangkan semua fitur di dalam `src/EvoV/` sebagai **satu framework modular terpadu**, bukan script `.dll` terpisah yang saling bertabrakan:
+- **Core Loop & Tick Scheduler:** Mengatur interval update per modul (`Core/TickScheduler.cs`, misal pemindaian NPC setiap 250–500 ms, bukan tiap frame) agar FPS tetap stabil.
 - **Centralized NPC Registry / State Machine:** Satu registry `NpcState` berdasarkan `ped.Handle` dengan prioritas perilaku sehingga antar-modul tidak saling menimpa `Task` atau `CombatAttributes` milik `Ped` yang sama.
-- **UI Terpusat:** Gunakan **LemonUI** (`LemonUI.SHVDN3`) untuk menu pengaturan dan HUD ringan.
-- **Keybind & Config Manager:** Simpan konfigurasi modul, keybind, dan state persistent ke format JSON.
+- **UI Custom Canvas HUD:** Menu utama F7 (`MainMenuHubUi`), Character Creator (`CreatorStudioUi`), Inventory (`InventoryUi`), dan NPC Loot (`NpcLootUi`) memakai **custom canvas HUD** di atas `EvoVUiCanvas` (`UI/Common/EvoVUiPrimitives.cs`) menggunakan primitif gambar LemonUI — bukan `NativeMenu` legacy.
+- **Keybind & Config Manager:** Simpan konfigurasi modul, keybind, dan state persistent ke format JSON (`Persistence/`).
+- **Helper Bersama (hindari duplikasi):**
+  - `Core/EvoVMath.cs` — gunakan `ClampInt`, `ClampFloat`, `IsNonFinite`, `DistanceSq`/`Distance`, dan `FindNearest<T>` daripada menulis ulang helper matematika/jarak per modul.
+  - `UI/Common/EvoVUiPrimitives.cs` — gunakan `EvoVUiCanvas.SuppressCombatDuringGrace(ref long, long)` untuk menahan klik penutup UI agar tidak bocor menjadi tembakan/serangan.
+
+### Peta Struktur `src/EvoV/`
+| Folder | Tanggung Jawab |
+|---|---|
+| `src/EvoV/` (root) | Entrypoint script (`EvoVScript*.cs`) dan proyek `EvoV.csproj` |
+| `AI/Police/` | BOLO, witness, DPO/DPK patrol, patrol car spawn/update, `PoliceStations`, `NpcBrainModule` inti |
+| `AI/Threat/` | Aim-threat, holdup reaction roll, surrender anim & extortion evaluator |
+| `AI/WoundsAndCarry/` | Sistem luka/pincang (`NpcWoundEvaluator`) dan angkat tubuh (`NpcCarry*`, `CarryLoadTracker`) |
+| `AI/Loot/` | Model & modul penggeledahan NPC menyerah (`NpcLoot`, `NpcLootModule`) |
+| `AI/WeaponAnim/` | Animasi senjata pemain (`PlayerWeaponAnim*`) |
+| `UI/Creator/` | Host `CharacterCreatorMenu*`, `CreatorStudioUi*`, kamera & mugshot studio |
+| `UI/MainMenu/` | Hub F7 (`EvoVMainMenu`, `MainMenuHub*`, `MainMenuLayout`) |
+| `UI/Hud/` | Survival HUD & formatter (`SurvivalHud`, `HudFormatter`) |
+| `UI/Common/` | Kanvas UI & tema bersama (`EvoVUiPrimitives`) |
+| `Inventory/` & `Inventory/UI/` | Domain inventory, catalog `items.json`, ikon PNG (`icons/`), dan UI grid/loot (`Inventory/UI/`) |
+| `Character/`, `Core/`, `Diagnostics/`, `GameBridge/`, `Persistence/`, `Sandbox/`, `Survival/` | Validasi tampilan, model inti & math, logger, wrapper native (`EvoVNatives.*.cs`), penyimpanan JSON, isolasi sandbox, ekonomi & respawn |
+
+**Konvensi struktur & test:**
+- *Namespace* C# tetap datar per modul utama (`EvoV.AI`, `EvoV.UI`, `EvoV.Inventory`, dst.) meski file dipisah ke subfolder.
+- Setiap penambahan file C# baru yang terikat runtime GTA/SHVDN/LemonUI wajib ditambahkan ke daftar `<Compile Remove=... />` di `tests/EvoV.Tests/EvoV.Tests.csproj` (logika murni C# otomatis terkompilasi oleh proyek test).
 
 ---
 
@@ -66,12 +91,9 @@ Sebelum menulis atau memodifikasi kode, **wajib memverifikasi simbol, signature,
 ---
 
 ## 5. Aturan Keras (Hard Rules)
-1. **Eksplorasi kode wajib lewat CodeGraph MCP:** Jika ingin mengeksplorasi, mencari simbol, atau memahami alur kode di `src/` maupun repo di `context/`, **gunakan tools MCP `codegraph` (`codegraph_explore`)** terlebih dahulu sebelum membaca atau meng-grep file secara manual (tambahkan kata kunci `ScriptHookVDotNetEnhanced` atau `src` agar hasil terfokus). Untuk data non-kode seperti `natives_gen9.json` atau XML docs di `context/docs/`, gunakan pencarian/filter terarah per namespace atau simbol.
-2. **Penggunaan Context7 MCP & Referensi Lokal:** Gunakan referensi lokal (`context/docs/ScriptHookVDotNet3.xml`, `context/docs/LemonUI.SHVDN3.xml`, `context/gta5-nativedb-data/natives_gen9.json`) sebagai *ground truth* utama API GTA V Enhanced, SHVDNE `v1.1.0.6`, dan LemonUI `v2.2`. Gunakan **tools MCP `context7`** (`resolve-library-id` lalu `query-docs`) untuk dokumentasi `.NET Framework`, library C# umum/pihak ketiga, atau ringkasan SHVDNE (`/chiheb-bacha/scripthookvdotnetenhanced`).
-3. **Penggunaan Plugin `context-mode`:** Lindungi *context window* dari dump output atau file berukuran besar dengan selalu memanfaatkan MCP tools `context-mode` (`ctx_search`, `ctx_execute`, `ctx_batch`):
-   - **Pencarian terarah (`ctx_search`):** Prioritaskan `ctx_search(queries: [...], path: "...")` saat mencari simbol, error, atau bagian tertentu pada direktori/file besar di `context/`, `src/`, atau log game (`evov.log`). Selalu sertakan `path` absolut agar file baru/terubah langsung terindeks secara JIT, dan gunakan `reverse: true` saat memeriksa file log agar entri/error terbaru di bagian akhir muncul lebih dulu.
-   - **Parsing file besar & dataset (`ctx_execute`):** Untuk memfilter `natives_gen9.json`, `ScriptHookVDotNet3.xml`, `LemonUI.SHVDN3.xml`, atau file log/data > 100 KB, jalankan skrip ringkas lewat `ctx_execute` (ingat working directory default `ctx_execute` berada di folder plugin, jadi pakai path absolut `/home/w4nn/Projects/EvoV/...`) dan cetak hanya ringkasan/hasil yang dibutuhkan.
-   - **Tanpa dump mentah & hemat tool call:** Dilarang memanggil `read_file` penuh tanpa `StartLine`/`EndLine` pada file besar maupun menjalankan dump terminal mentah (`cat`, `Get-Content`, log tak terpotong). Gunakan `ctx_batch` saat menjalankan beberapa perintah baca/inspeksi sekaligus, baca file terarah dengan `StartLine`/`EndLine` bila rentang barisnya sudah pasti, dan cek status/limit aktif lewat `ctx_stats` atau `ctx_doctor` bila perlu.
+1. **Eksplorasi kode via CodeGraph MCP (bila tersedia di sesi aktif):** Jika MCP `codegraph` (`codegraph_explore`) tersedia, gunakan terlebih dahulu sebelum membaca atau meng-grep file secara manual (tambahkan kata kunci `ScriptHookVDotNetEnhanced` atau `src` agar hasil terfokus). Bila tidak tersedia, gunakan pencarian terarah per subfolder/simbol di `src/EvoV/` dan `context/`. Untuk data non-kode seperti `natives_gen9.json` atau XML docs di `context/docs/`, gunakan filter terarah per namespace atau simbol.
+2. **Penggunaan Context7 MCP & Referensi Lokal:** Gunakan referensi lokal (`context/docs/ScriptHookVDotNet3.xml`, `context/docs/LemonUI.SHVDN3.xml`, `context/gta5-nativedb-data/natives_gen9.json`) sebagai *ground truth* utama API GTA V Enhanced, SHVDNE `v1.1.0.6`, dan LemonUI `v2.2`. Bila MCP `context7` tersedia (`resolve-library-id` lalu `query-docs`), manfaatkan untuk dokumentasi `.NET Framework`, library C# umum/pihak ketiga, atau ringkasan SHVDNE (`/chiheb-bacha/scripthookvdotnetenhanced`).
+3. **Hemat *context window* & penggunaan `context-mode` (bila tersedia):** Hindari dump mentah file/log besar. Bila MCP `context-mode` (`ctx_search`, `ctx_execute`, `ctx_batch`) tersedia, prioritaskan untuk pencarian terarah (dengan path absolut `/home/w4nn/Projects/EvoV/...`, serta `reverse: true` untuk `evov.log`) dan parsing dataset > 100 KB (`natives_gen9.json`, XML docs). Bila tidak tersedia, baca file secara terarah dengan rentang baris (`start_line`/`end_line`) atau skrip filter ringkas.
 4. **DILARANG mengarang native, hash, enum, atau API.** Gunakan hanya native yang tercantum di `natives_gen9.json` / `natives.json` dan API yang ada di `ScriptHookVDotNet3.xml` atau source `ScriptHookVDotNetEnhanced`. GTA 6 tidak memiliki SDK/native docs publik, dan native RDR2 tidak bisa dijalankan di GTA V—mekaniknya hanya boleh diaproksimasi menggunakan API/native GTA V yang valid. Jika tidak yakin, periksa file di `context/` atau nyatakan belum terverifikasi.
 5. **DILARANG memakai memory pattern / offset hardcoded GTA V Legacy untuk Enhanced.** Jika suatu fitur memerlukan akses memori tingkat rendah, wajib meminta atau menggunakan pattern yang sudah diverifikasi khusus untuk `GTA5_Enhanced.exe` (Gen9).
 6. **Output kode C# inkremental per modul yang bisa dikompilasi.** Sertakan validasi entity yang aman (`ped != null && ped.Exists()`, `IsAlive`, null-check) dan tangani exception agar tidak membuat SHVDNE atau game crash.
