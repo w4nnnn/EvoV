@@ -152,9 +152,18 @@ namespace EvoV.AI
             try
             {
                 Ped player = Game.Player?.Character;
-                if (player == null || !player.Exists() || player.IsDead ||
-                    (Game.Player != null && Game.Player.IsDead) ||
-                    player.IsInVehicle())
+                bool playerExists = player != null && player.Exists();
+                bool playerDead = !playerExists || player.IsDead || (Game.Player != null && Game.Player.IsDead);
+                bool playerInVehicle = playerExists && player.IsInVehicle();
+                bool playerRagdoll = playerExists && player.IsRagdoll;
+                bool playerInWater = playerExists && (player.IsInWater || player.IsSwimming || player.IsSwimmingUnderWater);
+
+                if (NpcCarryEvaluator.ShouldAutoDrop(
+                        playerExists,
+                        playerDead,
+                        playerInVehicle,
+                        playerRagdoll,
+                        playerInWater))
                 {
                     ForceDrop();
                     return;
@@ -342,6 +351,7 @@ namespace EvoV.AI
                 bool isAlive = !isDead;
                 bool isWounded = false;
                 bool isSurrendered = false;
+                bool isRestrained = false;
                 bool isBeingCarried = false;
                 bool isCop = false;
 
@@ -349,11 +359,18 @@ namespace EvoV.AI
                 {
                     isWounded = state.IsWounded;
                     isSurrendered = state.CurrentState == NpcBehaviorState.Surrendered;
+                    isRestrained = state.CurrentState == NpcBehaviorState.Restrained;
                     isBeingCarried = state.IsBeingCarried;
                     isCop = state.IsCop;
                 }
 
-                CarryPose pose = NpcCarryEvaluator.ChoosePose(isAlive, isWounded, isSurrendered, isDead, isCop);
+                CarryPose pose = NpcCarryEvaluator.ChoosePose(
+                    isAlive,
+                    isWounded,
+                    isSurrendered,
+                    isDead,
+                    isCop,
+                    isRestrained);
                 float distance = Vector3.Distance(player.Position, candidate.Position);
 
                 bool eligible = NpcCarryEvaluator.CanCarry(
@@ -598,11 +615,13 @@ namespace EvoV.AI
                 // collision disabled, then re-enable collision and ragdoll.
                 if (player != null && player.Exists())
                 {
+                    EvoVNatives.StopAnimTask(player.Handle, ShoulderCarrierDict, ShoulderCarrierClip, -4.0f);
                     EvoVNatives.ClearPedSecondaryTask(player.Handle);
                 }
 
                 if (body != null)
                 {
+                    EvoVNatives.StopAnimTask(body.Handle, ShoulderCarriedDict, ShoulderCarriedClip, -4.0f);
                     EvoVNatives.ClearPedSecondaryTask(body.Handle);
                     EvoVNatives.DetachEntity(body.Handle, true, false);
                     EvoVNatives.SetEntityCollision(body.Handle, true, true);
@@ -616,9 +635,38 @@ namespace EvoV.AI
                         EvoVNatives.SetEntityHealth(body.Handle, 0);
                     }
 
-                    if (!body.IsDead)
+                    bool isAliveRestrained = !body.IsDead &&
+                        _registry.TryGetState(body.Handle, out NpcTrackedState droppedState) &&
+                        droppedState.CurrentState == NpcBehaviorState.Restrained;
+
+                    if (isAliveRestrained)
+                    {
+                        // Restore standing restrained posture immediately after dropping.
+                        EvoVNatives.SetEnableHandcuffs(body.Handle, true);
+                        EvoVNatives.SetBlockingOfNonTemporaryEvents(body.Handle, true);
+                        EvoVNatives.TaskStandStill(body.Handle, -1);
+                        if (EnsureDict(NpcRestrainSpec.NpcRestrainedAnimDict, NpcRestrainSpec.NpcRestrainedAnimClip) &&
+                            EvoVNatives.HasAnimDictLoaded(NpcRestrainSpec.NpcRestrainedAnimDict))
+                        {
+                            EvoVNatives.TaskPlayAnim(
+                                body.Handle,
+                                NpcRestrainSpec.NpcRestrainedAnimDict,
+                                NpcRestrainSpec.NpcRestrainedAnimClip,
+                                NpcRestrainSpec.RestrainedAnimBlendIn,
+                                NpcRestrainSpec.RestrainedAnimBlendOut,
+                                durationMs: -1,
+                                flag: NpcRestrainSpec.NpcRestrainedAnimFlag);
+                        }
+                    }
+                    else if (!body.IsDead)
                     {
                         EvoVNatives.SetPedToRagdoll(body.Handle, 2000, 3000, 0, false, false, false);
+                    }
+                    else if (_registry.TryGetState(body.Handle, out NpcTrackedState deadState) &&
+                             deadState.CurrentState == NpcBehaviorState.Restrained)
+                    {
+                        EvoVNatives.SetEnableHandcuffs(body.Handle, false);
+                        _registry.ClearStateToIdle(body.Handle);
                     }
 
                     // Release the mission-entity pin so the body can be reclaimed by the world

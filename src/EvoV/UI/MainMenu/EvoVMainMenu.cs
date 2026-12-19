@@ -111,6 +111,8 @@ namespace EvoV.UI
 
         string IMainMenuHubHost.CarryBodyKey => _config.CarryBodyKey;
 
+        string IMainMenuHubHost.RestrainKey => _config.RestrainKey;
+
         int IMainMenuHubHost.AutoSaveIntervalSeconds => _config.AutoSaveIntervalSeconds;
 
         bool IMainMenuHubHost.EnableWeaponIntimidation => _config.EnableWeaponIntimidation;
@@ -407,6 +409,17 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
+        void IMainMenuHubHost.SetRestrainKey(string key)
+        {
+            if (string.IsNullOrWhiteSpace(key) || string.Equals(_config.RestrainKey, key, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            _config.RestrainKey = key.Trim();
+            SaveConfigSafely();
+        }
+
         void IMainMenuHubHost.SetAutoSaveIntervalSeconds(int seconds)
         {
             int clamped = Math.Max(0, seconds);
@@ -479,7 +492,7 @@ namespace EvoV.UI
 
         void IMainMenuHubHost.SetSurrenderLockSeconds(int seconds)
         {
-            int clamped = Math.Max(3, Math.Min(60, seconds));
+            int clamped = Math.Max(3, Math.Min(120, seconds));
             if (_config.SurrenderLockSeconds == clamped)
             {
                 return;
@@ -570,6 +583,7 @@ namespace EvoV.UI
             _config.RobberyCooldownMinutes = def.RobberyCooldownMinutes;
             _config.EnableBodyCarry = def.EnableBodyCarry;
             _config.CarryBodyKey = def.CarryBodyKey;
+            _config.RestrainKey = def.RestrainKey;
             _config.InventoryToggleKey = def.InventoryToggleKey;
             _config.CarryDistanceMeters = def.CarryDistanceMeters;
             _config.EnableDebugLog = def.EnableDebugLog;

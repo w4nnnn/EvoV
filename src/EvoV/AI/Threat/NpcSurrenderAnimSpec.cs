@@ -13,7 +13,7 @@ namespace EvoV.AI
         public const int SurrenderGetupAnimFlag = 0;
         public const float SurrenderAnimBlend = 2.0f;
         public const float SurrenderKneelBlendOut = 0.0f;
-        public const float SurrenderGetupBlendOut = 0.0f;
+        public const float SurrenderGetupBlendOut = 2.0f;
         public const long SurrenderKneelWatchdogMs = 500;
         public const int SurrenderGetupDurationMs = 2200;
 

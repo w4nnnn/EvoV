@@ -31,7 +31,8 @@ namespace EvoV.AI
             bool isWounded,
             bool isSurrendered,
             bool isDead,
-            bool isCop = false)
+            bool isCop = false,
+            bool isRestrained = false)
         {
             if (isAlive && isDead)
             {
@@ -50,12 +51,30 @@ namespace EvoV.AI
                 return CarryPose.None;
             }
 
-            if (isSurrendered || isWounded)
+            if (isRestrained || isSurrendered || isWounded)
             {
                 return CarryPose.Shoulder;
             }
 
             return CarryPose.None;
+        }
+
+        /// <summary>
+        /// Returns true when an active carry must be automatically dropped because the
+        /// carrier became invalid, died, entered a vehicle, ragdolled, or entered water.
+        /// </summary>
+        public static bool ShouldAutoDrop(
+            bool playerExists,
+            bool playerIsDead,
+            bool playerInVehicle,
+            bool playerIsRagdoll,
+            bool playerInWater)
+        {
+            return !playerExists ||
+                   playerIsDead ||
+                   playerInVehicle ||
+                   playerIsRagdoll ||
+                   playerInWater;
         }
 
         /// <summary>

@@ -34,6 +34,11 @@ namespace EvoV.GameBridge
         private const ulong HashRequestAnimSet = 0x6EA47DAE7FAD0EEDUL;
         private const ulong HashHasAnimSetLoaded = 0xC4EA073D86FB29B0UL;
 
+        // Restrain/handcuff support (verified in natives.json & natives_gen9.json).
+        private const ulong HashSetEnableHandcuffs = 0xDF1AF8B5D56542FAUL;
+        private const ulong HashRemoveAllPedWeapons = 0xF25DF915FA38C5F3UL;
+        private const ulong HashSetCurrentPedWeapon = 0xADF692B254977C0CUL;
+
         public static void SetPedRelationshipGroupHash(int pedHandle, uint groupHash)
         {
             if (pedHandle == 0)
@@ -235,6 +240,30 @@ namespace EvoV.GameBridge
         {
             return !string.IsNullOrEmpty(animSet) &&
                    Function.Call<bool>((Hash)HashHasAnimSetLoaded, animSet);
+        }
+
+        public static void SetEnableHandcuffs(int pedHandle, bool toggle)
+        {
+            if (pedHandle != 0)
+            {
+                Function.Call((Hash)HashSetEnableHandcuffs, pedHandle, toggle);
+            }
+        }
+
+        public static void RemoveAllPedWeapons(int pedHandle, bool p1 = true)
+        {
+            if (pedHandle != 0)
+            {
+                Function.Call((Hash)HashRemoveAllPedWeapons, pedHandle, p1);
+            }
+        }
+
+        public static void SetCurrentPedWeapon(int pedHandle, uint weaponHash, bool forceInHand = true)
+        {
+            if (pedHandle != 0)
+            {
+                Function.Call((Hash)HashSetCurrentPedWeapon, pedHandle, unchecked((int)weaponHash), forceInHand);
+            }
         }
     }
 }

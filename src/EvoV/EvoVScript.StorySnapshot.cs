@@ -190,6 +190,11 @@ namespace EvoV
             return GetCachedKey(_config?.CarryBodyKey, Keys.G, ref _cachedCarryKeyRaw, ref _cachedCarryKey);
         }
 
+        private Keys GetRestrainKey()
+        {
+            return GetCachedKey(_config?.RestrainKey, Keys.T, ref _cachedRestrainKeyRaw, ref _cachedRestrainKey);
+        }
+
         private Keys GetInventoryKey()
         {
             return GetCachedKey(_config?.InventoryToggleKey, Keys.I, ref _cachedInventoryKeyRaw, ref _cachedInventoryKey);

@@ -1,0 +1,219 @@
+using GTA.Native;
+
+namespace EvoV.GameBridge
+{
+    /// <summary>
+    /// Typed native wrappers for interior streaming, IPL management, entity sets,
+    /// screen fades, and coordinate blips. Every hash is verified identical in both
+    /// natives.json (Legacy) and natives_gen9.json (Enhanced).
+    /// </summary>
+    public static partial class EvoVNatives
+    {
+        // IPL streaming & MP map activation
+        private const ulong HashRequestIpl = 0x41B4893843BBDB74UL;
+        private const ulong HashRemoveIpl = 0xEE6C5AD3ECE0A82DUL;
+        private const ulong HashIsIplActive = 0x88A741E44A2B3495UL;
+        private const ulong HashOnEnterMp = 0x0888C3502DBBEEF5UL;
+        private const ulong HashOnEnterSp = 0xD7C10C4A637992C9UL;
+        private const ulong HashSetInstancePriorityMode = 0x9BAE5AD2508DF078UL;
+
+        // Interior validation & entity sets
+        private const ulong HashIsValidInterior = 0x26B0E73D7EAAF4D3UL;
+        private const ulong HashActivateInteriorEntitySet = 0x55E86AF2712B36A1UL;
+        private const ulong HashDeactivateInteriorEntitySet = 0x420BD37289EEE162UL;
+        private const ulong HashIsInteriorEntitySetActive = 0x35F7DD45E8C0A16DUL;
+        private const ulong HashSetInteriorEntitySetTintIndex = 0xC1F1920BAF281317UL;
+
+        // Screen fade transitions
+        private const ulong HashDoScreenFadeOut = 0x891B5B39AC6302AFUL;
+        private const ulong HashDoScreenFadeIn = 0xD4E8E24955024033UL;
+        private const ulong HashIsScreenFadedOut = 0xB16FCE9DDC7BA182UL;
+        private const ulong HashIsScreenFadingOut = 0x797AC7CB535BA28FUL;
+        private const ulong HashIsScreenFadingIn = 0x5C544BC6C57AC575UL;
+        private const ulong HashIsScreenFadedIn = 0x5A859503B0C08678UL;
+
+        // Entity freeze & coordinate blip helpers
+        private const ulong HashFreezeEntityPosition = 0x428CA6DBD1094446UL;
+        private const ulong HashAddBlipForCoord = 0x5A039BB0BCA604B6UL;
+        private const ulong HashSetBlipAsShortRange = 0xBE8BE4FE60E27B72UL;
+        private const ulong HashSetBlipScale = 0xD38744167B2FA257UL;
+        private const ulong HashBeginTextCommandSetBlipName = 0xF9113A30DE5C6670UL;
+        private const ulong HashAddTextComponentSubstringPlayerName = 0x6C188BE134E074AAUL;
+        private const ulong HashEndTextCommandSetBlipName = 0xBC38B49BCB83BC9BUL;
+
+        public static void RequestIpl(string iplName)
+        {
+            if (string.IsNullOrWhiteSpace(iplName))
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashRequestIpl, iplName);
+        }
+
+        public static void RemoveIpl(string iplName)
+        {
+            if (string.IsNullOrWhiteSpace(iplName))
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashRemoveIpl, iplName);
+        }
+
+        public static bool IsIplActive(string iplName)
+        {
+            if (string.IsNullOrWhiteSpace(iplName))
+            {
+                return false;
+            }
+
+            return Function.Call<bool>((Hash)HashIsIplActive, iplName);
+        }
+
+        public static void OnEnterMp()
+        {
+            Function.Call((Hash)HashOnEnterMp);
+        }
+
+        public static void OnEnterSp()
+        {
+            Function.Call((Hash)HashOnEnterSp);
+        }
+
+        public static void SetInstancePriorityMode(int mode)
+        {
+            Function.Call((Hash)HashSetInstancePriorityMode, mode);
+        }
+
+        public static bool IsValidInterior(int interior)
+        {
+            if (interior <= 0)
+            {
+                return false;
+            }
+
+            return Function.Call<bool>((Hash)HashIsValidInterior, interior);
+        }
+
+        public static void ActivateInteriorEntitySet(int interior, string entitySetName)
+        {
+            if (interior <= 0 || string.IsNullOrWhiteSpace(entitySetName))
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashActivateInteriorEntitySet, interior, entitySetName);
+        }
+
+        public static void DeactivateInteriorEntitySet(int interior, string entitySetName)
+        {
+            if (interior <= 0 || string.IsNullOrWhiteSpace(entitySetName))
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashDeactivateInteriorEntitySet, interior, entitySetName);
+        }
+
+        public static bool IsInteriorEntitySetActive(int interior, string entitySetName)
+        {
+            if (interior <= 0 || string.IsNullOrWhiteSpace(entitySetName))
+            {
+                return false;
+            }
+
+            return Function.Call<bool>((Hash)HashIsInteriorEntitySetActive, interior, entitySetName);
+        }
+
+        public static void SetInteriorEntitySetTintIndex(int interior, string entitySetName, int colorIndex)
+        {
+            if (interior <= 0 || string.IsNullOrWhiteSpace(entitySetName))
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashSetInteriorEntitySetTintIndex, interior, entitySetName, colorIndex);
+        }
+
+        public static void DoScreenFadeOut(int durationMs)
+        {
+            int safeDuration = durationMs < 0 ? 0 : durationMs;
+            Function.Call((Hash)HashDoScreenFadeOut, safeDuration);
+        }
+
+        public static void DoScreenFadeIn(int durationMs)
+        {
+            int safeDuration = durationMs < 0 ? 0 : durationMs;
+            Function.Call((Hash)HashDoScreenFadeIn, safeDuration);
+        }
+
+        public static bool IsScreenFadedOut()
+        {
+            return Function.Call<bool>((Hash)HashIsScreenFadedOut);
+        }
+
+        public static bool IsScreenFadingOut()
+        {
+            return Function.Call<bool>((Hash)HashIsScreenFadingOut);
+        }
+
+        public static bool IsScreenFadingIn()
+        {
+            return Function.Call<bool>((Hash)HashIsScreenFadingIn);
+        }
+
+        public static bool IsScreenFadedIn()
+        {
+            return Function.Call<bool>((Hash)HashIsScreenFadedIn);
+        }
+
+        public static void FreezeEntityPosition(int entityHandle, bool toggle)
+        {
+            if (entityHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashFreezeEntityPosition, entityHandle, toggle);
+        }
+
+        public static int AddBlipForCoord(float x, float y, float z)
+        {
+            return Function.Call<int>((Hash)HashAddBlipForCoord, x, y, z);
+        }
+
+        public static void SetBlipAsShortRange(int blipHandle, bool toggle)
+        {
+            if (blipHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashSetBlipAsShortRange, blipHandle, toggle);
+        }
+
+        public static void SetBlipScale(int blipHandle, float scale)
+        {
+            if (blipHandle == 0)
+            {
+                return;
+            }
+
+            float safeScale = scale <= 0f ? 1.0f : scale;
+            Function.Call((Hash)HashSetBlipScale, blipHandle, safeScale);
+        }
+
+        public static void SetBlipName(int blipHandle, string name)
+        {
+            if (blipHandle == 0 || string.IsNullOrWhiteSpace(name))
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashBeginTextCommandSetBlipName, "STRING");
+            Function.Call((Hash)HashAddTextComponentSubstringPlayerName, name);
+            Function.Call((Hash)HashEndTextCommandSetBlipName, blipHandle);
+        }
+    }
+}

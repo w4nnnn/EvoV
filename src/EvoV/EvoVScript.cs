@@ -8,6 +8,7 @@ using EvoV.Character;
 using EvoV.Core;
 using EvoV.Diagnostics;
 using EvoV.GameBridge;
+using EvoV.Interiors;
 using EvoV.Inventory;
 using EvoV.Persistence;
 using EvoV.Sandbox;
@@ -44,6 +45,7 @@ namespace EvoV
         private readonly NpcBrainModule _npcBrainModule;
         private readonly NpcCarryModule _npcCarryModule;
         private readonly NpcLootModule _npcLootModule;
+        private readonly InteriorModule _interiorModule;
         private readonly PlayerWeaponAnimModule _playerWeaponAnimModule;
         private readonly ObjectPool _pool;
         private readonly CreatorCameraController _cameraController;
@@ -60,6 +62,8 @@ namespace EvoV
         private Keys _cachedToggleKey = Keys.F7;
         private string _cachedCarryKeyRaw;
         private Keys _cachedCarryKey = Keys.G;
+        private string _cachedRestrainKeyRaw;
+        private Keys _cachedRestrainKey = Keys.T;
         private string _cachedInventoryKeyRaw;
         private Keys _cachedInventoryKey = Keys.I;
 
@@ -85,6 +89,8 @@ namespace EvoV
             _cachedToggleKey = ParseKey(_config.ToggleMenuKey, Keys.F7);
             _cachedCarryKeyRaw = _config.CarryBodyKey;
             _cachedCarryKey = ParseKey(_config.CarryBodyKey, Keys.G);
+            _cachedRestrainKeyRaw = _config.RestrainKey;
+            _cachedRestrainKey = ParseKey(_config.RestrainKey, Keys.T);
             _cachedInventoryKeyRaw = _config.InventoryToggleKey;
             _cachedInventoryKey = ParseKey(_config.InventoryToggleKey, Keys.I);
 
@@ -112,7 +118,9 @@ namespace EvoV
                 _config,
                 _logger,
                 allowNaturalWanted: () => _npcBrainModule != null && _npcBrainModule.ShouldAllowNaturalWanted(),
-                isProtectedBlipHandle: blipHandle => _npcBrainModule != null && _npcBrainModule.IsProtectedBlipHandle(blipHandle));
+                isProtectedBlipHandle: blipHandle =>
+                    (_npcBrainModule != null && _npcBrainModule.IsProtectedBlipHandle(blipHandle)) ||
+                    (_interiorModule != null && _interiorModule.IsProtectedBlipHandle(blipHandle)));
             var worldDensity = new WorldDensityModule(_config, _logger);
             var respawnManager = new RespawnManager(_survivalState, _appearanceService, _logger, () => _inventoryService);
             var cashPickupModule = new PedCashPickupModule(_survivalState, _walletService, _logger);
@@ -148,6 +156,16 @@ namespace EvoV
                 isCreatorOpen: () => _creatorMenu != null && _creatorMenu.IsOpen,
                 _logger);
             _scheduler.Register(_npcLootModule);
+
+            _interiorModule = new InteriorModule(
+                _config,
+                isBlocked: () =>
+                    (_creatorMenu != null && _creatorMenu.IsOpen) ||
+                    (_mainMenu != null && _mainMenu.IsOpen) ||
+                    (_inventoryService != null && _inventoryService.IsOpen) ||
+                    (_npcLootModule != null && _npcLootModule.IsOpen),
+                _logger);
+            _scheduler.Register(_interiorModule);
 
             _playerWeaponAnimModule = new PlayerWeaponAnimModule(
                 _logger,
@@ -234,6 +252,14 @@ namespace EvoV
                     }
                 }
 
+                string contextPrompt = null;
+                if (_isSandboxActive && !_creatorMenu.IsOpen && !_mainMenu.IsOpen)
+                {
+                    contextPrompt = !string.IsNullOrEmpty(_npcBrainModule.CurrentContextPrompt)
+                        ? _npcBrainModule.CurrentContextPrompt
+                        : _interiorModule.CurrentContextPrompt;
+                }
+
                 _survivalHud.Draw(
                     _isSandboxActive,
                     _survivalState.ActiveProfile,
@@ -241,7 +267,7 @@ namespace EvoV
                     _scheduler.GetDiagnostics(),
                     _logger.GetRecentEntries(RecentOverlayLogCount),
                     _isSandboxActive ? _npcBrainModule.CurrentStatusSnapshot : null,
-                    _isSandboxActive && !_creatorMenu.IsOpen && !_mainMenu.IsOpen ? _npcBrainModule.CurrentContextPrompt : null);
+                    contextPrompt);
             }
             catch (Exception ex)
             {
@@ -255,6 +281,7 @@ namespace EvoV
             {
                 Keys toggleKey = GetToggleMenuKey();
                 Keys carryKey = GetCarryKey();
+                Keys restrainKey = GetRestrainKey();
                 Keys inventoryKey = GetInventoryKey();
                 if (carryKey == toggleKey)
                 {
@@ -273,6 +300,11 @@ namespace EvoV
                     // The inventory fallback itself collides with the carry key: revert carry too,
                     // otherwise one key silently shadows the other.
                     carryKey = Keys.G;
+                }
+
+                if (restrainKey == toggleKey || restrainKey == carryKey || restrainKey == inventoryKey)
+                {
+                    restrainKey = Keys.T;
                 }
 
                 if (e.KeyCode == inventoryKey)
@@ -324,6 +356,20 @@ namespace EvoV
                     else
                     {
                         _npcCarryModule?.ToggleCarry();
+                    }
+
+                    return;
+                }
+
+                if (e.KeyCode == restrainKey)
+                {
+                    if (_isSandboxActive
+                        && !_creatorMenu.IsOpen
+                        && !_mainMenu.IsOpen
+                        && (_inventoryService == null || !_inventoryService.IsOpen)
+                        && (_npcLootModule == null || !_npcLootModule.IsOpen))
+                    {
+                        _npcBrainModule?.ToggleRestrain();
                     }
 
                     return;
@@ -421,6 +467,15 @@ namespace EvoV
             catch (Exception ex)
             {
                 _logger.Error(ComponentName, "Error cleaning up NpcCarryModule during abort.", ex);
+            }
+
+            try
+            {
+                _interiorModule?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ComponentName, "Error cleaning up InteriorModule during abort.", ex);
             }
 
             try
@@ -532,7 +587,8 @@ namespace EvoV
                        ped.IsClimbing ||
                        ped.IsRagdoll ||
                        (_creatorMenu != null && _creatorMenu.IsOpen) ||
-                       (_mainMenu != null && _mainMenu.IsOpen);
+                       (_mainMenu != null && _mainMenu.IsOpen) ||
+                       (_interiorModule != null && _interiorModule.IsTransitioning);
             }
             catch
             {

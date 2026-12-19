@@ -242,8 +242,9 @@ namespace EvoV.Tests.Persistence
             Assert.Equal(0.1f, loaded.WoundedHealthFraction);
             Assert.Equal(20, loaded.WoundedSurrenderLockSeconds);
             Assert.Equal("G", loaded.CarryBodyKey);
+            Assert.Equal("T", loaded.RestrainKey);
             Assert.Equal(1.8f, loaded.CarryDistanceMeters);
-            Assert.Equal(15, loaded.SurrenderLockSeconds);
+            Assert.Equal(30, loaded.SurrenderLockSeconds);
             Assert.Equal(10, loaded.RobberyCooldownMinutes);
         }
 
@@ -261,7 +262,7 @@ namespace EvoV.Tests.Persistence
 
         [Theory]
         [InlineData(0, 3, 0, 1)]
-        [InlineData(61, 60, 121, 120)]
+        [InlineData(121, 120, 121, 120)]
         [InlineData(3, 3, 0, 1)]
         public void ConfigStore_NormalizesSurrenderLockAndRobberyCooldown(
             int configuredLockSeconds,
@@ -294,13 +295,56 @@ namespace EvoV.Tests.Persistence
             Assert.Equal(2.0f, config.NpcMaxHealthMultiplier);
             Assert.Equal(0.1f, config.WoundedHealthFraction);
             Assert.Equal(20, config.WoundedSurrenderLockSeconds);
-            Assert.Equal(15, config.SurrenderLockSeconds);
+            Assert.Equal(30, config.SurrenderLockSeconds);
             Assert.Equal(10, config.RobberyCooldownMinutes);
             Assert.True(config.EnableBodyCarry);
+            Assert.True(config.EnableInteriors);
+            Assert.True(config.ShowInteriorBlips);
             Assert.Equal("G", config.CarryBodyKey);
+            Assert.Equal("T", config.RestrainKey);
             Assert.Equal(1.8f, config.CarryDistanceMeters);
             Assert.Equal(1024, config.MaxLogFileSizeKb);
             Assert.Equal(string.Empty, config.LastActiveProfileId);
+        }
+
+        [Fact]
+        public void ConfigStore_RoundTripsAndNormalizesRestrainKey()
+        {
+            string path = Path.Combine(_tempDir, "config-restrain.json");
+            var store = new ConfigStore(path);
+
+            EvoVConfig cfg = store.LoadOrCreate();
+            Assert.Equal("T", cfg.RestrainKey);
+
+            cfg.RestrainKey = "R";
+            store.Save(cfg);
+            Assert.Equal("R", store.LoadOrCreate().RestrainKey);
+
+            File.WriteAllText(path, "{\"RestrainKey\":\"   \"}");
+            Assert.Equal("T", store.LoadOrCreate().RestrainKey);
+        }
+
+        [Fact]
+        public void ConfigStore_RoundTripsInteriorSettingsAndPreservesLegacyDefaults()
+        {
+            string path = Path.Combine(_tempDir, "config-interiors.json");
+            var store = new ConfigStore(path);
+
+            // Legacy config without interior fields should keep defaults (true).
+            File.WriteAllText(path, "{\"ToggleMenuKey\":\"F8\"}");
+            EvoVConfig legacyLoaded = store.LoadOrCreate();
+            Assert.Equal("F8", legacyLoaded.ToggleMenuKey);
+            Assert.True(legacyLoaded.EnableInteriors);
+            Assert.True(legacyLoaded.ShowInteriorBlips);
+
+            // Toggling to false should persist cleanly across save/load.
+            legacyLoaded.EnableInteriors = false;
+            legacyLoaded.ShowInteriorBlips = false;
+            store.Save(legacyLoaded);
+
+            EvoVConfig reloaded = store.LoadOrCreate();
+            Assert.False(reloaded.EnableInteriors);
+            Assert.False(reloaded.ShowInteriorBlips);
         }
     }
 }

@@ -48,7 +48,16 @@ namespace EvoV.Core
         public bool EnableBodyCarry { get; set; }
 
         [DataMember]
+        public bool EnableInteriors { get; set; }
+
+        [DataMember]
+        public bool ShowInteriorBlips { get; set; }
+
+        [DataMember]
         public string CarryBodyKey { get; set; }
+
+        [DataMember]
+        public string RestrainKey { get; set; }
 
         [DataMember]
         public string InventoryToggleKey { get; set; }
@@ -101,10 +110,13 @@ namespace EvoV.Core
             NpcMaxHealthMultiplier = 2.0f;
             WoundedHealthFraction = 0.1f;
             WoundedSurrenderLockSeconds = 20;
-            SurrenderLockSeconds = 15;
+            SurrenderLockSeconds = 30;
             RobberyCooldownMinutes = 10;
             EnableBodyCarry = true;
+            EnableInteriors = true;
+            ShowInteriorBlips = true;
             CarryBodyKey = "G";
+            RestrainKey = "T";
             InventoryToggleKey = "I";
             CarryDistanceMeters = 1.8f;
             EnableDebugLog = false;

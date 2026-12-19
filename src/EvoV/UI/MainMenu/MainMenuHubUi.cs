@@ -42,6 +42,7 @@ namespace EvoV.UI
         string ToggleMenuKey { get; }
         string InventoryToggleKey { get; }
         string CarryBodyKey { get; }
+        string RestrainKey { get; }
         int AutoSaveIntervalSeconds { get; }
         bool EnableWeaponIntimidation { get; }
         float ThreatRadiusMeters { get; }
@@ -71,6 +72,7 @@ namespace EvoV.UI
         void SetToggleMenuKey(string key);
         void SetInventoryToggleKey(string key);
         void SetCarryBodyKey(string key);
+        void SetRestrainKey(string key);
         void SetAutoSaveIntervalSeconds(int seconds);
         void SetEnableWeaponIntimidation(bool enabled);
         void SetThreatRadiusMeters(float meters);

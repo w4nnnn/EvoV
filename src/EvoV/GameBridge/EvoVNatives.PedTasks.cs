@@ -28,6 +28,7 @@ namespace EvoV.GameBridge
         private const ulong HashClearEntityLastDamageEntity = 0xA72CD9CA74A5ECBAUL;
         private const ulong HashTaskHandsUp = 0xF2EAB31979A7F910UL;
         private const ulong HashTaskReactAndFleePed = 0x72C896464915D1B1UL;
+        private const ulong HashTaskSmartFleePed = 0x22B0D0E37CCB840DUL;
         private const ulong HashTaskUseMobilePhoneTimed = 0x5EE02954A14C69DBUL;
         private const ulong HashTaskGoToCoordAnyMeans = 0x5BC448CB78FA3E88UL;
         private const ulong HashTaskFollowNavMeshToCoord = 0x15D3A79D4E44B913UL;
@@ -35,6 +36,7 @@ namespace EvoV.GameBridge
         private const ulong HashTaskTurnPedToFaceEntity = 0x5AD23D40115353ACUL;
         private const ulong HashPlayPedAmbientSpeechNative = 0x8E04FEDD28D42462UL;
         private const ulong HashTaskPlayAnim = 0xEA47FE3719165B94UL;
+        private const ulong HashTaskStandStill = 0x919BE13EED931959UL;
         private const ulong HashGetVehicleColours = 0xA19435F193E081ACUL;
         private const ulong HashGetVehicleNumberPlateText = 0x7CE1CCB9B293020EUL;
         private const ulong HashCreatePed = 0xD49F9B0955C367DEUL;
@@ -171,6 +173,29 @@ namespace EvoV.GameBridge
             }
 
             Function.Call((Hash)HashTaskReactAndFleePed, pedHandle, fleeTargetHandle);
+        }
+
+        public static void TaskSmartFleePed(
+            int pedHandle,
+            int fleeTargetHandle,
+            float safeDistance = 150f,
+            int fleeTimeMs = -1,
+            bool preferPavements = false,
+            bool updateToNearestHatedPed = false)
+        {
+            if (pedHandle == 0 || fleeTargetHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call(
+                (Hash)HashTaskSmartFleePed,
+                pedHandle,
+                fleeTargetHandle,
+                safeDistance,
+                fleeTimeMs,
+                preferPavements,
+                updateToNearestHatedPed);
         }
 
         public static void TaskFollowNavMeshToCoord(int pedHandle, float x, float y, float z, float moveBlendRatio = 1.65f, int timeBeforeWarp = -1)
@@ -437,6 +462,14 @@ namespace EvoV.GameBridge
                 lockX,
                 lockY,
                 lockZ);
+        }
+
+        public static void TaskStandStill(int pedHandle, int durationMs = -1)
+        {
+            if (pedHandle != 0)
+            {
+                Function.Call((Hash)HashTaskStandStill, pedHandle, durationMs);
+            }
         }
     }
 }

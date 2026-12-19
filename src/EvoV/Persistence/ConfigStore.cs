@@ -111,9 +111,9 @@ namespace EvoV.Persistence
             {
                 config.SurrenderLockSeconds = 3;
             }
-            else if (config.SurrenderLockSeconds > 60)
+            else if (config.SurrenderLockSeconds > 120)
             {
-                config.SurrenderLockSeconds = 60;
+                config.SurrenderLockSeconds = 120;
             }
 
             if (config.RobberyCooldownMinutes < 1)
@@ -128,6 +128,11 @@ namespace EvoV.Persistence
             if (string.IsNullOrWhiteSpace(config.CarryBodyKey))
             {
                 config.CarryBodyKey = "G";
+            }
+
+            if (string.IsNullOrWhiteSpace(config.RestrainKey))
+            {
+                config.RestrainKey = "T";
             }
 
             if (string.IsNullOrWhiteSpace(config.InventoryToggleKey))

@@ -168,6 +168,11 @@ namespace EvoV.UI
 
         public static string CycleKeyAvoidingCollisions(string current, string[] candidates, string otherKeyA, string otherKeyB)
         {
+            return CycleKeyAvoidingCollisions(current, candidates, new[] { otherKeyA, otherKeyB });
+        }
+
+        public static string CycleKeyAvoidingCollisions(string current, string[] candidates, params string[] otherKeys)
+        {
             if (candidates == null || candidates.Length == 0)
             {
                 return current ?? string.Empty;
@@ -186,8 +191,20 @@ namespace EvoV.UI
             for (int step = 1; step <= candidates.Length; step++)
             {
                 string cand = candidates[(start + step) % candidates.Length];
-                if (!string.Equals(cand, otherKeyA, StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(cand, otherKeyB, StringComparison.OrdinalIgnoreCase))
+                bool collides = false;
+                if (otherKeys != null)
+                {
+                    for (int k = 0; k < otherKeys.Length; k++)
+                    {
+                        if (string.Equals(cand, otherKeys[k], StringComparison.OrdinalIgnoreCase))
+                        {
+                            collides = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (!collides)
                 {
                     return cand;
                 }

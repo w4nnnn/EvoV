@@ -10,7 +10,8 @@ namespace EvoV.AI
         Fleeing = 2,
         Combat = 3,
         ReportingCrime = 4,
-        Surrendered = 5
+        Surrendered = 5,
+        Restrained = 6
     }
 
     /// <summary>
@@ -239,6 +240,12 @@ namespace EvoV.AI
                         // A dead ped is no longer carried through the registry: the carry module
                         // owns the body by handle and the flag would otherwise pin stale state.
                         entry.IsBeingCarried = false;
+                        if (entry.CurrentState == NpcBehaviorState.Restrained)
+                        {
+                            entry.CurrentState = NpcBehaviorState.Idle;
+                            entry.StateExpiresAtMs = 0;
+                            entry.TaskDispatched = false;
+                        }
                     }
 
                     entry.IsCop = obs.IsCop;
@@ -319,9 +326,20 @@ namespace EvoV.AI
 
             ExpireStateIfElapsed(state, nowMs);
 
+            // A restrained NPC stays restrained until explicitly released (ReleaseRestraint)
+            // or dead; ambient, wound, surrender, or crime transitions must never override it.
+            if (state.CurrentState == NpcBehaviorState.Restrained &&
+                desiredState != NpcBehaviorState.Restrained)
+            {
+                return false;
+            }
+
             // A surrender lock keeps an aimed-at NPC on its hands-up state even when an
-            // ambient or hotel-priority task tries to force a lower-priority transition.
-            if (state.IsSurrenderLocked(nowMs) && desiredState != NpcBehaviorState.Surrendered)
+            // ambient or hotel-priority task tries to force a lower-priority transition,
+            // except when escalating to Restrained.
+            if (state.IsSurrenderLocked(nowMs) &&
+                desiredState != NpcBehaviorState.Surrendered &&
+                desiredState != NpcBehaviorState.Restrained)
             {
                 return false;
             }
@@ -349,7 +367,46 @@ namespace EvoV.AI
                 }
             }
 
+            if (desiredState == NpcBehaviorState.Restrained)
+            {
+                state.SurrenderLockedUntilMs = 0;
+                state.PendingPostSurrenderReport = false;
+                state.HandsUpTaskActiveUntilMs = 0;
+                state.StateExpiresAtMs = 0;
+            }
+            else
+            {
+                state.StateExpiresAtMs = safeDuration > 0 ? nowMs + safeDuration : 0;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Explicitly releases a restrained NPC into <paramref name="nextState"/> (typically
+        /// <see cref="NpcBehaviorState.Fleeing"/>). Returns false when the ped is not tracked
+        /// or not currently restrained.
+        /// </summary>
+        public bool ReleaseRestraint(
+            int pedHandle,
+            NpcBehaviorState nextState,
+            long nowMs,
+            long durationMs)
+        {
+            if (!_states.TryGetValue(pedHandle, out NpcTrackedState state) ||
+                state.CurrentState != NpcBehaviorState.Restrained)
+            {
+                return false;
+            }
+
+            long safeDuration = Math.Max(0L, durationMs);
+            state.CurrentState = nextState;
             state.StateExpiresAtMs = safeDuration > 0 ? nowMs + safeDuration : 0;
+            state.TaskDispatched = false;
+            state.SurrenderLockedUntilMs = 0;
+            state.HandsUpTaskActiveUntilMs = 0;
+            state.ThreatPhase = ThreatPhase.None;
+            state.ThreatSurrenderEscalated = false;
             return true;
         }
 
@@ -396,7 +453,7 @@ namespace EvoV.AI
 
         private static void ExpireStateIfElapsed(NpcTrackedState state, long nowMs)
         {
-            if (state.IsSurrenderLocked(nowMs))
+            if (state.CurrentState == NpcBehaviorState.Restrained || state.IsSurrenderLocked(nowMs))
             {
                 return;
             }

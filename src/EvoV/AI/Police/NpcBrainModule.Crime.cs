@@ -354,7 +354,8 @@ namespace EvoV.AI
 
                 if (!_registry.TryGetState(obs.PedHandle, out NpcTrackedState victimState) ||
                     victimState.CurrentState == NpcBehaviorState.ReportingCrime ||
-                    victimState.CurrentState == NpcBehaviorState.Combat)
+                    victimState.CurrentState == NpcBehaviorState.Combat ||
+                    victimState.CurrentState == NpcBehaviorState.Restrained)
                 {
                     continue;
                 }
@@ -461,6 +462,7 @@ namespace EvoV.AI
 
                 if (state.IsSilencedWitness ||
                     state.CurrentState == NpcBehaviorState.Surrendered ||
+                    state.CurrentState == NpcBehaviorState.Restrained ||
                     state.CurrentState == NpcBehaviorState.Combat ||
                     state.CurrentState == NpcBehaviorState.ReportingCrime)
                 {
@@ -522,15 +524,22 @@ namespace EvoV.AI
 
                 switch (state)
                 {
+                    case NpcBehaviorState.Restrained:
+                        // Restrained pose is maintained by UpdateRestrainedPresentation.
+                        break;
                     case NpcBehaviorState.Surrendered:
                         EvoVNatives.TaskHandsUp(handle, 9000, playerHandle, 9000);
                         break;
                     case NpcBehaviorState.ReportingCrime:
                         // Flee away from crime scene while call timer counts down (do not overwrite primary flee task with phone task).
-                        EvoVNatives.TaskReactAndFleePed(handle, playerHandle);
+                        EvoVNatives.TaskSmartFleePed(handle, playerHandle, 150f, -1);
                         break;
                     case NpcBehaviorState.Fleeing:
-                        EvoVNatives.TaskReactAndFleePed(handle, playerHandle);
+                        if (ped.IsRagdoll)
+                        {
+                            continue;
+                        }
+                        EvoVNatives.TaskSmartFleePed(handle, playerHandle, 150f, -1);
                         break;
                     case NpcBehaviorState.Combat:
                         EvoVNatives.TaskCombatPed(handle, playerHandle);

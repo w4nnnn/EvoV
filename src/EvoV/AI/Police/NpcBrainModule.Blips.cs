@@ -212,7 +212,10 @@ namespace EvoV.AI
                 bool broken = wPed.IsDead || wPed.IsInjured;
                 if (_registry.TryGetState(wHandle, out NpcTrackedState st))
                 {
-                    broken |= st.IsSilencedWitness || st.IsBeingCarried || st.CurrentState == NpcBehaviorState.Surrendered;
+                    broken |= st.IsSilencedWitness ||
+                              st.IsBeingCarried ||
+                              st.CurrentState == NpcBehaviorState.Surrendered ||
+                              st.CurrentState == NpcBehaviorState.Restrained;
                 }
 
                 return new WitnessCandidate(

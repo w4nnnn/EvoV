@@ -252,7 +252,9 @@ namespace EvoV.AI
                 false,
                 false);
 
-            if (!state.IsSurrenderLocked(nowMs) && state.CurrentState != NpcBehaviorState.Surrendered)
+            if (!state.IsSurrenderLocked(nowMs) &&
+                state.CurrentState != NpcBehaviorState.Surrendered &&
+                state.CurrentState != NpcBehaviorState.Restrained)
             {
                 _registry.RequestStateTransition(
                     handle,

@@ -204,7 +204,7 @@ namespace EvoV.Tests.AI
             Assert.Equal(500L, NpcSurrenderAnimSpec.SurrenderKneelWatchdogMs);
             Assert.Equal(2200, NpcSurrenderAnimSpec.SurrenderGetupDurationMs);
             Assert.Equal(0f, NpcSurrenderAnimSpec.SurrenderKneelBlendOut);
-            Assert.Equal(0f, NpcSurrenderAnimSpec.SurrenderGetupBlendOut);
+            Assert.Equal(2.0f, NpcSurrenderAnimSpec.SurrenderGetupBlendOut);
 
             Assert.Equal("robbery_action_b", NpcSurrenderAnimSpec.PlayerRobberyAnim);
             Assert.Equal(49, NpcSurrenderAnimSpec.PlayerRobberyAnimFlag);

@@ -9,8 +9,8 @@ namespace EvoV.AI
 {
     public sealed partial class NpcBrainModule
     {
-        private const int ThreatSurrenderDurationMs = 8000;
-        private const int ThreatFleeDurationMs = 6000;
+        private const int ThreatSurrenderDurationMs = 15000;
+        private const int ThreatFleeDurationMs = 25000;
         private const int ThreatCombatDurationMs = 9000;
         private const long ThreatWitnessGraceMs = 1200;
         private const long SurrenderEscalateToFleeAfterMs = 6000;
@@ -217,9 +217,11 @@ namespace EvoV.AI
                 {
                     state.ThreatSurrenderEscalated = true;
                     EvoVNatives.ClearPedTasks(handle);
-                    // Release the surrender lock so the flee transition is accepted.
+                    // Release the surrender lock so the flee transition is accepted, and
+                    // drop the kneel entry so the get-up anim does not overwrite fleeing.
                     state.SurrenderLockedUntilMs = 0;
                     state.HandsUpTaskActiveUntilMs = 0;
+                    _surrenderKneelLastMs.Remove(handle);
                     ApplyThreatResponse(nowMs, state, ThreatResponse.Flee);
                 }
             }
@@ -235,7 +237,8 @@ namespace EvoV.AI
             if (handle == 0 ||
                 !_registry.TryGetState(handle, out NpcTrackedState state) ||
                 state.IsCop ||
-                state.IsBeingCarried)
+                state.IsBeingCarried ||
+                state.CurrentState == NpcBehaviorState.Restrained)
             {
                 return false;
             }
@@ -265,7 +268,7 @@ namespace EvoV.AI
                 return;
             }
 
-            if (state.IsCop || state.IsBeingCarried)
+            if (state.IsCop || state.IsBeingCarried || state.CurrentState == NpcBehaviorState.Restrained)
             {
                 return;
             }

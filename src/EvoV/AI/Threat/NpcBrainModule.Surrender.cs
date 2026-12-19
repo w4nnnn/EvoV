@@ -10,10 +10,13 @@ namespace EvoV.AI
         private bool _surrenderAnimDictRequested;
         private bool _playerRobberyAnimDictRequested;
         private readonly Dictionary<int, long> _surrenderKneelLastMs = new Dictionary<int, long>(16);
+        private readonly Dictionary<int, long> _postSurrenderFleeAtMs = new Dictionary<int, long>(16);
+        private readonly List<int> _postSurrenderFleeDoneBuffer = new List<int>(16);
 
         /// <summary>
         /// Keeps the surrender presentation alive: re-fires the kneel anim while the lock is
-        /// active and plays the get-up anim exactly once when the lock releases.
+        /// active, plays the get-up anim once when the lock releases, and transitions the NPC
+        /// into Fleeing once the get-up finishes so they do not freeze in place.
         /// </summary>
         private void UpdateSurrenderPresentation(long nowMs)
         {
@@ -26,8 +29,10 @@ namespace EvoV.AI
                     NpcTrackedState state = pair.Value;
                     int handle = pair.Key;
 
-                    if (state.IsBeingCarried)
+                    if (state.IsBeingCarried || state.CurrentState == NpcBehaviorState.Restrained)
                     {
+                        _surrenderKneelLastMs.Remove(handle);
+                        _postSurrenderFleeAtMs.Remove(handle);
                         continue;
                     }
 
@@ -35,12 +40,14 @@ namespace EvoV.AI
                         ped == null || !ped.Exists())
                     {
                         _surrenderKneelLastMs.Remove(handle);
+                        _postSurrenderFleeAtMs.Remove(handle);
                         continue;
                     }
 
                     if (ped.IsDead)
                     {
                         _surrenderKneelLastMs.Remove(handle);
+                        _postSurrenderFleeAtMs.Remove(handle);
                         continue;
                     }
 
@@ -48,12 +55,61 @@ namespace EvoV.AI
                                   state.IsSurrenderLocked(nowMs);
                     if (locked)
                     {
+                        _postSurrenderFleeAtMs.Remove(handle);
                         TryPlaySurrenderKneel(handle, nowMs, ped);
                     }
                     else if (_surrenderKneelLastMs.ContainsKey(handle))
                     {
-                        TryPlaySurrenderGetup(handle, ped);
+                        // Play the get-up anim when surrender ends naturally (Idle or
+                        // unlocked Surrendered), then flee once the get-up completes.
+                        // Never overwrite an already active Fleeing/Combat/Reporting task.
+                        if (state.CurrentState == NpcBehaviorState.Idle ||
+                            state.CurrentState == NpcBehaviorState.Surrendered)
+                        {
+                            TryPlaySurrenderGetup(handle, ped);
+                            _postSurrenderFleeAtMs[handle] = nowMs + NpcSurrenderAnimSpec.SurrenderGetupDurationMs;
+                        }
+
                         _surrenderKneelLastMs.Remove(handle);
+                    }
+                }
+
+                if (_postSurrenderFleeAtMs.Count > 0)
+                {
+                    _postSurrenderFleeDoneBuffer.Clear();
+                    foreach (KeyValuePair<int, long> pair in _postSurrenderFleeAtMs)
+                    {
+                        int handle = pair.Key;
+                        if (!_registry.TryGetState(handle, out NpcTrackedState state) ||
+                            state.IsBeingCarried ||
+                            state.IsDeadOrInjured ||
+                            state.IsSurrenderLocked(nowMs) ||
+                            state.CurrentState == NpcBehaviorState.Fleeing ||
+                            state.CurrentState == NpcBehaviorState.Combat ||
+                            state.CurrentState == NpcBehaviorState.ReportingCrime ||
+                            state.CurrentState == NpcBehaviorState.Restrained ||
+                            !_pedByHandleBuffer.TryGetValue(handle, out Ped ped) ||
+                            ped == null || !ped.Exists() || ped.IsDead)
+                        {
+                            _postSurrenderFleeDoneBuffer.Add(handle);
+                            continue;
+                        }
+
+                        if (nowMs >= pair.Value)
+                        {
+                            _registry.RequestStateTransition(
+                                handle,
+                                NpcBehaviorState.Fleeing,
+                                nowMs,
+                                ThreatFleeDurationMs,
+                                forceOverride: true);
+                            _postSurrenderFleeDoneBuffer.Add(handle);
+                        }
+                    }
+
+                    for (int i = 0; i < _postSurrenderFleeDoneBuffer.Count; i++)
+                    {
+                        _postSurrenderFleeAtMs.Remove(_postSurrenderFleeDoneBuffer[i]);
                     }
                 }
             }
@@ -178,6 +234,8 @@ namespace EvoV.AI
         private void ResetSurrenderPresentation()
         {
             _surrenderKneelLastMs.Clear();
+            _postSurrenderFleeAtMs.Clear();
+            _postSurrenderFleeDoneBuffer.Clear();
             _surrenderAnimDictRequested = false;
             _playerRobberyAnimDictRequested = false;
         }

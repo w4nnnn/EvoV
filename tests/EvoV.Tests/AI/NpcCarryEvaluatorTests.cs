@@ -207,5 +207,54 @@ namespace EvoV.Tests.AI
             Assert.False(deadState.IsBeingCarried);
             Assert.False(registry.IsBeingCarried(801));
         }
+
+        [Fact]
+        public void ChoosePose_AllowsLiveRestrainedCivilianAndRejectsLiveRestrainedCop()
+        {
+            Assert.Equal(
+                CarryPose.Shoulder,
+                NpcCarryEvaluator.ChoosePose(
+                    isAlive: true,
+                    isWounded: false,
+                    isSurrendered: false,
+                    isDead: false,
+                    isCop: false,
+                    isRestrained: true));
+
+            Assert.Equal(
+                CarryPose.None,
+                NpcCarryEvaluator.ChoosePose(
+                    isAlive: true,
+                    isWounded: false,
+                    isSurrendered: false,
+                    isDead: false,
+                    isCop: true,
+                    isRestrained: true));
+        }
+
+        [Theory]
+        [InlineData(true, false, false, false, false, false)]  // normal walking
+        [InlineData(false, false, false, false, false, true)]  // player missing
+        [InlineData(true, true, false, false, false, true)]    // player dead
+        [InlineData(true, false, true, false, false, true)]    // player entered vehicle
+        [InlineData(true, false, false, true, false, true)]    // player ragdolled
+        [InlineData(true, false, false, false, true, true)]    // player entered water
+        public void ShouldAutoDrop_TriggersOnInvalidDeadVehicleRagdollOrWater(
+            bool playerExists,
+            bool playerIsDead,
+            bool playerInVehicle,
+            bool playerIsRagdoll,
+            bool playerInWater,
+            bool expected)
+        {
+            Assert.Equal(
+                expected,
+                NpcCarryEvaluator.ShouldAutoDrop(
+                    playerExists,
+                    playerIsDead,
+                    playerInVehicle,
+                    playerIsRagdoll,
+                    playerInWater));
+        }
     }
 }
