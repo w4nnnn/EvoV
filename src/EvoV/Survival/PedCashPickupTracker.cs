@@ -152,11 +152,6 @@ namespace EvoV.Survival
             });
         }
 
-        public static bool IsKnownMoneyPropModel(uint modelHash)
-        {
-            return KnownMoneyPropHashes.Contains(modelHash);
-        }
-
         public CashPickupTickResult Update(
             long nowMs,
             float playerX,

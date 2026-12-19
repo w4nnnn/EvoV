@@ -41,19 +41,6 @@ namespace EvoV.GameBridge
         }
 
         /// <summary>
-        /// Returns the hash of the ped's currently selected weapon (0 when unknown).
-        /// </summary>
-        public static uint GetSelectedPedWeapon(int pedHandle)
-        {
-            if (pedHandle == 0)
-            {
-                return 0;
-            }
-
-            return unchecked((uint)Function.Call<int>((Hash)HashGetSelectedPedWeapon, pedHandle));
-        }
-
-        /// <summary>
         /// Blends out a single scripted animation task without clearing the ped's other
         /// tasks; used to stop the aim-hold loop when aiming ends.
         /// </summary>

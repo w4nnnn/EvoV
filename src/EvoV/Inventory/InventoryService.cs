@@ -32,7 +32,6 @@ namespace EvoV.Inventory
         private InventoryData _inventory = new InventoryData();
         private string _boundProfileId;
         private bool _isOpen;
-        private bool _waitAcceptRelease;
         private bool _hasSaveBaseline;
         private long _lastSaveMs;
         private long _combatSuppressUntilMs;
@@ -108,27 +107,8 @@ namespace EvoV.Inventory
             TryAutosave(nowMs);
         }
 
-        /// <summary>
-        /// Keeps Attack / Aim disabled for a bounded grace after the window closes, holding
-        /// until the left button is released, so the closing click cannot fire the weapon.
-        /// </summary>
-        private bool SuppressCombatDuringGrace(long nowMs)
-        {
-            if (_combatSuppressUntilMs == 0)
-            {
-                return false;
-            }
-
-            bool leftHeld = EvoVNatives.IsDisabledControlPressed(0, (int)Control.CursorAccept);
-            if (!leftHeld && nowMs >= _combatSuppressUntilMs)
-            {
-                _combatSuppressUntilMs = 0;
-                return false;
-            }
-
-            EvoVUiCanvas.SuppressCombatControls();
-            return true;
-        }
+        private bool SuppressCombatDuringGrace(long nowMs) =>
+            EvoVUiCanvas.SuppressCombatDuringGrace(ref _combatSuppressUntilMs, nowMs);
 
         /// <summary>Toggle keybind handler wired from EvoVScript.OnKeyDown.</summary>
         public void Toggle()
@@ -151,7 +131,6 @@ namespace EvoV.Inventory
                 return;
             }
 
-            _waitAcceptRelease = true;
             _ui.ResetInputState();
             _isOpen = true;
             _logger?.Debug(ComponentName, "Inventory opened.");

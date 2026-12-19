@@ -166,24 +166,6 @@ namespace EvoV.UI
                 scrollTrack);
         }
 
-        public static string CycleOption(string current, string[] options)
-        {
-            if (options == null || options.Length == 0)
-            {
-                return current ?? string.Empty;
-            }
-
-            for (int i = 0; i < options.Length; i++)
-            {
-                if (string.Equals(options[i], current, StringComparison.OrdinalIgnoreCase))
-                {
-                    return options[(i + 1) % options.Length];
-                }
-            }
-
-            return options[0];
-        }
-
         public static string CycleKeyAvoidingCollisions(string current, string[] candidates, string otherKeyA, string otherKeyB)
         {
             if (candidates == null || candidates.Length == 0)

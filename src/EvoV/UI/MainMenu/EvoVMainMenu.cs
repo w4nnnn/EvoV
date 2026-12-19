@@ -183,11 +183,6 @@ namespace EvoV.UI
             _hubUi.UpdateAndDraw();
         }
 
-        public void RefreshState()
-        {
-            _hubUi.RefreshProfiles();
-        }
-
         public void BeginNewCharacterCreator()
         {
             _onBeforeNewCharacter?.Invoke();

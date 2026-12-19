@@ -231,39 +231,6 @@ namespace EvoV.AI
             return new WitnessCandidate(wHandle, 0f, 0f, 0f, isAlive: false, false, false, 999f, isIntimidatedOrBroken: false);
         }
 
-        private int FindClosestEligibleExtortionTarget(Ped playerPed, Vector3 playerPos)
-        {
-            int bestHandle = 0;
-            float bestDist = UnarmedExtortionRangeMeters;
-
-            for (int i = 0; i < _scanBuffer.Count; i++)
-            {
-                NpcObservation obs = _scanBuffer[i];
-                if (obs.IsDeadOrInjured || obs.IsCop)
-                {
-                    continue;
-                }
-
-                if (!_registry.TryGetState(obs.PedHandle, out NpcTrackedState st) ||
-                    st.HasBeenExtorted ||
-                    st.IsBeingCarried ||
-                    (st.CurrentState != NpcBehaviorState.Idle &&
-                     st.CurrentState != NpcBehaviorState.Surrendered))
-                {
-                    continue;
-                }
-
-                float dist = Vector3.Distance(playerPos, new Vector3(obs.X, obs.Y, obs.Z));
-                if (dist <= bestDist && EvoVNatives.HasEntityClearLosToEntityInFront(playerPed.Handle, obs.PedHandle))
-                {
-                    bestDist = dist;
-                    bestHandle = obs.PedHandle;
-                }
-            }
-
-            return bestHandle;
-        }
-
         private bool HasNearbyAlliesOrCops(NpcTrackedState target, float distLimit)
         {
             float limitSq = distLimit * distLimit;

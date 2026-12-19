@@ -14,7 +14,6 @@ namespace EvoV.Sandbox
     {
         private const string ModuleName = "StoryIsolation";
         private const long SweepIntervalMs = 500;
-        private const int MaxBlipsPerSpriteSweep = 64;
         private const int PlayerControlGroup = 0;
 
         private static readonly Control[] CharacterSwitchControls =

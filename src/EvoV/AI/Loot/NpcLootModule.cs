@@ -296,28 +296,8 @@ namespace EvoV.AI
             state.StateExpiresAtMs = Math.Max(state.StateExpiresAtMs, holdUntil);
         }
 
-        /// <summary>
-        /// True while the post-close combat grace is active. Keeps Attack / Aim / Attack2
-        /// disabled until the left button is released (and for a minimum grace), so the click
-        /// that closed the window cannot be read as a fresh weapon press.
-        /// </summary>
-        private bool SuppressCombatDuringGrace(long nowMs)
-        {
-            if (_combatSuppressUntilMs == 0)
-            {
-                return false;
-            }
-
-            bool leftHeld = EvoVNatives.IsDisabledControlPressed(0, (int)Control.CursorAccept);
-            if (!leftHeld && nowMs >= _combatSuppressUntilMs)
-            {
-                _combatSuppressUntilMs = 0;
-                return false;
-            }
-
-            EvoVUiCanvas.SuppressCombatControls();
-            return true;
-        }
+        private bool SuppressCombatDuringGrace(long nowMs) =>
+            EvoVUiCanvas.SuppressCombatDuringGrace(ref _combatSuppressUntilMs, nowMs);
 
         private static string BuildTitle(int handle)
         {

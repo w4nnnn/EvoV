@@ -543,44 +543,19 @@ namespace EvoV.AI
                     _investigationRemainingMs = Math.Max(0L, _investigationRemainingMs - deltaMs);
                 }
 
-                currentMatchesForHud = ActiveBolo != null && EvaluateAppearanceMatch(
-                    ActiveBolo,
+                currentMatchesForHud = EvaluateBoloCopSightings(
+                    nowMs,
+                    playerX,
+                    playerY,
+                    playerZ,
+                    isCreatorOpen,
+                    playerHoldingFirearm,
                     currentAppearance,
-                    GeneralBoloLosMeters,
-                    playerHoldingFirearm);
-
-                if (nearbyCops != null && ActiveBolo != null && !isCreatorOpen)
-                {
-                    float admitMeters = FastEscalationActive ? FastEscalationDistanceMeters : GeneralBoloLosMeters;
-                    for (int i = 0; i < nearbyCops.Count; i++)
-                    {
-                        CopLosObservation cop = nearbyCops[i];
-                        if (!cop.HasClearLosToPlayer || cop.DistanceToPlayerMeters > admitMeters)
-                        {
-                            continue;
-                        }
-
-                        if (EvaluateAppearanceMatch(ActiveBolo, currentAppearance, cop.DistanceToPlayerMeters, playerHoldingFirearm, FastEscalationActive))
-                        {
-                            CurrentBoloPhase = BoloPhase.HotPursuit;
-                            _hotPursuitStartedMs = nowMs;
-                            _sawPositiveVanillaWanted = false;
-                            LastSeenX = playerX;
-                            LastSeenY = playerY;
-                            LastSeenZ = playerZ;
-                            InitLastSeenMotion(nowMs, currentAppearance.WasInVehicle);
-                            FastEscalationActive = false;
-                            triggerHotPursuit = true;
-                            desiredWanted = GetCrimeWantedLevel(_pendingCrimeKind);
-                            break;
-                        }
-
-                        if (_notifiedMissedCopHandles.Add(cop.PedHandle))
-                        {
-                            copMissed = true;
-                        }
-                    }
-                }
+                    nearbyCops,
+                    trackMissedCops: true,
+                    ref triggerHotPursuit,
+                    ref desiredWanted,
+                    ref copMissed);
 
                 if (CurrentBoloPhase == BoloPhase.Investigating && _investigationRemainingMs <= 0)
                 {
@@ -611,39 +586,19 @@ namespace EvoV.AI
                     _searchingRemainingMs = Math.Max(0L, _searchingRemainingMs - deltaMs);
                 }
 
-                currentMatchesForHud = ActiveBolo != null && EvaluateAppearanceMatch(
-                    ActiveBolo,
+                currentMatchesForHud = EvaluateBoloCopSightings(
+                    nowMs,
+                    playerX,
+                    playerY,
+                    playerZ,
+                    isCreatorOpen,
+                    playerHoldingFirearm,
                     currentAppearance,
-                    GeneralBoloLosMeters,
-                    playerHoldingFirearm);
-
-                if (nearbyCops != null && ActiveBolo != null && !isCreatorOpen)
-                {
-                    float admitMeters = FastEscalationActive ? FastEscalationDistanceMeters : GeneralBoloLosMeters;
-                    for (int i = 0; i < nearbyCops.Count; i++)
-                    {
-                        CopLosObservation cop = nearbyCops[i];
-                        if (!cop.HasClearLosToPlayer || cop.DistanceToPlayerMeters > admitMeters)
-                        {
-                            continue;
-                        }
-
-                        if (EvaluateAppearanceMatch(ActiveBolo, currentAppearance, cop.DistanceToPlayerMeters, playerHoldingFirearm, FastEscalationActive))
-                        {
-                            CurrentBoloPhase = BoloPhase.HotPursuit;
-                            _hotPursuitStartedMs = nowMs;
-                            _sawPositiveVanillaWanted = false;
-                            LastSeenX = playerX;
-                            LastSeenY = playerY;
-                            LastSeenZ = playerZ;
-                            InitLastSeenMotion(nowMs, currentAppearance.WasInVehicle);
-                            FastEscalationActive = false;
-                            triggerHotPursuit = true;
-                            desiredWanted = GetCrimeWantedLevel(_pendingCrimeKind);
-                            break;
-                        }
-                    }
-                }
+                    nearbyCops,
+                    trackMissedCops: false,
+                    ref triggerHotPursuit,
+                    ref desiredWanted,
+                    ref copMissed);
 
                 if (CurrentBoloPhase == BoloPhase.Searching && _searchingRemainingMs <= 0 && !isCreatorOpen)
                 {
@@ -774,7 +729,62 @@ namespace EvoV.AI
             return new BoloTickResult(triggerHotPursuit, desiredWanted, clearUnits, copMissed, investigationExpired, dpoActivated, dpoCleared, status);
         }
 
+        private bool EvaluateBoloCopSightings(
+            long nowMs,
+            float playerX,
+            float playerY,
+            float playerZ,
+            bool isCreatorOpen,
+            bool playerHoldingFirearm,
+            SuspectAppearanceSnapshot currentAppearance,
+            IReadOnlyList<CopLosObservation> nearbyCops,
+            bool trackMissedCops,
+            ref bool triggerHotPursuit,
+            ref int desiredWanted,
+            ref bool copMissed)
+        {
+            bool currentMatchesForHud = ActiveBolo != null && EvaluateAppearanceMatch(
+                ActiveBolo,
+                currentAppearance,
+                GeneralBoloLosMeters,
+                playerHoldingFirearm);
 
+            if (nearbyCops == null || ActiveBolo == null || isCreatorOpen)
+            {
+                return currentMatchesForHud;
+            }
 
+            float admitMeters = FastEscalationActive ? FastEscalationDistanceMeters : GeneralBoloLosMeters;
+            for (int i = 0; i < nearbyCops.Count; i++)
+            {
+                CopLosObservation cop = nearbyCops[i];
+                if (!cop.HasClearLosToPlayer || cop.DistanceToPlayerMeters > admitMeters)
+                {
+                    continue;
+                }
+
+                if (EvaluateAppearanceMatch(ActiveBolo, currentAppearance, cop.DistanceToPlayerMeters, playerHoldingFirearm, FastEscalationActive))
+                {
+                    CurrentBoloPhase = BoloPhase.HotPursuit;
+                    _hotPursuitStartedMs = nowMs;
+                    _sawPositiveVanillaWanted = false;
+                    LastSeenX = playerX;
+                    LastSeenY = playerY;
+                    LastSeenZ = playerZ;
+                    InitLastSeenMotion(nowMs, currentAppearance.WasInVehicle);
+                    FastEscalationActive = false;
+                    triggerHotPursuit = true;
+                    desiredWanted = GetCrimeWantedLevel(_pendingCrimeKind);
+                    break;
+                }
+
+                if (trackMissedCops && _notifiedMissedCopHandles.Add(cop.PedHandle))
+                {
+                    copMissed = true;
+                }
+            }
+
+            return currentMatchesForHud;
+        }
     }
 }

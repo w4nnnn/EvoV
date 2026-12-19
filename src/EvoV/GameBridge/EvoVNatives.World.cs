@@ -268,16 +268,6 @@ namespace EvoV.GameBridge
                 safeIntensity);
         }
 
-        public static void HideHudComponentThisFrame(int componentId)
-        {
-            if (componentId < 0)
-            {
-                return;
-            }
-
-            Function.Call((Hash)HashHideHudComponentThisFrame, componentId);
-        }
-
         public static void RequestModel(int modelHash)
         {
             if (modelHash == 0)

@@ -16,7 +16,6 @@ namespace EvoV.Inventory
     /// </summary>
     internal static class InventorySlotPainter
     {
-        private const string IconsSubPath = "inventory/icons";
 
         public static Color GetTypeColor(string type)
         {

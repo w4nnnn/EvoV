@@ -184,15 +184,6 @@ namespace EvoV.UI
             DrawRect(x + w - t, y + t, t, h - t * 2f, color);
         }
 
-        /// <summary>Small colored tag used for item type categories.</summary>
-        public void DrawPill(string label, float x, float y, float h, Color fill, Color fg)
-        {
-            string safe = label ?? string.Empty;
-            float w = Math.Max(36f, safe.Length * 7.6f + 16f);
-            DrawRect(x, y, w, h, fill);
-            DrawText(safe, x + w * 0.5f, y + (h - 18f) * 0.5f - 1f, 0.21f, fg, Alignment.Center, Font.ChaletLondon);
-        }
-
         public float MeasureTextWidth(string content, float scale, Font font)
         {
             string safe = content ?? string.Empty;
@@ -434,14 +425,30 @@ namespace EvoV.UI
             DrawRect(x, thumbY, 4f, thumbH, EvoVUiTheme.AccentTeal);
         }
 
-        public static int ClampInt(int value, int min, int max)
-        {
-            return value < min ? min : (value > max ? max : value);
-        }
+        public static int ClampInt(int value, int min, int max) => EvoVMath.ClampInt(value, min, max);
 
-        public static float ClampFloat(float value, float min, float max)
+        public static float ClampFloat(float value, float min, float max) => EvoVMath.ClampFloat(value, min, max);
+
+        /// <summary>
+        /// Keeps Attack / Aim disabled while the post-close combat grace is active, holding
+        /// until the left button is released and the grace deadline has elapsed.
+        /// </summary>
+        public static bool SuppressCombatDuringGrace(ref long combatSuppressUntilMs, long nowMs)
         {
-            return value < min ? min : (value > max ? max : value);
+            if (combatSuppressUntilMs == 0)
+            {
+                return false;
+            }
+
+            bool leftHeld = EvoVNatives.IsDisabledControlPressed(0, (int)Control.CursorAccept);
+            if (!leftHeld && nowMs >= combatSuppressUntilMs)
+            {
+                combatSuppressUntilMs = 0;
+                return false;
+            }
+
+            SuppressCombatControls();
+            return true;
         }
 
         private static Control[] BuildDisabledControls()

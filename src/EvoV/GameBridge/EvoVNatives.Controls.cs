@@ -29,16 +29,6 @@ namespace EvoV.GameBridge
             Function.Call((Hash)HashDisableControlAction, padIndex, control, disableRelatedActions);
         }
 
-        public static void EnableControlAction(int padIndex, int control, bool enableRelatedActions = true)
-        {
-            Function.Call((Hash)HashEnableControlAction, padIndex, control, enableRelatedActions);
-        }
-
-        public static void DisableAllControlActions(int padIndex = 0)
-        {
-            Function.Call((Hash)HashDisableAllControlActions, padIndex);
-        }
-
         public static bool IsDisabledControlJustPressed(int padIndex, int control)
         {
             return Function.Call<bool>((Hash)HashIsDisabledControlJustPressed, padIndex, control);

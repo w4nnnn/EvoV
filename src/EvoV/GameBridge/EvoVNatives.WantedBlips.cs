@@ -47,16 +47,6 @@ namespace EvoV.GameBridge
             Function.Call((Hash)HashClearPlayerWantedLevel, playerId);
         }
 
-        public static int GetFirstBlipInfoId(int blipSprite)
-        {
-            return Function.Call<int>((Hash)HashGetFirstBlipInfoId, blipSprite);
-        }
-
-        public static int GetNextBlipInfoId(int blipSprite)
-        {
-            return Function.Call<int>((Hash)HashGetNextBlipInfoId, blipSprite);
-        }
-
         public static bool DoesBlipExist(int blipHandle)
         {
             if (blipHandle == 0)

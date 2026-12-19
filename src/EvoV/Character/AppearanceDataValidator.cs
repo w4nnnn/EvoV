@@ -187,29 +187,9 @@ namespace EvoV.Character
             return result;
         }
 
-        private static int ClampInt(int value, int min, int max)
-        {
-            if (value < min)
-            {
-                return min;
-            }
+        private static int ClampInt(int value, int min, int max) => EvoVMath.ClampInt(value, min, max);
 
-            return value > max ? max : value;
-        }
-
-        private static float ClampFloat(float value, float min, float max, float fallback)
-        {
-            if (float.IsNaN(value) || float.IsInfinity(value))
-            {
-                return fallback;
-            }
-
-            if (value < min)
-            {
-                return min;
-            }
-
-            return value > max ? max : value;
-        }
+        private static float ClampFloat(float value, float min, float max, float fallback) =>
+            EvoVMath.ClampFloat(value, min, max, fallback);
     }
 }

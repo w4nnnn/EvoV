@@ -60,39 +60,7 @@ namespace EvoV.AI
         /// </summary>
         public static PoliceStation FindNearest(float x, float y, float z)
         {
-            if (IsNonFinite(x) || IsNonFinite(y) || IsNonFinite(z))
-            {
-                return Default;
-            }
-
-            PoliceStation nearest = Facilities[0];
-            double bestDistanceSq = DistanceSquared(x, y, z, nearest);
-
-            for (int i = 1; i < Facilities.Count; i++)
-            {
-                PoliceStation candidate = Facilities[i];
-                double distanceSq = DistanceSquared(x, y, z, candidate);
-                if (distanceSq < bestDistanceSq)
-                {
-                    bestDistanceSq = distanceSq;
-                    nearest = candidate;
-                }
-            }
-
-            return nearest;
-        }
-
-        private static double DistanceSquared(float x, float y, float z, PoliceStation station)
-        {
-            double dx = x - station.X;
-            double dy = y - station.Y;
-            double dz = z - station.Z;
-            return (dx * dx) + (dy * dy) + (dz * dz);
-        }
-
-        private static bool IsNonFinite(float value)
-        {
-            return float.IsNaN(value) || float.IsInfinity(value);
+            return EvoVMath.FindNearest(Facilities, x, y, z, s => s.X, s => s.Y, s => s.Z, Default);
         }
     }
 }

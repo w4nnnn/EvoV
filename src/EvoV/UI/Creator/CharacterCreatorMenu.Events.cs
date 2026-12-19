@@ -1,22 +1,15 @@
 using System;
-using System.Collections.Generic;
-using System.Globalization;
 using EvoV.Character;
 using EvoV.Core;
-using EvoV.Diagnostics;
-using EvoV.GameBridge;
 using EvoV.Persistence;
 using GTA;
 using GTA.UI;
-using LemonUI;
-using LemonUI.Menus;
-using Direction = LemonUI.Menus.Direction;
 
 namespace EvoV.UI
 {
     public sealed partial class CharacterCreatorMenu
     {
-        private void OnNameItemActivated(object sender, EventArgs e)
+        private void PromptForCharacterName()
         {
             try
             {
@@ -24,7 +17,6 @@ namespace EvoV.UI
                 if (!string.IsNullOrWhiteSpace(entered))
                 {
                     _workingName = entered.Trim();
-                    _nameItem.AltTitle = _workingName;
                 }
             }
             catch (Exception ex)
@@ -33,67 +25,14 @@ namespace EvoV.UI
             }
         }
 
-        private void OnGenderChanged(object sender, ItemChangedEventArgs<CharacterGender> e)
-        {
-            if (_suppressEvents)
-            {
-                return;
-            }
-
-            CharacterGender newGender = e.Object;
-            if (newGender == _workingGender)
-            {
-                return;
-            }
-
-            _workingGender = newGender;
-            _suppressEvents = true;
-            try
-            {
-                RefreshPresetOptions(newGender, selectFirst: true);
-            }
-            finally
-            {
-                _suppressEvents = false;
-            }
-
-            IReadOnlyList<CreatorPreset> presets = CreatorPresets.GetPresets(newGender);
-            _workingAppearance = presets.Count > 0 ? presets[0].Appearance : CharacterAppearance.CreateDefault();
-
-            ApplyModelAndAppearancePreview();
-            RefreshDynamicLimitsAndSyncUi(Game.Player?.Character);
-        }
-
-        private void OnPresetChanged(object sender, ItemChangedEventArgs<PresetOption> e)
-        {
-            if (_suppressEvents || e.Object == null || e.Object.Preset == null)
-            {
-                return;
-            }
-
-            _workingAppearance = e.Object.Preset.Appearance;
-            ApplyWorkingAppearanceToPed();
-            RefreshDynamicLimitsAndSyncUi(Game.Player?.Character);
-        }
-
-        private void OnCameraZoomChanged(object sender, ItemChangedEventArgs<CameraFocusOption> e)
-        {
-            if (_suppressEvents)
-            {
-                return;
-            }
-
-            _cameraController.SetFocusMode(e.Object.Focus);
-        }
-
-        private void OnConfirmActivated(object sender, EventArgs e)
+        private void ConfirmCurrentSession()
         {
             _workingAppearance = AppearanceDataValidator.Sanitize(_workingAppearance);
 
             if (!_isEditMode)
             {
-                SpawnPointPreset selectedSpawn = _spawnItem.SelectedItem != null
-                    ? _spawnItem.SelectedItem.Preset
+                SpawnPointPreset selectedSpawn = _selectedSpawnIndex >= 0 && _selectedSpawnIndex < _spawnOptions.Count
+                    ? _spawnOptions[_selectedSpawnIndex]
                     : SpawnPresets.Default;
 
                 string safeName = string.IsNullOrWhiteSpace(_workingName) ? "Nomad" : _workingName.Trim();
@@ -174,7 +113,6 @@ namespace EvoV.UI
             _studioUi.Close();
             _cameraController.Close();
             _studioEnvironment.ExitStudio(restorePosition: false, allowWait: false);
-            HideAllCreatorMenus();
             ClearSessionCallbacks();
         }
 

@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <RollForward>Major</RollForward>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <LangVersion>latest</LangVersion>
@@ -26,26 +27,26 @@
     <!-- Runtime-bound: SHVDN natives, Script entrypoint, LemonUI screens, GTA coupling. -->
     <Compile Remove="..\..\src\EvoV\EvoVScript*.cs" />
     <Compile Remove="..\..\src\EvoV\GameBridge\**\*.cs" />
-    <Compile Remove="..\..\src\EvoV\AI\NpcBrainModule*.cs" />
-    <Compile Remove="..\..\src\EvoV\AI\*Module.cs" />
+    <Compile Remove="..\..\src\EvoV\AI\**\NpcBrainModule*.cs" />
+    <Compile Remove="..\..\src\EvoV\AI\**\*Module.cs" />
     <Compile Remove="..\..\src\EvoV\Character\AppearanceService.cs" />
     <Compile Remove="..\..\src\EvoV\Inventory\InventoryService.cs" />
-    <Compile Remove="..\..\src\EvoV\Inventory\InventoryPalette.cs" />
-    <Compile Remove="..\..\src\EvoV\Inventory\InventorySlotPainter.cs" />
-    <Compile Remove="..\..\src\EvoV\Inventory\InventoryUi.cs" />
-    <Compile Remove="..\..\src\EvoV\Inventory\NpcLootUi.cs" />
+    <Compile Remove="..\..\src\EvoV\Inventory\UI\InventoryPalette.cs" />
+    <Compile Remove="..\..\src\EvoV\Inventory\UI\InventorySlotPainter.cs" />
+    <Compile Remove="..\..\src\EvoV\Inventory\UI\InventoryUi.cs" />
+    <Compile Remove="..\..\src\EvoV\Inventory\UI\NpcLootUi.cs" />
     <Compile Remove="..\..\src\EvoV\Sandbox\*Module.cs" />
     <Compile Remove="..\..\src\EvoV\Survival\NativeStatStore.cs" />
     <Compile Remove="..\..\src\EvoV\Survival\*Module.cs" />
     <Compile Remove="..\..\src\EvoV\Survival\RespawnManager.cs" />
     <Compile Remove="..\..\src\EvoV\Survival\SurvivalStateService.cs" />
-    <Compile Remove="..\..\src\EvoV\UI\CharacterCreatorMenu*.cs" />
-    <Compile Remove="..\..\src\EvoV\UI\CreatorStudioUi*.cs" />
-    <Compile Remove="..\..\src\EvoV\UI\MainMenuHubUi*.cs" />
-    <Compile Remove="..\..\src\EvoV\UI\EvoVMainMenu.cs" />
-    <Compile Remove="..\..\src\EvoV\UI\SurvivalHud.cs" />
-    <Compile Remove="..\..\src\EvoV\UI\EvoVUiPrimitives.cs" />
-    <Compile Remove="..\..\src\EvoV\UI\CreatorCameraController.cs" />
-    <Compile Remove="..\..\src\EvoV\UI\CreatorStudioEnvironment.cs" />
+    <Compile Remove="..\..\src\EvoV\UI\Creator\CharacterCreatorMenu*.cs" />
+    <Compile Remove="..\..\src\EvoV\UI\Creator\CreatorStudioUi*.cs" />
+    <Compile Remove="..\..\src\EvoV\UI\Creator\CreatorCameraController.cs" />
+    <Compile Remove="..\..\src\EvoV\UI\Creator\CreatorStudioEnvironment.cs" />
+    <Compile Remove="..\..\src\EvoV\UI\MainMenu\MainMenuHubUi*.cs" />
+    <Compile Remove="..\..\src\EvoV\UI\MainMenu\EvoVMainMenu.cs" />
+    <Compile Remove="..\..\src\EvoV\UI\Hud\SurvivalHud.cs" />
+    <Compile Remove="..\..\src\EvoV\UI\Common\EvoVUiPrimitives.cs" />
   </ItemGroup>
 </Project>

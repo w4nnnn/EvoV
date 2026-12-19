@@ -12,7 +12,6 @@ namespace EvoV.AI
 {
     public sealed partial class NpcBrainModule
     {
-        private const long ExtortionThreatSilenceMs = 9000;
         private const long MurderGunfireSuppressionMs = 400;
         private readonly HashSet<int> _murderReportedVictimHandles = new HashSet<int>(8);
         private readonly List<int> _murderVictimPruneBuffer = new List<int>(8);
@@ -145,117 +144,6 @@ namespace EvoV.AI
                 ? LosFlagsInVehicle
                 : LosFlagsOnFoot;
             return EvoVNatives.HasEntityClearLosToEntityAdjustForCover(observerPed.Handle, playerPed.Handle, traceType);
-        }
-
-        /// <summary>
-        /// Extorts a specific ped (cash drop, reaction, latch).
-        /// Only a hands-up/surrendered or idle unarmed target is eligible.
-        /// </summary>
-        public void ExtortPed(int handle, long nowMs)
-        {
-            if (handle == 0 || !_registry.TryGetState(handle, out NpcTrackedState target))
-            {
-                return;
-            }
-
-            if (!_pedByHandleBuffer.TryGetValue(handle, out Ped targetPed) ||
-                targetPed == null || !targetPed.Exists())
-            {
-                return;
-            }
-
-            Ped playerPed = Game.Player?.Character;
-            if (playerPed == null || !playerPed.Exists() || playerPed.IsInVehicle())
-            {
-                return;
-            }
-
-            if (target.IsWounded || target.IsBeingCarried ||
-                target.HasBeenExtorted ||
-                NpcThreatEvaluator.IsRobberyLatchActive(target.RecentRobberyUntilMs, nowMs))
-            {
-                return;
-            }
-
-            if (target.CurrentState != NpcBehaviorState.Idle &&
-                target.CurrentState != NpcBehaviorState.Surrendered)
-            {
-                return;
-            }
-
-            if (IsActiveWitness(target.PedHandle))
-            {
-                return;
-            }
-
-            float dist = Vector3.Distance(playerPed.Position, targetPed.Position);
-            if (dist > UnarmedExtortionRangeMeters)
-            {
-                return;
-            }
-
-            if (_extortionCooldowns.TryGetValue(target.PedHandle, out long cooldownUntil) && nowMs < cooldownUntil)
-            {
-                return;
-            }
-
-            if (!EvoVNatives.HasEntityClearLosToEntityInFront(playerPed.Handle, targetPed.Handle))
-            {
-                return;
-            }
-
-            _extortionCooldowns[target.PedHandle] = nowMs + 1500;
-
-            bool alliesOrCopsNear = HasNearbyAlliesOrCops(target, distLimit: 15f);
-            ExtortionResolution resolution = NpcExtortionEvaluator.EvaluateExtortion(
-                target,
-                target.SocioTier,
-                playerHasFirearm: IsHoldingFirearm(playerPed),
-                alliesOrCopsNear,
-                seed: (int)(nowMs / 250));
-
-            if (!resolution.IsEligible)
-            {
-                return;
-            }
-
-            long robberyCooldownMs = Math.Max(1, _config.RobberyCooldownMinutes) * 60000L;
-
-            switch (resolution.Reaction)
-            {
-                case ExtortionReaction.Surrender:
-                    target.HasBeenExtorted = true;
-                    target.RecentRobberyUntilMs = nowMs + robberyCooldownMs;
-                    target.PendingPostSurrenderReport = true;
-                    target.CashDroppedForExtortion = false;
-                    target.PendingExtortionDropAmount = resolution.DropAmount;
-                    PlayPlayerRobberyAnim(playerPed);
-                    _registry.RequestStateTransition(target.PedHandle, NpcBehaviorState.Surrendered, nowMs, 9000, forceOverride: true);
-                    break;
-                case ExtortionReaction.Retaliate:
-                    target.HasBeenExtorted = true;
-                    target.RecentRobberyUntilMs = nowMs + robberyCooldownMs;
-                    _registry.RequestStateTransition(target.PedHandle, NpcBehaviorState.Combat, nowMs, 15000);
-                    break;
-                case ExtortionReaction.Flee:
-                default:
-                    target.HasBeenExtorted = true;
-                    target.RecentRobberyUntilMs = nowMs + robberyCooldownMs;
-                    target.WitnessIntimidateGraceUntilMs = nowMs + 1200;
-                    _registry.RequestStateTransition(target.PedHandle, NpcBehaviorState.ReportingCrime, nowMs, 8000, forceOverride: true);
-                    _crimeEngine.RegisterDirectWitness(
-                        nowMs,
-                        target.PedHandle,
-                        CrimeEventKind.Extortion,
-                        target.X,
-                        target.Y,
-                        target.Z,
-                        CapturePlayerSnapshot(playerPed),
-                        _config.EnableWanted);
-                    break;
-            }
-
-            TriggerCrimeReport(nowMs, CrimeEventKind.Extortion, playerPed, targetPed.Position, excludedPedHandle: target.PedHandle);
         }
 
         private void ProcessPendingPostSurrenderReports(long nowMs, Ped playerPed, Vector3 playerPos)

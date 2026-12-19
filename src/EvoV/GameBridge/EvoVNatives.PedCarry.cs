@@ -104,19 +104,6 @@ namespace EvoV.GameBridge
         }
 
         /// <summary>
-        /// Resolves a ped bone tag to its runtime bone index, or -1 when unavailable.
-        /// </summary>
-        public static int GetPedBoneIndex(int pedHandle, int boneTag)
-        {
-            if (pedHandle == 0)
-            {
-                return -1;
-            }
-
-            return Function.Call<int>((Hash)HashGetPedBoneIndex, pedHandle, boneTag);
-        }
-
-        /// <summary>
         /// Enables or disables ragdoll for a ped.
         /// </summary>
         public static void SetPedCanRagdoll(int pedHandle, bool toggle)

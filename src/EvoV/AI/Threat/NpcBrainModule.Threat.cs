@@ -9,7 +9,6 @@ namespace EvoV.AI
 {
     public sealed partial class NpcBrainModule
     {
-        private const long ThreatReevaluateMs = 1000;
         private const int ThreatSurrenderDurationMs = 8000;
         private const int ThreatFleeDurationMs = 6000;
         private const int ThreatCombatDurationMs = 9000;

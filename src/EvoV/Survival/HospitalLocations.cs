@@ -59,39 +59,7 @@ namespace EvoV.Survival
         /// </summary>
         public static HospitalLocation FindNearest(float x, float y, float z)
         {
-            if (IsNonFinite(x) || IsNonFinite(y) || IsNonFinite(z))
-            {
-                return Default;
-            }
-
-            HospitalLocation nearest = Facilities[0];
-            double bestDistanceSq = DistanceSquared(x, y, z, nearest);
-
-            for (int i = 1; i < Facilities.Count; i++)
-            {
-                HospitalLocation candidate = Facilities[i];
-                double distanceSq = DistanceSquared(x, y, z, candidate);
-                if (distanceSq < bestDistanceSq)
-                {
-                    bestDistanceSq = distanceSq;
-                    nearest = candidate;
-                }
-            }
-
-            return nearest;
-        }
-
-        private static double DistanceSquared(float x, float y, float z, HospitalLocation hospital)
-        {
-            double dx = x - hospital.X;
-            double dy = y - hospital.Y;
-            double dz = z - hospital.Z;
-            return (dx * dx) + (dy * dy) + (dz * dz);
-        }
-
-        private static bool IsNonFinite(float value)
-        {
-            return float.IsNaN(value) || float.IsInfinity(value);
+            return EvoVMath.FindNearest(Facilities, x, y, z, h => h.X, h => h.Y, h => h.Z, Default);
         }
     }
 }

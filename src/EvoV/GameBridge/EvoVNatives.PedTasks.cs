@@ -72,11 +72,6 @@ namespace EvoV.GameBridge
             return Function.Call<bool>((Hash)HashIsPlayerFreeAiming, playerId);
         }
 
-        public static bool IsPlayerTargetingAnything(int playerId)
-        {
-            return Function.Call<bool>((Hash)HashIsPlayerTargetingAnything, playerId);
-        }
-
         public static int GetPedType(int pedHandle)
         {
             return pedHandle == 0 ? 0 : Function.Call<int>((Hash)HashGetPedType, pedHandle);
@@ -100,11 +95,6 @@ namespace EvoV.GameBridge
         public static int GetPedPropIndex(int pedHandle, int propId)
         {
             return pedHandle == 0 ? -1 : Function.Call<int>((Hash)HashGetPedPropIndex, pedHandle, propId, 0);
-        }
-
-        public static int GetPedPropTextureIndex(int pedHandle, int propId)
-        {
-            return pedHandle == 0 ? -1 : Function.Call<int>((Hash)HashGetPedPropTextureIndex, pedHandle, propId);
         }
 
         public static string GetNameOfZone(float x, float y, float z)
@@ -149,12 +139,6 @@ namespace EvoV.GameBridge
                    Function.Call<bool>((Hash)HashHasEntityClearLosToEntityAdjustForCover, observerHandle, targetHandle, traceType);
         }
 
-        public static bool HasEntityClearLosToEntity(int observerHandle, int targetHandle, int traceType = 17)
-        {
-            return observerHandle != 0 && targetHandle != 0 &&
-                   Function.Call<bool>((Hash)HashHasEntityClearLosToEntity, observerHandle, targetHandle, traceType);
-        }
-
         public static bool HasEntityBeenDamagedByEntity(int entityHandle, int damagerHandle, bool checkWeapon = true)
         {
             return entityHandle != 0 && damagerHandle != 0 &&
@@ -187,26 +171,6 @@ namespace EvoV.GameBridge
             }
 
             Function.Call((Hash)HashTaskReactAndFleePed, pedHandle, fleeTargetHandle);
-        }
-
-        public static void TaskUseMobilePhoneTimed(int pedHandle, int durationMs)
-        {
-            if (pedHandle == 0)
-            {
-                return;
-            }
-
-            Function.Call((Hash)HashTaskUseMobilePhoneTimed, pedHandle, durationMs);
-        }
-
-        public static void TaskGoToCoordAnyMeans(int pedHandle, float x, float y, float z, float moveBlendRatio = 2.0f)
-        {
-            if (pedHandle == 0)
-            {
-                return;
-            }
-
-            Function.Call((Hash)HashTaskGoToCoordAnyMeans, pedHandle, x, y, z, moveBlendRatio, 0, false, 786603, 0f);
         }
 
         public static void TaskFollowNavMeshToCoord(int pedHandle, float x, float y, float z, float moveBlendRatio = 1.65f, int timeBeforeWarp = -1)

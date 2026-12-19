@@ -84,40 +84,11 @@ namespace EvoV.AI
             }
 
             EvoVNatives.RequestCollisionAtCoord(spawnPos.X, spawnPos.Y, spawnPos.Z);
-            int carHandle = EvoVNatives.CreateVehicle(_copCarModelHash, spawnPos.X, spawnPos.Y, spawnPos.Z, spawnHeading, true, true);
-            if (carHandle == 0)
+            if (!TrySpawnPatrolCarWithCrew(spawnPos, spawnHeading, out int carHandle, out int driverHandle, out int passengerHandle))
             {
                 ReleasePendingPatrolModels();
                 return;
             }
-
-            EvoVNatives.SetVehicleOnGroundProperly(carHandle);
-
-            int driverHandle = EvoVNatives.CreatePed(6, _copModelHash, spawnPos.X, spawnPos.Y, spawnPos.Z, 0f);
-            int passengerHandle = EvoVNatives.CreatePed(6, _copModelHash, spawnPos.X, spawnPos.Y, spawnPos.Z, 0f);
-            if (driverHandle == 0 || passengerHandle == 0)
-            {
-                EvoVNatives.SetVehicleAsNoLongerNeeded(carHandle);
-                if (driverHandle != 0)
-                {
-                    EvoVNatives.SetPedAsNoLongerNeeded(driverHandle);
-                }
-
-                if (passengerHandle != 0)
-                {
-                    EvoVNatives.SetPedAsNoLongerNeeded(passengerHandle);
-                }
-
-                ReleasePendingPatrolModels();
-                return;
-            }
-
-            uint copGroupHash = EvoVNatives.GetHashKey("COP");
-            ConfigurePatrolCop(driverHandle, copGroupHash, isDriver: true);
-            ConfigurePatrolCop(passengerHandle, copGroupHash, isDriver: false);
-
-            EvoVNatives.SetPedIntoVehicle(driverHandle, carHandle, -1);
-            EvoVNatives.SetPedIntoVehicle(passengerHandle, carHandle, 0);
 
             EvoVNatives.SetVehicleSirenOn(carHandle, true);
             EvoVNatives.SetEntityAsMissionEntity(carHandle, true, true);
@@ -202,5 +173,51 @@ namespace EvoV.AI
             }
         }
 
+        private bool TrySpawnPatrolCarWithCrew(
+            Vector3 spawnPos,
+            float spawnHeading,
+            out int carHandle,
+            out int driverHandle,
+            out int passengerHandle)
+        {
+            driverHandle = 0;
+            passengerHandle = 0;
+            carHandle = EvoVNatives.CreateVehicle(_copCarModelHash, spawnPos.X, spawnPos.Y, spawnPos.Z, spawnHeading, true, true);
+            if (carHandle == 0)
+            {
+                return false;
+            }
+
+            EvoVNatives.SetVehicleOnGroundProperly(carHandle);
+
+            driverHandle = EvoVNatives.CreatePed(6, _copModelHash, spawnPos.X, spawnPos.Y, spawnPos.Z, 0f);
+            passengerHandle = EvoVNatives.CreatePed(6, _copModelHash, spawnPos.X, spawnPos.Y, spawnPos.Z, 0f);
+            if (driverHandle == 0 || passengerHandle == 0)
+            {
+                EvoVNatives.SetVehicleAsNoLongerNeeded(carHandle);
+                if (driverHandle != 0)
+                {
+                    EvoVNatives.SetPedAsNoLongerNeeded(driverHandle);
+                }
+
+                if (passengerHandle != 0)
+                {
+                    EvoVNatives.SetPedAsNoLongerNeeded(passengerHandle);
+                }
+
+                carHandle = 0;
+                driverHandle = 0;
+                passengerHandle = 0;
+                return false;
+            }
+
+            uint copGroupHash = EvoVNatives.GetHashKey("COP");
+            ConfigurePatrolCop(driverHandle, copGroupHash, isDriver: true);
+            ConfigurePatrolCop(passengerHandle, copGroupHash, isDriver: false);
+
+            EvoVNatives.SetPedIntoVehicle(driverHandle, carHandle, -1);
+            EvoVNatives.SetPedIntoVehicle(passengerHandle, carHandle, 0);
+            return true;
+        }
     }
 }
