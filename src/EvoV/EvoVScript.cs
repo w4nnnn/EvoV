@@ -12,6 +12,7 @@ using EvoV.Interiors;
 using EvoV.Inventory;
 using EvoV.Persistence;
 using EvoV.Sandbox;
+using EvoV.Shops;
 using EvoV.Survival;
 using EvoV.UI;
 using GTA;
@@ -41,11 +42,13 @@ namespace EvoV
         private readonly AppearanceService _appearanceService;
         private readonly WalletIsolationService _walletService;
         private readonly SurvivalStateService _survivalState;
+        private readonly SurvivalNeedsModule _survivalNeedsModule;
         private readonly InventoryService _inventoryService;
         private readonly NpcBrainModule _npcBrainModule;
         private readonly NpcCarryModule _npcCarryModule;
         private readonly NpcLootModule _npcLootModule;
         private readonly InteriorModule _interiorModule;
+        private readonly ShopModule _shopModule;
         private readonly PlayerWeaponAnimModule _playerWeaponAnimModule;
         private readonly ObjectPool _pool;
         private readonly CreatorCameraController _cameraController;
@@ -108,9 +111,9 @@ namespace EvoV
                 _survivalState,
                 _config,
                 _logger,
-                isBlocked: () => (_creatorMenu != null && _creatorMenu.IsOpen) || (_mainMenu != null && _mainMenu.IsOpen),
+                isBlocked: () => (_creatorMenu != null && _creatorMenu.IsOpen) || (_mainMenu != null && _mainMenu.IsOpen) || (_shopModule != null && _shopModule.IsOpen),
                 walletService: _walletService,
-                isExternalHudBlocked: () => _npcLootModule != null && _npcLootModule.IsOpen,
+                isExternalHudBlocked: () => (_npcLootModule != null && _npcLootModule.IsOpen) || (_shopModule != null && _shopModule.IsOpen),
                 isExternalProgressActive: () => _npcLootModule != null && _npcLootModule.IsSearching);
             _walletService.BindCashBridge(
                 () => _inventoryService.GetCashTotal(),
@@ -126,7 +129,8 @@ namespace EvoV
                 allowNaturalWanted: () => _npcBrainModule != null && _npcBrainModule.ShouldAllowNaturalWanted(),
                 isProtectedBlipHandle: blipHandle =>
                     (_npcBrainModule != null && _npcBrainModule.IsProtectedBlipHandle(blipHandle)) ||
-                    (_interiorModule != null && _interiorModule.IsProtectedBlipHandle(blipHandle)));
+                    (_interiorModule != null && _interiorModule.IsProtectedBlipHandle(blipHandle)) ||
+                    (_shopModule != null && _shopModule.IsProtectedBlipHandle(blipHandle)));
             var worldDensity = new WorldDensityModule(_config, _logger);
             var respawnManager = new RespawnManager(_survivalState, _appearanceService, _logger, () => _inventoryService);
             var cashPickupModule = new PedCashPickupModule(_survivalState, _walletService, _logger);
@@ -142,6 +146,17 @@ namespace EvoV
             _scheduler.Register(worldDensity);
             _scheduler.Register(respawnManager);
             _scheduler.Register(_survivalState);
+
+            _survivalNeedsModule = new SurvivalNeedsModule(
+                _config,
+                _survivalState,
+                isBlocked: () =>
+                    (_creatorMenu != null && _creatorMenu.IsOpen) ||
+                    (_mainMenu != null && _mainMenu.IsOpen) ||
+                    Game.IsPaused,
+                _logger);
+            _scheduler.Register(_survivalNeedsModule);
+
             _scheduler.Register(cashPickupModule);
             _scheduler.Register(_npcBrainModule);
 
@@ -170,9 +185,22 @@ namespace EvoV
                     (_creatorMenu != null && _creatorMenu.IsOpen) ||
                     (_mainMenu != null && _mainMenu.IsOpen) ||
                     (_inventoryService != null && _inventoryService.IsOpen) ||
-                    (_npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching)),
+                    (_npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching)) ||
+                    (_shopModule != null && _shopModule.IsOpen),
                 _logger);
             _scheduler.Register(_interiorModule);
+
+            _shopModule = new ShopModule(
+                _inventoryService,
+                itemCatalog,
+                isBlocked: () =>
+                    (_creatorMenu != null && _creatorMenu.IsOpen) ||
+                    (_mainMenu != null && _mainMenu.IsOpen) ||
+                    (_inventoryService != null && _inventoryService.IsOpen) ||
+                    (_npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching)) ||
+                    (_interiorModule != null && _interiorModule.IsTransitioning),
+                _logger);
+            _scheduler.Register(_shopModule);
 
             _playerWeaponAnimModule = new PlayerWeaponAnimModule(
                 _logger,
@@ -264,8 +292,17 @@ namespace EvoV
                 {
                     contextPrompt = !string.IsNullOrEmpty(_npcBrainModule.CurrentContextPrompt)
                         ? _npcBrainModule.CurrentContextPrompt
-                        : _interiorModule.CurrentContextPrompt;
+                        : (!string.IsNullOrEmpty(_interiorModule.CurrentContextPrompt)
+                            ? _interiorModule.CurrentContextPrompt
+                            : _shopModule?.CurrentContextPrompt);
                 }
+
+                bool suppressStatusBars =
+                    _creatorMenu.IsOpen ||
+                    _mainMenu.IsOpen ||
+                    (_inventoryService != null && _inventoryService.IsOpen) ||
+                    (_npcLootModule != null && _npcLootModule.IsOpen) ||
+                    (_shopModule != null && _shopModule.IsOpen);
 
                 _survivalHud.Draw(
                     _isSandboxActive,
@@ -274,7 +311,8 @@ namespace EvoV
                     _scheduler.GetDiagnostics(),
                     _logger.GetRecentEntries(RecentOverlayLogCount),
                     _isSandboxActive ? _npcBrainModule.CurrentStatusSnapshot : null,
-                    contextPrompt);
+                    contextPrompt,
+                    suppressStatusBars);
             }
             catch (Exception ex)
             {
@@ -316,7 +354,7 @@ namespace EvoV
 
                 if (e.KeyCode == inventoryKey)
                 {
-                    if (_isSandboxActive && !_creatorMenu.IsOpen && !_mainMenu.IsOpen)
+                    if (_isSandboxActive && !_creatorMenu.IsOpen && !_mainMenu.IsOpen && (_shopModule == null || !_shopModule.IsOpen))
                     {
                         _inventoryService?.Toggle();
                     }
@@ -327,7 +365,8 @@ namespace EvoV
                 if (_isSandboxActive
                     && !_creatorMenu.IsOpen
                     && !_mainMenu.IsOpen
-                    && (_inventoryService == null || !_inventoryService.IsOpen))
+                    && (_inventoryService == null || !_inventoryService.IsOpen)
+                    && (_shopModule == null || !_shopModule.IsOpen))
                 {
                     if (e.KeyCode == Keys.Tab && (_npcLootModule == null || !_npcLootModule.IsOpen))
                     {
@@ -408,6 +447,12 @@ namespace EvoV
                     if (_npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching))
                     {
                         _npcLootModule.CloseFromKeybind();
+                        handled = true;
+                    }
+
+                    if (_shopModule != null && _shopModule.IsOpen)
+                    {
+                        _shopModule.CloseFromKeybind();
                         handled = true;
                     }
 
@@ -498,6 +543,17 @@ namespace EvoV
 
             try
             {
+                _shopModule?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ComponentName, "Error cleaning up ShopModule during abort.", ex);
+            }
+
+            try
+            {
+                _survivalNeedsModule?.ResetRuntimeOverrides();
+                _survivalHud?.RestoreNativeMinimapBars();
                 _pool.HideAll();
                 _mainMenu.Close();
             }
@@ -607,6 +663,7 @@ namespace EvoV
                        (_creatorMenu != null && _creatorMenu.IsOpen) ||
                        (_mainMenu != null && _mainMenu.IsOpen) ||
                        (_npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching)) ||
+                       (_shopModule != null && _shopModule.IsOpen) ||
                        (_inventoryService != null && _inventoryService.IsUsingItem) ||
                        (_interiorModule != null && _interiorModule.IsTransitioning);
             }

@@ -55,7 +55,14 @@ namespace EvoV.AI
     public sealed class BodySearchProgress
     {
         public const long DefaultDurationMs = 2800;
+        public const long SurrenderedDurationMs = 2000;
         public const float MaxMoveDeltaMeters = 0.45f;
+
+        /// <summary>
+        /// Cooperative surrendered NPCs are searched slightly faster than dead bodies.
+        /// </summary>
+        public static long ResolveDurationMs(bool isDeadBody) =>
+            isDeadBody ? DefaultDurationMs : SurrenderedDurationMs;
 
         private float _startX;
         private float _startY;
@@ -575,7 +582,7 @@ namespace EvoV.AI
         }
 
         /// <summary>
-        /// Generates a role-based loot table for a dead/incapacitated NPC body, mapping their
+        /// Generates a role- and zone-based loot table for a dead/incapacitated NPC body, mapping their
         /// actual carried weapons into catalog items with realistic magazine ammo and matching
         /// <c>ammo_*</c> reserve stacks (ready for Live Sync Ammo), plus role-appropriate cash
         /// and gear. Deterministic for a given <paramref name="rng"/> sequence.
@@ -590,6 +597,56 @@ namespace EvoV.AI
             Random rng,
             Func<uint, int> maxClipResolver = null)
         {
+            return GenerateRoleLootCore(
+                defs,
+                role,
+                socioTier,
+                isDeadTarget: true,
+                carriedWeaponHashes,
+                existingPedMoney,
+                cashAlreadyExtracted,
+                rng,
+                maxClipResolver);
+        }
+
+        /// <summary>
+        /// Generates a role- and zone-based loot table for an alive surrendered NPC.
+        /// Non-lethal holdups yield intact valuables and higher cash ranges than lethal body
+        /// looting, and allow disarming armed surrendered NPCs without duplicating weapons on death.
+        /// </summary>
+        public static List<InventoryItem> GenerateSurrenderedLoot(
+            IReadOnlyList<ItemDef> defs,
+            NpcLootRole role,
+            NpcSocioTier socioTier,
+            IReadOnlyList<uint> carriedWeaponHashes,
+            int existingPedMoney,
+            bool cashAlreadyExtracted,
+            Random rng,
+            Func<uint, int> maxClipResolver = null)
+        {
+            return GenerateRoleLootCore(
+                defs,
+                role,
+                socioTier,
+                isDeadTarget: false,
+                carriedWeaponHashes,
+                existingPedMoney,
+                cashAlreadyExtracted,
+                rng,
+                maxClipResolver);
+        }
+
+        private static List<InventoryItem> GenerateRoleLootCore(
+            IReadOnlyList<ItemDef> defs,
+            NpcLootRole role,
+            NpcSocioTier socioTier,
+            bool isDeadTarget,
+            IReadOnlyList<uint> carriedWeaponHashes,
+            int existingPedMoney,
+            bool cashAlreadyExtracted,
+            Random rng,
+            Func<uint, int> maxClipResolver)
+        {
             var loot = new List<InventoryItem>();
             if (defs == null || rng == null)
             {
@@ -600,7 +657,7 @@ namespace EvoV.AI
             int weaponsAdded = AppendWeaponsAndReserveAmmo(loot, defs, carriedWeaponHashes, rng, maxClipResolver);
 
             // Police officers always carry a service sidearm even if GTA stripped their weapon on death.
-            if (role == NpcLootRole.Police && weaponsAdded == 0)
+            if (isDeadTarget && role == NpcLootRole.Police && weaponsAdded == 0)
             {
                 ItemDef servicePistol = FindDefByName(defs, "pistol");
                 if (servicePistol != null)
@@ -614,14 +671,14 @@ namespace EvoV.AI
             {
                 int cashAmount = existingPedMoney > 0
                     ? existingPedMoney
-                    : RollRoleCashAmount(role, socioTier, rng);
+                    : RollRoleCashAmount(role, socioTier, isDeadTarget, rng);
                 if (cashAmount > 0)
                 {
                     AddOrStackLootItem(loot, ItemDef.NameCash, cashAmount, defs);
                 }
             }
 
-            // 3. Role-specific gear and consumables.
+            // 3. Role- and socio-tier-specific gear and consumables.
             switch (role)
             {
                 case NpcLootRole.Police:
@@ -629,6 +686,8 @@ namespace EvoV.AI
                     TryRollItem(loot, defs, "radio", chance: 0.80, minAmt: 1, maxAmt: 1, rng);
                     TryRollItem(loot, defs, "bandage", chance: 0.60, minAmt: 1, maxAmt: 2, rng);
                     TryRollItem(loot, defs, "armor", chance: 0.15, minAmt: 1, maxAmt: 1, rng);
+                    TryRollItem(loot, defs, "coffee", chance: 0.25, minAmt: 1, maxAmt: 1, rng);
+                    TryRollItem(loot, defs, "medkit", chance: 0.10, minAmt: 1, maxAmt: 1, rng);
                     break;
 
                 case NpcLootRole.GangCriminal:
@@ -639,12 +698,13 @@ namespace EvoV.AI
 
                     TryRollItem(loot, defs, "lockpick", chance: 0.45, minAmt: 1, maxAmt: 2, rng);
                     TryRollItem(loot, defs, "painkillers", chance: 0.50, minAmt: 1, maxAmt: 2, rng);
+                    TryRollItem(loot, defs, "bandage", chance: 0.30, minAmt: 1, maxAmt: 1, rng);
+                    TryRollItem(loot, defs, "energy_drink", chance: 0.25, minAmt: 1, maxAmt: 1, rng);
+                    TryRollItem(loot, defs, "phone", chance: 0.40, minAmt: 1, maxAmt: 1, rng);
                     break;
 
                 default:
-                    TryRollItem(loot, defs, "phone", chance: 0.65, minAmt: 1, maxAmt: 1, rng);
-                    TryRollItem(loot, defs, "id_card", chance: 0.55, minAmt: 1, maxAmt: 1, rng);
-                    RollCivilianConsumables(loot, defs, rng);
+                    RollCivilianRoleItems(loot, defs, socioTier, isDeadTarget, rng);
                     break;
             }
 
@@ -657,8 +717,8 @@ namespace EvoV.AI
         /// - Handle + modelHash matching (recycled handles discard stale bags).
         /// - Anti-double-loot: a surrendered NPC who was already searched (or had loot rolled)
         ///   and later dies reuses the exact same record without re-rolling cash or items.
-        ///   If they had not yet been searched and had a carried weapon, only the weapon+ammo
-        ///   is extracted once on death.
+        ///   If they had not yet been searched and had a carried weapon not yet extracted,
+        ///   only the weapon+ammo is extracted once on death.
         /// </summary>
         public static NpcLootRecord ResolveOrReuseLootRecord(
             NpcLootRecord existing,
@@ -679,7 +739,8 @@ namespace EvoV.AI
                 if (isDeadTarget && !existing.WasDeadAtGeneration)
                 {
                     existing.WasDeadAtGeneration = true;
-                    // Only extract carried weapon if the player hasn't already searched this NPC.
+                    // Only extract carried weapon if the player hasn't already searched this NPC
+                    // and weapons were not already extracted when rolled alive.
                     if (!existing.HasBeenSearched && !existing.WeaponExtracted && defs != null && rng != null)
                     {
                         AppendWeaponsAndReserveAmmo(existing.Items, defs, carriedWeaponHashes, rng, maxClipResolver);
@@ -691,10 +752,17 @@ namespace EvoV.AI
                 return existing;
             }
 
-            List<InventoryItem> items;
-            if (isDeadTarget)
-            {
-                items = GenerateBodyLoot(
+            List<InventoryItem> items = isDeadTarget
+                ? GenerateBodyLoot(
+                    defs,
+                    role,
+                    socioTier,
+                    carriedWeaponHashes,
+                    existingPedMoney,
+                    cashAlreadyExtracted,
+                    rng,
+                    maxClipResolver)
+                : GenerateSurrenderedLoot(
                     defs,
                     role,
                     socioTier,
@@ -703,16 +771,8 @@ namespace EvoV.AI
                     cashAlreadyExtracted,
                     rng,
                     maxClipResolver);
-            }
-            else
-            {
-                items = GenerateLoot(defs, rng);
-                if (!cashAlreadyExtracted && existingPedMoney > 0 && FindDefByName(defs, ItemDef.NameCash) != null)
-                {
-                    AddOrStackLootItem(items, ItemDef.NameCash, existingPedMoney, defs);
-                    EnsureDistinctSlots(items);
-                }
-            }
+
+            bool weaponExtracted = isDeadTarget || (carriedWeaponHashes != null && carriedWeaponHashes.Count > 0);
 
             return new NpcLootRecord
             {
@@ -722,7 +782,7 @@ namespace EvoV.AI
                 Items = items,
                 WasDeadAtGeneration = isDeadTarget,
                 HasBeenSearched = false,
-                WeaponExtracted = isDeadTarget,
+                WeaponExtracted = weaponExtracted,
                 WitnessReported = false
             };
         }
@@ -1242,30 +1302,70 @@ namespace EvoV.AI
             return added;
         }
 
-        private static int RollRoleCashAmount(NpcLootRole role, NpcSocioTier tier, Random rng)
+        private static int RollRoleCashAmount(NpcLootRole role, NpcSocioTier tier, bool isDeadTarget, Random rng)
         {
             switch (role)
             {
                 case NpcLootRole.Police:
                     return rng.Next(20, 66);
                 case NpcLootRole.GangCriminal:
-                    return rng.Next(30, 121);
+                    return isDeadTarget ? rng.Next(30, 121) : rng.Next(50, 161);
                 default:
                     switch (tier)
                     {
                         case NpcSocioTier.High:
-                            return rng.Next(70, 181);
+                            return isDeadTarget ? rng.Next(70, 181) : rng.Next(110, 241);
                         case NpcSocioTier.Low:
-                            return rng.Next(10, 36);
+                            return isDeadTarget ? rng.Next(10, 36) : rng.Next(18, 51);
                         default:
-                            return rng.Next(25, 81);
+                            return isDeadTarget ? rng.Next(25, 81) : rng.Next(40, 111);
                     }
             }
         }
 
-        private static void RollCivilianConsumables(List<InventoryItem> loot, IReadOnlyList<ItemDef> defs, Random rng)
+        private static void RollCivilianRoleItems(
+            List<InventoryItem> loot,
+            IReadOnlyList<ItemDef> defs,
+            NpcSocioTier tier,
+            bool isDeadTarget,
+            Random rng)
         {
-            string[] candidates = { "water", "snack", "coffee" };
+            switch (tier)
+            {
+                case NpcSocioTier.Low:
+                    TryRollItem(loot, defs, "phone", chance: 0.45, minAmt: 1, maxAmt: 1, rng);
+                    TryRollItem(loot, defs, "id_card", chance: 0.45, minAmt: 1, maxAmt: 1, rng);
+                    TryRollItem(loot, defs, "repair_kit", chance: 0.10, minAmt: 1, maxAmt: 1, rng);
+                    TryRollItem(loot, defs, "bandage", chance: 0.15, minAmt: 1, maxAmt: 1, rng);
+                    RollConsumablesFromPool(loot, defs, new[] { "water", "snack", "burger" }, rng);
+                    break;
+
+                case NpcSocioTier.High:
+                    TryRollItem(loot, defs, "phone", chance: 0.90, minAmt: 1, maxAmt: 1, rng);
+                    TryRollItem(loot, defs, "id_card", chance: 0.65, minAmt: 1, maxAmt: 1, rng);
+                    TryRollItem(loot, defs, "car_key", chance: isDeadTarget ? 0.25 : 0.45, minAmt: 1, maxAmt: 1, rng);
+                    TryRollItem(loot, defs, "briefcase", chance: isDeadTarget ? 0.20 : 0.40, minAmt: 1, maxAmt: 1, rng);
+                    TryRollItem(loot, defs, "business_keycard", chance: isDeadTarget ? 0.15 : 0.25, minAmt: 1, maxAmt: 1, rng);
+                    TryRollItem(loot, defs, "apartment_key", chance: 0.15, minAmt: 1, maxAmt: 1, rng);
+                    RollConsumablesFromPool(loot, defs, new[] { "coffee", "energy_drink", "water" }, rng);
+                    break;
+
+                default: // Mid (or fallback)
+                    TryRollItem(loot, defs, "phone", chance: 0.70, minAmt: 1, maxAmt: 1, rng);
+                    TryRollItem(loot, defs, "id_card", chance: 0.60, minAmt: 1, maxAmt: 1, rng);
+                    TryRollItem(loot, defs, "car_key", chance: isDeadTarget ? 0.20 : 0.35, minAmt: 1, maxAmt: 1, rng);
+                    TryRollItem(loot, defs, "painkillers", chance: 0.15, minAmt: 1, maxAmt: 1, rng);
+                    RollConsumablesFromPool(loot, defs, new[] { "water", "coffee", "burger", "snack", "energy_drink" }, rng);
+                    break;
+            }
+        }
+
+        private static void RollConsumablesFromPool(
+            List<InventoryItem> loot,
+            IReadOnlyList<ItemDef> defs,
+            string[] candidates,
+            Random rng)
+        {
             var available = new List<string>(candidates.Length);
             for (int i = 0; i < candidates.Length; i++)
             {

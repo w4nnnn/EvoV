@@ -209,6 +209,15 @@ namespace EvoV.Core
         public int Armor { get; set; }
 
         [DataMember]
+        public float Hunger { get; set; } = 100f;
+
+        [DataMember]
+        public float Thirst { get; set; } = 100f;
+
+        [DataMember]
+        public float Energy { get; set; } = 100f;
+
+        [DataMember]
         public float SpawnX { get; set; }
 
         [DataMember]
@@ -235,6 +244,15 @@ namespace EvoV.Core
         [DataMember]
         public string UpdatedUtc { get; set; } = string.Empty;
 
+        [OnDeserializing]
+        private void OnDeserializing(StreamingContext context)
+        {
+            Health = 200;
+            Hunger = 100f;
+            Thirst = 100f;
+            Energy = 100f;
+        }
+
         /// <summary>
         /// Creates a new Hardcore Sandbox character profile starting with $0 cash and empty hands.
         /// </summary>
@@ -256,6 +274,9 @@ namespace EvoV.Core
                 Cash = 0,
                 Health = 200,
                 Armor = 0,
+                Hunger = 100f,
+                Thirst = 100f,
+                Energy = 100f,
                 SpawnX = targetSpawn.X,
                 SpawnY = targetSpawn.Y,
                 SpawnZ = targetSpawn.Z,

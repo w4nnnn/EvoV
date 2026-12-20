@@ -871,5 +871,85 @@ namespace EvoV.Tests.AI
             copEngine.ReportCrime(1000, CrimeEventKind.BodyLooting, 0f, 0f, 0f, snapshot, new[] { copWitness }, enableWanted: true);
             Assert.Equal(BoloPhase.HotPursuit, copEngine.CurrentBoloPhase);
         }
+
+        [Fact]
+        public void GenerateSurrenderedLoot_ScalesByRoleAndSocioTier_AndExcludesPoliceGearOnCivilians()
+        {
+            List<ItemDef> catalog = CreateBodyCatalog();
+            catalog.Add(new ItemDef { Name = "car_key", Label = "Car Key", WeightGrams = 40f, Type = ItemDef.TypeItem });
+            catalog.Add(new ItemDef { Name = "briefcase", Label = "Briefcase", WeightGrams = 2500f, Type = ItemDef.TypeItem });
+            catalog.Add(new ItemDef { Name = "business_keycard", Label = "Business Keycard", WeightGrams = 15f, Type = ItemDef.TypeItem });
+            catalog.Add(new ItemDef { Name = "apartment_key", Label = "Apartment Key", WeightGrams = 30f, Type = ItemDef.TypeItem });
+            catalog.Add(new ItemDef { Name = "repair_kit", Label = "Repair Kit", WeightGrams = 2200f, Type = ItemDef.TypeItem });
+            catalog.Add(new ItemDef { Name = "burger", Label = "Burger", WeightGrams = 300f, Type = ItemDef.TypeConsumable, Useable = true, HealAmount = 20 });
+            catalog.Add(new ItemDef { Name = "energy_drink", Label = "Energy Drink", WeightGrams = 350f, Type = ItemDef.TypeConsumable, Useable = true, HealAmount = 10 });
+
+            bool sawHighBriefcase = false;
+            bool sawHighCarKey = false;
+
+            for (int seed = 1; seed <= 40; seed++)
+            {
+                List<InventoryItem> low = NpcLootEvaluator.GenerateSurrenderedLoot(
+                    catalog, NpcLootRole.Civilian, NpcSocioTier.Low, Array.Empty<uint>(), 0, false, new Random(seed));
+                InventoryItem lowCash = low.FirstOrDefault(x => x.DefName == ItemDef.NameCash);
+                Assert.NotNull(lowCash);
+                Assert.InRange(lowCash.Amount, 18, 50);
+                Assert.DoesNotContain(low, x => x.DefName == "handcuffs" || x.DefName == "armor" || x.DefName == ItemDef.NameDirtyMoney);
+
+                List<InventoryItem> high = NpcLootEvaluator.GenerateSurrenderedLoot(
+                    catalog, NpcLootRole.Civilian, NpcSocioTier.High, Array.Empty<uint>(), 0, false, new Random(seed));
+                InventoryItem highCash = high.FirstOrDefault(x => x.DefName == ItemDef.NameCash);
+                Assert.NotNull(highCash);
+                Assert.InRange(highCash.Amount, 110, 240);
+                Assert.DoesNotContain(high, x => x.DefName == "handcuffs" || x.DefName == "armor" || x.DefName == ItemDef.NameDirtyMoney);
+
+                sawHighBriefcase |= high.Any(x => x.DefName == "briefcase");
+                sawHighCarKey |= high.Any(x => x.DefName == "car_key");
+            }
+
+            Assert.True(sawHighBriefcase);
+            Assert.True(sawHighCarKey);
+
+            // Armed GangCriminal surrendered extracts carried weapon once; dying later does not duplicate weapon.
+            NpcLootRecord aliveGang = NpcLootEvaluator.ResolveOrReuseLootRecord(
+                existing: null,
+                handle: 901,
+                currentModelHash: 0x55551111,
+                isDeadTarget: false,
+                role: NpcLootRole.GangCriminal,
+                socioTier: NpcSocioTier.HostileGang,
+                defs: catalog,
+                carriedWeaponHashes: new[] { 0x1B06D571U },
+                existingPedMoney: 0,
+                cashAlreadyExtracted: false,
+                new Random(7));
+
+            Assert.True(aliveGang.WeaponExtracted);
+            Assert.Equal(1, aliveGang.Items.Count(x => x.DefName == "pistol"));
+
+            NpcLootRecord deadGang = NpcLootEvaluator.ResolveOrReuseLootRecord(
+                existing: aliveGang,
+                handle: 901,
+                currentModelHash: 0x55551111,
+                isDeadTarget: true,
+                role: NpcLootRole.GangCriminal,
+                socioTier: NpcSocioTier.HostileGang,
+                defs: catalog,
+                carriedWeaponHashes: new[] { 0x1B06D571U },
+                existingPedMoney: 0,
+                cashAlreadyExtracted: true,
+                new Random(8));
+
+            Assert.Same(aliveGang, deadGang);
+            Assert.Equal(1, deadGang.Items.Count(x => x.DefName == "pistol"));
+        }
+
+        [Fact]
+        public void BodySearchProgress_ResolveDurationMs_IsFasterForSurrenderedThanDeadBody()
+        {
+            Assert.Equal(BodySearchProgress.SurrenderedDurationMs, BodySearchProgress.ResolveDurationMs(isDeadBody: false));
+            Assert.Equal(BodySearchProgress.DefaultDurationMs, BodySearchProgress.ResolveDurationMs(isDeadBody: true));
+            Assert.True(BodySearchProgress.SurrenderedDurationMs < BodySearchProgress.DefaultDurationMs);
+        }
     }
 }

@@ -116,6 +116,33 @@ namespace EvoV.Tests.Inventory
         }
 
         [Fact]
+        public void ItemActionProgress_WaitsForInitialClickReleaseBeforeAttackCancels()
+        {
+            var armorDef = new ItemDef { Name = "armor", Label = "Body Armor", IconName = "armor", Type = ItemDef.TypeConsumable, ArmorAmount = 50 };
+            ItemActionSpec spec = ItemActionSpec.ResolveConsumable(armorDef);
+            var progress = new ItemActionProgress();
+
+            // Started from Inventory UI mouse click: Attack/CursorAccept is still held on the next frame.
+            progress.Begin(slot: 5, armorDef, spec, nowMs: 1000, requireAttackRelease: true);
+            Assert.Equal(
+                ItemActionTickResult.InProgress,
+                progress.Tick(1016, slotStillHasItem: true, playerDeadOrRagdoll: false, playerAttackingOrAiming: true, playerSprintingOrJumping: false, isBlocked: false));
+            Assert.True(progress.IsActive);
+
+            // User releases the click -> action keeps progressing.
+            Assert.Equal(
+                ItemActionTickResult.InProgress,
+                progress.Tick(1060, slotStillHasItem: true, playerDeadOrRagdoll: false, playerAttackingOrAiming: false, playerSprintingOrJumping: false, isBlocked: false));
+            Assert.True(progress.IsActive);
+
+            // Subsequent deliberate attack press after release cancels the action.
+            Assert.Equal(
+                ItemActionTickResult.Cancelled,
+                progress.Tick(1200, slotStillHasItem: true, playerDeadOrRagdoll: false, playerAttackingOrAiming: true, playerSprintingOrJumping: false, isBlocked: false));
+            Assert.False(progress.IsActive);
+        }
+
+        [Fact]
         public void HotbarPeekState_ShowsFadesAndHides()
         {
             var peek = new HotbarPeekState();

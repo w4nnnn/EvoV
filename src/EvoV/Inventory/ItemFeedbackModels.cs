@@ -174,7 +174,7 @@ namespace EvoV.Inventory
             }
         }
 
-        /// <summary>Formats a concise effect summary for the post-use toast (e.g. "+25 HP").</summary>
+        /// <summary>Formats a concise effect summary for the post-use toast (e.g. "+25 HP / +45 Lapar").</summary>
         public static string FormatConsumableEffect(ItemDef def)
         {
             if (def == null)
@@ -182,22 +182,38 @@ namespace EvoV.Inventory
                 return string.Empty;
             }
 
-            if (def.HealAmount > 0 && def.ArmorAmount > 0)
-            {
-                return $"+{def.HealAmount} HP / +{def.ArmorAmount} AP";
-            }
-
+            var parts = new List<string>(5);
             if (def.HealAmount > 0)
             {
-                return $"+{def.HealAmount} HP";
+                parts.Add($"+{def.HealAmount} HP");
             }
 
             if (def.ArmorAmount > 0)
             {
-                return $"+{def.ArmorAmount} AP";
+                parts.Add($"+{def.ArmorAmount} AP");
             }
 
-            return string.Empty;
+            if (def.HungerAmount != 0)
+            {
+                parts.Add(FormatSignedEffect(def.HungerAmount, "Lapar"));
+            }
+
+            if (def.ThirstAmount != 0)
+            {
+                parts.Add(FormatSignedEffect(def.ThirstAmount, "Haus"));
+            }
+
+            if (def.EnergyAmount != 0)
+            {
+                parts.Add(FormatSignedEffect(def.EnergyAmount, "Energi"));
+            }
+
+            return parts.Count > 0 ? string.Join(" / ", parts) : string.Empty;
+        }
+
+        private static string FormatSignedEffect(int delta, string label)
+        {
+            return delta > 0 ? $"+{delta} {label}" : $"{delta} {label}";
         }
     }
 
@@ -321,6 +337,8 @@ namespace EvoV.Inventory
     /// </summary>
     public sealed class ItemActionProgress
     {
+        private bool _awaitingAttackRelease;
+
         public bool IsActive { get; private set; }
         public int Slot { get; private set; } = -1;
         public string DefName { get; private set; } = string.Empty;
@@ -332,7 +350,7 @@ namespace EvoV.Inventory
         public long DurationMs { get; private set; }
         public float Progress { get; private set; }
 
-        public void Begin(int slot, ItemDef def, ItemActionSpec spec, long nowMs)
+        public void Begin(int slot, ItemDef def, ItemActionSpec spec, long nowMs, bool requireAttackRelease = false)
         {
             if (slot < 0 || def == null || spec.DurationMs <= 0)
             {
@@ -341,6 +359,7 @@ namespace EvoV.Inventory
             }
 
             IsActive = true;
+            _awaitingAttackRelease = requireAttackRelease;
             Slot = slot;
             DefName = def.Name ?? string.Empty;
             Label = string.IsNullOrWhiteSpace(def.Label) ? DefName : def.Label;
@@ -355,6 +374,7 @@ namespace EvoV.Inventory
         public void Cancel()
         {
             IsActive = false;
+            _awaitingAttackRelease = false;
             Slot = -1;
             DefName = string.Empty;
             Label = string.Empty;
@@ -380,9 +400,22 @@ namespace EvoV.Inventory
                 return ItemActionTickResult.Idle;
             }
 
+            bool cancelByAttack = playerAttackingOrAiming;
+            if (_awaitingAttackRelease)
+            {
+                if (playerAttackingOrAiming)
+                {
+                    cancelByAttack = false;
+                }
+                else
+                {
+                    _awaitingAttackRelease = false;
+                }
+            }
+
             if (!slotStillHasItem ||
                 playerDeadOrRagdoll ||
-                playerAttackingOrAiming ||
+                cancelByAttack ||
                 playerSprintingOrJumping ||
                 isBlocked ||
                 cancelRequested)

@@ -24,6 +24,12 @@ namespace EvoV.Core
         public bool EnableWanted { get; set; }
 
         [DataMember]
+        public bool EnableSurvivalNeeds { get; set; }
+
+        [DataMember]
+        public float NeedsDrainScale { get; set; }
+
+        [DataMember]
         public bool EnableWeaponIntimidation { get; set; }
 
         [DataMember]
@@ -105,6 +111,8 @@ namespace EvoV.Core
             PedDensity = 0.7f;
             VehicleDensity = 0.7f;
             EnableWanted = true;
+            EnableSurvivalNeeds = true;
+            NeedsDrainScale = 1.0f;
             EnableWeaponIntimidation = true;
             ThreatRadiusMeters = 2.0f;
             NpcMaxHealthMultiplier = 2.0f;

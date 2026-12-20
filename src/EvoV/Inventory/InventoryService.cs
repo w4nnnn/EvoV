@@ -968,13 +968,14 @@ namespace EvoV.Inventory
             }
 
             ItemActionSpec spec = ItemActionSpec.ResolveConsumable(def);
-            if (_isOpen)
+            bool startedFromInventoryUi = _isOpen;
+            if (startedFromInventoryUi)
             {
                 Close();
             }
 
             long startMs = _nowMs > 0 ? _nowMs : 1;
-            _activeAction.Begin(slot, def, spec, startMs);
+            _activeAction.Begin(slot, def, spec, startMs, requireAttackRelease: startedFromInventoryUi);
             StartItemActionAnim(ped, spec);
             _logger?.Debug(ComponentName, $"Started consumable action '{def.Name}' ({spec.Category}, {spec.DurationMs} ms).");
             return true;
@@ -1073,8 +1074,14 @@ namespace EvoV.Inventory
 
                 if (def.ArmorAmount > 0)
                 {
-                    int maxArmor = Game.Player != null ? Game.Player.MaxArmor : 100;
+                    int maxArmor = (Game.Player != null && Game.Player.MaxArmor > 0) ? Game.Player.MaxArmor : 100;
                     ped.Armor = Math.Min(maxArmor, ped.Armor + def.ArmorAmount);
+                }
+
+                CharacterProfile activeProfile = _survivalState?.ActiveProfile;
+                if (activeProfile != null && (def.HungerAmount != 0 || def.ThirstAmount != 0 || def.EnergyAmount != 0))
+                {
+                    SurvivalNeedsEvaluator.ApplyConsumable(activeProfile, def.HungerAmount, def.ThirstAmount, def.EnergyAmount);
                 }
             }
             catch (Exception ex)

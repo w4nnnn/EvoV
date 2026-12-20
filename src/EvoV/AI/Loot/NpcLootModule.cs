@@ -299,7 +299,7 @@ namespace EvoV.AI
                 pos.Z,
                 playerPed.Health,
                 nowMs,
-                BodySearchProgress.DefaultDurationMs,
+                BodySearchProgress.ResolveDurationMs(candidate.IsDeadBody),
                 isDeadBody: candidate.IsDeadBody);
 
             ClearPrompt();
@@ -712,9 +712,7 @@ namespace EvoV.AI
 
             NpcLootRole role = NpcLootEvaluator.ClassifyRole(isCop, isGang);
             IReadOnlyList<ItemDef> defs = _catalog.GetAll();
-            IReadOnlyList<uint> carriedWeapons = isDeadBody
-                ? CollectPedWeapons(ped, defs)
-                : Array.Empty<uint>();
+            IReadOnlyList<uint> carriedWeapons = CollectPedWeapons(ped, defs);
 
             bool reused = existing != null && NpcLootEvaluator.MatchesLootTarget(true, existing.ModelHash, modelHash);
 
@@ -1043,6 +1041,11 @@ namespace EvoV.AI
                     _inventory.SyncCashMirror();
                 }
 
+                if (npcDef.IsWeaponType)
+                {
+                    SyncLivePedDisarmState(record, npcDef);
+                }
+
                 string takenText = npcDef.IsMoneyItem ? InventoryPalette.Cash(amount) : $"{amount}x {npcDef.Label}";
                 _ui.Notify(swapped ? $"Ditukar: {npcDef.Label}" : $"Diambil: {takenText}", _nowMs);
                 return true;
@@ -1122,6 +1125,13 @@ namespace EvoV.AI
                 loot,
                 name => _catalog.TryGet(name, out ItemDef def) ? def : null);
 
+            if (moved > 0)
+            {
+                SyncLivePedDisarmState(record, takenWeaponDef: null);
+                _inventory.SyncCashMirror();
+                _inventory.SaveNow("loot-take-all");
+            }
+
             if (moved == 0 && loot.Count > 0)
             {
                 _ui.Notify("Inventory full", _nowMs);
@@ -1135,11 +1145,54 @@ namespace EvoV.AI
             {
                 _ui.Notify($"Took {moved}/{before} stacks (bag full)", _nowMs);
             }
+        }
 
-            if (moved > 0)
+        private void SyncLivePedDisarmState(NpcLootRecord record, ItemDef takenWeaponDef)
+        {
+            if (_openIsDeadBody || _openHandle == 0 || record == null)
             {
-                _inventory.SyncCashMirror();
-                _inventory.SaveNow("loot-take-all");
+                return;
+            }
+
+            Ped targetPed = Entity.FromHandle(_openHandle) as Ped;
+            if (targetPed == null || !targetPed.Exists() || targetPed.IsDead || targetPed.Weapons == null)
+            {
+                return;
+            }
+
+            bool hasRemainingWeapon = false;
+            if (record.Items != null)
+            {
+                for (int i = 0; i < record.Items.Count; i++)
+                {
+                    InventoryItem entry = record.Items[i];
+                    if (entry != null && _catalog.TryGet(entry.DefName, out ItemDef def) && def.IsWeaponType)
+                    {
+                        hasRemainingWeapon = true;
+                        break;
+                    }
+                }
+            }
+
+            try
+            {
+                if (!hasRemainingWeapon)
+                {
+                    targetPed.Weapons.RemoveAll();
+                    targetPed.Weapons.Select(WeaponHash.Unarmed, true);
+                    if (_registry.TryGetState(_openHandle, out NpcTrackedState state))
+                    {
+                        state.HasWeapon = false;
+                    }
+                }
+                else if (takenWeaponDef != null && takenWeaponDef.WeaponHash != 0)
+                {
+                    targetPed.Weapons.Remove((WeaponHash)takenWeaponDef.WeaponHash);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger?.Warn(ModuleName, $"Failed to disarm surrendered ped {_openHandle}: {ex.Message}");
             }
         }
 

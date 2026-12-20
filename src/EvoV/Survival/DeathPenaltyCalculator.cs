@@ -11,6 +11,7 @@ namespace EvoV.Survival
     public static class DeathPenaltyCalculator
     {
         public const int RespawnHealth = 200;
+        public const float RespawnNeedLevel = 60f;
 
         /// <summary>
         /// Wipes carried cash and weapons (ped loadout and inventory weapon items), resets health/armor,
@@ -54,6 +55,9 @@ namespace EvoV.Survival
 
             profile.Health = RespawnHealth;
             profile.Armor = 0;
+            profile.Hunger = RespawnNeedLevel;
+            profile.Thirst = RespawnNeedLevel;
+            profile.Energy = RespawnNeedLevel;
 
             profile.SpawnX = targetHospital.X;
             profile.SpawnY = targetHospital.Y;

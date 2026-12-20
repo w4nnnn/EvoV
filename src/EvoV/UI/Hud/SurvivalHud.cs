@@ -4,6 +4,7 @@ using System.Drawing;
 using EvoV.AI;
 using EvoV.Core;
 using EvoV.Diagnostics;
+using EvoV.GameBridge;
 using GTA;
 using GTA.UI;
 using LemonUI.Elements;
@@ -13,7 +14,9 @@ using Font = GTA.UI.Font;
 namespace EvoV.UI
 {
     /// <summary>
-    /// Lightweight LemonUI HUD rendering the isolated Sandbox cash counter, badge, and optional debug telemetry.
+    /// Lightweight zero-GC LemonUI HUD rendering the isolated Sandbox cash counter, badge,
+    /// unified survival status bars (Health, Armor, Hunger, Thirst, Energy) beside the minimap,
+    /// BOLO status, context prompts, and optional debug telemetry.
     /// </summary>
     public sealed class SurvivalHud
     {
@@ -28,12 +31,37 @@ namespace EvoV.UI
         private const float OverlayBackdropWidthPx = 620f;
         private const float OverlayPaddingPx = 10f;
 
+        private const int MinimapStyleDefault = 0;
+        private const int MinimapStyleHideBars = 3;
+        private const int MinimapReapplyIntervalFrames = 30;
+
+        private static readonly Color BarShellBg = Color.FromArgb(215, 13, 17, 24);
+        private static readonly Color BarShellBorder = Color.FromArgb(135, 56, 70, 92);
+        private static readonly Color BarTrackBg = Color.FromArgb(225, 24, 31, 44);
+        private static readonly Color IconColor = Color.FromArgb(245, 244, 247, 251);
+        private static readonly Color IconMutedColor = Color.FromArgb(150, 148, 163, 184);
+
+        private static readonly Color HealthNormalColor = Color.FromArgb(255, 46, 204, 113);
+        private static readonly Color HealthWarningColor = Color.FromArgb(255, 245, 158, 11);
+        private static readonly Color HealthCriticalColor = Color.FromArgb(255, 239, 68, 68);
+        private static readonly Color ArmorFillColor = Color.FromArgb(255, 56, 189, 248);
+        private static readonly Color HungerNormalColor = Color.FromArgb(255, 245, 158, 11);
+        private static readonly Color ThirstNormalColor = Color.FromArgb(255, 45, 212, 191);
+        private static readonly Color EnergyNormalColor = Color.FromArgb(255, 74, 222, 128);
+        private static readonly Color NeedWarningColor = Color.FromArgb(255, 250, 204, 21);
+        private static readonly Color NeedCriticalColor = Color.FromArgb(255, 239, 68, 68);
+
+        private readonly EvoVUiCanvas _canvas = new EvoVUiCanvas();
         private readonly ScaledText _cashText;
         private readonly ScaledText _sandboxBadgeText;
         private readonly ScaledText _boloStatusText;
         private readonly ScaledText _contextPromptText;
         private readonly ScaledRectangle _overlayBackdrop;
         private readonly ScaledText[] _overlayLines;
+
+        private int _minimapScaleformHandle;
+        private bool _nativeBarsHidden;
+        private int _lastMinimapApplyFrame = -MinimapReapplyIntervalFrames;
 
         private BoloPhase _cachedBoloPhase = (BoloPhase)(-1);
         private bool _cachedHasWitness;
@@ -100,8 +128,11 @@ namespace EvoV.UI
             IReadOnlyList<ModuleDiagnostics> diagnostics,
             IReadOnlyList<LogEntry> recentLogs,
             WitnessStatusSnapshot crimeStatus = null,
-            string contextPrompt = null)
+            string contextPrompt = null,
+            bool suppressStatusBars = false)
         {
+            SyncNativeMinimapBars(hideNativeBars: isSandboxActive);
+
             if (isSandboxActive)
             {
                 // Suppress Story Mode cash HUD components every frame while Sandbox is active.
@@ -112,6 +143,11 @@ namespace EvoV.UI
                 if (Hud.IsVisible && !Screen.IsFadedOut)
                 {
                     DrawSandboxTopRightHud(activeProfile, crimeStatus);
+                    if (!suppressStatusBars)
+                    {
+                        DrawSurvivalStatusBars(activeProfile);
+                    }
+
                     DrawContextPrompt(contextPrompt);
                 }
             }
@@ -119,6 +155,182 @@ namespace EvoV.UI
             if (config != null && config.ShowDebugOverlay && !Screen.IsFadedOut)
             {
                 DrawDebugOverlay(isSandboxActive, activeProfile, diagnostics, recentLogs);
+            }
+        }
+
+        /// <summary>
+        /// Restores the stock GTA V minimap health/armor/special bars (called on Sandbox exit and script abort).
+        /// </summary>
+        public void RestoreNativeMinimapBars()
+        {
+            if (!_nativeBarsHidden)
+            {
+                return;
+            }
+
+            if (_minimapScaleformHandle <= 0)
+            {
+                _minimapScaleformHandle = EvoVNatives.RequestScaleformMovie("minimap");
+            }
+
+            if (EvoVNatives.SetMinimapHealthArmorStyle(_minimapScaleformHandle, MinimapStyleDefault))
+            {
+                _nativeBarsHidden = false;
+            }
+        }
+
+        private void SyncNativeMinimapBars(bool hideNativeBars)
+        {
+            if (!hideNativeBars)
+            {
+                if (_nativeBarsHidden)
+                {
+                    RestoreNativeMinimapBars();
+                }
+
+                return;
+            }
+
+            int frame = Game.FrameCount;
+            if (_nativeBarsHidden && (frame - _lastMinimapApplyFrame) < MinimapReapplyIntervalFrames)
+            {
+                return;
+            }
+
+            if (_minimapScaleformHandle <= 0)
+            {
+                _minimapScaleformHandle = EvoVNatives.RequestScaleformMovie("minimap");
+            }
+
+            if (EvoVNatives.SetMinimapHealthArmorStyle(_minimapScaleformHandle, MinimapStyleHideBars))
+            {
+                _nativeBarsHidden = true;
+                _lastMinimapApplyFrame = frame;
+            }
+        }
+
+        private void DrawSurvivalStatusBars(CharacterProfile activeProfile)
+        {
+            Ped ped = Game.Player?.Character;
+            int health = 200;
+            int maxHealth = 200;
+            int armor = 0;
+            if (ped != null && ped.Exists())
+            {
+                health = ped.Health;
+                maxHealth = ped.MaxHealth;
+                armor = ped.Armor;
+            }
+            else if (activeProfile != null)
+            {
+                health = activeProfile.Health;
+                armor = activeProfile.Armor;
+            }
+
+            float hunger = activeProfile != null ? activeProfile.Hunger : 100f;
+            float thirst = activeProfile != null ? activeProfile.Thirst : 100f;
+            float energy = activeProfile != null ? activeProfile.Energy : 100f;
+
+            SurvivalHudSnapshot snap = SurvivalHudSnapshot.FromValues(
+                health,
+                maxHealth,
+                armor,
+                hunger,
+                thirst,
+                energy);
+
+            PointF bottomLeft = SafeZone.BottomLeft;
+            SurvivalStatusHudLayout layout = SurvivalStatusHudLayout.Compute(
+                bottomLeft.X,
+                bottomLeft.Y,
+                GameScreen.AspectRatio);
+
+            Color healthColor = snap.HealthNorm <= 0.20f
+                ? HealthCriticalColor
+                : (snap.HealthNorm <= 0.35f ? HealthWarningColor : HealthNormalColor);
+            Color hungerColor = snap.HungerNorm <= 0.20f ? NeedCriticalColor : HungerNormalColor;
+            Color thirstColor = snap.ThirstNorm <= 0.20f ? NeedCriticalColor : ThirstNormalColor;
+            Color energyColor = snap.EnergyNorm <= 0.15f
+                ? NeedCriticalColor
+                : (snap.EnergyNorm <= 0.25f ? NeedWarningColor : EnergyNormalColor);
+
+            DrawStatusBar(layout.HealthBar, snap.HealthNorm, healthColor, IconKind.Health, trackHeight: 8f);
+            DrawStatusBar(layout.ArmorBar, snap.ArmorNorm, ArmorFillColor, IconKind.Armor, trackHeight: 8f);
+            DrawStatusBar(layout.HungerBar, snap.HungerNorm, hungerColor, IconKind.Hunger, trackHeight: 6f);
+            DrawStatusBar(layout.ThirstBar, snap.ThirstNorm, thirstColor, IconKind.Thirst, trackHeight: 6f);
+            DrawStatusBar(layout.EnergyBar, snap.EnergyNorm, energyColor, IconKind.Energy, trackHeight: 6f);
+        }
+
+        private enum IconKind
+        {
+            Health = 0,
+            Armor = 1,
+            Hunger = 2,
+            Thirst = 3,
+            Energy = 4
+        }
+
+        private void DrawStatusBar(HudBarRect rect, float normalized, Color fillColor, IconKind icon, float trackHeight)
+        {
+            _canvas.DrawRect(rect.X, rect.Y, rect.W, rect.H, BarShellBg);
+            _canvas.DrawOutline(rect.X, rect.Y, rect.W, rect.H, 1f, BarShellBorder);
+
+            float iconCenterX = rect.X + 13f;
+            float iconCenterY = rect.Y + rect.H * 0.5f;
+            Color iconTint = (icon == IconKind.Armor && normalized <= 0.001f) ? IconMutedColor : IconColor;
+            DrawVectorIcon(icon, iconCenterX, iconCenterY, iconTint);
+
+            float trackX = rect.X + 26f;
+            float trackW = rect.W - 34f;
+            float trackY = rect.Y + (rect.H - trackHeight) * 0.5f;
+
+            _canvas.DrawRect(trackX, trackY, trackW, trackHeight, BarTrackBg);
+            if (normalized > 0.001f)
+            {
+                _canvas.DrawRect(trackX, trackY, trackW * normalized, trackHeight, fillColor);
+            }
+        }
+
+        private void DrawVectorIcon(IconKind kind, float cx, float cy, Color color)
+        {
+            switch (kind)
+            {
+                case IconKind.Health:
+                    // Crisp medical cross (+)
+                    _canvas.DrawRect(cx - 5f, cy - 1.5f, 10f, 3f, color);
+                    _canvas.DrawRect(cx - 1.5f, cy - 5f, 3f, 10f, color);
+                    break;
+
+                case IconKind.Armor:
+                    // Minimalist shield silhouette
+                    _canvas.DrawRect(cx - 4.5f, cy - 5f, 9f, 4.5f, color);
+                    _canvas.DrawRect(cx - 3.5f, cy - 0.5f, 7f, 2.5f, color);
+                    _canvas.DrawRect(cx - 2f, cy + 2f, 4f, 2f, color);
+                    _canvas.DrawRect(cx - 1f, cy + 4f, 2f, 1.5f, color);
+                    break;
+
+                case IconKind.Hunger:
+                    // Minimalist 3-layer burger (top bun, patty, bottom bun)
+                    _canvas.DrawRect(cx - 4f, cy - 4.5f, 8f, 2.5f, color);
+                    _canvas.DrawRect(cx - 5f, cy - 1f, 10f, 2f, color);
+                    _canvas.DrawRect(cx - 4.5f, cy + 2f, 9f, 2f, color);
+                    break;
+
+                case IconKind.Thirst:
+                    // Minimalist water droplet
+                    _canvas.DrawRect(cx - 1f, cy - 5f, 2f, 2f, color);
+                    _canvas.DrawRect(cx - 2.5f, cy - 3f, 5f, 2f, color);
+                    _canvas.DrawRect(cx - 3.5f, cy - 1f, 7f, 3.5f, color);
+                    _canvas.DrawRect(cx - 2.5f, cy + 2.5f, 5f, 1.8f, color);
+                    break;
+
+                case IconKind.Energy:
+                    // Minimalist lightning bolt
+                    _canvas.DrawRect(cx - 1f, cy - 5f, 4f, 2.5f, color);
+                    _canvas.DrawRect(cx - 3f, cy - 2.5f, 6f, 2.5f, color);
+                    _canvas.DrawRect(cx - 2f, cy, 4.5f, 2.2f, color);
+                    _canvas.DrawRect(cx - 3.5f, cy + 2.2f, 3.5f, 2.5f, color);
+                    break;
             }
         }
 

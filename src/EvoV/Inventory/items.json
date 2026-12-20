@@ -75,7 +75,7 @@
     {
       "Name": "water",
       "Label": "Bottled Water",
-      "Description": "Restores a bit of health.",
+      "Description": "Restores thirst, energy, and a bit of health.",
       "WeightGrams": 500.0,
       "Type": "consumable",
       "Unique": false,
@@ -83,7 +83,9 @@
       "MaxStack": 0,
       "WeaponHash": 0,
       "IconName": "water",
-      "HealAmount": 10
+      "HealAmount": 10,
+      "ThirstAmount": 45,
+      "EnergyAmount": 5
     },
     {
       "Name": "bandage",
@@ -152,7 +154,7 @@
     {
       "Name": "coffee",
       "Label": "Coffee",
-      "Description": "Hot black coffee; restores 10 health.",
+      "Description": "Hot black coffee; boosts energy and hydration.",
       "WeightGrams": 250.0,
       "Type": "consumable",
       "Unique": false,
@@ -161,7 +163,9 @@
       "WeaponHash": 0,
       "IconName": "coffee",
       "HealAmount": 10,
-      "ArmorAmount": 0
+      "ArmorAmount": 0,
+      "ThirstAmount": 20,
+      "EnergyAmount": 30
     },
     {
       "Name": "assaultrifle",
@@ -286,7 +290,7 @@
     {
       "Name": "burger",
       "Label": "Burger",
-      "Description": "Hearty grilled burger; restores 20 health.",
+      "Description": "Hearty grilled burger; satisfies hunger and restores health.",
       "WeightGrams": 300.0,
       "Type": "consumable",
       "Unique": false,
@@ -295,12 +299,14 @@
       "WeaponHash": 0,
       "IconName": "burger",
       "HealAmount": 20,
-      "ArmorAmount": 0
+      "ArmorAmount": 0,
+      "HungerAmount": 45,
+      "EnergyAmount": 5
     },
     {
       "Name": "energy_drink",
       "Label": "Energy Drink",
-      "Description": "Caffeinated energy boost; restores 10 health.",
+      "Description": "Caffeinated energy boost; restores energy and thirst.",
       "WeightGrams": 350.0,
       "Type": "consumable",
       "Unique": false,
@@ -309,7 +315,9 @@
       "WeaponHash": 0,
       "IconName": "energy_drink",
       "HealAmount": 10,
-      "ArmorAmount": 0
+      "ArmorAmount": 0,
+      "ThirstAmount": 25,
+      "EnergyAmount": 45
     },
     {
       "Name": "painkillers",
@@ -328,7 +336,7 @@
     {
       "Name": "snack",
       "Label": "Snack",
-      "Description": "Packaged savory snack; restores 8 health.",
+      "Description": "Packaged savory snack; curbs hunger slightly.",
       "WeightGrams": 100.0,
       "Type": "consumable",
       "Unique": false,
@@ -337,7 +345,9 @@
       "WeaponHash": 0,
       "IconName": "snack",
       "HealAmount": 8,
-      "ArmorAmount": 0
+      "ArmorAmount": 0,
+      "HungerAmount": 18,
+      "ThirstAmount": -5
     },
     {
       "Name": "apartment_key",

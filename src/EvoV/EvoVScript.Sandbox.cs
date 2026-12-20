@@ -344,6 +344,7 @@ namespace EvoV
             }
 
             _survivalState.BindProfile(null);
+            _survivalNeedsModule?.ResetRuntimeOverrides();
 
             try
             {

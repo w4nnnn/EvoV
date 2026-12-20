@@ -24,10 +24,18 @@ namespace EvoV.GameBridge
         private const ulong HashGiveWeaponComponentToPed = 0xD966D51AA5B28BB9UL;
         private const ulong HashDoesWeaponTakeWeaponComponent = 0x5CEE3DF569CECAB0UL;
         private const ulong HashSetPedAmmo = 0x14E56BC5B5DB6A19UL;
+        private const ulong HashSetPlayerSprint = 0xA01B8075D8B92DF4UL;
+        private const ulong HashRestorePlayerStamina = 0xA352C1B864CAFD33UL;
+        private const ulong HashSetPlayerHealthRechargeMultiplier = 0x5DB660B38DD98A31UL;
 
         // UI, HUD, and character creator preview lighting
         private const ulong HashDrawLightWithRange = 0xF2A1B2771A01DBD4UL;
         private const ulong HashHideHudComponentThisFrame = 0x6806C51AD12B83B8UL;
+        private const ulong HashRequestScaleformMovie = 0x11FE353CF9733E6FUL;
+        private const ulong HashHasScaleformMovieLoaded = 0x85F01B8D5B90570EUL;
+        private const ulong HashBeginScaleformMovieMethod = 0xF6E48914C7A8694EUL;
+        private const ulong HashScaleformMovieMethodAddParamInt = 0xC3D0841A0CC546A6UL;
+        private const ulong HashEndScaleformMovieMethod = 0xC6796A8FFA375E53UL;
 
         // Player model streaming and assignment (non-yielding for script abort safety)
         private const ulong HashRequestModel = 0x963D27A58DF860ACUL;
@@ -421,6 +429,64 @@ namespace EvoV.GameBridge
         public static void LoadScene(float x, float y, float z)
         {
             Function.Call((Hash)HashLoadScene, x, y, z);
+        }
+
+        public static int RequestScaleformMovie(string name)
+        {
+            if (string.IsNullOrEmpty(name))
+            {
+                return 0;
+            }
+
+            return Function.Call<int>((Hash)HashRequestScaleformMovie, name);
+        }
+
+        public static bool HasScaleformMovieLoaded(int scaleformHandle)
+        {
+            if (scaleformHandle <= 0)
+            {
+                return false;
+            }
+
+            return Function.Call<bool>((Hash)HashHasScaleformMovieLoaded, scaleformHandle);
+        }
+
+        /// <summary>
+        /// Sets the native minimap health/armor/special bar style via Scaleform
+        /// <c>SETUP_HEALTH_ARMOUR</c> (3 = hidden, 0 = default GTA V bars).
+        /// </summary>
+        public static bool SetMinimapHealthArmorStyle(int scaleformHandle, int style)
+        {
+            if (scaleformHandle <= 0 || !HasScaleformMovieLoaded(scaleformHandle))
+            {
+                return false;
+            }
+
+            if (!Function.Call<bool>((Hash)HashBeginScaleformMovieMethod, scaleformHandle, "SETUP_HEALTH_ARMOUR"))
+            {
+                return false;
+            }
+
+            Function.Call((Hash)HashScaleformMovieMethodAddParamInt, style);
+            Function.Call((Hash)HashEndScaleformMovieMethod);
+            return true;
+        }
+
+        public static void SetPlayerSprint(int playerHandle, bool enabled)
+        {
+            Function.Call((Hash)HashSetPlayerSprint, playerHandle, enabled);
+        }
+
+        public static void RestorePlayerStamina(int playerHandle, float percent)
+        {
+            float clamped = percent < 0f ? 0f : (percent > 100f ? 100f : percent);
+            Function.Call((Hash)HashRestorePlayerStamina, playerHandle, clamped);
+        }
+
+        public static void SetPlayerHealthRechargeMultiplier(int playerHandle, float multiplier)
+        {
+            float clamped = multiplier < 0f ? 0f : (multiplier > 2f ? 2f : multiplier);
+            Function.Call((Hash)HashSetPlayerHealthRechargeMultiplier, playerHandle, clamped);
         }
     }
 }

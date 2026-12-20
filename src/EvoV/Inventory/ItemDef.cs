@@ -74,6 +74,18 @@ namespace EvoV.Inventory
         [DataMember]
         public int ArmorAmount { get; set; }
 
+        /// <summary>Hunger restored on use (consumables); 0 means no effect.</summary>
+        [DataMember]
+        public int HungerAmount { get; set; }
+
+        /// <summary>Thirst restored on use (consumables); negative values dehydrate slightly.</summary>
+        [DataMember]
+        public int ThirstAmount { get; set; }
+
+        /// <summary>Energy restored on use (consumables); 0 means no effect.</summary>
+        [DataMember]
+        public int EnergyAmount { get; set; }
+
         public bool IsWeaponType => string.Equals(Type, TypeWeapon, System.StringComparison.OrdinalIgnoreCase);
 
         public bool IsConsumableType => string.Equals(Type, TypeConsumable, System.StringComparison.OrdinalIgnoreCase);
