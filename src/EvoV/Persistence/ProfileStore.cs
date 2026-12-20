@@ -14,7 +14,6 @@ namespace EvoV.Persistence
     {
         private const string ComponentName = "ProfileStore";
         private const string FallbackProfileId = "character";
-        private const string InventoryFileSuffix = ".inventory.json";
         private const int MaxSlugLength = 64;
 
         private static readonly HashSet<string> ReservedDeviceNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -98,7 +97,7 @@ namespace EvoV.Persistence
             var profiles = new List<CharacterProfile>(files.Length);
             foreach (string file in files)
             {
-                if (IsInventoryFile(file))
+                if (IsSidecarFile(file))
                 {
                     continue;
                 }
@@ -171,14 +170,28 @@ namespace EvoV.Persistence
             return Path.Combine(_profilesDir, SanitizeProfileId(id) + ".json");
         }
 
-        private static bool IsInventoryFile(string path)
+        private static bool IsSidecarFile(string path)
         {
-            return path.EndsWith(InventoryFileSuffix, StringComparison.OrdinalIgnoreCase);
+            if (string.IsNullOrEmpty(path))
+            {
+                return false;
+            }
+
+            string fileName = Path.GetFileName(path);
+            if (string.IsNullOrEmpty(fileName) || !fileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            // Sanitized profile IDs only contain [a-z0-9-], so any extra dot in the stem
+            // (e.g. '<id>.inventory.json', '<id>.shops.json') identifies a per-profile sidecar.
+            string stem = fileName.Substring(0, fileName.Length - ".json".Length);
+            return stem.IndexOf('.') >= 0;
         }
 
         private CharacterProfile LoadProfileFromFile(string path)
         {
-            if (IsInventoryFile(path))
+            if (IsSidecarFile(path))
             {
                 return null;
             }

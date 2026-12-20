@@ -11,7 +11,8 @@ namespace EvoV.Shops
     {
         Store247 = 0,
         LtdGasoline = 1,
-        RobsLiquor = 2
+        RobsLiquor = 2,
+        AceLiquor = 3
     }
 
     /// <summary>
@@ -65,15 +66,18 @@ namespace EvoV.Shops
     }
 
     /// <summary>
-    /// Immutable descriptor for one convenience store counter and cashier NPC position.
+    /// Immutable descriptor for one convenience store counter, cashier NPC, and back-room safe.
     /// </summary>
     public sealed class ShopLocation
     {
         public const int DefaultStoreBlipSprite = 52;
-        public const int BlipColor247 = 2;       // Green
-        public const int BlipColorLtd = 5;       // Yellow
-        public const int BlipColorRobs = 3;      // Blue
+        public const int BlipColor247 = 2;        // Green
+        public const int BlipColorLtd = 5;        // Yellow
+        public const int BlipColorRobs = 3;       // Blue
+        public const int BlipColorAce = 47;       // Orange
+        public const int BlipColorCooldown = 40;  // Grey (closed / recently robbed)
         public const float DefaultInteractRadius = 2.6f;
+        public const float DefaultSafeInteractRadius = 2.3f;
 
         public ShopLocation(
             string id,
@@ -87,7 +91,16 @@ namespace EvoV.Shops
             float clerkY,
             float clerkZ,
             float clerkHeading,
+            float safeX,
+            float safeY,
+            float safeZ,
+            int registerPayoutMin,
+            int registerPayoutMax,
+            int safePayoutMin,
+            int safePayoutMax,
+            int safeComboCount = 3,
             float interactRadius = DefaultInteractRadius,
+            float safeInteractRadius = DefaultSafeInteractRadius,
             int blipSprite = DefaultStoreBlipSprite,
             int? blipColor = null,
             bool blipShortRange = true)
@@ -103,7 +116,16 @@ namespace EvoV.Shops
             ClerkY = clerkY;
             ClerkZ = clerkZ;
             ClerkHeading = clerkHeading;
+            SafeX = safeX;
+            SafeY = safeY;
+            SafeZ = safeZ;
+            RegisterPayoutMin = registerPayoutMin;
+            RegisterPayoutMax = registerPayoutMax;
+            SafePayoutMin = safePayoutMin;
+            SafePayoutMax = safePayoutMax;
+            SafeComboCount = Math.Max(3, Math.Min(4, safeComboCount));
             InteractRadius = interactRadius > 0f ? interactRadius : DefaultInteractRadius;
+            SafeInteractRadius = safeInteractRadius > 0f ? safeInteractRadius : DefaultSafeInteractRadius;
             BlipSprite = blipSprite;
             BlipColor = blipColor ?? DefaultColorForBrand(brand);
             BlipShortRange = blipShortRange;
@@ -131,7 +153,25 @@ namespace EvoV.Shops
 
         public float ClerkHeading { get; }
 
+        public float SafeX { get; }
+
+        public float SafeY { get; }
+
+        public float SafeZ { get; }
+
+        public int RegisterPayoutMin { get; }
+
+        public int RegisterPayoutMax { get; }
+
+        public int SafePayoutMin { get; }
+
+        public int SafePayoutMax { get; }
+
+        public int SafeComboCount { get; }
+
         public float InteractRadius { get; }
+
+        public float SafeInteractRadius { get; }
 
         public int BlipSprite { get; }
 
@@ -145,6 +185,7 @@ namespace EvoV.Shops
             {
                 case ShopBrand.LtdGasoline: return BlipColorLtd;
                 case ShopBrand.RobsLiquor: return BlipColorRobs;
+                case ShopBrand.AceLiquor: return BlipColorAce;
                 default: return BlipColor247;
             }
         }
@@ -154,9 +195,13 @@ namespace EvoV.Shops
             return !string.IsNullOrWhiteSpace(Id)
                 && !string.IsNullOrWhiteSpace(Name)
                 && InteractRadius > 0f
+                && SafeInteractRadius > 0f
+                && RegisterPayoutMin > 0 && RegisterPayoutMax >= RegisterPayoutMin
+                && SafePayoutMin > 0 && SafePayoutMax >= SafePayoutMin
                 && IsFinite(CounterX) && IsFinite(CounterY) && IsFinite(CounterZ)
                 && IsFinite(ClerkX) && IsFinite(ClerkY) && IsFinite(ClerkZ)
-                && IsFinite(ClerkHeading);
+                && IsFinite(ClerkHeading)
+                && IsFinite(SafeX) && IsFinite(SafeY) && IsFinite(SafeZ);
         }
 
         public float DistanceSquaredTo(float x, float y, float z)
@@ -172,6 +217,14 @@ namespace EvoV.Shops
             float dx = x - ClerkX;
             float dy = y - ClerkY;
             float dz = z - ClerkZ;
+            return dx * dx + dy * dy + dz * dz;
+        }
+
+        public float SafeDistanceSquaredTo(float x, float y, float z)
+        {
+            float dx = x - SafeX;
+            float dy = y - SafeY;
+            float dz = z - SafeZ;
             return dx * dx + dy * dy + dz * dz;
         }
 
@@ -252,8 +305,9 @@ namespace EvoV.Shops
     }
 
     /// <summary>
-    /// Static catalog of GTA V 24/7 Supermarket, LTD Gasoline, and Rob's Liquor locations
-    /// plus purchasable convenience-store items. Pure C# so unit tests verify all entries.
+    /// Static catalog of all 20 GTA V convenience stores (9x 24/7 Supermarket, 5x LTD Gasoline,
+    /// 5x Rob's Liquor, 1x Ace Liquor) with counter, clerk, and back-room safe coordinates.
+    /// Pure C# so unit tests verify all entries directly.
     /// </summary>
     public static class ShopCatalog
     {
@@ -261,47 +315,71 @@ namespace EvoV.Shops
         {
             // 24/7 Supermarket (9 cabang)
             new ShopLocation("247_innocence", "24/7 Innocence Blvd", "Strawberry", ShopBrand.Store247,
-                25.74f, -1346.84f, 29.50f, 24.47f, -1346.62f, 28.50f, 271.66f),
+                25.74f, -1346.84f, 29.50f, 24.47f, -1346.62f, 28.50f, 271.66f,
+                28.20f, -1339.18f, 29.50f, 450, 850, 1600, 2800, safeComboCount: 4),
             new ShopLocation("247_clinton", "24/7 Clinton Ave", "Downtown Vinewood", ShopBrand.Store247,
-                373.88f, 326.89f, 103.57f, 372.66f, 326.98f, 102.57f, 253.73f),
+                373.88f, 326.89f, 103.57f, 372.66f, 326.98f, 102.57f, 253.73f,
+                378.16f, 333.42f, 103.57f, 480, 900, 1750, 2950, safeComboCount: 4),
             new ShopLocation("247_ineseno", "24/7 Ineseno Rd", "Banham Canyon", ShopBrand.Store247,
-                -3039.54f, 585.86f, 7.91f, -3039.54f, 584.38f, 6.91f, 17.27f),
+                -3039.54f, 585.86f, 7.91f, -3039.54f, 584.38f, 6.91f, 17.27f,
+                -3047.82f, 585.62f, 7.91f, 420, 780, 1500, 2550, safeComboCount: 4),
             new ShopLocation("247_barbareno", "24/7 Barbareno Rd", "Chumash", ShopBrand.Store247,
-                -3242.97f, 1001.33f, 12.83f, -3242.97f, 1000.01f, 11.83f, 357.57f),
+                -3242.97f, 1001.33f, 12.83f, -3242.97f, 1000.01f, 11.83f, 357.57f,
+                -3250.05f, 1004.44f, 12.83f, 420, 780, 1500, 2550, safeComboCount: 4),
             new ShopLocation("247_tataviam", "24/7 Palomino Fwy", "Tataviam Mountains", ShopBrand.Store247,
-                2556.65f, 382.16f, 108.62f, 2556.65f, 380.84f, 107.62f, 356.67f),
+                2556.65f, 382.16f, 108.62f, 2556.65f, 380.84f, 107.62f, 356.67f,
+                2549.24f, 384.91f, 108.62f, 340, 640, 1200, 2050, safeComboCount: 3),
             new ShopLocation("247_senora_fwy", "24/7 Senora Fwy", "Grand Senora Desert", ShopBrand.Store247,
-                2678.09f, 3280.67f, 55.24f, 2677.47f, 3279.76f, 54.24f, 335.08f),
+                2678.09f, 3280.67f, 55.24f, 2677.47f, 3279.76f, 54.24f, 335.08f,
+                2672.73f, 3286.60f, 55.24f, 320, 620, 1150, 1950, safeComboCount: 3),
             new ShopLocation("247_route68", "24/7 Route 68", "Harmony", ShopBrand.Store247,
-                547.43f, 2671.71f, 42.16f, 549.13f, 2670.85f, 41.16f, 99.39f),
+                547.43f, 2671.71f, 42.16f, 549.13f, 2670.85f, 41.16f, 99.39f,
+                546.41f, 2662.82f, 42.16f, 320, 620, 1150, 1950, safeComboCount: 3),
             new ShopLocation("247_sandy", "24/7 Alhambra Dr", "Sandy Shores", ShopBrand.Store247,
-                1961.46f, 3740.67f, 32.34f, 1959.82f, 3740.48f, 31.34f, 301.57f),
+                1961.46f, 3740.67f, 32.34f, 1959.82f, 3740.48f, 31.34f, 301.57f,
+                1959.22f, 3748.91f, 32.34f, 320, 620, 1100, 1900, safeComboCount: 3),
             new ShopLocation("247_chiliad", "24/7 Great Ocean Hwy", "Mount Chiliad", ShopBrand.Store247,
-                1729.22f, 6414.13f, 35.04f, 1728.07f, 6415.63f, 34.04f, 242.95f),
+                1729.22f, 6414.13f, 35.04f, 1728.07f, 6415.63f, 34.04f, 242.95f,
+                1734.77f, 6420.85f, 35.04f, 320, 620, 1100, 1900, safeComboCount: 3),
 
             // LTD Gasoline (5 cabang)
             new ShopLocation("ltd_grove", "LTD Gasoline Grove St", "Davis", ShopBrand.LtdGasoline,
-                -48.52f, -1757.51f, 29.42f, -47.02f, -1758.23f, 28.42f, 45.05f),
+                -48.52f, -1757.51f, 29.42f, -47.02f, -1758.23f, 28.42f, 45.05f,
+                -43.40f, -1748.31f, 29.42f, 360, 700, 1300, 2200, safeComboCount: 3),
             new ShopLocation("ltd_littleseoul", "LTD Gasoline Ginger St", "Little Seoul", ShopBrand.LtdGasoline,
-                -707.50f, -914.26f, 19.22f, -706.06f, -913.97f, 18.22f, 88.04f),
+                -707.50f, -914.26f, 19.22f, -706.06f, -913.97f, 18.22f, 88.04f,
+                -709.72f, -904.14f, 19.22f, 400, 760, 1450, 2450, safeComboCount: 4),
             new ShopLocation("ltd_mirrorpark", "LTD Gasoline Mirror Park", "Mirror Park", ShopBrand.LtdGasoline,
-                1163.37f, -323.80f, 69.21f, 1164.71f, -322.94f, 68.21f, 101.72f),
+                1163.37f, -323.80f, 69.21f, 1164.71f, -322.94f, 68.21f, 101.72f,
+                1159.48f, -314.08f, 69.21f, 400, 760, 1450, 2450, safeComboCount: 4),
             new ShopLocation("ltd_richman", "LTD Gasoline North Rockford", "Richman Glen", ShopBrand.LtdGasoline,
-                -1820.52f, 792.52f, 138.11f, -1820.02f, 794.03f, 137.11f, 135.45f),
+                -1820.52f, 792.52f, 138.11f, -1820.02f, 794.03f, 137.11f, 135.45f,
+                -1829.27f, 798.76f, 138.19f, 420, 780, 1500, 2550, safeComboCount: 4),
             new ShopLocation("ltd_grapeseed", "LTD Gasoline Grapeseed", "Grapeseed", ShopBrand.LtdGasoline,
-                1698.39f, 4924.40f, 42.06f, 1697.87f, 4922.96f, 41.06f, 324.71f),
+                1698.39f, 4924.40f, 42.06f, 1697.87f, 4922.96f, 41.06f, 324.71f,
+                1707.98f, 4920.44f, 42.06f, 330, 640, 1150, 1950, safeComboCount: 3),
 
             // Rob's Liquor (5 cabang)
             new ShopLocation("robs_vespucci", "Rob's Liquor San Andreas Ave", "Vespucci Canals", ShopBrand.RobsLiquor,
-                -1222.91f, -906.98f, 12.33f, -1221.58f, -908.15f, 11.33f, 35.49f),
+                -1222.91f, -906.98f, 12.33f, -1221.58f, -908.15f, 11.33f, 35.49f,
+                -1220.85f, -916.02f, 11.33f, 400, 760, 1450, 2450, safeComboCount: 4),
             new ShopLocation("robs_murrieta", "Rob's Liquor El Rancho Blvd", "Murrieta Heights", ShopBrand.RobsLiquor,
-                1135.81f, -982.28f, 46.42f, 1134.20f, -982.91f, 45.42f, 277.24f),
+                1135.81f, -982.28f, 46.42f, 1134.20f, -982.91f, 45.42f, 277.24f,
+                1126.82f, -980.04f, 45.42f, 380, 720, 1350, 2300, safeComboCount: 3),
             new ShopLocation("robs_morningwood", "Rob's Liquor Prosperity St", "Morningwood", ShopBrand.RobsLiquor,
-                -1487.55f, -379.11f, 40.16f, -1486.59f, -377.68f, 39.16f, 139.51f),
+                -1487.55f, -379.11f, 40.16f, -1486.59f, -377.68f, 39.16f, 139.51f,
+                -1478.90f, -375.46f, 39.16f, 420, 780, 1500, 2550, safeComboCount: 4),
             new ShopLocation("robs_banham", "Rob's Liquor Great Ocean Hwy", "Banham Canyon", ShopBrand.RobsLiquor,
-                -2968.24f, 390.91f, 15.04f, -2966.39f, 391.42f, 14.04f, 87.48f),
+                -2968.24f, 390.91f, 15.04f, -2966.39f, 391.42f, 14.04f, 87.48f,
+                -2959.62f, 387.05f, 14.04f, 380, 720, 1350, 2300, safeComboCount: 3),
             new ShopLocation("robs_harmony", "Rob's Liquor Route 68", "Harmony", ShopBrand.RobsLiquor,
-                1166.02f, 2708.93f, 38.16f, 1165.89f, 2710.80f, 37.16f, 179.82f)
+                1166.02f, 2708.93f, 38.16f, 1165.89f, 2710.80f, 37.16f, 179.82f,
+                1169.34f, 2717.81f, 37.16f, 340, 660, 1200, 2050, safeComboCount: 3),
+
+            // Ace Liquor (toko ke-20 — Sandy Shores)
+            new ShopLocation("ace_sandy", "Ace Liquor", "Sandy Shores", ShopBrand.AceLiquor,
+                1392.56f, 3604.68f, 34.98f, 1392.12f, 3606.21f, 33.98f, 200.46f,
+                1395.08f, 3609.32f, 34.98f, 360, 700, 1250, 2150, safeComboCount: 3)
         };
 
         public static readonly IReadOnlyList<ShopOffer> Default247Offers = new List<ShopOffer>
@@ -332,6 +410,7 @@ namespace EvoV.Shops
             {
                 case ShopBrand.LtdGasoline: return "LTD Gasoline";
                 case ShopBrand.RobsLiquor: return "Rob's Liquor";
+                case ShopBrand.AceLiquor: return "Ace Liquor";
                 default: return "24/7 Supermarket";
             }
         }
@@ -356,6 +435,67 @@ namespace EvoV.Shops
 
                 float radiusSq = loc.InteractRadius * loc.InteractRadius;
                 float distSq = loc.DistanceSquaredTo(x, y, z);
+                if (distSq <= radiusSq && distSq < nearestDistSq)
+                {
+                    nearest = loc;
+                    nearestDistSq = distSq;
+                }
+            }
+
+            return nearest;
+        }
+
+        public static ShopLocation FindNearestStoreWithin(
+            float x,
+            float y,
+            float z,
+            float maxDistanceMeters,
+            IReadOnlyList<ShopLocation> locations = null)
+        {
+            IReadOnlyList<ShopLocation> list = locations ?? DefaultLocations;
+            float maxDistSq = maxDistanceMeters * maxDistanceMeters;
+            ShopLocation nearest = null;
+            float nearestDistSq = float.MaxValue;
+
+            for (int i = 0; i < list.Count; i++)
+            {
+                ShopLocation loc = list[i];
+                if (loc == null || !loc.IsValid())
+                {
+                    continue;
+                }
+
+                float distSq = loc.DistanceSquaredTo(x, y, z);
+                if (distSq <= maxDistSq && distSq < nearestDistSq)
+                {
+                    nearest = loc;
+                    nearestDistSq = distSq;
+                }
+            }
+
+            return nearest;
+        }
+
+        public static ShopLocation FindSafeInRange(
+            float x,
+            float y,
+            float z,
+            IReadOnlyList<ShopLocation> locations = null)
+        {
+            IReadOnlyList<ShopLocation> list = locations ?? DefaultLocations;
+            ShopLocation nearest = null;
+            float nearestDistSq = float.MaxValue;
+
+            for (int i = 0; i < list.Count; i++)
+            {
+                ShopLocation loc = list[i];
+                if (loc == null || !loc.IsValid())
+                {
+                    continue;
+                }
+
+                float radiusSq = loc.SafeInteractRadius * loc.SafeInteractRadius;
+                float distSq = loc.SafeDistanceSquaredTo(x, y, z);
                 if (distSq <= radiusSq && distSq < nearestDistSq)
                 {
                     nearest = loc;

@@ -74,6 +74,7 @@
   <ItemGroup>
     <None Include="Inventory\items.json" CopyToOutputDirectory="PreserveNewest" Link="Inventory\items.json" />
     <None Include="Inventory\icons\**\*.png" CopyToOutputDirectory="PreserveNewest" Link="Inventory\icons\%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Include="Minigames\assets\**\*.png" CopyToOutputDirectory="PreserveNewest" Link="Minigames\assets\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!--

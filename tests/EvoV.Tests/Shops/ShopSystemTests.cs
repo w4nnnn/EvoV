@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using EvoV.AI;
 using EvoV.Inventory;
+using EvoV.Persistence;
 using EvoV.Shops;
 using Xunit;
 
@@ -13,6 +16,7 @@ namespace EvoV.Tests.Shops
         {
             InventoryData.SetWeightResolver(null);
         }
+
         private static ItemDef MakeItem(string name, string label, float weightGrams, bool unique = false)
         {
             return new ItemDef
@@ -28,34 +32,44 @@ namespace EvoV.Tests.Shops
         }
 
         [Fact]
-        public void DefaultLocations_AllValidWithUniqueIdsAndAllThreeBrands()
+        public void DefaultLocations_All20ValidWithUniqueIdsAllFourBrandsAndBackRoomSafes()
         {
             var ids = new HashSet<string>();
             int count247 = 0;
             int countLtd = 0;
             int countRobs = 0;
+            int countAce = 0;
 
-            Assert.Equal(19, ShopCatalog.DefaultLocations.Count);
+            Assert.Equal(20, ShopCatalog.DefaultLocations.Count);
 
             foreach (ShopLocation loc in ShopCatalog.DefaultLocations)
             {
-                Assert.True(loc.IsValid());
+                Assert.True(loc.IsValid(), $"Invalid store: {loc.Id}");
                 Assert.True(ids.Add(loc.Id), $"Duplicate store id: {loc.Id}");
                 Assert.Equal(ShopLocation.DefaultStoreBlipSprite, loc.BlipSprite);
                 Assert.Equal(ShopLocation.DefaultColorForBrand(loc.Brand), loc.BlipColor);
                 Assert.True(loc.InteractRadius > 0f);
-                // Clerk must stand near the counter (within 4m), not at origin or across the map.
+                Assert.True(loc.SafeInteractRadius > 0f);
+                Assert.InRange(loc.SafeComboCount, 3, 4);
+
+                // Clerk must stand near the counter (within 4m).
                 float clerkToCounterSq = loc.ClerkDistanceSquaredTo(loc.CounterX, loc.CounterY, loc.CounterZ);
                 Assert.True(clerkToCounterSq > 0.1f && clerkToCounterSq <= 16f, $"Clerk offset out of range for {loc.Id}");
+
+                // Back-room safe must be inside the store footprint (within 18m of counter, distinct from counter).
+                float safeToCounterSq = loc.SafeDistanceSquaredTo(loc.CounterX, loc.CounterY, loc.CounterZ);
+                Assert.True(safeToCounterSq > 4f && safeToCounterSq <= 324f, $"Safe offset out of range for {loc.Id}");
 
                 if (loc.Brand == ShopBrand.Store247) count247++;
                 else if (loc.Brand == ShopBrand.LtdGasoline) countLtd++;
                 else if (loc.Brand == ShopBrand.RobsLiquor) countRobs++;
+                else if (loc.Brand == ShopBrand.AceLiquor) countAce++;
             }
 
             Assert.Equal(9, count247);
             Assert.Equal(5, countLtd);
             Assert.Equal(5, countRobs);
+            Assert.Equal(1, countAce);
         }
 
         [Fact]
@@ -63,7 +77,6 @@ namespace EvoV.Tests.Shops
         {
             Assert.True(ShopClerkPolicy.ShouldClerkBeSpawned(false, 20f * 20f));
             Assert.False(ShopClerkPolicy.ShouldClerkBeSpawned(false, 40f * 40f));
-            // Between spawn (35m) and despawn (48m): keep spawned clerk alive, do not spawn new one.
             Assert.True(ShopClerkPolicy.ShouldClerkBeSpawned(true, 40f * 40f));
             Assert.False(ShopClerkPolicy.ShouldClerkBeSpawned(true, 50f * 50f));
         }
@@ -88,7 +101,7 @@ namespace EvoV.Tests.Shops
         }
 
         [Fact]
-        public void FindStoreInRange_ReturnsNearestStoreInsideRadiusAndNullOutside()
+        public void FindStoreAndSafeInRange_ReturnsNearestInsideRadiusAndNullOutside()
         {
             ShopLocation innocence = ShopCatalog.DefaultLocations[0];
             ShopLocation found = ShopCatalog.FindStoreInRange(
@@ -98,8 +111,15 @@ namespace EvoV.Tests.Shops
             Assert.NotNull(found);
             Assert.Equal(innocence.Id, found.Id);
 
-            ShopLocation far = ShopCatalog.FindStoreInRange(0f, 0f, 0f);
-            Assert.Null(far);
+            ShopLocation safe = ShopCatalog.FindSafeInRange(
+                innocence.SafeX + 0.4f,
+                innocence.SafeY,
+                innocence.SafeZ);
+            Assert.NotNull(safe);
+            Assert.Equal(innocence.Id, safe.Id);
+
+            Assert.Null(ShopCatalog.FindStoreInRange(0f, 0f, 0f));
+            Assert.Null(ShopCatalog.FindSafeInRange(0f, 0f, 0f));
         }
 
         [Fact]
@@ -171,7 +191,6 @@ namespace EvoV.Tests.Shops
             InventoryData.SetWeightResolver(name => name == "jerrycan" ? 4500f : 0f);
 
             var inv = new InventoryData();
-            // Fill to 45 kg (10 x 4.5 kg) so one more exceeds MaxWeightKg (45 kg).
             Assert.True(inv.AddItem(jerrycan, 10));
 
             var offer = new ShopOffer("jerrycan", 75, ShopCategory.Utility, maxPerPurchase: 2);
@@ -226,6 +245,176 @@ namespace EvoV.Tests.Shops
             Assert.Equal(ShopPurchaseFailure.UnknownItem, ShopPurchaseEvaluator.Validate(inv, null, offer, 1, 100).Failure);
             Assert.Equal(ShopPurchaseFailure.InvalidQuantity, ShopPurchaseEvaluator.Validate(inv, water, offer, 0, 100).Failure);
             Assert.Equal(ShopPurchaseFailure.InvalidQuantity, ShopPurchaseEvaluator.Validate(inv, water, offer, 11, 100).Failure);
+        }
+
+        [Fact]
+        public void ActiveRobberySession_AimingEmptiesRegisterTriggersSilentAlarmAndRollsDirtyMoney()
+        {
+            ShopLocation store = ShopCatalog.DefaultLocations[0];
+            var session = new ActiveRobberySession(store, startedAtMs: 1000);
+
+            Assert.Equal("dirty_money", ActiveRobberySession.RobberyRewardItemName);
+            Assert.Equal(ClerkRobberyState.Intimidated, session.ClerkState);
+
+            // Step 7s -> silent alarm triggers, register at 70%.
+            bool finished = session.Step(7000, playerAimingAtClerkOrCounter: true, playerForcingRegister: false, playerHasLockpick: false, clerkAlive: true);
+            Assert.False(finished);
+            Assert.True(session.AlarmTriggered);
+            Assert.True(session.ConsumeAlarmTrigger());
+            Assert.False(session.LethalEscalation);
+
+            // Step remaining 3s -> register finishes, clerk surrenders.
+            finished = session.Step(3000, playerAimingAtClerkOrCounter: true, playerForcingRegister: false, playerHasLockpick: false, clerkAlive: true);
+            Assert.True(finished);
+            Assert.True(session.RegisterLooted);
+            Assert.Equal(ClerkRobberyState.Surrendered, session.ClerkState);
+
+            int regPayout = session.RollRegisterPayout(new Random(42));
+            int safePayout = session.RollSafePayout(new Random(42));
+            Assert.InRange(regPayout, store.RegisterPayoutMin, store.RegisterPayoutMax);
+            Assert.InRange(safePayout, store.SafePayoutMin, store.SafePayoutMax);
+        }
+
+        [Fact]
+        public void ActiveRobberySession_ClerkKilledEscalatesLethalAndAllowsFasterLockpickForce()
+        {
+            ShopLocation store = ShopCatalog.DefaultLocations[0];
+            var session = new ActiveRobberySession(store, startedAtMs: 0);
+
+            // Clerk killed mid-robbery -> immediate lethal alarm.
+            session.Step(1000, playerAimingAtClerkOrCounter: false, playerForcingRegister: false, playerHasLockpick: true, clerkAlive: false);
+            Assert.Equal(ClerkRobberyState.Incapacitated, session.ClerkState);
+            Assert.True(session.LethalEscalation);
+            Assert.True(session.ConsumeAlarmTrigger());
+
+            // Forcing register with lockpick finishes in 4500ms.
+            bool finished = session.Step(4500, playerAimingAtClerkOrCounter: false, playerForcingRegister: true, playerHasLockpick: true, clerkAlive: false);
+            Assert.True(finished);
+            Assert.True(session.RegisterLooted);
+        }
+
+        [Fact]
+        public void ActiveRobberySession_IntimidationShotBoostsProgressAndFleeOnAimLost()
+        {
+            ShopLocation store = ShopCatalog.DefaultLocations[0];
+            var session = new ActiveRobberySession(store, startedAtMs: 0);
+
+            session.NotifyIntimidationShot();
+            Assert.True(session.AlarmTriggered);
+            Assert.Equal(1, session.IntimidationBoostsUsed);
+            Assert.True(session.RegisterProgress >= ActiveRobberySession.IntimidationShotBoost - 0.001f);
+
+            // Losing aim past AimGraceBeforeFleeMs causes clerk to flee.
+            session.Step(ActiveRobberySession.AimGraceBeforeFleeMs, playerAimingAtClerkOrCounter: false, playerForcingRegister: false, playerHasLockpick: false, clerkAlive: true);
+            Assert.Equal(ClerkRobberyState.Fleeing, session.ClerkState);
+        }
+
+        [Fact]
+        public void SafeCrackMinigame_FullUnlockMissPenaltyAndTimeout()
+        {
+            var game = new SafeCrackMinigameState();
+            game.Start(pinCount: 3, timeLimitMs: 30000, fixedTargets: new[] { 10, 50, 80 });
+            Assert.Equal(SafeCrackStatus.Active, game.Status);
+            Assert.Equal(3, game.PinCount);
+            Assert.True(game.ExpectsClockwise);
+
+            // Miss at dial 0 (target 10) -> applies 3000ms penalty.
+            Assert.Equal(SafePinAttemptResult.Miss, game.TryLockCurrentPin());
+            Assert.Equal(1, game.MissCount);
+            Assert.Equal(27000, game.TimeRemainingMs);
+
+            // Rotate onto pin 1 (10), pin 2 (50), pin 3 (80) and unlock all three.
+            for (int p = 0; p < 3; p++)
+            {
+                int target = game.ActiveTarget;
+                for (int step = 0; step < 300 && !game.IsInSweetSpot(); step++)
+                {
+                    game.Step(50, turnInput: 1f, fineControl: false);
+                }
+
+                Assert.True(game.IsInSweetSpot(), $"Failed reaching target {target}");
+                Assert.True(game.GetProximity01() > 0.8f);
+                SafePinAttemptResult res = game.TryLockCurrentPin();
+                Assert.Equal(p == 2 ? SafePinAttemptResult.SafeUnlocked : SafePinAttemptResult.PinUnlocked, res);
+            }
+
+            Assert.Equal(SafeCrackStatus.Unlocked, game.Status);
+
+            // Verify timeout state.
+            game.Start(pinCount: 3, timeLimitMs: 1000, fixedTargets: new[] { 20, 40, 60 });
+            game.Step(1000, turnInput: 0f, fineControl: false);
+            Assert.Equal(SafeCrackStatus.FailedTimeout, game.Status);
+        }
+
+        [Fact]
+        public void ShopRobberyStore_PersistsCooldownAcrossReload()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "evov_shop_test_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var store = new ShopRobberyStore(tempDir);
+                var data = new ShopRobberyPersistenceData();
+                long t0 = 1_700_000_000;
+                data.RecordRobbery("247_innocence", t0, safeCracked: true, alarmTriggered: true, clerkKilled: false, cooldownSeconds: 600);
+                store.Save("profile_alpha", data);
+
+                ShopRobberyPersistenceData reloaded = store.Load("profile_alpha");
+                Assert.True(reloaded.IsStoreOnCooldown("247_innocence", t0 + 300));
+                Assert.Equal(300, reloaded.GetRemainingCooldownSeconds("247_innocence", t0 + 300));
+                Assert.False(reloaded.IsStoreOnCooldown("247_innocence", t0 + 601));
+                Assert.True(reloaded.Find("247_innocence").SafeCracked);
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir))
+                {
+                    Directory.Delete(tempDir, recursive: true);
+                }
+            }
+        }
+
+        [Fact]
+        public void ProfileStore_ListProfiles_IgnoresShopsAndInventorySidecarFiles()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "evov_profile_sidecar_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var profileStore = new ProfileStore(tempDir);
+                var profile = new EvoV.Core.CharacterProfile { Id = "nomad", Name = "Nomad" };
+                profileStore.SaveProfile(profile);
+
+                var robberyStore = new ShopRobberyStore(tempDir);
+                var robberyData = new ShopRobberyPersistenceData();
+                robberyData.RecordRobbery("247_innocence", 1_700_000_000, safeCracked: false, alarmTriggered: true, clerkKilled: false);
+                robberyStore.Save("nomad", robberyData);
+
+                File.WriteAllText(Path.Combine(tempDir, "nomad.inventory.json"), "{\"Items\":[]}");
+
+                IReadOnlyList<EvoV.Core.CharacterProfile> listed = profileStore.ListProfiles();
+                Assert.Single(listed);
+                Assert.Equal("nomad", listed[0].Id);
+                Assert.Equal("Nomad", listed[0].Name);
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir))
+                {
+                    Directory.Delete(tempDir, recursive: true);
+                }
+            }
+        }
+
+        [Fact]
+        public void CrimeEngine_ReportStoreAlarm_StartsInvestigationWithZeroWitnessesAndRespectsLethalEscalation()
+        {
+            var engine = new CrimeWitnessAndBoloEngine();
+            var suspect = new SuspectAppearanceSnapshot(1u, 0, 1, 0, 1, 0, -1, -1, false, 0, 0u, 0, string.Empty);
+
+            engine.ReportStoreAlarm(1000, 25.7f, -1346.8f, 29.5f, suspect, lethalEscalation: true, enableWanted: true);
+
+            Assert.Equal(BoloPhase.Investigating, engine.CurrentBoloPhase);
+            Assert.True(engine.FastEscalationActive);
+            Assert.True(engine.InvestigationRemainingSeconds > 0f);
         }
     }
 }

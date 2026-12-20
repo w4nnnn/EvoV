@@ -200,7 +200,69 @@ namespace EvoV.UI
             float xScale = 1280f / (1080f * Math.Max(1f, GameScreen.AspectRatio));
             const float yScale = 720f / 1080f;
             sprite.Centered = false;
+            sprite.Rotation = 0f;
             sprite.Position = new PointF(x * xScale, y * yScale);
+            sprite.Size = new SizeF(w * xScale, h * yScale);
+            sprite.Color = color;
+            sprite.Draw();
+        }
+
+        /// <summary>
+        /// Draws a PNG texture centered at (<paramref name="centerX"/>, <paramref name="centerY"/>)
+        /// in the 1080-scaled space with clockwise rotation in degrees. Ideal for circular
+        /// minigame rings, sweeping needles, arcs, and dials.
+        /// </summary>
+        public void DrawTextureRotated(
+            string path,
+            float centerX,
+            float centerY,
+            float w,
+            float h,
+            float rotationDeg,
+            Color color,
+            bool bypassThrottle = false)
+        {
+            if (string.IsNullOrEmpty(path) || w <= 0f || h <= 0f)
+            {
+                return;
+            }
+
+            if (!_spriteCache.TryGetValue(path, out CustomSprite sprite))
+            {
+                if (!System.IO.File.Exists(path))
+                {
+                    _spriteCache[path] = null;
+                    return;
+                }
+
+                if (!_textureLoadBudget.TryConsumeSlot(Game.FrameCount, bypassThrottle))
+                {
+                    return;
+                }
+
+                sprite = null;
+                try
+                {
+                    sprite = new CustomSprite(path, SizeF.Empty, PointF.Empty, color);
+                }
+                catch (Exception)
+                {
+                    sprite = null;
+                }
+
+                _spriteCache[path] = sprite;
+            }
+
+            if (sprite == null)
+            {
+                return;
+            }
+
+            float xScale = 1280f / (1080f * Math.Max(1f, GameScreen.AspectRatio));
+            const float yScale = 720f / 1080f;
+            sprite.Centered = true;
+            sprite.Rotation = rotationDeg;
+            sprite.Position = new PointF(centerX * xScale, centerY * yScale);
             sprite.Size = new SizeF(w * xScale, h * yScale);
             sprite.Color = color;
             sprite.Draw();

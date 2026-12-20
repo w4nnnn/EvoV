@@ -1,20 +1,28 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
+using System.Globalization;
 using EvoV.Core;
 using EvoV.Diagnostics;
 using EvoV.GameBridge;
 using EvoV.Inventory;
+using EvoV.Minigames;
+using EvoV.Persistence;
+using EvoV.Survival;
 using EvoV.UI;
 using GTA;
 using GTA.Math;
+using LemonUI.Tools;
+using Alignment = GTA.UI.Alignment;
+using Font = GTA.UI.Font;
 
 namespace EvoV.Shops
 {
     /// <summary>
-    /// Enables 24/7 Supermarket, LTD Gasoline, and Rob's Liquor locations in EvoV Sandbox
-    /// with protected map blips, proximity-streamed cashier NPCs behind each counter,
-    /// counter interaction prompts (<c>[E]</c>), and a custom purchasing UI wired into
-    /// <see cref="InventoryService"/> cash and item storage.
+    /// Manages all 20 convenience stores (24/7 Supermarket, LTD Gasoline, Rob's Liquor,
+    /// Ace Liquor): protected brand map blips, proximity-streamed cashier NPCs, shopping UI,
+    /// armed holdup robbery loop (Tahap 1), back-room safe cracking minigame (Tahap 2),
+    /// per-profile persistent cooldowns, dirty-money payouts, and BOLO police alarm hooks.
     /// </summary>
     public sealed class ShopModule : IEvoVModule, IDisposable
     {
@@ -23,45 +31,77 @@ namespace EvoV.Shops
         private const int CivilianPedType = 4;
         private const long CombatSuppressAfterCloseMs = 400;
         private const long ClerkSyncIntervalMs = 500;
+        private const long BlipSyncIntervalMs = 2000;
         private const float MaxOpenDistanceSq = 6.0f * 6.0f;
+        private const float RobberyTriggerRadiusMeters = 7.5f;
+        private const float RobberyAbandonDistanceSq = 18.0f * 18.0f;
 
         private readonly InventoryService _inventory;
         private readonly ItemDefCatalog _catalog;
+        private readonly SurvivalStateService _survivalState;
+        private readonly ShopRobberyStore _robberyStore;
         private readonly Func<bool> _isBlocked;
+        private readonly Action<long, Vector3, bool> _onReportRobberyAlarm;
         private readonly EvoVLogger _logger;
         private readonly IReadOnlyList<ShopLocation> _locations;
+        private readonly Dictionary<string, int> _blipByStoreId = new Dictionary<string, int>(StringComparer.Ordinal);
         private readonly HashSet<int> _blipHandles = new HashSet<int>();
+        private readonly Dictionary<string, bool> _blipCooldownVisual = new Dictionary<string, bool>(StringComparer.Ordinal);
         private readonly Dictionary<string, int> _clerkHandles = new Dictionary<string, int>(StringComparer.Ordinal);
         private readonly ShopUi _ui;
+        private readonly SafeDialMinigameUi _safeDialUi;
+        private readonly CircleClickMinigameUi _registerMinigameUi;
+        private readonly MinigamePedAnimator _pedAnimator;
+        private readonly EvoVUiCanvas _robberyHud = new EvoVUiCanvas();
+        private readonly Random _rng = new Random();
 
-        private bool _isOpen;
+        private ShopRobberyPersistenceData _robberyState = new ShopRobberyPersistenceData();
+        private string _boundProfileId;
+        private ActiveRobberySession _activeRobbery;
+
+        private bool _isShopUiOpen;
         private bool _blipsCreated;
         private ShopLocation _activeStore;
+        private ShopLocation _activeSafeStore;
         private uint _clerkModelHash;
         private bool _clerkModelRequested;
         private long _nextClerkSyncMs;
+        private long _nextBlipSyncMs;
         private long _combatSuppressUntilMs;
         private long _lastNowMs;
+        private long _lastHandsUpRefreshMs;
+        private bool _wasPlayerShootingPrev;
 
         public ShopModule(
             InventoryService inventory,
             ItemDefCatalog catalog,
+            SurvivalStateService survivalState,
+            ShopRobberyStore robberyStore,
             Func<bool> isBlocked = null,
+            Action<long, Vector3, bool> onReportRobberyAlarm = null,
             EvoVLogger logger = null,
-            IReadOnlyList<ShopLocation> locations = null)
+            IReadOnlyList<ShopLocation> locations = null,
+            string storageRoot = null)
         {
             _inventory = inventory ?? throw new ArgumentNullException(nameof(inventory));
             _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+            _survivalState = survivalState;
+            _robberyStore = robberyStore;
             _isBlocked = isBlocked;
+            _onReportRobberyAlarm = onReportRobberyAlarm;
             _logger = logger;
             _locations = locations ?? ShopCatalog.DefaultLocations;
+
+            _safeDialUi = new SafeDialMinigameUi(storageRoot);
+            _registerMinigameUi = new CircleClickMinigameUi(storageRoot);
+            _pedAnimator = new MinigamePedAnimator(_logger);
 
             _ui = new ShopUi(
                 _inventory,
                 _catalog,
                 isBlocked: () => _isBlocked != null && _isBlocked(),
                 onPurchase: HandlePurchase,
-                onClose: Close,
+                onClose: CloseShopUi,
                 logger: _logger);
         }
 
@@ -69,7 +109,9 @@ namespace EvoV.Shops
 
         public int IntervalMs => 0;
 
-        public bool IsOpen => _isOpen;
+        public bool IsOpen => _isShopUiOpen || _safeDialUi.IsActive || _registerMinigameUi.IsActive;
+
+        public bool IsRobberyActive => _activeRobbery != null;
 
         public string CurrentContextPrompt { get; private set; } = string.Empty;
 
@@ -80,23 +122,37 @@ namespace EvoV.Shops
 
         public void OnSandboxEnter()
         {
-            Close();
+            CloseAllUi();
+            _activeRobbery = null;
             CurrentContextPrompt = string.Empty;
             _nextClerkSyncMs = 0;
+            _nextBlipSyncMs = 0;
+
+            _boundProfileId = _survivalState?.ActiveProfile?.Id;
+            _robberyState = (_robberyStore != null && !string.IsNullOrWhiteSpace(_boundProfileId))
+                ? _robberyStore.Load(_boundProfileId)
+                : new ShopRobberyPersistenceData();
+
             CreateBlips();
         }
 
         public void OnSandboxExit()
         {
-            Close();
+            CloseAllUi();
+            _pedAnimator.Stop(Game.Player?.Character);
+            _activeRobbery = null;
             CurrentContextPrompt = string.Empty;
+            SaveRobberyState();
+            _boundProfileId = null;
             RemoveAllClerks();
             RemoveAllBlips();
         }
 
         public void Dispose()
         {
-            Close();
+            CloseAllUi();
+            _pedAnimator.Dispose();
+            _activeRobbery = null;
             CurrentContextPrompt = string.Empty;
             RemoveAllClerks();
             RemoveAllBlips();
@@ -104,11 +160,12 @@ namespace EvoV.Shops
 
         public void CloseFromKeybind()
         {
-            Close();
+            CloseAllUi();
         }
 
         public void Update(long nowMs)
         {
+            long dtMs = _lastNowMs > 0 && nowMs >= _lastNowMs ? Math.Min(100, nowMs - _lastNowMs) : 16;
             _lastNowMs = nowMs;
 
             if (!_blipsCreated)
@@ -116,15 +173,20 @@ namespace EvoV.Shops
                 CreateBlips();
             }
 
+            long nowUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            if (nowMs >= _nextBlipSyncMs)
+            {
+                _nextBlipSyncMs = nowMs + BlipSyncIntervalMs;
+                SyncBlipCooldownVisuals(nowUnix);
+            }
+
             Ped playerPed = Game.Player?.Character;
             if (playerPed == null || !playerPed.Exists() || playerPed.IsDead)
             {
                 CurrentContextPrompt = string.Empty;
-                if (_isOpen)
-                {
-                    Close();
-                }
-
+                CloseAllUi();
+                _pedAnimator.Stop(playerPed);
+                _activeRobbery = null;
                 return;
             }
 
@@ -135,14 +197,55 @@ namespace EvoV.Shops
                 SyncNearbyClerks(playerPos);
             }
 
-            if (_isOpen)
+            // Handle active Safe Dial Ring minigame (Tahap 2).
+            if (_safeDialUi.IsActive)
+            {
+                CurrentContextPrompt = string.Empty;
+                if ((_isBlocked != null && _isBlocked()) || playerPed.IsInVehicle() || playerPed.IsRagdoll)
+                {
+                    CloseSafeDialUi(playerPed);
+                    return;
+                }
+
+                _pedAnimator.Maintain(playerPed, MinigameAnimKind.SafeCrack);
+                MinigameStatus status = _safeDialUi.UpdateAndDraw(nowMs);
+                if (status != MinigameStatus.Active)
+                {
+                    HandleSafeDialFinished(status, nowMs, nowUnix, playerPed, playerPos);
+                }
+
+                return;
+            }
+
+            // Handle active Cash Register Circle Click / Lockpick Ring minigame (Tahap 1 manual force).
+            if (_registerMinigameUi.IsActive)
+            {
+                CurrentContextPrompt = string.Empty;
+                if ((_isBlocked != null && _isBlocked()) || playerPed.IsInVehicle() || playerPed.IsRagdoll || _activeRobbery == null)
+                {
+                    CloseRegisterMinigameUi(playerPed);
+                    return;
+                }
+
+                _pedAnimator.Maintain(playerPed, MinigameAnimKind.RegisterForce);
+                MinigameStatus status = _registerMinigameUi.UpdateAndDraw(nowMs);
+                if (status != MinigameStatus.Active)
+                {
+                    HandleRegisterMinigameFinished(status, nowMs, nowUnix, playerPed, playerPos);
+                }
+
+                return;
+            }
+
+            // Handle active Shop buying UI.
+            if (_isShopUiOpen)
             {
                 CurrentContextPrompt = string.Empty;
                 if ((_isBlocked != null && _isBlocked())
                     || playerPed.IsInVehicle()
                     || (_activeStore != null && _activeStore.DistanceSquaredTo(playerPos.X, playerPos.Y, playerPos.Z) > MaxOpenDistanceSq))
                 {
-                    Close();
+                    CloseShopUi();
                     return;
                 }
 
@@ -163,6 +266,45 @@ namespace EvoV.Shops
                 return;
             }
 
+            // Update or start robbery session (Tahap 1 & 2).
+            UpdateRobberyAndInteractions(nowMs, dtMs, nowUnix, playerPed, playerPos);
+        }
+
+        private void UpdateRobberyAndInteractions(
+            long nowMs,
+            long dtMs,
+            long nowUnix,
+            Ped playerPed,
+            Vector3 playerPos)
+        {
+            if (_activeRobbery != null)
+            {
+                UpdateActiveRobbery(nowMs, dtMs, nowUnix, playerPed, playerPos);
+                return;
+            }
+
+            // Check if player is aiming a weapon inside a store to start a robbery.
+            if (!playerPed.IsInVehicle() && IsPlayerHoldingWeapon(playerPed))
+            {
+                ShopLocation holdupStore = ShopCatalog.FindNearestStoreWithin(
+                    playerPos.X,
+                    playerPos.Y,
+                    playerPos.Z,
+                    RobberyTriggerRadiusMeters,
+                    _locations);
+
+                if (holdupStore != null && !_robberyState.IsStoreOnCooldown(holdupStore.Id, nowUnix))
+                {
+                    bool aiming = IsPlayerAimingAtClerkOrCounter(playerPed, holdupStore);
+                    if (aiming)
+                    {
+                        BeginRobbery(holdupStore, nowMs);
+                        return;
+                    }
+                }
+            }
+
+            // Normal shopping interaction at the counter.
             ShopLocation nearby = ShopCatalog.FindStoreInRange(playerPos.X, playerPos.Y, playerPos.Z, _locations);
             if (nearby == null)
             {
@@ -176,36 +318,453 @@ namespace EvoV.Shops
                 return;
             }
 
+            long remCooldown = _robberyState.GetRemainingCooldownSeconds(nearby.Id, nowUnix);
+            if (remCooldown > 0)
+            {
+                long mins = (remCooldown + 59) / 60;
+                CurrentContextPrompt = $"{nearby.Name} tutup sementara ({mins} menit lagi)";
+                return;
+            }
+
             CurrentContextPrompt = "Tekan E untuk belanja di " + nearby.Name;
             EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
             if (EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context))
             {
-                Open(nearby);
+                OpenShopUi(nearby);
             }
         }
 
-        private void Open(ShopLocation store)
+        private void BeginRobbery(ShopLocation store, long nowMs)
+        {
+            _activeRobbery = new ActiveRobberySession(store, nowMs);
+            _lastHandsUpRefreshMs = 0;
+            _wasPlayerShootingPrev = false;
+
+            Ped clerk = GetLiveClerkPed(store.Id, out int clerkHandle);
+            if (clerk != null)
+            {
+                EvoVNatives.TaskHandsUp(clerkHandle, 15000);
+                _lastHandsUpRefreshMs = nowMs;
+            }
+
+            _logger?.Info(ModuleName, $"Store robbery started at '{store.Id}'.");
+        }
+
+        private void UpdateActiveRobbery(
+            long nowMs,
+            long dtMs,
+            long nowUnix,
+            Ped playerPed,
+            Vector3 playerPos)
+        {
+            ShopLocation store = _activeRobbery.Store;
+
+            // End session if player leaves the store vicinity.
+            if (store.DistanceSquaredTo(playerPos.X, playerPos.Y, playerPos.Z) > RobberyAbandonDistanceSq)
+            {
+                FinishRobberySession(nowUnix, "left-store");
+                return;
+            }
+
+            Ped clerk = GetLiveClerkPed(store.Id, out int clerkHandle);
+            bool clerkAlive = clerk != null && clerk.Exists() && !clerk.IsDead && !clerk.IsInjured;
+
+            // Detect intimidation gunfire inside the store.
+            bool isShooting = EvoVNatives.IsPedShooting(playerPed.Handle);
+            if (isShooting && !_wasPlayerShootingPrev)
+            {
+                bool finishedByShot = _activeRobbery.NotifyIntimidationShot();
+                if (finishedByShot)
+                {
+                    AwardRegisterDirtyMoney(nowUnix);
+                }
+            }
+            _wasPlayerShootingPrev = isShooting;
+
+            bool aiming = !playerPed.IsInVehicle()
+                && IsPlayerHoldingWeapon(playerPed)
+                && IsPlayerAimingAtClerkOrCounter(playerPed, store);
+
+            // Check manual register forcing when clerk is dead/fleeing.
+            bool nearCounter = store.DistanceSquaredTo(playerPos.X, playerPos.Y, playerPos.Z) <= (store.InteractRadius * store.InteractRadius);
+            bool canForceRegister = !_activeRobbery.RegisterLooted
+                && nearCounter
+                && !playerPed.IsInVehicle()
+                && (_activeRobbery.ClerkState == ClerkRobberyState.Incapacitated
+                    || _activeRobbery.ClerkState == ClerkRobberyState.Fleeing);
+
+            bool hasLockpick = _inventory.Inventory.GetTotalAmount("lockpick") > 0;
+            if (canForceRegister)
+            {
+                EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
+                if (EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context))
+                {
+                    _registerMinigameUi.Open("KASIR " + store.Name, hasLockpick, nowMs);
+                    _pedAnimator.Maintain(playerPed, MinigameAnimKind.RegisterForce);
+                    CurrentContextPrompt = string.Empty;
+                    return;
+                }
+            }
+
+            bool registerJustFinished = _activeRobbery.Step(
+                dtMs,
+                playerAimingAtClerkOrCounter: aiming,
+                playerForcingRegister: false,
+                playerHasLockpick: hasLockpick,
+                clerkAlive: clerkAlive);
+
+            if (registerJustFinished)
+            {
+                AwardRegisterDirtyMoney(nowUnix);
+            }
+
+            // Keep clerk animation aligned with state.
+            if (clerkAlive && clerkHandle != 0)
+            {
+                if ((_activeRobbery.ClerkState == ClerkRobberyState.Intimidated
+                     || _activeRobbery.ClerkState == ClerkRobberyState.Surrendered)
+                    && nowMs - _lastHandsUpRefreshMs >= 6000)
+                {
+                    EvoVNatives.TaskHandsUp(clerkHandle, 12000);
+                    _lastHandsUpRefreshMs = nowMs;
+                }
+                else if (_activeRobbery.ClerkState == ClerkRobberyState.Fleeing)
+                {
+                    EvoVNatives.FreezeEntityPosition(clerkHandle, false);
+                    EvoVNatives.TaskSmartFleePed(clerkHandle, playerPed.Handle, 60f, -1);
+                }
+            }
+
+            // Dispatch alarm to EvoV BOLO / police AI.
+            if (_activeRobbery.ConsumeAlarmTrigger())
+            {
+                Vector3 storePos = new Vector3(store.CounterX, store.CounterY, store.CounterZ);
+                _onReportRobberyAlarm?.Invoke(nowMs, storePos, _activeRobbery.LethalEscalation);
+                _logger?.Info(
+                    ModuleName,
+                    $"Store alarm triggered at '{store.Id}' (Lethal={_activeRobbery.LethalEscalation}).");
+            }
+
+            // Check back-room safe interaction (Tahap 2).
+            bool nearSafe = !_activeRobbery.SafeLooted
+                && !playerPed.IsInVehicle()
+                && store.SafeDistanceSquaredTo(playerPos.X, playerPos.Y, playerPos.Z) <= (store.SafeInteractRadius * store.SafeInteractRadius);
+
+            if (nearSafe)
+            {
+                CurrentContextPrompt = "Tekan E untuk bobol brankas " + store.Name;
+                EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
+                if (EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context))
+                {
+                    _activeSafeStore = store;
+                    _safeDialUi.Open("BOBOL BRANKAS  |  " + store.Name, store.SafeComboCount, nowMs);
+                    _pedAnimator.Maintain(playerPed, MinigameAnimKind.SafeCrack);
+                    CurrentContextPrompt = string.Empty;
+                    return;
+                }
+            }
+            else if (canForceRegister)
+            {
+                CurrentContextPrompt = hasLockpick
+                    ? "Tekan E untuk bongkar kasir (Lockpick — zona lebih lebar)"
+                    : "Tekan E untuk bongkar mesin kasir secara paksa";
+            }
+            else
+            {
+                CurrentContextPrompt = string.Empty;
+            }
+
+            DrawRobberyStatusHud();
+        }
+
+        private void AwardRegisterDirtyMoney(long nowUnix)
+        {
+            if (_activeRobbery == null)
+            {
+                return;
+            }
+
+            int payout = _activeRobbery.RollRegisterPayout(_rng);
+            bool added = _inventory.AddItem(ActiveRobberySession.RobberyRewardItemName, payout);
+            if (added)
+            {
+                _inventory.SaveNow("store-robbery-register");
+                if (_catalog.TryGet(ActiveRobberySession.RobberyRewardItemName, out ItemDef dirtyDef))
+                {
+                    _inventory.NotifyItemToast(
+                        dirtyDef,
+                        ItemToastKind.Received,
+                        "+RAMPOK KASIR",
+                        $"${payout:N0} Uang Kotor");
+                }
+            }
+
+            _robberyState.RecordRobbery(
+                _activeRobbery.Store.Id,
+                nowUnix,
+                safeCracked: _activeRobbery.SafeLooted,
+                alarmTriggered: _activeRobbery.AlarmTriggered,
+                clerkKilled: _activeRobbery.ClerkState == ClerkRobberyState.Incapacitated);
+            SaveRobberyState();
+            SyncBlipCooldownVisuals(nowUnix);
+            _logger?.Info(ModuleName, $"Register looted at '{_activeRobbery.Store.Id}': +${payout} dirty_money.");
+        }
+
+        private void HandleRegisterMinigameFinished(
+            MinigameStatus status,
+            long nowMs,
+            long nowUnix,
+            Ped playerPed,
+            Vector3 playerPos)
+        {
+            CloseRegisterMinigameUi(playerPed, forceCleanup: true);
+
+            if (_activeRobbery == null)
+            {
+                return;
+            }
+
+            if (status == MinigameStatus.Succeeded && _activeRobbery.CompleteRegisterLoot())
+            {
+                AwardRegisterDirtyMoney(nowUnix);
+                if (_activeRobbery.ConsumeAlarmTrigger())
+                {
+                    _onReportRobberyAlarm?.Invoke(nowMs, playerPos, _activeRobbery.LethalEscalation);
+                }
+            }
+            else if (status == MinigameStatus.Failed || status == MinigameStatus.FailedTimeout)
+            {
+                _onReportRobberyAlarm?.Invoke(nowMs, playerPos, _activeRobbery.LethalEscalation);
+                _logger?.Info(ModuleName, $"Register forcing minigame failed at '{_activeRobbery.Store.Id}' ({status}).");
+            }
+        }
+
+        private void HandleSafeDialFinished(
+            MinigameStatus status,
+            long nowMs,
+            long nowUnix,
+            Ped playerPed,
+            Vector3 playerPos)
+        {
+            ShopLocation store = _activeSafeStore;
+            CloseSafeDialUi(playerPed, forceCleanup: true);
+
+            if (store == null)
+            {
+                return;
+            }
+
+            if (status == MinigameStatus.Succeeded && _activeRobbery != null && !_activeRobbery.SafeLooted)
+            {
+                _activeRobbery.MarkSafeLooted();
+                int payout = _activeRobbery.RollSafePayout(_rng);
+                bool added = _inventory.AddItem(ActiveRobberySession.RobberyRewardItemName, payout);
+                if (added)
+                {
+                    _inventory.SaveNow("store-robbery-safe");
+                    if (_catalog.TryGet(ActiveRobberySession.RobberyRewardItemName, out ItemDef dirtyDef))
+                    {
+                        _inventory.NotifyItemToast(
+                            dirtyDef,
+                            ItemToastKind.Received,
+                            "+BRANKAS",
+                            $"${payout:N0} Uang Kotor");
+                    }
+                }
+
+                _robberyState.RecordRobbery(
+                    store.Id,
+                    nowUnix,
+                    safeCracked: true,
+                    alarmTriggered: true,
+                    clerkKilled: _activeRobbery.ClerkState == ClerkRobberyState.Incapacitated);
+                SaveRobberyState();
+                SyncBlipCooldownVisuals(nowUnix);
+
+                if (_activeRobbery.ConsumeAlarmTrigger())
+                {
+                    _onReportRobberyAlarm?.Invoke(nowMs, playerPos, _activeRobbery.LethalEscalation);
+                }
+
+                _logger?.Info(ModuleName, $"Safe cracked at '{store.Id}': +${payout} dirty_money.");
+            }
+            else if (status == MinigameStatus.FailedTimeout || status == MinigameStatus.Failed)
+            {
+                // Failed safe attempt still alerts police.
+                _onReportRobberyAlarm?.Invoke(nowMs, playerPos, false);
+            }
+        }
+
+        private void FinishRobberySession(long nowUnix, string reason)
+        {
+            if (_activeRobbery == null)
+            {
+                return;
+            }
+
+            if (_activeRobbery.RegisterLooted || _activeRobbery.SafeLooted || _activeRobbery.AlarmTriggered)
+            {
+                _robberyState.RecordRobbery(
+                    _activeRobbery.Store.Id,
+                    nowUnix,
+                    safeCracked: _activeRobbery.SafeLooted,
+                    alarmTriggered: _activeRobbery.AlarmTriggered,
+                    clerkKilled: _activeRobbery.ClerkState == ClerkRobberyState.Incapacitated);
+                SaveRobberyState();
+                SyncBlipCooldownVisuals(nowUnix);
+            }
+
+            _logger?.Debug(ModuleName, $"Ended robbery session at '{_activeRobbery.Store.Id}' (reason={reason}).");
+            _activeRobbery = null;
+            CurrentContextPrompt = string.Empty;
+        }
+
+        private void DrawRobberyStatusHud()
+        {
+            if (_activeRobbery == null)
+            {
+                return;
+            }
+
+            float screenW = 1080f * Math.Max(1f, GameScreen.AspectRatio);
+            const float boxW = 390f;
+            const float boxH = 62f;
+            float x = (screenW - boxW) * 0.5f;
+            const float y = 900f;
+
+            _robberyHud.DrawRect(x, y, boxW, boxH, InventoryPalette.Bg);
+            Color border = _activeRobbery.AlarmTriggered ? InventoryPalette.Warning : InventoryPalette.Accent;
+            _robberyHud.DrawOutline(x, y, boxW, boxH, 1.5f, border);
+
+            string title;
+            if (!_activeRobbery.RegisterLooted)
+            {
+                int pct = (int)Math.Round(_activeRobbery.RegisterProgress * 100f);
+                title = _activeRobbery.ClerkState == ClerkRobberyState.Intimidated
+                    ? $"PERAMPOKAN KASIR — {pct}%"
+                    : $"BONGKAR KASIR — {pct}%";
+            }
+            else if (!_activeRobbery.SafeLooted)
+            {
+                title = "KASIR KOSONG — CEK BRANKAS BELAKANG";
+            }
+            else
+            {
+                title = "PERAMPOKAN SELESAI — SEGERA KABUR!";
+            }
+
+            _robberyHud.DrawText(title, x + 14f, y + 8f, 0.30f, InventoryPalette.Text, Alignment.Left, Font.ChaletComprimeCologne);
+
+            string alarmBadge = _activeRobbery.AlarmTriggered ? "ALARM AKTIF" : "SENYAP";
+            Color alarmColor = _activeRobbery.AlarmTriggered ? InventoryPalette.Warning : InventoryPalette.Success;
+            _robberyHud.DrawText(alarmBadge, x + boxW - 14f, y + 8f, 0.26f, alarmColor, Alignment.Right, Font.ChaletLondon);
+
+            // Progress bar.
+            float barX = x + 14f;
+            float barY = y + 38f;
+            float barW = boxW - 28f;
+            const float barH = 12f;
+            _robberyHud.DrawRect(barX, barY, barW, barH, InventoryPalette.BgSolid);
+            float fill = _activeRobbery.RegisterLooted ? 1f : _activeRobbery.RegisterProgress;
+            _robberyHud.DrawRect(barX, barY, barW * fill, barH, _activeRobbery.RegisterLooted ? InventoryPalette.Success : InventoryPalette.Accent);
+            _robberyHud.DrawOutline(barX, barY, barW, barH, 1f, InventoryPalette.OutlineVariant);
+        }
+
+        private bool IsPlayerAimingAtClerkOrCounter(Ped playerPed, ShopLocation store)
+        {
+            int playerId = EvoVNatives.GetPlayerId();
+            if (!EvoVNatives.IsPlayerFreeAiming(playerId))
+            {
+                return false;
+            }
+
+            if (_clerkHandles.TryGetValue(store.Id, out int clerkHandle) && clerkHandle != 0)
+            {
+                if (EvoVNatives.TryGetEntityPlayerIsFreeAimingAt(playerId, out int aimedHandle) && aimedHandle == clerkHandle)
+                {
+                    return true;
+                }
+            }
+
+            // Fallback: player is aiming a weapon inside the store close to the counter.
+            Vector3 pos = playerPed.Position;
+            return store.DistanceSquaredTo(pos.X, pos.Y, pos.Z) <= (5.5f * 5.5f);
+        }
+
+        private static bool IsPlayerHoldingWeapon(Ped playerPed)
+        {
+            Weapon cur = playerPed.Weapons?.Current;
+            return cur != null && cur.Hash != WeaponHash.Unarmed;
+        }
+
+        private Ped GetLiveClerkPed(string storeId, out int handle)
+        {
+            handle = 0;
+            if (string.IsNullOrEmpty(storeId) || !_clerkHandles.TryGetValue(storeId, out handle) || handle == 0)
+            {
+                return null;
+            }
+
+            Ped ped = Entity.FromHandle(handle) as Ped;
+            return ped != null && ped.Exists() ? ped : null;
+        }
+
+        private void OpenShopUi(ShopLocation store)
         {
             _activeStore = store;
-            _isOpen = true;
+            _isShopUiOpen = true;
             CurrentContextPrompt = string.Empty;
             _ui.OpenForStore(store);
             _logger?.Debug(ModuleName, $"Opened shop UI at '{store.Id}'.");
         }
 
-        private void Close()
+        private void CloseShopUi()
         {
-            if (!_isOpen)
+            if (!_isShopUiOpen)
             {
                 return;
             }
 
-            _isOpen = false;
+            _isShopUiOpen = false;
             _activeStore = null;
             _ui.ResetInputState();
             _combatSuppressUntilMs = _lastNowMs + CombatSuppressAfterCloseMs;
             EvoVUiCanvas.SuppressCombatControls();
             _inventory.SaveNow("shop-close");
+        }
+
+        private void CloseSafeDialUi(Ped playerPed = null, bool forceCleanup = false)
+        {
+            if (!forceCleanup && !_safeDialUi.IsActive && _activeSafeStore == null && _pedAnimator.ActiveKind != MinigameAnimKind.SafeCrack)
+            {
+                return;
+            }
+
+            _safeDialUi.Cancel();
+            _activeSafeStore = null;
+            _pedAnimator.Stop(playerPed ?? Game.Player?.Character);
+            _combatSuppressUntilMs = _lastNowMs + CombatSuppressAfterCloseMs;
+            EvoVUiCanvas.SuppressCombatControls();
+        }
+
+        private void CloseRegisterMinigameUi(Ped playerPed = null, bool forceCleanup = false)
+        {
+            if (!forceCleanup && !_registerMinigameUi.IsActive && _pedAnimator.ActiveKind != MinigameAnimKind.RegisterForce)
+            {
+                return;
+            }
+
+            _registerMinigameUi.Cancel();
+            _pedAnimator.Stop(playerPed ?? Game.Player?.Character);
+            _combatSuppressUntilMs = _lastNowMs + CombatSuppressAfterCloseMs;
+            EvoVUiCanvas.SuppressCombatControls();
+        }
+
+        private void CloseAllUi()
+        {
+            CloseShopUi();
+            CloseSafeDialUi();
+            CloseRegisterMinigameUi();
         }
 
         private ShopPurchaseResult HandlePurchase(ShopOffer offer, int quantity)
@@ -241,6 +800,23 @@ namespace EvoV.Shops
             return result;
         }
 
+        private void SaveRobberyState()
+        {
+            if (_robberyStore == null || string.IsNullOrWhiteSpace(_boundProfileId))
+            {
+                return;
+            }
+
+            try
+            {
+                _robberyStore.Save(_boundProfileId, _robberyState);
+            }
+            catch (Exception ex)
+            {
+                _logger?.Error(ModuleName, "Failed saving store robbery cooldown state.", ex);
+            }
+        }
+
         private void SyncNearbyClerks(Vector3 playerPos)
         {
             bool anyNeedsSpawn = false;
@@ -254,17 +830,18 @@ namespace EvoV.Shops
 
                 bool hasHandle = _clerkHandles.TryGetValue(loc.Id, out int handle);
                 Ped existing = hasHandle ? Entity.FromHandle(handle) as Ped : null;
-                bool existsAlive = existing != null && existing.Exists() && existing.IsAlive;
-                if (hasHandle && !existsAlive)
+                bool exists = existing != null && existing.Exists();
+                bool isThisStoreBeingRobbed = _activeRobbery != null && string.Equals(_activeRobbery.Store.Id, loc.Id, StringComparison.Ordinal);
+
+                if (hasHandle && !exists)
                 {
-                    CleanupClerkPed(handle, existing);
                     _clerkHandles.Remove(loc.Id);
                     hasHandle = false;
                 }
 
                 float distSq = loc.ClerkDistanceSquaredTo(playerPos.X, playerPos.Y, playerPos.Z);
                 bool shouldExist = ShopClerkPolicy.ShouldClerkBeSpawned(hasHandle, distSq);
-                if (shouldExist && !hasHandle)
+                if (shouldExist && !hasHandle && !isThisStoreBeingRobbed)
                 {
                     anyNeedsSpawn = true;
                     TrySpawnClerk(loc);
@@ -323,15 +900,8 @@ namespace EvoV.Shops
             EvoVNatives.SetEntityAsMissionEntity(pedHandle, true, true);
             EvoVNatives.SetEntityHeading(pedHandle, loc.ClerkHeading);
             EvoVNatives.SetBlockingOfNonTemporaryEvents(pedHandle, true);
-            EvoVNatives.FreezeEntityPosition(pedHandle, true);
             EvoVNatives.SetPedDropsWeaponsWhenDead(pedHandle, false);
             EvoVNatives.TaskStandStill(pedHandle, -1);
-
-            if (Entity.FromHandle(pedHandle) is Ped ped && ped.Exists())
-            {
-                ped.IsInvincible = true;
-                ped.CanRagdoll = false;
-            }
 
             _clerkHandles[loc.Id] = pedHandle;
             _logger?.Debug(ModuleName, $"Spawned shop clerk for '{loc.Id}' (handle={pedHandle}).");
@@ -376,7 +946,6 @@ namespace EvoV.Shops
 
                 if (ped != null && ped.Exists())
                 {
-                    ped.IsInvincible = false;
                     ped.Delete();
                 }
                 else if (handle != 0)
@@ -393,6 +962,7 @@ namespace EvoV.Shops
         private void CreateBlips()
         {
             RemoveAllBlips();
+            long nowUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
             for (int i = 0; i < _locations.Count; i++)
             {
@@ -408,16 +978,58 @@ namespace EvoV.Shops
                     continue;
                 }
 
+                bool onCooldown = _robberyState.IsStoreOnCooldown(loc.Id, nowUnix);
                 EvoVNatives.SetBlipSprite(blip, loc.BlipSprite);
-                EvoVNatives.SetBlipColour(blip, loc.BlipColor);
+                EvoVNatives.SetBlipColour(blip, onCooldown ? ShopLocation.BlipColorCooldown : loc.BlipColor);
                 EvoVNatives.SetBlipScale(blip, 0.80f);
                 EvoVNatives.SetBlipAsShortRange(blip, loc.BlipShortRange);
-                EvoVNatives.SetBlipName(blip, ShopCatalog.BrandBlipName(loc.Brand));
+                EvoVNatives.SetBlipName(
+                    blip,
+                    onCooldown
+                        ? ShopCatalog.BrandBlipName(loc.Brand) + " (Tutup)"
+                        : ShopCatalog.BrandBlipName(loc.Brand));
+
+                _blipByStoreId[loc.Id] = blip;
+                _blipCooldownVisual[loc.Id] = onCooldown;
                 _blipHandles.Add(blip);
             }
 
             _blipsCreated = true;
             _logger?.Debug(ModuleName, $"Created {_blipHandles.Count} protected convenience store blips.");
+        }
+
+        private void SyncBlipCooldownVisuals(long nowUnix)
+        {
+            if (!_blipsCreated)
+            {
+                return;
+            }
+
+            for (int i = 0; i < _locations.Count; i++)
+            {
+                ShopLocation loc = _locations[i];
+                if (loc == null || !_blipByStoreId.TryGetValue(loc.Id, out int blip) || blip == 0)
+                {
+                    continue;
+                }
+
+                bool onCooldown = _robberyState.IsStoreOnCooldown(loc.Id, nowUnix);
+                if (_blipCooldownVisual.TryGetValue(loc.Id, out bool prev) && prev == onCooldown)
+                {
+                    continue;
+                }
+
+                _blipCooldownVisual[loc.Id] = onCooldown;
+                if (EvoVNatives.DoesBlipExist(blip))
+                {
+                    EvoVNatives.SetBlipColour(blip, onCooldown ? ShopLocation.BlipColorCooldown : loc.BlipColor);
+                    EvoVNatives.SetBlipName(
+                        blip,
+                        onCooldown
+                            ? ShopCatalog.BrandBlipName(loc.Brand) + " (Tutup)"
+                            : ShopCatalog.BrandBlipName(loc.Brand));
+                }
+            }
         }
 
         private void RemoveAllBlips()
@@ -442,6 +1054,8 @@ namespace EvoV.Shops
                 _blipHandles.Clear();
             }
 
+            _blipByStoreId.Clear();
+            _blipCooldownVisual.Clear();
             _blipsCreated = false;
         }
     }

@@ -190,16 +190,22 @@ namespace EvoV
                 _logger);
             _scheduler.Register(_interiorModule);
 
+            var shopRobberyStore = new ShopRobberyStore(profilesDir, _logger);
             _shopModule = new ShopModule(
                 _inventoryService,
                 itemCatalog,
+                _survivalState,
+                shopRobberyStore,
                 isBlocked: () =>
                     (_creatorMenu != null && _creatorMenu.IsOpen) ||
                     (_mainMenu != null && _mainMenu.IsOpen) ||
                     (_inventoryService != null && _inventoryService.IsOpen) ||
                     (_npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching)) ||
                     (_interiorModule != null && _interiorModule.IsTransitioning),
-                _logger);
+                onReportRobberyAlarm: (nowMs, storePos, lethal) =>
+                    _npcBrainModule?.ReportStoreRobberyAlarm(nowMs, storePos, lethal),
+                logger: _logger,
+                storageRoot: storageRoot);
             _scheduler.Register(_shopModule);
 
             _playerWeaponAnimModule = new PlayerWeaponAnimModule(

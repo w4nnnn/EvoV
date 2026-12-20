@@ -430,6 +430,29 @@ namespace EvoV.AI
                 excludedPedHandle: victimHandle);
         }
 
+        /// <summary>
+        /// Feeds a store robbery alarm (silent alarm, gunfire, or clerk injury/death)
+        /// directly into EvoV's BOLO &amp; patrol-car dispatch pipeline.
+        /// </summary>
+        public void ReportStoreRobberyAlarm(long nowMs, Vector3 storePos, bool lethalEscalation)
+        {
+            Ped playerPed = Game.Player?.Character;
+            if (playerPed == null || !playerPed.Exists() || playerPed.IsDead)
+            {
+                return;
+            }
+
+            SuspectAppearanceSnapshot snapshot = CapturePlayerSnapshot(playerPed, preferTryingVehicle: false);
+            _crimeEngine.ReportStoreAlarm(
+                nowMs,
+                storePos.X,
+                storePos.Y,
+                storePos.Z,
+                snapshot,
+                lethalEscalation,
+                _config.EnableWanted);
+        }
+
         private void TriggerCrimeReport(
             long nowMs,
             CrimeEventKind kind,

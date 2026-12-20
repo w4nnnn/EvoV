@@ -52,5 +52,8 @@
     <Compile Remove="..\..\src\EvoV\UI\Common\EvoVUiPrimitives.cs" />
     <Compile Remove="..\..\src\EvoV\Shops\*Module.cs" />
     <Compile Remove="..\..\src\EvoV\Shops\*Ui.cs" />
+    <Compile Remove="..\..\src\EvoV\Minigames\*Ui.cs" />
+    <Compile Remove="..\..\src\EvoV\Minigames\MinigameAudio.cs" />
+    <Compile Remove="..\..\src\EvoV\Minigames\MinigamePedAnimator.cs" />
   </ItemGroup>
 </Project>

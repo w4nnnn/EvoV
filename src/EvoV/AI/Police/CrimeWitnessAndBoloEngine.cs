@@ -401,6 +401,56 @@ namespace EvoV.AI
             _lastUpdateMs = nowMs;
         }
 
+        /// <summary>
+        /// Triggers a store silent-alarm / robbery dispatch directly into the BOLO
+        /// investigation pipeline even when no bystander witness is standing outside.
+        /// Lethal escalation activates fast escalation and a 2-star pending wanted level.
+        /// </summary>
+        public void ReportStoreAlarm(
+            long nowMs,
+            float crimeX,
+            float crimeY,
+            float crimeZ,
+            SuspectAppearanceSnapshot suspect,
+            bool lethalEscalation,
+            bool enableWanted)
+        {
+            if (!enableWanted)
+            {
+                return;
+            }
+
+            ActiveBolo = suspect ?? ActiveBolo;
+            LkpX = crimeX;
+            LkpY = crimeY;
+            LkpZ = crimeZ;
+            LastSeenX = crimeX;
+            LastSeenY = crimeY;
+            LastSeenZ = crimeZ;
+            InitLastSeenMotion(nowMs, suspect != null && suspect.WasInVehicle);
+            _lastUpdateMs = nowMs;
+
+            int wantedTarget = lethalEscalation ? 2 : 1;
+            if (wantedTarget > _pendingWantedLevel)
+            {
+                _pendingWantedLevel = wantedTarget;
+            }
+
+            if (lethalEscalation)
+            {
+                FastEscalationActive = true;
+            }
+
+            if (CurrentBoloPhase == BoloPhase.HotPursuit)
+            {
+                return;
+            }
+
+            CurrentBoloPhase = BoloPhase.Investigating;
+            _investigationRemainingMs = Math.Max(_investigationRemainingMs, InvestigationDurationMs);
+            _investigationReportCount++;
+        }
+
         private int FindActiveWitnessIndex(int pedHandle)
         {
             for (int i = 0; i < _activeWitnesses.Count; i++)
