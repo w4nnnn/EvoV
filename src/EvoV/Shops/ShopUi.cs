@@ -23,7 +23,6 @@ namespace EvoV.Shops
         private const float CardHeight = 680f;
         private const float HeaderHeight = 62f;
         private const float TabRowHeight = 42f;
-        private const float FooterHeight = 36f;
         private const float OuterPad = 18f;
         private const float ColumnGap = 18f;
         private const float DetailPanelWidth = 340f;
@@ -132,7 +131,7 @@ namespace EvoV.Shops
             float leftX = cardX + OuterPad;
             float leftW = CardWidth - OuterPad * 2f - ColumnGap - DetailPanelWidth;
             float detailX = leftX + leftW + ColumnGap;
-            float bodyH = CardHeight - HeaderHeight - FooterHeight - 24f;
+            float bodyH = CardHeight - HeaderHeight - OuterPad - 10f;
 
             DrawCategoryTabs(leftX, bodyTop, leftW, TabRowHeight);
 
@@ -141,7 +140,7 @@ namespace EvoV.Shops
             DrawCatalogGrid(leftX, gridTop, leftW, gridH);
 
             DrawDetailPanel(detailX, bodyTop, DetailPanelWidth, bodyH, nowMs);
-            DrawFooter(cardX, cardY + CardHeight - FooterHeight, CardWidth, FooterHeight, nowMs);
+            DrawNoticeToastIfActive(cardX, cardY + CardHeight + 12f, CardWidth, nowMs);
 
             _ui.DrawCursorOverlay(InventorySlotPainter.GetCursorIconPath(_catalog.CatalogPath));
         }
@@ -151,47 +150,25 @@ namespace EvoV.Shops
             _ui.DrawRect(x, y, w, h, InventoryPalette.Surface);
             _ui.DrawRect(x, y + h - 1f, w, 1f, InventoryPalette.Divider);
 
-            string storeTitle = _activeStore != null && !string.IsNullOrWhiteSpace(_activeStore.Name)
-                ? _activeStore.Name.ToUpperInvariant()
-                : "24/7 SUPERMARKET";
-            string storeArea = _activeStore != null && !string.IsNullOrWhiteSpace(_activeStore.Area)
-                ? "  |  " + _activeStore.Area.ToUpperInvariant()
-                : string.Empty;
+            // Left: borderless "< Kembali" button matching InventoryUi & FishingShopUi.
+            float backX = x + OuterPad;
+            float backLabelW = _ui.MeasureTextWidth("Kembali", 0.28f, Font.ChaletComprimeCologne);
+            float backW = 14f + 10f + backLabelW + 14f;
+            const float backBtnH = 34f;
+            float backBtnY = y + (h - backBtnH) * 0.5f;
+            bool backHovered = _ui.Hit(backX, backBtnY, backW, backBtnH);
+            Color backFg = backHovered ? InventoryPalette.Accent : InventoryPalette.TextSecondary;
 
-            _ui.DrawTextCenteredY(
-                storeTitle + storeArea,
-                x + OuterPad,
-                y,
-                h,
-                0.42f,
-                InventoryPalette.Text,
-                Alignment.Left,
-                Font.ChaletComprimeCologne);
+            InventoryPalette.DrawChevronLeft(_ui, backX + 4f, backBtnY + (backBtnH - 11f) * 0.5f, backFg);
+            _ui.DrawTextCenteredY("Kembali", backX + 18f, backBtnY, backBtnH, 0.28f, backFg, Alignment.Left, Font.ChaletComprimeCologne);
 
-            // Close button on far right.
-            const float closeW = 104f;
-            const float closeH = 34f;
-            float closeX = x + w - OuterPad - closeW;
-            float closeY = y + (h - closeH) * 0.5f;
-            bool closeHover = _ui.Hit(closeX, closeY, closeW, closeH);
-            _ui.DrawRect(closeX, closeY, closeW, closeH, closeHover ? InventoryPalette.DestructiveHover : InventoryPalette.BgSolid);
-            _ui.DrawOutline(closeX, closeY, closeW, closeH, 1f, closeHover ? InventoryPalette.Warning : InventoryPalette.OutlineVariant);
-            _ui.DrawTextCenteredY(
-                "TUTUP [ESC]",
-                closeX + closeW * 0.5f,
-                closeY,
-                closeH,
-                0.28f,
-                closeHover ? InventoryPalette.OnDestructive : InventoryPalette.TextSecondary,
-                Alignment.Center,
-                Font.ChaletLondon);
-            if (closeHover && _ui.LeftJustPressed)
+            if (backHovered && _ui.LeftJustPressed && !_waitAcceptRelease)
             {
                 _onClose();
                 return true;
             }
 
-            // Cash pill + Bag weight pill.
+            // Right: Cash pill + Bag weight pill flush to card right edge.
             int cash = _inventory.GetCashTotal();
             string cashText = "TUNAI: " + InventoryPalette.Cash(cash);
             float weightKg = _inventory.Inventory.TotalWeightGrams() / 1000f;
@@ -201,12 +178,12 @@ namespace EvoV.Shops
                 weightKg,
                 InventoryData.MaxWeightKg);
 
-            float pillH = 32f;
+            const float pillH = 32f;
             float pillY = y + (h - pillH) * 0.5f;
             float cashPillW = Math.Max(148f, _ui.MeasureTextWidth(cashText, 0.30f, Font.ChaletLondon) + 24f);
             float weightPillW = Math.Max(146f, _ui.MeasureTextWidth(weightText, 0.28f, Font.ChaletLondon) + 22f);
 
-            float cashPillX = closeX - 12f - cashPillW;
+            float cashPillX = x + w - OuterPad - cashPillW;
             _ui.DrawRect(cashPillX, pillY, cashPillW, pillH, InventoryPalette.BgSolid);
             _ui.DrawOutline(cashPillX, pillY, cashPillW, pillH, 1f, InventoryPalette.Matcha);
             _ui.DrawTextCenteredY(cashText, cashPillX + cashPillW * 0.5f, pillY, pillH, 0.30f, InventoryPalette.Success, Alignment.Center, Font.ChaletLondon);
@@ -215,6 +192,30 @@ namespace EvoV.Shops
             _ui.DrawRect(weightPillX, pillY, weightPillW, pillH, InventoryPalette.BgSolid);
             _ui.DrawOutline(weightPillX, pillY, weightPillW, pillH, 1f, InventoryPalette.OutlineVariant);
             _ui.DrawTextCenteredY(weightText, weightPillX + weightPillW * 0.5f, pillY, pillH, 0.28f, InventoryPalette.TextSecondary, Alignment.Center, Font.ChaletLondon);
+
+            // Store title after subtle vertical divider.
+            float divX = backX + backW + 4f;
+            _ui.DrawRect(divX, y + (h - 22f) * 0.5f, 1f, 22f, InventoryPalette.Divider);
+
+            string storeTitle = _activeStore != null && !string.IsNullOrWhiteSpace(_activeStore.Name)
+                ? _activeStore.Name.ToUpperInvariant()
+                : "24/7 SUPERMARKET";
+            string storeArea = _activeStore != null && !string.IsNullOrWhiteSpace(_activeStore.Area)
+                ? "  |  " + _activeStore.Area.ToUpperInvariant()
+                : string.Empty;
+
+            float titleX = divX + 14f;
+            float titleMaxW = Math.Max(120f, weightPillX - titleX - 14f);
+            string fittedTitle = _ui.FitTextWithEllipsis(storeTitle + storeArea, titleMaxW, 0.40f, Font.ChaletComprimeCologne);
+            _ui.DrawTextCenteredY(
+                fittedTitle,
+                titleX,
+                y,
+                h,
+                0.40f,
+                InventoryPalette.Text,
+                Alignment.Left,
+                Font.ChaletComprimeCologne);
 
             return false;
         }
@@ -579,35 +580,30 @@ namespace EvoV.Shops
             }
         }
 
-        private void DrawFooter(float x, float y, float w, float h, long nowMs)
+        private void DrawNoticeToastIfActive(float cardX, float y, float cardW, long nowMs)
         {
-            _ui.DrawRect(x, y, w, h, InventoryPalette.BgSolid);
-            _ui.DrawRect(x, y, w, 1f, InventoryPalette.Divider);
+            if (string.IsNullOrEmpty(_notice) || nowMs > _noticeUntilMs)
+            {
+                return;
+            }
 
-            if (!string.IsNullOrEmpty(_notice) && nowMs <= _noticeUntilMs)
-            {
-                _ui.DrawTextCenteredY(
-                    _notice,
-                    x + OuterPad,
-                    y,
-                    h,
-                    0.28f,
-                    _noticeIsError ? InventoryPalette.Warning : InventoryPalette.Success,
-                    Alignment.Left,
-                    Font.ChaletLondon);
-            }
-            else
-            {
-                _ui.DrawTextCenteredY(
-                    "Klik barang untuk memilih  •  Scroll mouse untuk daftar  •  ESC untuk keluar",
-                    x + OuterPad,
-                    y,
-                    h,
-                    0.26f,
-                    InventoryPalette.TextMuted,
-                    Alignment.Left,
-                    Font.ChaletLondon);
-            }
+            const float toastH = 34f;
+            float textW = _ui.MeasureTextWidth(_notice, 0.28f, Font.ChaletLondon);
+            float toastW = Math.Min(cardW, Math.Max(220f, textW + 32f));
+            float toastX = cardX + (cardW - toastW) * 0.5f;
+            Color accent = _noticeIsError ? InventoryPalette.Warning : InventoryPalette.Success;
+
+            _ui.DrawRect(toastX, y, toastW, toastH, InventoryPalette.BgSolid);
+            _ui.DrawOutline(toastX, y, toastW, toastH, 1f, accent);
+            _ui.DrawTextCenteredY(
+                _ui.FitTextWithEllipsis(_notice, toastW - 20f, 0.28f, Font.ChaletLondon),
+                toastX + toastW * 0.5f,
+                y,
+                toastH,
+                0.28f,
+                accent,
+                Alignment.Center,
+                Font.ChaletLondon);
         }
 
         private bool DrawSmallButton(string label, float x, float y, float w, float h, bool enabled)

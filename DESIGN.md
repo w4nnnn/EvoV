@@ -44,7 +44,7 @@ Panduan desain UI/UX resmi untuk **EvoV** (GTA V Enhanced / SHVDNE `v1.1.0.6` / 
 - **Telemetry Overlay:** backdrop `(140, 10, 14, 20)`, teks normal `(245, 235, 240, 245)`, `[WRN]` `(255, 255, 220, 120)`, `[ERR]` `(255, 255, 115, 115)`.
 
 ### 2.4 HUD & Menu Tokens (`InventoryPalette` — Matcha Noir & Hot Pink)
-Menu utama `F7`, Inventori, dan jendela Geledah NPC memakai palet lokal **Matcha Noir & Hot Pink** semi-transparan agar dunia game di belakang HUD tetap terlihat jelas tanpa mengurangi keterbacaan teks.
+Menu utama `F7`, Inventori, Geledah NPC, Toko (`ShopUi`, `FishingShopUi`), serta HUD Minigame memakai palet lokal **Matcha Noir & Hot Pink** semi-transparan agar dunia game di belakang HUD tetap terlihat jelas tanpa mengurangi keterbacaan teks.
 
 | Token | ARGB (`Color.FromArgb`) | Hex | Kegunaan |
 |---|---|---|---|
@@ -93,6 +93,14 @@ Menu utama `F7`, Inventori, dan jendela Geledah NPC memakai palet lokal **Matcha
   - Kedua jendela berbagi dimensi card terpusat yang sama persis (`1040 x 740 px` pada `16:9`, `Pad = 24px`, border `1px` `OutlineVariant`) dengan latar `Matcha Noir` semi-transparan tanpa footer keycap bawah (`Kembali` + `ESC` menutup jendela).
   - **`InventoryUi`:** Header (`< Kembali`, pill `MUATAN` hijau Matcha, `$Cash`), kolom kiri (`Akses Cepat` 5 slot persegi 1:1 sejajar kolom grid, tab kategori `SEMUA` | `SENJATA` | `KONSUMSI` | `LAINNYA`, grid connected `5x4` scrollable ke 30 slot + scrollbar `6px`), dan panel kanan Inspektor (kategori, nama + `x{qty}`, kotak pratinjau `200px`, deskripsi word-wrap, strip 3 statistik, tombol aksi + menu konteks dinamis).
   - **`NpcLootUi`:** Dua panel simetris (`TAS ANDA` kiri, `TAS TARGET` kanan), masing-masing memakai grid connected `5x5` scrollable ke seluruh 30 slot + scrollbar `6px`, mendukung transfer 2 arah (`Player <-> NPC`) via drag-and-drop, klik-cepat item NPC, klik-kanan kirim cepat, tombol `TARUH ->`, dan `AMBIL SEMUA` / `SPACE`.
+- **Shop & Market Modal Standard (`ShopUi` & `FishingShopUi` — Selaras dengan `InventoryUi`):**
+  - **Tombol `< Kembali` Kiri Tanpa Border:** Wajib memakai pola navigasi keluar yang identik dengan `InventoryUi` di sisi kiri header (`InventoryPalette.DrawChevronLeft` + teks `"Kembali"` `0.28f` `ChaletComprimeCologne`, tanpa background/border, warna `TextSecondary` normal dan `Accent` saat hover), diikuti garis pemisah vertikal tipis (`1px` `Divider`, tinggi `22px`) sebelum judul toko. Dilarang menaruh tombol `TUTUP [ESC]` ber-border di sisi kanan header.
+  - **Tanpa Footer Permanen (Footerless Card + Transient Toast):** Card modal tidak memiliki strip footer bawah; area grid kiri dan panel detail kanan memanjang penuh hingga padding bawah card (`OuterPad = 18px`). Feedback transaksi sementara ditampilkan sebagai toast mengambang ringkas di bawah card (`cardY + CardHeight + 12f`) hanya saat aktif.
+  - **Pill Status Rata Kanan:** Indikator ekonomi dan muatan (`TUNAI`, `DIRTY`, `TAS`/`MUATAN`) selalu diletakkan rata kanan di header, disusun dari kanan ke kiri tanpa terhalang tombol tutup.
+  - **Label CTA Aksi Massal Eksplisit:** Tombol aksi utama untuk transaksi massal wajib menyatakan jenis aksi, jumlah unit, dan dampak mata uang secara langsung (contoh: `JUAL SEMUA IKAN XX EKOR (+$XXX TUNAI)`).
+- **Minigame HUD Standard (`TensionRingMinigameUi` & sejenisnya):**
+  - **World-First Tanpa Backdrop Gelap Penuh:** Minigame real-time tidak boleh menggambar backdrop gelap menutupi layar agar aksi karakter/lingkungan tetap terlihat.
+  - **Pembeda Visual Dual-Bar:** Jika minigame menampilkan dua metrik berbeda (mis. Progres vs Tensi), gunakan arah pengisian berbeda agar terbaca dalam sekejap — bar progres mengisi **kiri ke kanan**, sedangkan bar tensi/risiko mengisi **simetris dari tengah melebar ke kanan & kiri** lengkap dengan garis pusat dan penanda ambang bahaya.
 - **HUD Pojok (Non-Modal):** Wajib memakai `SafeZone.TopLeft` / `SafeZone.TopRight` dengan margin `24px`.
 
 ---
@@ -125,5 +133,5 @@ Menu utama `F7`, Inventori, dan jendela Geledah NPC memakai palet lokal **Matcha
 ## 7. Kapan Memakai Custom 2D UI vs `NativeMenu` LemonUI
 - **Custom 2D UI (`EvoVUiPrimitives`):**
   - *Obsidian Glass + Teal Accent* (`EvoVUiTheme`): *Character Studio* (`CreatorStudioUi`) serta *Clothing/Barber Shop*.
-  - *Matcha Noir & Hot Pink* (`InventoryPalette`): *F7 Character Switch & Mod Settings* (`MainMenuHubUi` / `EvoVMainMenu`), *Inventory HUD* (`InventoryUi`), dan *NPC Loot HUD* (`NpcLootUi`).
+  - *Matcha Noir & Hot Pink* (`InventoryPalette`): *F7 Character Switch & Mod Settings* (`MainMenuHubUi` / `EvoVMainMenu`), *Inventory HUD* (`InventoryUi`), *NPC Loot HUD* (`NpcLootUi`), *Store & Tackle Shop HUD* (`ShopUi`, `FishingShopUi`), dan *Minigame HUD* (`TensionRingMinigameUi`).
 - **LemonUI `NativeMenu` (Fallback Ringkas):** Gunakan hanya untuk daftar utilitas cepat satu-tingkat atau debug menu sementara yang tidak membutuhkan kartu, slider mouse, atau tata letak dashboard khusus.

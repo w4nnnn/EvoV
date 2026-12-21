@@ -119,9 +119,30 @@ namespace EvoV.Inventory
 
         public bool IsUsingItem => _activeAction.IsActive;
 
+        public Func<int, InventoryItem, ItemDef, bool> CustomItemUseHandler { get; set; }
+
+        public Func<int, bool> CustomSlotEquippedChecker { get; set; }
+
         public int EquippedWeaponSlot => _equipped.EquippedSlot;
 
-        public bool IsSlotEquipped(int slot) => _equipped.IsSlotEquipped(slot);
+        public bool IsSlotEquipped(int slot) =>
+            _equipped.IsSlotEquipped(slot)
+            || (CustomSlotEquippedChecker != null && CustomSlotEquippedChecker(slot));
+
+        /// <summary>Holsters any currently equipped weapon cleanly back into the inventory.</summary>
+        public void HolsterActiveWeapon()
+        {
+            if (!_equipped.HasEquippedWeapon)
+            {
+                return;
+            }
+
+            SyncEquippedAmmoToInventory();
+            _equipped.Clear();
+            ResetLiveAmmoSyncState();
+            StripPedWeaponsAndClearProfile();
+            SaveNow("holster-weapon-for-tool");
+        }
 
         /// <summary>Shows (or refreshes) the Tab hotbar peek HUD strip at the bottom of the screen.</summary>
         public void TriggerHotbarPeek(long durationMs = HotbarPeekState.DefaultVisibleDurationMs)
@@ -396,6 +417,11 @@ namespace EvoV.Inventory
             if (def.IsConsumableType)
             {
                 return ApplyConsumable(slot, def);
+            }
+
+            if (CustomItemUseHandler != null)
+            {
+                return CustomItemUseHandler(slot, item, def);
             }
 
             return false;

@@ -492,6 +492,126 @@
       "MaxStack": 0,
       "WeaponHash": 0,
       "IconName": "repair_kit"
+    },
+    {
+      "Name": "fishing_rod",
+      "Label": "Fishing Rod",
+      "Description": "Sturdy fiberglass rod and reel for shore or sea fishing.",
+      "WeightGrams": 1200.0,
+      "Type": "item",
+      "Unique": false,
+      "Useable": true,
+      "MaxStack": 1,
+      "WeaponHash": 0,
+      "IconName": "fishing_rod"
+    },
+    {
+      "Name": "fishing_bait",
+      "Label": "Fishing Bait",
+      "Description": "Fresh worm bait used to lure common fish.",
+      "WeightGrams": 25.0,
+      "Type": "item",
+      "Unique": false,
+      "Useable": false,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "fishing_bait"
+    },
+    {
+      "Name": "fishing_bait_shrimp",
+      "Label": "Shrimp Bait",
+      "Description": "Premium shrimp bait. Attracts fish faster and boosts Salmon & Tuna odds.",
+      "WeightGrams": 35.0,
+      "Type": "item",
+      "Unique": false,
+      "Useable": false,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "fishing_bait_shrimp"
+    },
+    {
+      "Name": "fishing_bait_chum",
+      "Label": "Chum Lure",
+      "Description": "Pungent predator chum. Strongly attracts protected Stingrays & Tiger Sharks.",
+      "WeightGrams": 80.0,
+      "Type": "item",
+      "Unique": false,
+      "Useable": false,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "fishing_bait_chum"
+    },
+    {
+      "Name": "fish_mackerel",
+      "Label": "Mackerel",
+      "Description": "Common coastal fish. Sell at a Fish Market.",
+      "WeightGrams": 450.0,
+      "Type": "item",
+      "Unique": false,
+      "Useable": false,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "fish_mackerel"
+    },
+    {
+      "Name": "fish_bass",
+      "Label": "Largemouth Bass",
+      "Description": "Popular freshwater game fish. Sell at a Fish Market.",
+      "WeightGrams": 900.0,
+      "Type": "item",
+      "Unique": false,
+      "Useable": false,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "fish_bass"
+    },
+    {
+      "Name": "fish_salmon",
+      "Label": "Pacific Salmon",
+      "Description": "Prized pink-fleshed salmon. Sell at a Fish Market.",
+      "WeightGrams": 1800.0,
+      "Type": "item",
+      "Unique": false,
+      "Useable": false,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "fish_salmon"
+    },
+    {
+      "Name": "fish_tuna",
+      "Label": "Bluefin Tuna",
+      "Description": "Rare high-value ocean tuna. Sell at a Fish Market.",
+      "WeightGrams": 3500.0,
+      "Type": "item",
+      "Unique": false,
+      "Useable": false,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "fish_tuna"
+    },
+    {
+      "Name": "fish_stingray",
+      "Label": "Protected Stingray",
+      "Description": "Illegal protected marine species. Sell to a Black Market Fish Fence for dirty money.",
+      "WeightGrams": 3200.0,
+      "Type": "item",
+      "Unique": false,
+      "Useable": false,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "fish_stingray"
+    },
+    {
+      "Name": "fish_tiger_shark",
+      "Label": "Juvenile Tiger Shark",
+      "Description": "Highly illegal endangered shark. High dirty money payout at a Black Market Fish Fence.",
+      "WeightGrams": 6500.0,
+      "Type": "item",
+      "Unique": false,
+      "Useable": false,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "fish_tiger_shark"
     }
   ]
 }

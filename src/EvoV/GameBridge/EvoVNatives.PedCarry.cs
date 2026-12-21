@@ -20,6 +20,8 @@ namespace EvoV.GameBridge
         private const ulong HashHasAnimDictLoaded = 0xD031A9162D01088CUL;
         private const ulong HashIsEntityPlayingAnim = 0x1F0B79228E461EC9UL;
         private const ulong HashClearPedSecondaryTask = 0x176CECF6F920D707UL;
+        private const ulong HashCreateObject = 0x509D5878EB39E842UL;
+        private const ulong HashDoesEntityExist = 0x7239B21A38F536BAUL;
 
         /// <summary>
         /// Attaches <paramref name="targetHandle"/> to a bone on <paramref name="carrierHandle"/>
@@ -150,6 +152,55 @@ namespace EvoV.GameBridge
         {
             return pedHandle != 0 && !string.IsNullOrEmpty(animDict) && !string.IsNullOrEmpty(animName) &&
                    Function.Call<bool>((Hash)HashIsEntityPlayingAnim, pedHandle, animDict, animName, taskFlag);
+        }
+
+        /// <summary>
+        /// Resolves a ped bone ID (e.g. 60309 = PH_L_Hand, 28422 = PH_R_Hand) to its skeleton bone index.
+        /// </summary>
+        public static int GetPedBoneIndex(int pedHandle, int boneId)
+        {
+            return pedHandle != 0 ? Function.Call<int>((Hash)HashGetPedBoneIndex, pedHandle, boneId) : 0;
+        }
+
+        /// <summary>
+        /// Creates a local non-networked prop object at <paramref name="position"/> using native CREATE_OBJECT.
+        /// </summary>
+        public static int CreateObject(int modelHash, Vector3 position, bool isNetwork = false, bool netMissionEntity = false, bool doorFlag = false)
+        {
+            if (modelHash == 0)
+            {
+                return 0;
+            }
+
+            return Function.Call<int>(
+                (Hash)HashCreateObject,
+                modelHash,
+                position.X,
+                position.Y,
+                position.Z,
+                isNetwork,
+                netMissionEntity,
+                doorFlag);
+        }
+
+        public static bool DoesEntityExist(int entityHandle)
+        {
+            return entityHandle != 0 && Function.Call<bool>((Hash)HashDoesEntityExist, entityHandle);
+        }
+
+        public static void DeleteEntity(int entityHandle)
+        {
+            if (entityHandle == 0 || !DoesEntityExist(entityHandle))
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashSetEntityAsMissionEntity, entityHandle, true, true);
+            GTA.Entity entity = GTA.Entity.FromHandle(entityHandle);
+            if (entity != null && entity.Exists())
+            {
+                entity.Delete();
+            }
         }
 
         /// <summary>

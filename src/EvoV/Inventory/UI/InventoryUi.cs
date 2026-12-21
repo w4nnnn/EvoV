@@ -904,7 +904,8 @@ namespace EvoV.Inventory
 
             if (_service.UseSlot(slot))
             {
-                if (isWeapon)
+                bool nowEquipped = _service.IsSlotEquipped(slot);
+                if (isWeapon || wasEquipped || nowEquipped)
                 {
                     ShowToast(wasEquipped ? $"Disimpan: {label}" : $"Dipasang: {label}");
                 }

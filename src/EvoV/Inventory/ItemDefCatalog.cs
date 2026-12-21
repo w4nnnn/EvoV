@@ -229,7 +229,19 @@ namespace EvoV.Inventory
                 new ItemDef { Name = "id_card", Label = "ID Card", Description = "Official state identification card.", WeightGrams = 10f, Type = ItemDef.TypeItem, Unique = false, Useable = false, MaxStack = 0, IconName = "id_card" },
                 new ItemDef { Name = "jerrycan", Label = "Jerrycan", Description = "Portable fuel container.", WeightGrams = 4500f, Type = ItemDef.TypeItem, Unique = false, Useable = false, MaxStack = 0, IconName = "jerrycan" },
                 new ItemDef { Name = "phone", Label = "Phone", Description = "Personal smartphone.", WeightGrams = 200f, Type = ItemDef.TypeItem, Unique = false, Useable = false, MaxStack = 0, IconName = "phone" },
-                new ItemDef { Name = "repair_kit", Label = "Repair Kit", Description = "Basic mechanical tools for field repairs.", WeightGrams = 2200f, Type = ItemDef.TypeItem, Unique = false, Useable = false, MaxStack = 0, IconName = "repair_kit" }
+                new ItemDef { Name = "repair_kit", Label = "Repair Kit", Description = "Basic mechanical tools for field repairs.", WeightGrams = 2200f, Type = ItemDef.TypeItem, Unique = false, Useable = false, MaxStack = 0, IconName = "repair_kit" },
+
+                // Fishing gear & catch (8)
+                new ItemDef { Name = "fishing_rod", Label = "Fishing Rod", Description = "Sturdy fiberglass rod and reel for shore or sea fishing.", WeightGrams = 1200f, Type = ItemDef.TypeItem, Unique = false, Useable = true, MaxStack = 1, IconName = "fishing_rod" },
+                new ItemDef { Name = "fishing_bait", Label = "Fishing Bait", Description = "Fresh worm bait used to lure common fish.", WeightGrams = 25f, Type = ItemDef.TypeItem, Unique = false, Useable = false, MaxStack = 0, IconName = "fishing_bait" },
+                new ItemDef { Name = "fishing_bait_shrimp", Label = "Shrimp Bait", Description = "Premium shrimp bait. Attracts fish faster and boosts Salmon & Tuna odds.", WeightGrams = 35f, Type = ItemDef.TypeItem, Unique = false, Useable = false, MaxStack = 0, IconName = "fishing_bait_shrimp" },
+                new ItemDef { Name = "fishing_bait_chum", Label = "Chum Lure", Description = "Pungent predator chum. Strongly attracts protected Stingrays & Tiger Sharks.", WeightGrams = 80f, Type = ItemDef.TypeItem, Unique = false, Useable = false, MaxStack = 0, IconName = "fishing_bait_chum" },
+                new ItemDef { Name = "fish_mackerel", Label = "Mackerel", Description = "Common coastal fish. Sell at a Fish Market.", WeightGrams = 450f, Type = ItemDef.TypeItem, Unique = false, Useable = false, MaxStack = 0, IconName = "fish_mackerel" },
+                new ItemDef { Name = "fish_bass", Label = "Largemouth Bass", Description = "Popular freshwater game fish. Sell at a Fish Market.", WeightGrams = 900f, Type = ItemDef.TypeItem, Unique = false, Useable = false, MaxStack = 0, IconName = "fish_bass" },
+                new ItemDef { Name = "fish_salmon", Label = "Pacific Salmon", Description = "Prized pink-fleshed salmon. Sell at a Fish Market.", WeightGrams = 1800f, Type = ItemDef.TypeItem, Unique = false, Useable = false, MaxStack = 0, IconName = "fish_salmon" },
+                new ItemDef { Name = "fish_tuna", Label = "Bluefin Tuna", Description = "Rare high-value ocean tuna. Sell at a Fish Market.", WeightGrams = 3500f, Type = ItemDef.TypeItem, Unique = false, Useable = false, MaxStack = 0, IconName = "fish_tuna" },
+                new ItemDef { Name = "fish_stingray", Label = "Protected Stingray", Description = "Illegal protected marine species. Sell to a Black Market Fish Fence for dirty money.", WeightGrams = 3200f, Type = ItemDef.TypeItem, Unique = false, Useable = false, MaxStack = 0, IconName = "fish_stingray" },
+                new ItemDef { Name = "fish_tiger_shark", Label = "Juvenile Tiger Shark", Description = "Highly illegal endangered shark. High dirty money payout at a Black Market Fish Fence.", WeightGrams = 6500f, Type = ItemDef.TypeItem, Unique = false, Useable = false, MaxStack = 0, IconName = "fish_tiger_shark" }
             };
         }
     }
