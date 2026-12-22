@@ -421,5 +421,28 @@ namespace EvoV.Tests.Survival
             CashPickupTickResult afterDeath = tracker.Update(1900, 10.3f, 20.1f, 30f, isPlayerAlive: true, deadPed, Array.Empty<PickupPropObservation>());
             Assert.Equal(0, afterDeath.CollectedCash);
         }
+
+        [Fact]
+        public void PedCashPickupTracker_PrunesClaimedPropHandle_SoRecycledHandleCreditsAgain()
+        {
+            var tracker = new PedCashPickupTracker();
+            uint cashModel = PedCashPickupTracker.JoaatHash("prop_cash_pile_01");
+
+            // Drop #1 uses prop handle 901 and is collected.
+            tracker.RegisterExternalCashDrop(nowMs: 1000, x: 10f, y: 20f, z: 30f, cashValue: 100, sourcePedHandle: 1);
+            tracker.Update(1100, 15f, 20f, 30f, true, Array.Empty<PedCashObservation>(),
+                new[] { new PickupPropObservation(901, cashModel, 10f, 20f, 30f) });
+            CashPickupTickResult firstCollect = tracker.Update(1300, 10.2f, 20f, 30f, true,
+                Array.Empty<PedCashObservation>(), Array.Empty<PickupPropObservation>());
+            Assert.Equal(100, firstCollect.CollectedCash);
+
+            // Drop #2 reuses prop handle 901 (simulating GTA V handle recycling) and must still credit.
+            tracker.RegisterExternalCashDrop(nowMs: 2000, x: 20f, y: 20f, z: 30f, cashValue: 250, sourcePedHandle: 2);
+            tracker.Update(2100, 25f, 20f, 30f, true, Array.Empty<PedCashObservation>(),
+                new[] { new PickupPropObservation(901, cashModel, 20f, 20f, 30f) });
+            CashPickupTickResult secondCollect = tracker.Update(2300, 20.2f, 20f, 30f, true,
+                Array.Empty<PedCashObservation>(), Array.Empty<PickupPropObservation>());
+            Assert.Equal(250, secondCollect.CollectedCash);
+        }
     }
 }

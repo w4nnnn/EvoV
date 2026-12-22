@@ -198,9 +198,6 @@ namespace EvoV.AI
         /// <summary>Default NPC loot capacity in grams (15.0 kg).</summary>
         public const float DefaultNpcMaxWeightGrams = 15000f;
 
-        private const int MaxLootItemsDefault = 3;
-        private const int MinLootAmount = 1;
-        private const int MaxLootAmount = 2;
         private const int MaxExtractedWeaponsPerBody = 2;
 
         // Common GTA V NPC weapon hashes mapped to the closest items.json catalog weapon name.
@@ -520,65 +517,6 @@ namespace EvoV.AI
                 default:
                     return rng.Next(10, 21);
             }
-        }
-
-        /// <summary>
-        /// Rolls a 1..maxItems loot table of distinct consumable/item stacks (no weapons or
-        /// ammo) for alive surrendered civilians. Deterministic for a given <paramref name="rng"/>.
-        /// </summary>
-        public static List<InventoryItem> GenerateLoot(
-            IReadOnlyList<ItemDef> defs,
-            Random rng,
-            int maxItems = MaxLootItemsDefault)
-        {
-            var loot = new List<InventoryItem>();
-            if (defs == null || rng == null || maxItems < 1)
-            {
-                return loot;
-            }
-
-            var pool = new List<ItemDef>();
-            for (int i = 0; i < defs.Count; i++)
-            {
-                ItemDef def = defs[i];
-                if (def == null || def.Unique)
-                {
-                    continue;
-                }
-
-                if (!IsLootableType(def.Type) || ItemDef.IsCashName(def.Name))
-                {
-                    continue;
-                }
-
-                pool.Add(def);
-            }
-
-            if (pool.Count == 0)
-            {
-                return loot;
-            }
-
-            int cap = Math.Min(maxItems, pool.Count);
-            int count = rng.Next(1, cap + 1);
-
-            // Partial Fisher-Yates over the pool so picks are distinct without mutating the caller.
-            for (int picked = 0; picked < count; picked++)
-            {
-                int swapIndex = picked + rng.Next(pool.Count - picked);
-                ItemDef tmp = pool[picked];
-                pool[picked] = pool[swapIndex];
-                pool[swapIndex] = tmp;
-
-                loot.Add(new InventoryItem
-                {
-                    DefName = pool[picked].Name,
-                    Slot = picked,
-                    Amount = rng.Next(MinLootAmount, MaxLootAmount + 1)
-                });
-            }
-
-            return loot;
         }
 
         /// <summary>
@@ -1467,17 +1405,6 @@ namespace EvoV.AI
             }
 
             return null;
-        }
-
-        private static bool IsLootableType(string type)
-        {
-            if (string.IsNullOrEmpty(type))
-            {
-                return false;
-            }
-
-            return string.Equals(type, ItemDef.TypeItem, StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(type, ItemDef.TypeConsumable, StringComparison.OrdinalIgnoreCase);
         }
     }
 }

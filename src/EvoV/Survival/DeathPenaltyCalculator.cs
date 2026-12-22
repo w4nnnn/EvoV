@@ -14,7 +14,7 @@ namespace EvoV.Survival
         public const float RespawnNeedLevel = 60f;
 
         /// <summary>
-        /// Wipes carried cash and weapons (ped loadout and inventory weapon items), resets health/armor,
+        /// Wipes carried cash, weapons (ped loadout), and all inventory items, resets health/armor,
         /// increments death count, and moves spawn coordinates to <paramref name="respawnHospital"/>.
         /// </summary>
         public static void ApplyHardcorePenalty(CharacterProfile profile, HospitalLocation respawnHospital, InventoryData inventory = null)
@@ -39,18 +39,7 @@ namespace EvoV.Survival
 
             if (inventory != null)
             {
-                for (int i = inventory.Items.Count - 1; i >= 0; i--)
-                {
-                    InventoryItem item = inventory.Items[i];
-                    if (item == null || string.IsNullOrEmpty(item.DefName))
-                    {
-                        continue;
-                    }
-                    if (item.IsWeaponItem || ItemDef.IsMoneyName(item.DefName))
-                    {
-                        inventory.Items.RemoveAt(i);
-                    }
-                }
+                inventory.Items.Clear();
             }
 
             profile.Health = RespawnHealth;

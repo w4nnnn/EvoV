@@ -260,6 +260,11 @@ namespace EvoV
                     _npcCarryModule?.OnSandboxExit();
                     _npcBrainModule?.OnSandboxExit();
                     _npcLootModule?.OnSandboxExit();
+                    _interiorModule?.OnSandboxExit();
+                    _shopModule?.OnSandboxExit();
+                    _fishingModule?.OnSandboxExit();
+                    _respawnManager?.OnSandboxExit();
+                    _cashPickupModule?.OnSandboxExit();
                     _inventoryService?.OnSandboxExit();
                     EvoVNatives.ClearPlayerWantedLevel();
                     _npcBrainModule?.OnSandboxEnter();
@@ -271,6 +276,11 @@ namespace EvoV
                 if (wasSandboxActive)
                 {
                     _inventoryService?.OnSandboxEnter();
+                    _interiorModule?.OnSandboxEnter();
+                    _shopModule?.OnSandboxEnter();
+                    _fishingModule?.OnSandboxEnter();
+                    _respawnManager?.OnSandboxEnter();
+                    _cashPickupModule?.OnSandboxEnter();
                 }
 
                 _survivalState.ApplyLoadoutToPed();
@@ -280,6 +290,11 @@ namespace EvoV
                     EvoVNatives.ClearPlayerWantedLevel();
                     _isSandboxActive = true;
                     _scheduler.NotifySandboxEnter();
+                }
+
+                if (isNewCharacter)
+                {
+                    _inventoryService?.GrantNewCharacterStarterPack();
                 }
 
                 PersistLastActiveProfileId(profile.Id);

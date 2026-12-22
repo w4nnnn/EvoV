@@ -12,8 +12,6 @@ namespace EvoV.GameBridge
         private const ulong HashClearPlayerWantedLevel = 0xB302540597885499UL;
 
         // Blip inspection & display
-        private const ulong HashGetFirstBlipInfoId = 0x1BEDE233E6CD2A1FUL;
-        private const ulong HashGetNextBlipInfoId = 0x14F96AA50D6FBEA7UL;
         private const ulong HashDoesBlipExist = 0xA6DB27D19ECBB7DAUL;
         private const ulong HashGetBlipSprite = 0x1FC877464A04FC4FUL;
         private const ulong HashGetBlipInfoIdDisplay = 0x1E314167F701DC3BUL;

@@ -543,6 +543,7 @@ namespace EvoV.Fishing
                 bool added = _inventory.AddItem(sp.ItemName, 1);
                 if (added)
                 {
+                    _inventory.SaveNow("fishing-catch");
                     _stats.RecordCatch(catchRoll, out bool isNewPb);
                     SaveStats();
                     string weightStr = catchRoll.WeightKg.ToString("0.0", CultureInfo.InvariantCulture);
@@ -995,6 +996,45 @@ namespace EvoV.Fishing
             return _rodEquipped && slot >= 0 && slot == _equippedRodSlot;
         }
 
+        private bool CanReplaceContainerWithRewards(string containerName, params (string DefName, int Amount)[] rewards)
+        {
+            InventoryData real = _inventory.Inventory;
+            var scratch = new InventoryData();
+            for (int i = 0; i < real.Items.Count; i++)
+            {
+                InventoryItem src = real.Items[i];
+                if (src == null)
+                {
+                    continue;
+                }
+
+                scratch.Items.Add(new InventoryItem
+                {
+                    DefName = src.DefName,
+                    Slot = src.Slot,
+                    Amount = src.Amount,
+                    Serial = src.Serial,
+                    Ammo = src.Ammo
+                });
+            }
+
+            if (!scratch.TryRemoveAmount(containerName, 1))
+            {
+                return false;
+            }
+
+            for (int i = 0; i < rewards.Length; i++)
+            {
+                if (!_catalog.TryGet(rewards[i].DefName, out ItemDef rewardDef) ||
+                    !scratch.AddItem(rewardDef, rewards[i].Amount))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         private bool HandleCustomItemUse(int slot, InventoryItem item, ItemDef def)
         {
             if (item == null || def == null)
@@ -1014,13 +1054,22 @@ namespace EvoV.Fishing
             // 2. Opening a Sunken Chest for cash + bonus premium bait (high-variance gamble vs $720 fence sell).
             if (string.Equals(def.Name, FishingCatalog.ItemSunkenChest, StringComparison.OrdinalIgnoreCase))
             {
+                int cashReward = _rng.Next(250, 751);
+                string bonusBaitItem = _rng.Next(2) == 0
+                    ? FishingUpgradeCatalog.ItemBaitGlow
+                    : FishingUpgradeCatalog.ItemBaitChum;
+                int bonusBaitQty = _rng.Next(1, 4);
+                if (!CanReplaceContainerWithRewards(
+                    FishingCatalog.ItemSunkenChest,
+                    (ItemDef.NameCash, cashReward),
+                    (bonusBaitItem, bonusBaitQty)))
+                {
+                    ShowBanner($"Tas penuh — tidak cukup ruang untuk membuka {def.Label}.", isWarning: true, _lastNowMs);
+                    return true;
+                }
+
                 if (_inventory.Inventory.TryRemoveAmount(FishingCatalog.ItemSunkenChest, 1))
                 {
-                    int cashReward = _rng.Next(250, 751);
-                    string bonusBaitItem = _rng.Next(2) == 0
-                        ? FishingUpgradeCatalog.ItemBaitGlow
-                        : FishingUpgradeCatalog.ItemBaitChum;
-                    int bonusBaitQty = _rng.Next(1, 4);
                     _inventory.ApplyCashDelta(cashReward, "fishing-sunken-chest");
                     _inventory.AddItem(bonusBaitItem, bonusBaitQty);
                     _inventory.SaveNow("fishing-open-chest");
@@ -1037,10 +1086,19 @@ namespace EvoV.Fishing
             // 2b. Opening a Message in a Bottle for cash + fishing tip (gamble vs $40 market sell).
             if (string.Equals(def.Name, FishingCatalog.ItemMessageBottle, StringComparison.OrdinalIgnoreCase))
             {
+                int cashReward = _rng.Next(25, 76);
+                if (!CanReplaceContainerWithRewards(
+                    FishingCatalog.ItemMessageBottle,
+                    (ItemDef.NameCash, cashReward)))
+                {
+                    ShowBanner($"Tas penuh — tidak cukup ruang untuk membuka {def.Label}.", isWarning: true, _lastNowMs);
+                    return true;
+                }
+
                 if (_inventory.Inventory.TryRemoveAmount(FishingCatalog.ItemMessageBottle, 1))
                 {
-                    int cashReward = _rng.Next(25, 76);
                     _inventory.ApplyCashDelta(cashReward, "fishing-message-bottle");
+                    _inventory.SaveNow("fishing-open-bottle");
                     MinigameAudio.PlayUnlockSuccess();
 
                     string[] tips =
@@ -1061,12 +1119,21 @@ namespace EvoV.Fishing
             // 2c. Opening a Smuggler's Waterproof Case for Dirty Money + contraband utility (gamble vs $1,100 fence sell).
             if (string.Equals(def.Name, FishingCatalog.ItemSmugglerCase, StringComparison.OrdinalIgnoreCase))
             {
+                int dirtyReward = _rng.Next(550, 1151);
+                bool giveLockpick = _rng.Next(2) == 0;
+                string bonusItem = giveLockpick ? "lockpick" : FishingUpgradeCatalog.ItemBaitChum;
+                int bonusQty = giveLockpick ? _rng.Next(1, 3) : _rng.Next(2, 5);
+                if (!CanReplaceContainerWithRewards(
+                    FishingCatalog.ItemSmugglerCase,
+                    (FishingCatalog.ItemDirtyMoney, dirtyReward),
+                    (bonusItem, bonusQty)))
+                {
+                    ShowBanner($"Tas penuh — tidak cukup ruang untuk membuka {def.Label}.", isWarning: true, _lastNowMs);
+                    return true;
+                }
+
                 if (_inventory.Inventory.TryRemoveAmount(FishingCatalog.ItemSmugglerCase, 1))
                 {
-                    int dirtyReward = _rng.Next(550, 1151);
-                    bool giveLockpick = _rng.Next(2) == 0;
-                    string bonusItem = giveLockpick ? "lockpick" : FishingUpgradeCatalog.ItemBaitChum;
-                    int bonusQty = giveLockpick ? _rng.Next(1, 3) : _rng.Next(2, 5);
                     _inventory.AddItem(FishingCatalog.ItemDirtyMoney, dirtyReward);
                     _inventory.AddItem(bonusItem, bonusQty);
                     _inventory.SaveNow("fishing-open-smuggler-case");
@@ -1617,7 +1684,7 @@ namespace EvoV.Fishing
             for (int i = 0; i < FishingCatalog.DefaultSpots.Count; i++)
             {
                 FishingSpotDef spot = FishingCatalog.DefaultSpots[i];
-                AddProtectedBlip(spot.X, spot.Y, spot.Z, spot.BlipSprite, spot.BlipColor, $"Spot Mancing: {spot.Name}");
+                AddProtectedBlip(spot.X, spot.Y, spot.Z, spot.BlipSprite, spot.BlipColor, "Spot Mancing");
             }
 
             for (int i = 0; i < FishingCatalog.DefaultBuyers.Count; i++)

@@ -175,24 +175,6 @@ namespace EvoV.Tests.AI
                 NpcWoundEvaluator.ShouldRefireSurrenderAnim(isPlaying, lastMs, nowMs, watchdogMs));
         }
 
-        [Theory]
-        [InlineData(0L, 1000L, true, 0L, ThreatTriggerAction.StartNotice)]
-        [InlineData(1500L, 1000L, false, 1000L, ThreatTriggerAction.AwaitNotice)]
-        [InlineData(500L, 1000L, false, 0L, ThreatTriggerAction.Roll)]
-        [InlineData(1500L, 1000L, true, 2000L, ThreatTriggerAction.OnCooldown)]
-        [InlineData(0L, 1000L, false, 0L, ThreatTriggerAction.OnCooldown)]
-        public void ResolveThreatTrigger_RunsRollWithoutSecondPress(
-            long noticeUntilMs,
-            long nowMs,
-            bool eQueued,
-            long cooldownUntilMs,
-            ThreatTriggerAction expected)
-        {
-            Assert.Equal(
-                expected,
-                ThreatTriggerEvaluator.ResolveThreatTrigger(noticeUntilMs, nowMs, eQueued, cooldownUntilMs));
-        }
-
         [Fact]
         public void SurrenderPresentation_UsesDocumentedFlagsAndDurations()
         {

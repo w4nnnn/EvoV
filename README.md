@@ -30,9 +30,9 @@ EvoV adds an optional **Sandbox Mode** inside GTA V Story Mode. You can turn it 
 - **Separate Sandbox Mode (`F7`):** Press `F7` in Story Mode to open the EvoV menu and enter Sandbox Mode. Your Story Mode character (position, money, weapons, and progress) is safely kept aside and restored when you exit.
 - **Your Own Characters:** Create, customize, and save multiple custom characters in an in-game character studio (face, hair, outfits, and starting location).
 - **Start From Nothing (Hardcore Survival):**
-  - Every new character starts with **`$0`** and **empty hands**.
+  - Every new character starts with **`$0`**, **empty hands**, and a basic starter pack (**10x Bottled Water** and **10x Burger**).
   - Progress **auto-saves** automatically — there is no manual save scumming.
-  - If you die, you wake up at the nearest hospital with your appearance intact, but your **cash resets to `$0`** and **carried weapons are lost**.
+  - If you die, you wake up at the nearest hospital with your appearance intact, but your **cash resets to `$0`** and **all carried inventory items and weapons are lost**.
 - **Bag / Inventory & Quick Slots (`I`, `1`–`5`, `Tab`):** Carry items (including cash, dirty money, and ammo) in a 30-slot bag with a weight limit and custom item icons. Drag and drop items, split or partially drop stacks with the quantity slider, tap `Tab` to peek your `1`–`5` hotbar, use food, drinks, bandages, painkillers, medkits, and armor with timed animations, progress bars, and toast notifications, and manage weapons with live ammo sync.
 - **Survival Needs & Shops (`E`):** Manage Hunger, Thirst, and Energy by buying food, drinks, and light bandages at 24/7 & Rob's Liquor convenience stores, or visit 5 **Hospital Pharmacies** for full medical supplies (bandages, painkillers, and medkits).
 - **Store Robberies & Minigames (`Aim` / `E`):** Hold up convenience store clerks to loot the register, force the register manually with a circular **Circle Click / Lockpick** minigame, and crack the back-room safe with a **Safe Dial** minigame for Dirty Money while risking police dispatch.

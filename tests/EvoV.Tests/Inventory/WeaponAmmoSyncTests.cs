@@ -64,6 +64,57 @@ namespace EvoV.Tests.Inventory
         }
 
         [Fact]
+        public void PrepareEquip_FullBag_KeepsUnmigratedOverflowOnWeaponItem()
+        {
+            var inv = new InventoryData();
+            Assert.True(inv.AddItem(PistolDef, 1, ammo: 50));
+            for (int i = 1; i < InventoryData.MaxSlots; i++)
+            {
+                Assert.True(inv.AddItem(PistolDef, 1));
+            }
+
+            InventoryItem pistol = inv.GetSlot(0);
+            WeaponAmmoSync.PrepareEquip(pistol, maxClip: 12, maxTotal: 9999, inv, AmmoPistolDef,
+                out int clip, out int pedTotal, out int pedReserve);
+
+            Assert.Equal(12, clip);
+            Assert.Equal(50, pistol.Ammo);
+            Assert.Equal(0, inv.GetTotalAmount("ammo_pistol"));
+            Assert.Equal(0, pedReserve);
+            Assert.Equal(12, pedTotal);
+        }
+
+        [Fact]
+        public void PrepareEquip_PartialWeightRoom_MigratesFittingRoundsAndKeepsRemainder()
+        {
+            var heavy = new ItemDef { Name = "heavy", WeightGrams = InventoryData.MaxWeightGrams - PistolDef.WeightGrams - 85f, MaxStack = 0 };
+            InventoryData.SetWeightResolver(name =>
+                name == AmmoPistolDef.Name ? AmmoPistolDef.WeightGrams :
+                (name == PistolDef.Name ? PistolDef.WeightGrams :
+                (name == heavy.Name ? heavy.WeightGrams : 0f)));
+            try
+            {
+                var inv = new InventoryData();
+                Assert.True(inv.AddItem(heavy, 1));
+                Assert.True(inv.AddItem(PistolDef, 1, ammo: 50));
+
+                InventoryItem pistol = inv.GetSlot(1);
+                WeaponAmmoSync.PrepareEquip(pistol, maxClip: 12, maxTotal: 9999, inv, AmmoPistolDef,
+                    out int clip, out int pedTotal, out int pedReserve);
+
+                Assert.Equal(12, clip);
+                Assert.Equal(10, inv.GetTotalAmount("ammo_pistol")); // floor(85g / 8g) = 10
+                Assert.Equal(40, pistol.Ammo); // 12 clip + 28 unmigrated
+                Assert.Equal(10, pedReserve);
+                Assert.Equal(22, pedTotal);
+            }
+            finally
+            {
+                InventoryData.SetWeightResolver(null);
+            }
+        }
+
+        [Fact]
         public void ReconcileTick_FiringUpdatesMagazineOnly_ReloadDeductsFromInventory()
         {
             var inv = new InventoryData();

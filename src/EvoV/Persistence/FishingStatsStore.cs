@@ -23,19 +23,24 @@ namespace EvoV.Persistence
 
         public string GetPath(string profileId)
         {
-            string safe = string.IsNullOrWhiteSpace(profileId) ? "default" : profileId.Trim();
+            if (string.IsNullOrWhiteSpace(profileId))
+            {
+                return null;
+            }
+
+            string safe = ProfileStore.SanitizeProfileId(profileId);
+            if (string.IsNullOrWhiteSpace(safe))
+            {
+                return null;
+            }
+
             return Path.Combine(_profilesDir, safe + ".fishing.json");
         }
 
         public FishingPersistenceData Load(string profileId)
         {
-            if (string.IsNullOrWhiteSpace(profileId))
-            {
-                return new FishingPersistenceData();
-            }
-
             string path = GetPath(profileId);
-            if (!File.Exists(path))
+            if (string.IsNullOrEmpty(path) || !File.Exists(path))
             {
                 return new FishingPersistenceData();
             }
@@ -47,14 +52,14 @@ namespace EvoV.Persistence
 
         public void Save(string profileId, FishingPersistenceData data)
         {
-            if (string.IsNullOrWhiteSpace(profileId) || data == null)
+            string path = GetPath(profileId);
+            if (string.IsNullOrEmpty(path) || data == null)
             {
                 return;
             }
 
             try
             {
-                string path = GetPath(profileId);
                 AtomicFileStorage.WriteFileAtomic(path, JsonCodec.Serialize(data));
             }
             catch (Exception ex)

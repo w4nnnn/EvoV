@@ -44,6 +44,48 @@ namespace EvoV.Tests.Persistence
         }
 
         [Fact]
+        public void ConfigStore_LockedFile_DoesNotQuarantineOrOverwrite()
+        {
+            string path = Path.Combine(_tempDir, "locked-config.json");
+            var store = new ConfigStore(path);
+            EvoVConfig custom = EvoVConfig.CreateDefault();
+            custom.ToggleMenuKey = "F9";
+            store.Save(custom);
+
+            using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                EvoVConfig loaded = store.LoadOrCreate();
+                Assert.Equal("F7", loaded.ToggleMenuKey);
+            }
+
+            Assert.Empty(Directory.GetFiles(_tempDir, "locked-config.json.corrupt.*"));
+            Assert.Equal("F9", store.LoadOrCreate().ToggleMenuKey);
+        }
+
+        [Fact]
+        public void WalletIsolationService_LockedBackup_RefusesToOverwrite()
+        {
+            string path = Path.Combine(_tempDir, "story_cash_backup.json");
+            var backupStore = new EvoV.Persistence.StoryCashBackupStore(path);
+            backupStore.Save(new EvoV.Survival.StoryCashBackup
+            {
+                MichaelCash = 12345,
+                IsActive = true
+            });
+
+            var stats = new EvoV.Survival.DictionaryStatStore();
+            var service = new EvoV.Survival.WalletIsolationService(backupStore, stats: stats);
+            using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                Assert.Throws<IOException>(() => service.EnterSandboxWallet(0, 0));
+            }
+
+            Assert.False(service.IsIsolated);
+            Assert.Empty(Directory.GetFiles(_tempDir, "story_cash_backup.json.corrupt.*"));
+            Assert.Equal(12345, backupStore.Load().MichaelCash);
+        }
+
+        [Fact]
         public void ProfileStore_MultiSlotCrudAndCorruptProfileQuarantine()
         {
             string dir = Path.Combine(_tempDir, "characters");

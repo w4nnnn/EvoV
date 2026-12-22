@@ -112,20 +112,49 @@ namespace EvoV.AI
             return safeFraction <= safeFloor;
         }
 
+        /// <summary>GTA V peds die at health &lt;= 100; living HP spans 101..MaxHealth.</summary>
+        public const int PedDeadHealth = 100;
+
         /// <summary>
-        /// Clamps a wounded NPC's health to the configured floor. The result is always at
-        /// least 1.0 so bleeding can never zero the ped, and never exceeds the max health.
+        /// Normalizes GTA V ped health onto 0..1 using <see cref="PedDeadHealth"/> (100) as dead.
+        /// </summary>
+        public static float NormalizeHealthFraction(int currentHealth, int maxHealth)
+        {
+            int livingMax = maxHealth - PedDeadHealth;
+            if (livingMax <= 0)
+            {
+                return currentHealth > PedDeadHealth ? 1f : 0f;
+            }
+
+            if (currentHealth <= PedDeadHealth)
+            {
+                return 0f;
+            }
+
+            if (currentHealth >= maxHealth)
+            {
+                return 1f;
+            }
+
+            return (currentHealth - PedDeadHealth) / (float)livingMax;
+        }
+
+        /// <summary>
+        /// Clamps a wounded NPC's health to the configured living-HP floor above
+        /// <see cref="PedDeadHealth"/> (100), so bleeding can never kill the ped.
         /// </summary>
         public static float ClampWoundedHealth(float currentHealth, float maxHealth, float woundedHealthFloor)
         {
-            float safeMax = float.IsNaN(maxHealth) || float.IsInfinity(maxHealth) || maxHealth < 1f
-                ? 1f
+            float minAlive = PedDeadHealth + 1f;
+            float safeMax = float.IsNaN(maxHealth) || float.IsInfinity(maxHealth) || maxHealth < minAlive
+                ? minAlive
                 : maxHealth;
 
-            float floor = (float)Math.Ceiling(safeMax * SanitizeFraction(woundedHealthFloor));
-            if (floor < 1f)
+            float livingMax = safeMax - PedDeadHealth;
+            float floor = PedDeadHealth + (float)Math.Ceiling(livingMax * SanitizeFraction(woundedHealthFloor));
+            if (floor < minAlive)
             {
-                floor = 1f;
+                floor = minAlive;
             }
 
             if (floor > safeMax)
@@ -200,52 +229,60 @@ namespace EvoV.AI
         }
 
         /// <summary>
-        /// Computes the wounded entry health: max(floor, 25), capped to max health. Entry sets
-        /// this unconditionally so a leg shot lands in the wounded window instead of dying.
+        /// Computes the wounded entry health: max(livingFloor, 25) above <see cref="PedDeadHealth"/> (100),
+        /// capped to max health. Entry lifts a near-death ped into the living wounded window instead of dying.
         /// </summary>
         public static int GetWoundedEntryHealth(int currentHealth, int maxHealth, float woundedHealthFloor)
         {
-            int safeMax = maxHealth < 1 ? 1 : maxHealth;
+            int minAlive = PedDeadHealth + 1;
+            int safeMax = maxHealth < minAlive ? minAlive : maxHealth;
+            int livingMax = safeMax - PedDeadHealth;
             float fraction = SanitizeFraction(woundedHealthFloor);
-            int floor = (int)Math.Ceiling(safeMax * fraction);
-            if (floor < 1)
+            int floor = PedDeadHealth + (int)Math.Ceiling(livingMax * fraction);
+            if (floor < minAlive)
             {
-                floor = 1;
+                floor = minAlive;
             }
 
-            int pin = floor < 25 ? 25 : floor;
+            int minEntry = PedDeadHealth + 25;
+            int pin = floor < minEntry ? minEntry : floor;
             return pin > safeMax ? safeMax : pin;
         }
 
         /// <summary>
-        /// Final health written on wound entry: a near-death ped is lifted to the 25 hp floor,
-        /// a healthy ped is never pushed down, and the result is capped at max health.
+        /// Final health written on wound entry: a near-death ped is lifted to at least 25 living hp
+        /// (125 raw hp), a healthy ped is never pushed down, and the result is capped at max health.
         /// </summary>
         public static int GetWoundedEntryWriteHealth(int currentHealth, int maxHealth, float woundedHealthFloor)
         {
+            int minAlive = PedDeadHealth + 1;
             int pinHealth = GetWoundedEntryHealth(currentHealth, maxHealth, woundedHealthFloor);
-            int safeMax = maxHealth < 1 ? 1 : maxHealth;
+            int safeMax = maxHealth < minAlive ? minAlive : maxHealth;
             return Math.Min(safeMax, Math.Max(currentHealth, pinHealth));
         }
 
         /// <summary>
-        /// Scales current health by the same ratio as a max-health change. A ped at full health
-        /// stays at full health; a damaged ped keeps its damage fraction instead of being healed.
+        /// Scales current living health above <see cref="PedDeadHealth"/> (100) by the same ratio
+        /// as a max-health change. A ped at full health stays full; a damaged ped keeps its exact
+        /// living-HP fraction instead of gaining free health.
         /// </summary>
         public static int ScaleHealth(int currentHealth, int currentMaxHealth, int targetMaxHealth)
         {
-            int targetMax = targetMaxHealth < 1 ? 1 : targetMaxHealth;
-            if (currentMaxHealth < 1)
+            int minAlive = PedDeadHealth + 1;
+            int targetMax = targetMaxHealth < minAlive ? minAlive : targetMaxHealth;
+            int targetLivingMax = targetMax - PedDeadHealth;
+            int currentLivingMax = currentMaxHealth - PedDeadHealth;
+            if (currentLivingMax <= 0)
             {
                 return targetMax;
             }
 
-            if (currentHealth <= 0)
+            if (currentHealth <= PedDeadHealth)
             {
-                return 1;
+                return minAlive;
             }
 
-            double ratio = currentHealth / (double)currentMaxHealth;
+            double ratio = (currentHealth - PedDeadHealth) / (double)currentLivingMax;
             if (ratio < 0d)
             {
                 ratio = 0d;
@@ -255,10 +292,10 @@ namespace EvoV.AI
                 ratio = 1d;
             }
 
-            int scaled = (int)Math.Round(targetMax * ratio);
-            if (scaled < 1)
+            int scaled = PedDeadHealth + (int)Math.Round(targetLivingMax * ratio);
+            if (scaled < minAlive)
             {
-                return 1;
+                return minAlive;
             }
 
             return scaled > targetMax ? targetMax : scaled;

@@ -45,6 +45,8 @@ namespace EvoV
         private readonly SurvivalStateService _survivalState;
         private readonly SurvivalNeedsModule _survivalNeedsModule;
         private readonly InventoryService _inventoryService;
+        private readonly RespawnManager _respawnManager;
+        private readonly PedCashPickupModule _cashPickupModule;
         private readonly NpcBrainModule _npcBrainModule;
         private readonly NpcCarryModule _npcCarryModule;
         private readonly NpcLootModule _npcLootModule;
@@ -135,19 +137,19 @@ namespace EvoV
                     (_shopModule != null && _shopModule.IsProtectedBlipHandle(blipHandle)) ||
                     (_fishingModule != null && _fishingModule.IsProtectedBlipHandle(blipHandle)));
             var worldDensity = new WorldDensityModule(_config, _logger);
-            var respawnManager = new RespawnManager(_survivalState, _appearanceService, _logger, () => _inventoryService);
-            var cashPickupModule = new PedCashPickupModule(_survivalState, _walletService, _logger);
+            _respawnManager = new RespawnManager(_survivalState, _appearanceService, _logger, () => _inventoryService);
+            _cashPickupModule = new PedCashPickupModule(_survivalState, _walletService, _logger);
             _npcBrainModule = new NpcBrainModule(
                 _config,
                 _survivalState,
-                cashPickupModule,
+                _cashPickupModule,
                 isCreatorOpen: () => _creatorMenu != null && _creatorMenu.IsOpen,
                 isMenuOpen: () => _mainMenu != null && _mainMenu.IsOpen,
                 _logger);
 
             _scheduler.Register(storyIsolation);
             _scheduler.Register(worldDensity);
-            _scheduler.Register(respawnManager);
+            _scheduler.Register(_respawnManager);
             _scheduler.Register(_survivalState);
 
             _survivalNeedsModule = new SurvivalNeedsModule(
@@ -160,7 +162,7 @@ namespace EvoV
                 _logger);
             _scheduler.Register(_survivalNeedsModule);
 
-            _scheduler.Register(cashPickupModule);
+            _scheduler.Register(_cashPickupModule);
             _scheduler.Register(_npcBrainModule);
 
             _npcCarryModule = new NpcCarryModule(
@@ -335,12 +337,13 @@ namespace EvoV
                     (_shopModule != null && _shopModule.IsOpen) ||
                     (_fishingModule != null && _fishingModule.IsReeling);
 
+                bool drawDebugOverlay = _config != null && _config.ShowDebugOverlay && !GTA.UI.Screen.IsFadedOut;
                 _survivalHud.Draw(
                     _isSandboxActive,
                     _survivalState.ActiveProfile,
                     _config,
-                    _scheduler.GetDiagnostics(),
-                    _logger.GetRecentEntries(RecentOverlayLogCount),
+                    drawDebugOverlay ? _scheduler.GetDiagnostics() : null,
+                    drawDebugOverlay ? _logger.GetRecentEntries(RecentOverlayLogCount) : null,
                     _isSandboxActive ? _npcBrainModule.CurrentStatusSnapshot : null,
                     contextPrompt,
                     suppressStatusBars);
@@ -361,29 +364,87 @@ namespace EvoV
                 Keys inventoryKey = GetInventoryKey();
                 if (carryKey == toggleKey)
                 {
-                    // Never shadow the menu key; fall back to the documented default.
-                    carryKey = Keys.G;
+                    // Never shadow the menu key; fall back to the documented default unless it is also toggleKey.
+                    carryKey = Keys.G != toggleKey ? Keys.G : Keys.None;
                 }
 
                 if (inventoryKey == toggleKey || inventoryKey == carryKey)
                 {
-                    // Never shadow menu or carry keys; fall back to the documented default.
-                    inventoryKey = Keys.I;
+                    // Never shadow menu or carry keys; fall back to the documented default unless it is also toggleKey.
+                    inventoryKey = Keys.I != toggleKey ? Keys.I : Keys.None;
                 }
 
-                if (inventoryKey == carryKey)
+                if (inventoryKey != Keys.None && inventoryKey == carryKey)
                 {
                     // The inventory fallback itself collides with the carry key: revert carry too,
                     // otherwise one key silently shadows the other.
-                    carryKey = Keys.G;
+                    carryKey = Keys.G != toggleKey ? Keys.G : Keys.None;
                 }
 
                 if (restrainKey == toggleKey || restrainKey == carryKey || restrainKey == inventoryKey)
                 {
-                    restrainKey = Keys.T;
+                    restrainKey = Keys.T != toggleKey ? Keys.T : Keys.None;
                 }
 
-                if (e.KeyCode == inventoryKey)
+                // Esc fallback: close whichever EvoV window is open before the game can
+                // consume the key for its pause menu. Checked before toggle/action keys
+                // so Esc always closes active windows first.
+                if (e.KeyCode == Keys.Escape)
+                {
+                    bool handled = false;
+                    if (_inventoryService != null && _inventoryService.IsOpen)
+                    {
+                        _inventoryService.Close();
+                        handled = true;
+                    }
+                    else if (_inventoryService != null && _inventoryService.IsUsingItem)
+                    {
+                        _inventoryService.CancelActiveItemAction();
+                        handled = true;
+                    }
+
+                    if (_npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching))
+                    {
+                        _npcLootModule.CloseFromKeybind();
+                        handled = true;
+                    }
+
+                    if (_shopModule != null && _shopModule.IsOpen)
+                    {
+                        _shopModule.CloseFromKeybind();
+                        handled = true;
+                    }
+
+                    if (_mainMenu != null && _mainMenu.IsOpen)
+                    {
+                        _mainMenu.HandleEscape();
+                        handled = true;
+                    }
+
+                    if (handled)
+                    {
+                        // The key is still down: keep the pause-alternate control disabled
+                        // for this frame so the held Esc cannot open the game pause menu.
+                        EvoVNatives.DisableControlAction(0, (int)GTA.Control.FrontendPauseAlternate, true);
+                        return;
+                    }
+                }
+
+                // Always let the menu toggle key win over action/hotbar binds so the user
+                // can never be locked out of opening EvoV.
+                if (e.KeyCode == toggleKey)
+                {
+                    if (_cameraController.IsOpen && !_creatorMenu.IsOpen)
+                    {
+                        _cameraController.Close();
+                    }
+
+                    _mainMenu.ToggleVisible();
+                    _logger.Debug(ComponentName, $"F7 toggle handled ({BuildDiagnosticContext()}).");
+                    return;
+                }
+
+                if (inventoryKey != Keys.None && e.KeyCode == inventoryKey)
                 {
                     if (_isSandboxActive && !_creatorMenu.IsOpen && !_mainMenu.IsOpen && (_shopModule == null || !_shopModule.IsOpen) && (_fishingModule == null || !_fishingModule.IsActive))
                     {
@@ -431,7 +492,7 @@ namespace EvoV
                     }
                 }
 
-                if (e.KeyCode == carryKey)
+                if (carryKey != Keys.None && e.KeyCode == carryKey)
                 {
                     if (!_isSandboxActive)
                     {
@@ -445,7 +506,7 @@ namespace EvoV
                     return;
                 }
 
-                if (e.KeyCode == restrainKey)
+                if (restrainKey != Keys.None && e.KeyCode == restrainKey)
                 {
                     if (_isSandboxActive
                         && !_creatorMenu.IsOpen
@@ -458,63 +519,6 @@ namespace EvoV
 
                     return;
                 }
-
-                // Esc fallback: close whichever EvoV window is open before the game can
-                // consume the key for its pause menu. Checked before the toggle-key
-                // early-return so Esc never reaches that path.
-                if (e.KeyCode == Keys.Escape)
-                {
-                    bool handled = false;
-                    if (_inventoryService != null && _inventoryService.IsOpen)
-                    {
-                        _inventoryService.Close();
-                        handled = true;
-                    }
-                    else if (_inventoryService != null && _inventoryService.IsUsingItem)
-                    {
-                        _inventoryService.CancelActiveItemAction();
-                        handled = true;
-                    }
-
-                    if (_npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching))
-                    {
-                        _npcLootModule.CloseFromKeybind();
-                        handled = true;
-                    }
-
-                    if (_shopModule != null && _shopModule.IsOpen)
-                    {
-                        _shopModule.CloseFromKeybind();
-                        handled = true;
-                    }
-
-                    if (_mainMenu != null && _mainMenu.IsOpen)
-                    {
-                        _mainMenu.HandleEscape();
-                        handled = true;
-                    }
-
-                    if (handled)
-                    {
-                        // The key is still down: keep the pause-alternate control disabled
-                        // for this frame so the held Esc cannot open the game pause menu.
-                        EvoVNatives.DisableControlAction(0, (int)GTA.Control.FrontendPauseAlternate, true);
-                        return;
-                    }
-                }
-
-                if (e.KeyCode != toggleKey)
-                {
-                    return;
-                }
-
-                if (_cameraController.IsOpen && !_creatorMenu.IsOpen)
-                {
-                    _cameraController.Close();
-                }
-
-                _mainMenu.ToggleVisible();
-                _logger.Debug(ComponentName, $"F7 toggle handled ({BuildDiagnosticContext()}).");
             }
             catch (Exception ex)
             {

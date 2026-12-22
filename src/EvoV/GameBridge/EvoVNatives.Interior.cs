@@ -11,10 +11,8 @@ namespace EvoV.GameBridge
     {
         // IPL streaming & MP map activation
         private const ulong HashRequestIpl = 0x41B4893843BBDB74UL;
-        private const ulong HashRemoveIpl = 0xEE6C5AD3ECE0A82DUL;
         private const ulong HashIsIplActive = 0x88A741E44A2B3495UL;
         private const ulong HashOnEnterMp = 0x0888C3502DBBEEF5UL;
-        private const ulong HashOnEnterSp = 0xD7C10C4A637992C9UL;
         private const ulong HashSetInstancePriorityMode = 0x9BAE5AD2508DF078UL;
 
         // Interior validation & entity sets
@@ -30,7 +28,6 @@ namespace EvoV.GameBridge
         private const ulong HashIsScreenFadedOut = 0xB16FCE9DDC7BA182UL;
         private const ulong HashIsScreenFadingOut = 0x797AC7CB535BA28FUL;
         private const ulong HashIsScreenFadingIn = 0x5C544BC6C57AC575UL;
-        private const ulong HashIsScreenFadedIn = 0x5A859503B0C08678UL;
 
         // Entity freeze & coordinate blip helpers
         private const ulong HashFreezeEntityPosition = 0x428CA6DBD1094446UL;
@@ -51,16 +48,6 @@ namespace EvoV.GameBridge
             Function.Call((Hash)HashRequestIpl, iplName);
         }
 
-        public static void RemoveIpl(string iplName)
-        {
-            if (string.IsNullOrWhiteSpace(iplName))
-            {
-                return;
-            }
-
-            Function.Call((Hash)HashRemoveIpl, iplName);
-        }
-
         public static bool IsIplActive(string iplName)
         {
             if (string.IsNullOrWhiteSpace(iplName))
@@ -74,11 +61,6 @@ namespace EvoV.GameBridge
         public static void OnEnterMp()
         {
             Function.Call((Hash)HashOnEnterMp);
-        }
-
-        public static void OnEnterSp()
-        {
-            Function.Call((Hash)HashOnEnterSp);
         }
 
         public static void SetInstancePriorityMode(int mode)
@@ -161,11 +143,6 @@ namespace EvoV.GameBridge
         public static bool IsScreenFadingIn()
         {
             return Function.Call<bool>((Hash)HashIsScreenFadingIn);
-        }
-
-        public static bool IsScreenFadedIn()
-        {
-            return Function.Call<bool>((Hash)HashIsScreenFadedIn);
         }
 
         public static void FreezeEntityPosition(int entityHandle, bool toggle)

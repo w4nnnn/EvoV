@@ -240,7 +240,7 @@ namespace EvoV.Tests.Survival
         }
 
         [Fact]
-        public void HardcoreDeathPenalty_WipesCashDirtyMoneyAndWeapons_PreservesConsumables()
+        public void HardcoreDeathPenalty_WipesAllInventoryItemsCashAndWeapons()
         {
             var inv = new InventoryData();
             var cashDef = new ItemDef { Name = ItemDef.NameCash, WeightGrams = 0f, Type = ItemDef.TypeItem, MaxStack = 0 };
@@ -261,7 +261,142 @@ namespace EvoV.Tests.Survival
             Assert.Equal(0, profile.Cash);
             Assert.Equal(0, inv.GetTotalAmount(ItemDef.NameCash));
             Assert.Equal(0, inv.GetTotalAmount(ItemDef.NameDirtyMoney));
-            Assert.Single(inv.Items, x => x.DefName == "water" && x.Amount == 3);
+            Assert.Empty(inv.Items);
+        }
+
+        [Fact]
+        public void EnterSandboxWallet_UnreadStorySlots_AreNotOverwrittenOnPushOrRestore()
+        {
+            string path = NewTempPath();
+            try
+            {
+                var backupStore = new StoryCashBackupStore(path, null);
+                var stats = new DictionaryStatStore { FailReads = true };
+                var service = new WalletIsolationService(backupStore, null, stats: stats);
+
+                service.EnterSandboxWallet(initialProfileCash: 0, storyModelHash: 0);
+
+                // Reads recover later: SP0 must still not be overwritten because it was never backed up.
+                stats.FailReads = false;
+                stats.Set(WalletIsolationMath.TrackedCashStats[0], 77777);
+                service.PushProfileCash(0);
+                Assert.True(stats.TryGetInt(WalletIsolationMath.TrackedCashStats[0], out int duringSandbox));
+                Assert.Equal(77777, duringSandbox);
+
+                service.ExitSandboxWallet();
+                Assert.True(stats.TryGetInt(WalletIsolationMath.TrackedCashStats[0], out int afterExit));
+                Assert.Equal(77777, afterExit);
+                Assert.False(stats.SetValues.ContainsKey(0));
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
+        public void EnterAndExitSandboxWallet_BacksUpAndRestoresMp0WalletBalance()
+        {
+            string path = NewTempPath();
+            try
+            {
+                var backupStore = new StoryCashBackupStore(path, null);
+                var stats = new DictionaryStatStore();
+                stats.Set(WalletIsolationMath.TrackedCashStats[0], 500);
+                stats.Set(WalletIsolationMath.TrackedCashStats[3], 12345);
+                var service = new WalletIsolationService(backupStore, null, stats: stats);
+
+                service.EnterSandboxWallet(initialProfileCash: 0, storyModelHash: 0);
+                Assert.Equal(0, stats.SetValues[3]);
+
+                service.ExitSandboxWallet();
+                Assert.Equal(500, stats.SetValues[0]);
+                Assert.Equal(12345, stats.SetValues[3]);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
+        public void ExitSandboxWallet_WhenNotIsolated_PreservesPendingBackupOnDisk()
+        {
+            string path = NewTempPath();
+            try
+            {
+                var backupStore = new StoryCashBackupStore(path, null);
+                backupStore.Save(new StoryCashBackup
+                {
+                    MichaelCash = 9999,
+                    IsActive = true
+                });
+
+                var service = new WalletIsolationService(backupStore, null, stats: new DictionaryStatStore());
+                service.ExitSandboxWallet();
+
+                StoryCashBackup stillPresent = backupStore.Load();
+                Assert.NotNull(stillPresent);
+                Assert.Equal(9999, stillPresent.MichaelCash);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
+        public void PushProfileCash_ReadbackFailure_DoesNotSeedStaleStoryBaseline()
+        {
+            string path = NewTempPath();
+            try
+            {
+                var backupStore = new StoryCashBackupStore(path, null);
+                var stats = new FailReadbackAfterWriteStatStore();
+                stats.Set(WalletIsolationMath.TrackedCashStats[0], 50000);
+                var service = new WalletIsolationService(backupStore, null, stats: stats);
+                var profile = CharacterProfile.CreateNewHardcore("slot-1", "Nomad", CharacterGender.Male, SpawnPresets.Default);
+
+                // First enter succeeds backup; fail readback during PushProfileCash.
+                service.EnterSandboxWallet(initialProfileCash: 0, storyModelHash: 0);
+                stats.FailNextRead = false;
+
+                // Next poll sees SP0 = 0 (the pushed value): must calibrate baseline instead of emitting -$50,000 delta.
+                Assert.False(service.SyncObservedCashDelta(profile));
+                Assert.Equal(0, profile.Cash);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        private sealed class FailReadbackAfterWriteStatStore : IStatStore
+        {
+            private readonly DictionaryStatStore _inner = new DictionaryStatStore();
+            public bool FailNextRead { get; set; }
+
+            public void Set(uint statHash, int value) => _inner.Set(statHash, value);
+            public void SetBlockSaves(bool toggle) => _inner.SetBlockSaves(toggle);
+            public void SetPedMoneyCollectionEnabled(bool toggle) => _inner.SetPedMoneyCollectionEnabled(toggle);
+
+            public bool TryGetInt(uint statHash, out int value)
+            {
+                if (FailNextRead)
+                {
+                    FailNextRead = false;
+                    value = 0;
+                    return false;
+                }
+
+                return _inner.TryGetInt(statHash, out value);
+            }
+
+            public bool SetInt(uint statHash, int value, bool save)
+            {
+                FailNextRead = true;
+                return _inner.SetInt(statHash, value, save);
+            }
         }
     }
 }

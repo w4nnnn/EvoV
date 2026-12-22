@@ -73,6 +73,7 @@ namespace EvoV.Shops
         private long _lastNowMs;
         private long _lastHandsUpRefreshMs;
         private bool _wasPlayerShootingPrev;
+        private bool _robberyRegisterPayoutBlocked;
 
         public ShopModule(
             InventoryService inventory,
@@ -126,6 +127,7 @@ namespace EvoV.Shops
         {
             CloseAllUi();
             _activeRobbery = null;
+            _robberyRegisterPayoutBlocked = false;
             CurrentContextPrompt = string.Empty;
             _nextClerkSyncMs = 0;
             _nextBlipSyncMs = 0;
@@ -143,6 +145,7 @@ namespace EvoV.Shops
             CloseAllUi();
             _pedAnimator.Stop(Game.Player?.Character);
             _activeRobbery = null;
+            _robberyRegisterPayoutBlocked = false;
             CurrentContextPrompt = string.Empty;
             SaveRobberyState();
             _boundProfileId = null;
@@ -346,6 +349,7 @@ namespace EvoV.Shops
         private void BeginRobbery(ShopLocation store, long nowMs)
         {
             _activeRobbery = new ActiveRobberySession(store, nowMs);
+            _robberyRegisterPayoutBlocked = false;
             _lastHandsUpRefreshMs = 0;
             _wasPlayerShootingPrev = false;
 
@@ -408,6 +412,12 @@ namespace EvoV.Shops
                 EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
                 if (EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context))
                 {
+                    if (!CanFitDirtyMoney(store.RegisterPayoutMax))
+                    {
+                        GTA.UI.Notification.PostTicker("~y~EvoV: Tas penuh — tidak ada ruang untuk uang kotor kasir.", false);
+                        return;
+                    }
+
                     _registerMinigameUi.Open("KASIR " + store.Name, hasLockpick, nowMs);
                     _pedAnimator.Maintain(playerPed, MinigameAnimKind.RegisterForce);
                     CurrentContextPrompt = string.Empty;
@@ -461,22 +471,30 @@ namespace EvoV.Shops
 
             if (nearSafe)
             {
-                CurrentContextPrompt = "Tekan E untuk bobol brankas " + store.Name;
-                EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
-                if (EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context))
+                bool canFitSafeLoot = CanFitDirtyMoney(store.SafePayoutMax);
+                CurrentContextPrompt = canFitSafeLoot
+                    ? "Tekan E untuk bobol brankas " + store.Name
+                    : "Tas penuh — tidak ada ruang untuk uang kotor brankas";
+                if (canFitSafeLoot)
                 {
-                    _activeSafeStore = store;
-                    _safeDialUi.Open("BOBOL BRANKAS  |  " + store.Name, store.SafeComboCount, nowMs);
-                    _pedAnimator.Maintain(playerPed, MinigameAnimKind.SafeCrack);
-                    CurrentContextPrompt = string.Empty;
-                    return;
+                    EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
+                    if (EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context))
+                    {
+                        _activeSafeStore = store;
+                        _safeDialUi.Open("BOBOL BRANKAS  |  " + store.Name, store.SafeComboCount, nowMs);
+                        _pedAnimator.Maintain(playerPed, MinigameAnimKind.SafeCrack);
+                        CurrentContextPrompt = string.Empty;
+                        return;
+                    }
                 }
             }
             else if (canForceRegister)
             {
-                CurrentContextPrompt = hasLockpick
-                    ? "Tekan E untuk bongkar kasir (Lockpick — zona lebih lebar)"
-                    : "Tekan E untuk bongkar mesin kasir secara paksa";
+                CurrentContextPrompt = !CanFitDirtyMoney(store.RegisterPayoutMax)
+                    ? "Tas penuh — tidak ada ruang untuk uang kotor kasir"
+                    : (hasLockpick
+                        ? "Tekan E untuk bongkar kasir (Lockpick — zona lebih lebar)"
+                        : "Tekan E untuk bongkar mesin kasir secara paksa");
             }
             else
             {
@@ -484,6 +502,12 @@ namespace EvoV.Shops
             }
 
             DrawRobberyStatusHud();
+        }
+
+        private bool CanFitDirtyMoney(int amount)
+        {
+            return _catalog.TryGet(ActiveRobberySession.RobberyRewardItemName, out ItemDef dirtyDef)
+                && _inventory.Inventory.CanAdd(dirtyDef, amount);
         }
 
         private void AwardRegisterDirtyMoney(long nowUnix)
@@ -495,17 +519,23 @@ namespace EvoV.Shops
 
             int payout = _activeRobbery.RollRegisterPayout(_rng);
             bool added = _inventory.AddItem(ActiveRobberySession.RobberyRewardItemName, payout);
-            if (added)
+            if (!added)
             {
-                _inventory.SaveNow("store-robbery-register");
-                if (_catalog.TryGet(ActiveRobberySession.RobberyRewardItemName, out ItemDef dirtyDef))
-                {
-                    _inventory.NotifyItemToast(
-                        dirtyDef,
-                        ItemToastKind.Received,
-                        "+RAMPOK KASIR",
-                        $"${payout:N0} Uang Kotor");
-                }
+                _robberyRegisterPayoutBlocked = true;
+                GTA.UI.Notification.PostTicker("~y~EvoV: Tas penuh — uang kotor kasir tidak muat.", false);
+                _logger?.Warn(ModuleName, $"Register payout skipped at '{_activeRobbery.Store.Id}': inventory full (+${payout} dirty_money).");
+                return;
+            }
+
+            _robberyRegisterPayoutBlocked = false;
+            _inventory.SaveNow("store-robbery-register");
+            if (_catalog.TryGet(ActiveRobberySession.RobberyRewardItemName, out ItemDef dirtyDef))
+            {
+                _inventory.NotifyItemToast(
+                    dirtyDef,
+                    ItemToastKind.Received,
+                    "+RAMPOK KASIR",
+                    $"${payout:N0} Uang Kotor");
             }
 
             _robberyState.RecordRobbery(
@@ -565,20 +595,24 @@ namespace EvoV.Shops
 
             if (status == MinigameStatus.Succeeded && _activeRobbery != null && !_activeRobbery.SafeLooted)
             {
-                _activeRobbery.MarkSafeLooted();
                 int payout = _activeRobbery.RollSafePayout(_rng);
                 bool added = _inventory.AddItem(ActiveRobberySession.RobberyRewardItemName, payout);
-                if (added)
+                if (!added)
                 {
-                    _inventory.SaveNow("store-robbery-safe");
-                    if (_catalog.TryGet(ActiveRobberySession.RobberyRewardItemName, out ItemDef dirtyDef))
-                    {
-                        _inventory.NotifyItemToast(
-                            dirtyDef,
-                            ItemToastKind.Received,
-                            "+BRANKAS",
-                            $"${payout:N0} Uang Kotor");
-                    }
+                    GTA.UI.Notification.PostTicker("~y~EvoV: Tas penuh — uang kotor brankas tidak muat.", false);
+                    _logger?.Warn(ModuleName, $"Safe payout skipped at '{store.Id}': inventory full (+${payout} dirty_money).");
+                    return;
+                }
+
+                _activeRobbery.MarkSafeLooted();
+                _inventory.SaveNow("store-robbery-safe");
+                if (_catalog.TryGet(ActiveRobberySession.RobberyRewardItemName, out ItemDef dirtyDef))
+                {
+                    _inventory.NotifyItemToast(
+                        dirtyDef,
+                        ItemToastKind.Received,
+                        "+BRANKAS",
+                        $"${payout:N0} Uang Kotor");
                 }
 
                 _robberyState.RecordRobbery(
@@ -611,7 +645,7 @@ namespace EvoV.Shops
                 return;
             }
 
-            if (_activeRobbery.RegisterLooted || _activeRobbery.SafeLooted || _activeRobbery.AlarmTriggered)
+            if ((_activeRobbery.RegisterLooted && !_robberyRegisterPayoutBlocked) || _activeRobbery.SafeLooted || _activeRobbery.AlarmTriggered)
             {
                 _robberyState.RecordRobbery(
                     _activeRobbery.Store.Id,
@@ -622,6 +656,7 @@ namespace EvoV.Shops
                 SaveRobberyState();
                 SyncBlipCooldownVisuals(nowUnix);
             }
+            _robberyRegisterPayoutBlocked = false;
 
             _logger?.Debug(ModuleName, $"Ended robbery session at '{_activeRobbery.Store.Id}' (reason={reason}).");
             _activeRobbery = null;

@@ -120,22 +120,6 @@ namespace EvoV.AI
             }
         }
 
-        private void AttachPatrolCopBlip(int copHandle)
-        {
-            // Cops stay fully functional but hidden on the map to raise difficulty.
-            _ = copHandle;
-        }
-
-        private void RemoveCopBlip(int copHandle)
-        {
-            if (_spawnedCopBlips.TryGetValue(copHandle, out int blip))
-            {
-                EvoVNatives.RemoveBlip(blip);
-                _protectedBlipHandles.Remove(blip);
-                _spawnedCopBlips.Remove(copHandle);
-            }
-        }
-
         private SuspectAppearanceSnapshot CapturePlayerSnapshot(Ped playerPed, bool preferTryingVehicle = false)
         {
             int handle = playerPed.Handle;

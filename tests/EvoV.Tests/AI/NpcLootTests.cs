@@ -115,68 +115,6 @@ namespace EvoV.Tests.AI
         }
 
         [Fact]
-        public void GenerateLoot_OnlyConsumableAndItemTypes()
-        {
-            var rng = new Random(1234);
-            for (int run = 0; run < 50; run++)
-            {
-                List<InventoryItem> loot = NpcLootEvaluator.GenerateLoot(_defs, rng);
-                Assert.InRange(loot.Count, 1, 3);
-                foreach (InventoryItem entry in loot)
-                {
-                    ItemDef def = Resolve(entry.DefName);
-                    Assert.True(def.Type == ItemDef.TypeConsumable || def.Type == ItemDef.TypeItem,
-                        $"Unexpected type '{def.Type}' looted");
-                    Assert.InRange(entry.Amount, 1, 2);
-                }
-            }
-        }
-
-        [Fact]
-        public void GenerateLoot_PicksDistinctItems()
-        {
-            var rng = new Random(7);
-            List<InventoryItem> loot = NpcLootEvaluator.GenerateLoot(_defs, rng);
-            Assert.Equal(loot.Count, loot.Select(x => x.DefName).Distinct(StringComparer.OrdinalIgnoreCase).Count());
-        }
-
-        [Fact]
-        public void GenerateLoot_DeterministicForSameSeed()
-        {
-            var a = NpcLootEvaluator.GenerateLoot(_defs, new Random(99));
-            var b = NpcLootEvaluator.GenerateLoot(_defs, new Random(99));
-            Assert.Equal(a.Select(x => (x.DefName, x.Amount)), b.Select(x => (x.DefName, x.Amount)));
-        }
-
-        [Fact]
-        public void GenerateLoot_EmptyWhenNoLootableDefs()
-        {
-            var onlyWeapons = new List<ItemDef>
-            {
-                new ItemDef { Name = "pistol", Type = ItemDef.TypeWeapon, Unique = true },
-                new ItemDef { Name = "ammo", Type = ItemDef.TypeAmmo },
-                new ItemDef { Name = ItemDef.NameCash, Type = ItemDef.TypeItem }
-            };
-            Assert.Empty(NpcLootEvaluator.GenerateLoot(onlyWeapons, new Random(1)));
-        }
-
-        [Fact]
-        public void GenerateLoot_NeverRollsCashFromRandomPool()
-        {
-            var defsWithCash = new List<ItemDef>(_defs)
-            {
-                new ItemDef { Name = ItemDef.NameCash, Label = "Cash", WeightGrams = 0f, Type = ItemDef.TypeItem, MaxStack = 0 }
-            };
-
-            var rng = new Random(42);
-            for (int run = 0; run < 100; run++)
-            {
-                List<InventoryItem> loot = NpcLootEvaluator.GenerateLoot(defsWithCash, rng);
-                Assert.DoesNotContain(loot, x => ItemDef.IsCashName(x.DefName));
-            }
-        }
-
-        [Fact]
         public void TryTransfer_MovesStackIntoInventory()
         {
             var inventory = new InventoryData();
@@ -950,6 +888,30 @@ namespace EvoV.Tests.AI
             Assert.Equal(BodySearchProgress.SurrenderedDurationMs, BodySearchProgress.ResolveDurationMs(isDeadBody: false));
             Assert.Equal(BodySearchProgress.DefaultDurationMs, BodySearchProgress.ResolveDurationMs(isDeadBody: true));
             Assert.True(BodySearchProgress.SurrenderedDurationMs < BodySearchProgress.DefaultDurationMs);
+        }
+
+        [Fact]
+        public void TryTransferNpcSlotToPlayer_SwappingSameModelWeapon_PreservesIncomingSerialAndAmmo()
+        {
+            var inventory = new InventoryData();
+            Assert.True(inventory.AddItem(Resolve("pistol"), 1, serial: "player-serial", ammo: 2));
+
+            var loot = new List<InventoryItem>
+            {
+                new InventoryItem { DefName = "pistol", Slot = 0, Amount = 1, Serial = "npc-serial", Ammo = 12 }
+            };
+
+            Assert.True(NpcLootEvaluator.TryTransferNpcSlotToPlayer(
+                inventory, loot, npcSlot: 0, targetPlayerSlot: 0, Resolve, out bool swapped));
+            Assert.True(swapped);
+
+            InventoryItem playerGun = inventory.GetSlot(0);
+            Assert.Equal("npc-serial", playerGun.Serial);
+            Assert.Equal(12, playerGun.Ammo);
+
+            InventoryItem npcGun = Assert.Single(loot);
+            Assert.Equal("player-serial", npcGun.Serial);
+            Assert.Equal(2, npcGun.Ammo);
         }
     }
 }

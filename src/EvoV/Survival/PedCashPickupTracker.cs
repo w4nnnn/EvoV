@@ -364,7 +364,9 @@ namespace EvoV.Survival
 
             for (int i = 0; i < resolvedPickupHandles.Count; i++)
             {
-                _pendingPickups.Remove(resolvedPickupHandles[i]);
+                int resolvedHandle = resolvedPickupHandles[i];
+                _pendingPickups.Remove(resolvedHandle);
+                _claimedPropHandles.Remove(resolvedHandle);
             }
 
             PruneStaleTrackedPeds(nowMs);

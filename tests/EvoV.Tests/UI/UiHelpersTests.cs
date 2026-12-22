@@ -295,15 +295,12 @@ namespace EvoV.Tests.UI
         [InlineData(4, 2, 2)]
         [InlineData(5, 2, 3)]
         [InlineData(3, 0, 0)]
-        public void ComputeTotalRows_And_ClampScrollRow_HandleEmptyExactAndOverflowCounts(
+        public void ComputeTotalRows_HandlesEmptyExactAndOverflowCounts(
             int count,
             int cols,
             int expectedRows)
         {
-            int rows = MainMenuHubMath.ComputeTotalRows(count, cols);
-            Assert.Equal(expectedRows, rows);
-            Assert.Equal(0, MainMenuHubMath.ClampScrollRow(-1, rows, 2));
-            Assert.Equal(Math.Max(0, rows - 2), MainMenuHubMath.ClampScrollRow(99, rows, 2));
+            Assert.Equal(expectedRows, MainMenuHubMath.ComputeTotalRows(count, cols));
         }
 
         [Theory]

@@ -347,43 +347,6 @@ namespace EvoV.Tests.Shops
         }
 
         [Fact]
-        public void SafeCrackMinigame_FullUnlockMissPenaltyAndTimeout()
-        {
-            var game = new SafeCrackMinigameState();
-            game.Start(pinCount: 3, timeLimitMs: 30000, fixedTargets: new[] { 10, 50, 80 });
-            Assert.Equal(SafeCrackStatus.Active, game.Status);
-            Assert.Equal(3, game.PinCount);
-            Assert.True(game.ExpectsClockwise);
-
-            // Miss at dial 0 (target 10) -> applies 3000ms penalty.
-            Assert.Equal(SafePinAttemptResult.Miss, game.TryLockCurrentPin());
-            Assert.Equal(1, game.MissCount);
-            Assert.Equal(27000, game.TimeRemainingMs);
-
-            // Rotate onto pin 1 (10), pin 2 (50), pin 3 (80) and unlock all three.
-            for (int p = 0; p < 3; p++)
-            {
-                int target = game.ActiveTarget;
-                for (int step = 0; step < 300 && !game.IsInSweetSpot(); step++)
-                {
-                    game.Step(50, turnInput: 1f, fineControl: false);
-                }
-
-                Assert.True(game.IsInSweetSpot(), $"Failed reaching target {target}");
-                Assert.True(game.GetProximity01() > 0.8f);
-                SafePinAttemptResult res = game.TryLockCurrentPin();
-                Assert.Equal(p == 2 ? SafePinAttemptResult.SafeUnlocked : SafePinAttemptResult.PinUnlocked, res);
-            }
-
-            Assert.Equal(SafeCrackStatus.Unlocked, game.Status);
-
-            // Verify timeout state.
-            game.Start(pinCount: 3, timeLimitMs: 1000, fixedTargets: new[] { 20, 40, 60 });
-            game.Step(1000, turnInput: 0f, fineControl: false);
-            Assert.Equal(SafeCrackStatus.FailedTimeout, game.Status);
-        }
-
-        [Fact]
         public void ShopRobberyStore_PersistsCooldownAcrossReload()
         {
             string tempDir = Path.Combine(Path.GetTempPath(), "evov_shop_test_" + Guid.NewGuid().ToString("N"));

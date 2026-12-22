@@ -85,8 +85,6 @@ namespace EvoV.AI
         /// </summary>
         private void ReleaseDpoUnit(DpoPatrolUnit unit)
         {
-            RemoveDpoUnitBlips(unit);
-
             // Never leave a released patrol car wailing across the map.
             if (unit.CarHandle != 0)
             {
@@ -121,19 +119,6 @@ namespace EvoV.AI
             }
 
             _dpoPatrolUnits.Remove(unit);
-        }
-
-        private void RemoveDpoUnitBlips(DpoPatrolUnit unit)
-        {
-            if (unit.DriverHandle != 0)
-            {
-                RemoveCopBlip(unit.DriverHandle);
-            }
-
-            if (unit.PassengerHandle != 0)
-            {
-                RemoveCopBlip(unit.PassengerHandle);
-            }
         }
 
         private bool IsCarAlreadyInDpoPatrol(int carHandle)

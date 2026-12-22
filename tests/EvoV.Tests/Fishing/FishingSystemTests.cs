@@ -218,6 +218,33 @@ namespace EvoV.Tests.Fishing
         }
 
         [Fact]
+        public void FishingStatsStore_SanitizesProfileIdsAndRejectsBlank()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "evov_fish_sanitize_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var store = new FishingStatsStore(tempDir);
+                Assert.Null(store.GetPath(""));
+                Assert.Null(store.GetPath("   "));
+
+                string traversalPath = store.GetPath("../../outside");
+                Assert.Equal(Path.GetFullPath(tempDir), Path.GetFullPath(Path.GetDirectoryName(traversalPath)));
+                Assert.Equal("outside.fishing.json", Path.GetFileName(traversalPath));
+
+                string spacedPath = store.GetPath("My Hero");
+                Assert.Equal("my-hero.fishing.json", Path.GetFileName(spacedPath));
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir))
+                {
+                    Directory.Delete(tempDir, recursive: true);
+                }
+            }
+        }
+
+        [Fact]
         public void FishingUpgrades_ComputeStats_AppliesAllFiveComponents()
         {
             var data = new FishingPersistenceData
@@ -242,29 +269,6 @@ namespace EvoV.Tests.Fishing
             Assert.Equal(0.75f, stats.ThrashTensionMult);
             Assert.True(stats.WaitTimeMult < 0.7f);
             Assert.True(stats.IllegalWeightMult > 3.0f);
-        }
-
-        [Fact]
-        public void FishingUpgrades_BestBaitSelection_PrioritizesChumThenShrimpThenWorm()
-        {
-            var worm = new ItemDef { Name = FishingUpgradeCatalog.ItemBaitWorm, WeightGrams = 25f };
-            var shrimp = new ItemDef { Name = FishingUpgradeCatalog.ItemBaitShrimp, WeightGrams = 35f };
-            var chum = new ItemDef { Name = FishingUpgradeCatalog.ItemBaitChum, WeightGrams = 80f };
-
-            var inv = new InventoryData();
-            Assert.False(FishingUpgradeCatalog.TrySelectBestBait(inv, out _));
-
-            inv.TryAddToSlot(worm, 0, 2);
-            Assert.True(FishingUpgradeCatalog.TrySelectBestBait(inv, out FishingBaitKind b1));
-            Assert.Equal(FishingBaitKind.BasicWorm, b1);
-
-            inv.TryAddToSlot(shrimp, 1, 1);
-            Assert.True(FishingUpgradeCatalog.TrySelectBestBait(inv, out FishingBaitKind b2));
-            Assert.Equal(FishingBaitKind.Shrimp, b2);
-
-            inv.TryAddToSlot(chum, 2, 1);
-            Assert.True(FishingUpgradeCatalog.TrySelectBestBait(inv, out FishingBaitKind b3));
-            Assert.Equal(FishingBaitKind.ChumLure, b3);
         }
 
         [Fact]

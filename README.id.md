@@ -30,9 +30,9 @@ EvoV menambahkan **Mode Sandbox** terpisah di dalam GTA V Story Mode. Anda bisa 
 - **Mode Sandbox Terpisah (`F7`):** Tekan `F7` di Story Mode untuk membuka menu EvoV dan masuk ke Mode Sandbox. Karakter Story Mode Anda (posisi, uang, senjata, dan progresnya) disimpan aman dan dikembalikan normal saat Anda keluar.
 - **Buat Karakter Sendiri:** Buat, ubah tampilan, dan simpan beberapa slot karakter sendiri melalui studio kustomisasi di dalam game (wajah, rambut, pakaian, hingga lokasi awal).
 - **Mulai dari Nol (Survival Ketat):**
-  - Karakter baru selalu mulai dengan **`$0`** dan **tangan kosong**.
+  - Karakter baru selalu mulai dengan **`$0`**, **tangan kosong**, serta bekal awal (**10x Bottled Water** dan **10x Burger**).
   - Progres tersimpan lewat **auto-save** otomatis.
-  - Jika mati, karakter akan bangun di rumah sakit terdekat dengan tampilan tetap sama, tetapi **uang tunai kembali ke `$0`** dan **senjata yang dibawa hilang**.
+  - Jika mati, karakter akan bangun di rumah sakit terdekat dengan tampilan tetap sama, tetapi **uang tunai kembali ke `$0`** dan **seluruh isi tas (inventory) serta senjata yang dibawa hilang**.
 - **Tas / Inventory & Slot Cepat (`I`, `1`–`5`, `Tab`):** Tas berisi 30 slot dengan batas berat, ikon item kustom, uang tunai & uang kotor sebagai item, serta sinkronisasi amunisi langsung. Bisa drag-and-drop, pecah maupun jatuhkan sebagian stack lewat slider jumlah, tekan `Tab` untuk mengintip hotbar `1`–`5`, serta memakai makanan, minuman, perban, obat pereda nyeri, medkit, armor, dan reload dengan animasi, progress bar, dan notifikasi toast.
 - **Kebutuhan Survival, Toko Kelontong & Apotek Rumah Sakit (`E`):** Jaga rasa Lapar, Haus, dan Energi dengan membeli makanan, minuman, dan perban ringan di toko 24/7 & Rob's Liquor, atau datangi 5 **Apotek Rumah Sakit** untuk perlengkapan medis lengkap (perban, painkillers, medkit).
 - **Perampokan Toko & Minigame (`Aim` / `E`):** Todong kasir toko kelontong untuk mengambil uang, bongkar paksa mesin kasir lewat minigame melingkar **Circle Click / Lockpick**, dan bobol brankas ruang belakang lewat minigame **Safe Dial** untuk mendapatkan Dirty Money dengan risiko alarm polisi.

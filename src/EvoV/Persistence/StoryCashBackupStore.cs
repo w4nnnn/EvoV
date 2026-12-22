@@ -29,7 +29,12 @@ namespace EvoV.Persistence
 
         public StoryCashBackup Load()
         {
-            return AtomicFileStorage.TryLoadJson<StoryCashBackup>(_backupPath, _logger, ComponentName, out _);
+            return Load(out _);
+        }
+
+        public StoryCashBackup Load(out bool readFailed)
+        {
+            return AtomicFileStorage.TryLoadJson<StoryCashBackup>(_backupPath, _logger, ComponentName, out _, out readFailed);
         }
 
         public void Save(StoryCashBackup backup)

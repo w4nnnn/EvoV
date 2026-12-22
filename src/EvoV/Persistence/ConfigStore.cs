@@ -40,10 +40,14 @@ namespace EvoV.Persistence
             if (loaded == null)
             {
                 EvoVConfig fallback = EvoVConfig.CreateDefault();
-                Save(fallback);
                 if (wasCorrupt)
                 {
+                    Save(fallback);
                     _logger?.Warn(ComponentName, "Recovered config using default settings.");
+                }
+                else
+                {
+                    _logger?.Warn(ComponentName, "Could not read config; using default settings in memory without overwriting.");
                 }
 
                 return fallback;

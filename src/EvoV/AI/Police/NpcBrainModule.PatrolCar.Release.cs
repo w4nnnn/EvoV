@@ -19,8 +19,6 @@ namespace EvoV.AI
                 return;
             }
 
-            RemoveCopBlip(_patrolCarUnit.DriverHandle);
-            RemoveCopBlip(_patrolCarUnit.PassengerHandle);
             EvoVNatives.SetVehicleAsNoLongerNeeded(_patrolCarUnit.CarHandle);
             EvoVNatives.SetPedAsNoLongerNeeded(_patrolCarUnit.DriverHandle);
             EvoVNatives.SetPedAsNoLongerNeeded(_patrolCarUnit.PassengerHandle);
@@ -53,19 +51,10 @@ namespace EvoV.AI
             for (int i = 0; i < _spawnedPatrolCopHandles.Count; i++)
             {
                 int handle = _spawnedPatrolCopHandles[i];
-                RemoveCopBlip(handle);
                 EvoVNatives.SetPedAsNoLongerNeeded(handle);
             }
 
-            for (int i = 0; i < _recruitedAmbientCopHandles.Count; i++)
-            {
-                int handle = _recruitedAmbientCopHandles[i];
-                RemoveCopBlip(handle);
-                _registry.ClearStateToIdle(handle);
-            }
-
             _spawnedPatrolCopHandles.Clear();
-            _recruitedAmbientCopHandles.Clear();
             _patrolUnitTrackers.Clear();
             if (_pendingCopSpawnModel && _copModelHash != 0)
             {

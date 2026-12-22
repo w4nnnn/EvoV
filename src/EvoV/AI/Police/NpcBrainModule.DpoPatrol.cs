@@ -293,11 +293,6 @@ namespace EvoV.AI
 
                 _dpoPatrolUnits.Add(unit);
                 EvoVNatives.SetVehicleSirenOn(unit.CarHandle, true);
-                AttachPatrolCopBlip(unit.DriverHandle);
-                if (unit.PassengerHandle != 0)
-                {
-                    AttachPatrolCopBlip(unit.PassengerHandle);
-                }
 
                 freeSlots--;
             }

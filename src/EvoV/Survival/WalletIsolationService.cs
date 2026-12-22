@@ -107,7 +107,12 @@ namespace EvoV.Survival
         {
             if (!_isIsolated)
             {
-                StoryCashBackup existing = _backupStore.Load();
+                StoryCashBackup existing = _backupStore.Load(out bool readFailed);
+                if (readFailed)
+                {
+                    throw new System.IO.IOException("Existing Story Mode cash backup could not be read; refusing to overwrite it.");
+                }
+
                 if (existing != null && existing.IsActive)
                 {
                     _activeBackup = existing;
@@ -153,7 +158,15 @@ namespace EvoV.Survival
             for (int i = 0; i < WalletIsolationMath.TrackedSlotCount; i++)
             {
                 uint statHash = TrackedCashStats[i];
-                if (!_stats.TryGetInt(statHash, out int before))
+                if (_activeBackup != null && !IsSlotBackedUp(_activeBackup, i))
+                {
+                    // Never overwrite a Story/MP cash slot whose original value was not backed up.
+                    _available[i] = false;
+                    _baselines[i] = 0;
+                    continue;
+                }
+
+                if (!_stats.TryGetInt(statHash, out _))
                 {
                     _available[i] = false;
                     _baselines[i] = 0;
@@ -163,7 +176,15 @@ namespace EvoV.Survival
                 int intended = i == 0 ? safeCash : 0;
                 _stats.SetInt(statHash, intended, save: false);
 
-                int observed = _stats.TryGetInt(statHash, out int readBack) ? readBack : before;
+                if (!_stats.TryGetInt(statHash, out int readBack))
+                {
+                    // Re-calibrate baseline once reads recover instead of seeding a stale Story value.
+                    _available[i] = false;
+                    _baselines[i] = 0;
+                    continue;
+                }
+
+                int observed = readBack;
                 _available[i] = true;
                 _baselines[i] = observed;
 
@@ -327,10 +348,12 @@ namespace EvoV.Survival
 
         public void ExitSandboxWallet()
         {
+            bool restored = false;
             if (_isIsolated && _activeBackup != null)
             {
                 RestoreBackupToStats(_activeBackup);
                 _stats.SetBlockSaves(false);
+                restored = true;
                 _logger?.Info(
                     ComponentName,
                     $"Restored Story Mode cash (M=${_activeBackup.MichaelCash}, F=${_activeBackup.FranklinCash}, T=${_activeBackup.TrevorCash}).");
@@ -346,7 +369,10 @@ namespace EvoV.Survival
             _lastStatCreditAmount = 0;
             _lastDirectCreditMs = 0;
             _lastDirectCreditAmount = 0;
-            _backupStore.Delete();
+            if (restored)
+            {
+                _backupStore.Delete();
+            }
         }
 
         private static long GetUtcNowMs()
@@ -356,14 +382,43 @@ namespace EvoV.Survival
 
         private StoryCashBackup CaptureCurrentStoryCash(int activeSlotIndex)
         {
+            bool hasM = _stats.TryGetInt(TrackedCashStats[0], out int m);
+            bool hasF = _stats.TryGetInt(TrackedCashStats[1], out int f);
+            bool hasT = _stats.TryGetInt(TrackedCashStats[2], out int t);
+            bool hasMp0 = _stats.TryGetInt(TrackedCashStats[3], out int mp0);
+
+            if (!hasM || !hasF || !hasT)
+            {
+                _logger?.Warn(
+                    ComponentName,
+                    $"Story cash stat read failed during backup (SP0={hasM}, SP1={hasF}, SP2={hasT}); unread slots will not be overwritten.");
+            }
+
             return new StoryCashBackup
             {
-                MichaelCash = _stats.TryGetInt(TrackedCashStats[0], out int m) ? Math.Max(0, m) : 0,
-                FranklinCash = _stats.TryGetInt(TrackedCashStats[1], out int f) ? Math.Max(0, f) : 0,
-                TrevorCash = _stats.TryGetInt(TrackedCashStats[2], out int t) ? Math.Max(0, t) : 0,
+                MichaelCash = hasM ? Math.Max(0, m) : 0,
+                FranklinCash = hasF ? Math.Max(0, f) : 0,
+                TrevorCash = hasT ? Math.Max(0, t) : 0,
+                MichaelUnread = !hasM,
+                FranklinUnread = !hasF,
+                TrevorUnread = !hasT,
+                Mp0Cash = hasMp0 ? Math.Max(0, mp0) : 0,
+                HasMp0Cash = hasMp0,
                 ActiveSlotIndex = activeSlotIndex,
                 IsActive = true
             };
+        }
+
+        private static bool IsSlotBackedUp(StoryCashBackup backup, int slotIndex)
+        {
+            switch (slotIndex)
+            {
+                case 0: return !backup.MichaelUnread;
+                case 1: return !backup.FranklinUnread;
+                case 2: return !backup.TrevorUnread;
+                case 3: return backup.HasMp0Cash;
+                default: return false;
+            }
         }
 
         private void RestoreBackupToStats(StoryCashBackup backup)
@@ -373,9 +428,25 @@ namespace EvoV.Survival
                 return;
             }
 
-            _stats.SetInt(TrackedCashStats[0], Math.Max(0, backup.MichaelCash), save: true);
-            _stats.SetInt(TrackedCashStats[1], Math.Max(0, backup.FranklinCash), save: true);
-            _stats.SetInt(TrackedCashStats[2], Math.Max(0, backup.TrevorCash), save: true);
+            if (!backup.MichaelUnread)
+            {
+                _stats.SetInt(TrackedCashStats[0], Math.Max(0, backup.MichaelCash), save: true);
+            }
+
+            if (!backup.FranklinUnread)
+            {
+                _stats.SetInt(TrackedCashStats[1], Math.Max(0, backup.FranklinCash), save: true);
+            }
+
+            if (!backup.TrevorUnread)
+            {
+                _stats.SetInt(TrackedCashStats[2], Math.Max(0, backup.TrevorCash), save: true);
+            }
+
+            if (backup.HasMp0Cash)
+            {
+                _stats.SetInt(TrackedCashStats[3], Math.Max(0, backup.Mp0Cash), save: true);
+            }
         }
     }
 }

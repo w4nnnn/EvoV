@@ -9,13 +9,11 @@ namespace EvoV.GameBridge
         // NPC AI, extortion, witness detection, and BOLO search (Gen9 natives_gen9.json)
         private const ulong HashGetEntityPlayerIsFreeAimingAt = 0x2975C866E6713290UL;
         private const ulong HashIsPlayerFreeAiming = 0x2E397FD2ECD37C87UL;
-        private const ulong HashIsPlayerTargetingAnything = 0x78CFE51896B6B8A4UL;
         private const ulong HashGetPedType = 0xFF059E1E4C01E63CUL;
         private const ulong HashGetPedRelationshipGroupHash = 0x7DBDD04862D95F04UL;
         private const ulong HashGetPedDrawableVariation = 0x67F3780DD425D4FCUL;
         private const ulong HashGetPedTextureVariation = 0x04A355E041E004E6UL;
         private const ulong HashGetPedPropIndex = 0x898CC20EA75BACD8UL;
-        private const ulong HashGetPedPropTextureIndex = 0xE131A28626F81AB2UL;
         private const ulong HashGetNameOfZone = 0xCD90657D4C30E1CAUL;
         private const ulong HashGetPedMoney = 0x3F69145BBA87BAE7UL;
         private const ulong HashSetPedMoney = 0xA9C8960E8684C1B5UL;
@@ -24,15 +22,11 @@ namespace EvoV.GameBridge
         private const ulong HashIsPedReloading = 0x24B100C68C645951UL;
         private const ulong HashIsPedJacking = 0x4AE4FF911DFB61DAUL;
         private const ulong HashHasEntityClearLosToEntityInFront = 0x0267D00AF114F17AUL;
-        private const ulong HashHasEntityClearLosToEntity = 0xFCDFF7B72D23A1ACUL;
         private const ulong HashHasEntityClearLosToEntityAdjustForCover = 0x394BDE2A7BBA031EUL;
         private const ulong HashHasEntityBeenDamagedByEntity = 0xC86D67D52A707CF8UL;
         private const ulong HashClearEntityLastDamageEntity = 0xA72CD9CA74A5ECBAUL;
         private const ulong HashTaskHandsUp = 0xF2EAB31979A7F910UL;
-        private const ulong HashTaskReactAndFleePed = 0x72C896464915D1B1UL;
         private const ulong HashTaskSmartFleePed = 0x22B0D0E37CCB840DUL;
-        private const ulong HashTaskUseMobilePhoneTimed = 0x5EE02954A14C69DBUL;
-        private const ulong HashTaskGoToCoordAnyMeans = 0x5BC448CB78FA3E88UL;
         private const ulong HashTaskFollowNavMeshToCoord = 0x15D3A79D4E44B913UL;
         private const ulong HashTaskCombatPed = 0xF166E48407BAC484UL;
         private const ulong HashTaskTurnPedToFaceEntity = 0x5AD23D40115353ACUL;
@@ -180,16 +174,6 @@ namespace EvoV.GameBridge
             }
 
             Function.Call((Hash)HashTaskHandsUp, pedHandle, durationMs, facingPedHandle, timeToFacePedMs, 0);
-        }
-
-        public static void TaskReactAndFleePed(int pedHandle, int fleeTargetHandle)
-        {
-            if (pedHandle == 0 || fleeTargetHandle == 0)
-            {
-                return;
-            }
-
-            Function.Call((Hash)HashTaskReactAndFleePed, pedHandle, fleeTargetHandle);
         }
 
         public static void TaskSmartFleePed(

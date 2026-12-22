@@ -72,6 +72,7 @@ namespace EvoV.Inventory
         private string _equippedAmmoDefName;
         private int _lastSyncedPedReserve;
         private int _pendingEquipClip;
+        private int _pendingOverflowAmmo;
         private bool _equipSyncArmed;
         private bool _isOpen;
         private bool _hasSaveBaseline;
@@ -283,7 +284,28 @@ namespace EvoV.Inventory
             _equippedAmmoDefName = null;
             _lastSyncedPedReserve = 0;
             _pendingEquipClip = 0;
+            _pendingOverflowAmmo = 0;
             _equipSyncArmed = false;
+        }
+
+        /// <summary>
+        /// Grants the new-character starter pack (10x Bottled Water + 10x Burger) when
+        /// starting a brand-new character with an empty inventory, then persists immediately.
+        /// </summary>
+        public bool GrantNewCharacterStarterPack()
+        {
+            int added = _inventory.GrantNewCharacterStarterPack(
+                name => _catalog.TryGet(name, out ItemDef def) ? def : null);
+            if (added <= 0)
+            {
+                return false;
+            }
+
+            SaveNow("new-character-starter-pack");
+            _logger?.Info(
+                ComponentName,
+                $"Granted new-character starter pack to profile '{_boundProfileId}' ({InventoryData.StarterWaterAmount}x {InventoryData.StarterWaterItemName}, {InventoryData.StarterFoodAmount}x {InventoryData.StarterFoodItemName}).");
+            return true;
         }
 
         public void OnSandboxEnter()
@@ -759,7 +781,7 @@ namespace EvoV.Inventory
 
                 weapon.Ammo = pedTotal;
                 weapon.AmmoInClip = clip;
-                item.Ammo = clip;
+                item.Ammo = clip + _pendingOverflowAmmo;
                 _lastSyncedPedReserve = pedReserve;
                 _equipSyncArmed = true;
                 return;
@@ -779,7 +801,7 @@ namespace EvoV.Inventory
                 out int applyClip,
                 out bool inventoryMutated);
 
-            item.Ammo = newClip;
+            item.Ammo = newClip + _pendingOverflowAmmo;
             _lastSyncedPedReserve = newPedReserve;
 
             if (shouldApplyToPed)
@@ -849,7 +871,7 @@ namespace EvoV.Inventory
                 SyncEquippedAmmoToInventory();
             }
 
-            WeaponToggleResult outcome = _equipped.ResolveToggle(slot, def.WeaponHash, out _, out _);
+            WeaponToggleResult outcome = _equipped.ResolveToggle(slot, def.WeaponHash, out _, out _, item.Serial);
             if (outcome == WeaponToggleResult.None)
             {
                 return false;
@@ -899,7 +921,12 @@ namespace EvoV.Inventory
                 _equippedAmmoDefName = ammoDefName;
                 _lastSyncedPedReserve = pedReserve;
                 _pendingEquipClip = clip;
+                _pendingOverflowAmmo = Math.Max(0, item.Ammo - clip);
                 _equipSyncArmed = false;
+                if (_pendingOverflowAmmo > 0)
+                {
+                    _logger?.Warn(ComponentName, $"Bag full/overweight: kept {_pendingOverflowAmmo} overflow rounds on {def.Label}.");
+                }
                 ammoForProfile = pedTotal;
             }
             else
@@ -965,7 +992,8 @@ namespace EvoV.Inventory
                 bool stillMatches = equippedItem != null
                     && _catalog.TryGet(equippedItem.DefName, out ItemDef equippedDef)
                     && equippedDef.IsWeaponType
-                    && equippedDef.WeaponHash == _equipped.EquippedWeaponHash;
+                    && equippedDef.WeaponHash == _equipped.EquippedWeaponHash
+                    && string.Equals(equippedItem.Serial ?? string.Empty, _equipped.EquippedWeaponSerial ?? string.Empty, StringComparison.Ordinal);
 
                 if (!stillMatches)
                 {

@@ -177,7 +177,7 @@ namespace EvoV.AI
             int maxHealth = ped.MaxHealth;
             int lastBone = EvoVNatives.GetPedLastDamageBone(handle);
 
-            float safeFraction = maxHealth > 0 ? health / (float)maxHealth : 1f;
+            float safeFraction = NpcWoundEvaluator.NormalizeHealthFraction(health, maxHealth);
             float floor = _config.WoundedHealthFraction;
 
             bool firstSeen = state.LastHealthSeen <= 0;
@@ -231,7 +231,7 @@ namespace EvoV.AI
             EvoVNatives.SetPedDiesWhenInjured(handle, false);
             EvoVNatives.SetPedSuffersCriticalHits(handle, false);
 
-            int maxHealth = Math.Max(1, ped.MaxHealth);
+            int maxHealth = Math.Max(NpcWoundEvaluator.PedDeadHealth + 1, ped.MaxHealth);
             int entryHealth = NpcWoundEvaluator.GetWoundedEntryWriteHealth(
                 ped.Health,
                 maxHealth,
@@ -272,9 +272,10 @@ namespace EvoV.AI
                 maxHealth,
                 _config.WoundedHealthFraction);
             int targetHealth = (int)Math.Ceiling(clamped);
-            if (targetHealth < 1)
+            int minAlive = NpcWoundEvaluator.PedDeadHealth + 1;
+            if (targetHealth < minAlive)
             {
-                targetHealth = 1;
+                targetHealth = minAlive;
             }
 
             // Re-arm every pass: later damage can re-zero health, and the die-on-injured

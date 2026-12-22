@@ -92,8 +92,6 @@ namespace EvoV.AI
 
             EvoVNatives.SetVehicleSirenOn(carHandle, true);
             EvoVNatives.SetEntityAsMissionEntity(carHandle, true, true);
-            AttachPatrolCopBlip(driverHandle);
-            AttachPatrolCopBlip(passengerHandle);
 
             var unit = new PatrolCarUnit
             {

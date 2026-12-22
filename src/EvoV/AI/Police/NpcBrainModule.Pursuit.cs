@@ -190,21 +190,9 @@ namespace EvoV.AI
                 int handle = _spawnedPatrolCopHandles[i];
                 if (!IsPedHandleAlive(handle))
                 {
-                    RemoveCopBlip(handle);
                     _patrolUnitTrackers.Remove(handle);
                     EvoVNatives.SetPedAsNoLongerNeeded(handle);
                     _spawnedPatrolCopHandles.RemoveAt(i);
-                }
-            }
-
-            for (int i = _recruitedAmbientCopHandles.Count - 1; i >= 0; i--)
-            {
-                int handle = _recruitedAmbientCopHandles[i];
-                if (!IsPedHandleAlive(handle))
-                {
-                    RemoveCopBlip(handle);
-                    _patrolUnitTrackers.Remove(handle);
-                    _recruitedAmbientCopHandles.RemoveAt(i);
                 }
             }
 

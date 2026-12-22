@@ -61,29 +61,18 @@ namespace EvoV.Inventory
         /// <summary>
         /// Adds items following qb-inventory stacking: non-unique stacks top up existing
         /// stacks (first slot first) then open new slots; unique items always occupy a
-        /// fresh slot. Returns true when at least one unit was added.
+        /// fresh slot. Returns true only when all units fit and were added; otherwise
+        /// leaves the inventory unchanged and returns false.
         /// </summary>
         public bool AddItem(ItemDef def, int amount, string serial = null, int ammo = 0)
         {
-            if (def == null || amount <= 0)
+            if (def == null || amount <= 0 || !CanAdd(def, amount))
             {
                 return false;
             }
 
             if (def.Unique)
             {
-                int uniqueFreeSlots = FreeSlotCount();
-                if (uniqueFreeSlots < amount)
-                {
-                    return false;
-                }
-
-                float uniqueWeightAfter = TotalWeightGrams() + amount * def.WeightGrams;
-                if (uniqueWeightAfter > MaxWeightGrams + 0.0001f)
-                {
-                    return false;
-                }
-
                 for (int i = 0; i < amount; i++)
                 {
                     int slot = FirstFreeSlot();
@@ -108,13 +97,6 @@ namespace EvoV.Inventory
 
             // Non-unique: top up existing stacks (MaxStack 0 = unlimited).
             int remaining = amount;
-            int freeSlots = FreeSlotCount();
-            float weightAfter = TotalWeightGrams() + amount * def.WeightGrams;
-            if (weightAfter > MaxWeightGrams + 0.0001f)
-            {
-                return false;
-            }
-
             if (def.MaxStack == 0 || def.MaxStack > 1)
             {
                 for (int i = 0; i < Items.Count && remaining > 0; i++)
@@ -140,15 +122,10 @@ namespace EvoV.Inventory
 
             while (remaining > 0)
             {
-                if (freeSlots <= 0)
-                {
-                    return remaining < amount;
-                }
-
                 int slot = FirstFreeSlot();
                 if (slot < 0)
                 {
-                    return remaining < amount;
+                    return false;
                 }
 
                 int stackSize = def.MaxStack > 0 ? Math.Min(def.MaxStack, remaining) : remaining;
@@ -161,7 +138,6 @@ namespace EvoV.Inventory
                     Ammo = 0
                 });
                 remaining -= stackSize;
-                freeSlots--;
             }
 
             SortItems();
@@ -348,6 +324,38 @@ namespace EvoV.Inventory
 
             SortItems();
             return true;
+        }
+
+        public const string StarterWaterItemName = "water";
+        public const string StarterFoodItemName = "burger";
+        public const int StarterWaterAmount = 10;
+        public const int StarterFoodAmount = 10;
+
+        /// <summary>
+        /// Grants the new-character survival starter pack (10x Bottled Water + 10x Burger)
+        /// when the inventory is empty. Returns the number of item stacks added (0 if already populated).
+        /// </summary>
+        public int GrantNewCharacterStarterPack(Func<string, ItemDef> resolveDef)
+        {
+            if (resolveDef == null || Items.Count > 0)
+            {
+                return 0;
+            }
+
+            int added = 0;
+            ItemDef waterDef = resolveDef(StarterWaterItemName);
+            if (waterDef != null && AddItem(waterDef, StarterWaterAmount))
+            {
+                added++;
+            }
+
+            ItemDef foodDef = resolveDef(StarterFoodItemName);
+            if (foodDef != null && AddItem(foodDef, StarterFoodAmount))
+            {
+                added++;
+            }
+
+            return added;
         }
 
         /// <summary>Index of the lowest free slot, or -1 when full.</summary>

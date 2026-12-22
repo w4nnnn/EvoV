@@ -23,7 +23,6 @@ namespace EvoV.Interiors
         private readonly IReadOnlyList<InteriorSpec> _catalog;
         private readonly InteriorTransitionStateMachine _stateMachine = new InteriorTransitionStateMachine();
         private readonly HashSet<int> _blipHandles = new HashSet<int>();
-        private readonly List<string> _loadedIpls = new List<string>();
 
         private bool _sandboxActive;
         private bool _blipsCreated;
@@ -406,11 +405,6 @@ namespace EvoV.Interiors
                 if (!EvoVNatives.IsIplActive(ipl))
                 {
                     EvoVNatives.RequestIpl(ipl);
-                }
-
-                if (!_loadedIpls.Contains(ipl))
-                {
-                    _loadedIpls.Add(ipl);
                 }
             }
         }

@@ -30,7 +30,6 @@ namespace EvoV.GameBridge
 
         // UI, HUD, and character creator preview lighting
         private const ulong HashDrawLightWithRange = 0xF2A1B2771A01DBD4UL;
-        private const ulong HashHideHudComponentThisFrame = 0x6806C51AD12B83B8UL;
         private const ulong HashRequestScaleformMovie = 0x11FE353CF9733E6FUL;
         private const ulong HashHasScaleformMovieLoaded = 0x85F01B8D5B90570EUL;
         private const ulong HashBeginScaleformMovieMethod = 0xF6E48914C7A8694EUL;

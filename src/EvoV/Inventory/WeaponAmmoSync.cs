@@ -91,7 +91,8 @@ namespace EvoV.Inventory
         /// Prepares initial magazine + reserve values when equipping a firearm. If a legacy
         /// save stored more rounds in <paramref name="weaponItem"/>.<see cref="InventoryItem.Ammo"/>
         /// than <paramref name="maxClip"/>, excess rounds are migrated into <paramref name="inventory"/>
-        /// as <paramref name="ammoDef"/> (when space/weight allows) so bullets are not lost.
+        /// as <paramref name="ammoDef"/> (as many as space/weight allows) and any unmigrated
+        /// remainder stays on <paramref name="weaponItem"/>.<see cref="InventoryItem.Ammo"/> so bullets are never lost.
         /// </summary>
         public static void PrepareEquip(
             InventoryItem weaponItem,
@@ -106,13 +107,28 @@ namespace EvoV.Inventory
             int rawAmmo = weaponItem != null ? Math.Max(0, weaponItem.Ammo) : 0;
             int effectiveMaxTotal = maxTotal > 0 ? maxTotal : DefaultMaxTotalAmmo;
 
+            int unmigrated = 0;
             if (maxClip > 0 && rawAmmo > maxClip)
             {
                 int excess = rawAmmo - maxClip;
                 clip = maxClip;
                 if (inventory != null && ammoDef != null && excess > 0)
                 {
-                    inventory.AddItem(ammoDef, excess);
+                    if (!inventory.AddItem(ammoDef, excess))
+                    {
+                        unmigrated = excess;
+                        int fit = ammoDef.WeightGrams > 0f
+                            ? Math.Min(excess, (int)Math.Floor((InventoryData.MaxWeightGrams - inventory.TotalWeightGrams() + 0.0001f) / ammoDef.WeightGrams))
+                            : excess;
+                        if (fit > 0 && inventory.CanAdd(ammoDef, fit) && inventory.AddItem(ammoDef, fit))
+                        {
+                            unmigrated = excess - fit;
+                        }
+                    }
+                }
+                else
+                {
+                    unmigrated = excess;
                 }
             }
             else
@@ -122,7 +138,7 @@ namespace EvoV.Inventory
 
             if (weaponItem != null)
             {
-                weaponItem.Ammo = clip;
+                weaponItem.Ammo = clip + unmigrated;
             }
 
             int invReserve = (inventory != null && ammoDef != null)

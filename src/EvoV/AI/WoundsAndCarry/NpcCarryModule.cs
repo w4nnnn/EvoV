@@ -82,10 +82,15 @@ namespace EvoV.AI
             // Entering a new sandbox must never inherit a stale attach from a previous session.
             ForceDrop();
             _dictExistence.Clear();
-            _loadTracker.Reset();
+            ResetLoadState();
+        }
+
+        private void ResetLoadState()
+        {
             _loadStartPending = false;
             _loadFailed = false;
             _loadFailureLogged = false;
+            _loadTracker.Reset();
         }
 
         public void OnSandboxExit()
@@ -181,6 +186,7 @@ namespace EvoV.AI
                     _pose = CarryPose.None;
                     _wasDeadAtPickup = false;
                     _tempResurrected = false;
+                    ResetLoadState();
                     return;
                 }
 
@@ -581,11 +587,11 @@ namespace EvoV.AI
                 return false;
             }
 
-            if (_dictExistence.TryGetValue(dict, out bool knownMissing))
+            if (_dictExistence.TryGetValue(dict, out bool existsInCache))
             {
                 // Only a negative verdict is cached: a dictionary that does not exist at all is
                 // never probed again, but a known-positive one is re-checked for load each call.
-                return !knownMissing;
+                return existsInCache;
             }
 
             bool exists = EvoVNatives.DoesAnimDictExist(dict);
@@ -698,6 +704,7 @@ namespace EvoV.AI
                 _pose = CarryPose.None;
                 _wasDeadAtPickup = false;
                 _tempResurrected = false;
+                ResetLoadState();
             }
         }
 

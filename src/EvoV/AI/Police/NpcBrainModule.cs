@@ -102,11 +102,8 @@ namespace EvoV.AI
 
 
         private readonly List<int> _spawnedPatrolCopHandles = new List<int>(4);
-        private readonly List<int> _recruitedAmbientCopHandles = new List<int>(4);
         private readonly Dictionary<int, PatrolUnitTracker> _patrolUnitTrackers = new Dictionary<int, PatrolUnitTracker>(4);
-        private readonly Dictionary<int, int> _spawnedCopBlips = new Dictionary<int, int>(4);
         private readonly HashSet<int> _protectedBlipHandles = new HashSet<int>();
-        private readonly Dictionary<int, long> _extortionCooldowns = new Dictionary<int, long>(16);
         private readonly Dictionary<int, long> _copSightingStartedMs = new Dictionary<int, long>(16);
         private readonly HashSet<int> _seenCopHandlesBuffer = new HashSet<int>();
         private readonly List<int> _staleCopSightingBuffer = new List<int>(16);
@@ -505,7 +502,6 @@ namespace EvoV.AI
 
             ReleaseSpawnedPatrolUnits();
             _protectedBlipHandles.Clear();
-            _extortionCooldowns.Clear();
             _threatIntimidateCooldowns.Clear();
             _copSightingStartedMs.Clear();
             _seenCopHandlesBuffer.Clear();

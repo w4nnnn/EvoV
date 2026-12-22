@@ -21,10 +21,15 @@ namespace EvoV.AI
     {
         private const string ModuleName = "PlayerWeaponAnim";
 
-        // Dicts that occupy the same player upper-body scripted slot as the draw/aim
-        // clips (extortion robbery grab, robbed-held pose). While any of these are
-        // playing, the weapon module must not start or hold its own clip.
-        private static readonly string[] PlayerScriptedAnimDicts = PlayerWeaponAnimSpec.ScriptedAnimDicts;
+        // Explicit (dict, clip) pairs occupying the player upper-body scripted slot alongside
+        // the weapon clips (extortion robbery grab, draw, aim). IS_ENTITY_PLAYING_ANIM requires
+        // a concrete clip name, not a dictionary wildcard.
+        private static readonly (string Dict, string Clip)[] PlayerScriptedClips =
+        {
+            (NpcSurrenderAnimSpec.SurrenderAnimDict, NpcSurrenderAnimSpec.PlayerRobberyAnim),
+            (PlayerWeaponAnimSpec.DrawAnimDict, PlayerWeaponAnimSpec.DrawAnimClip),
+            (PlayerWeaponAnimSpec.AimAnimDict, PlayerWeaponAnimSpec.AimAnimClip)
+        };
 
         private readonly EvoVLogger _logger;
         private readonly Func<bool> _isPlayerBusy;
@@ -194,9 +199,11 @@ namespace EvoV.AI
         private bool IsAimClipPlaying(Ped player)
         {
             return player != null && player.Exists() &&
-                   EvoVNatives.IsAnyClipInDictPlaying(
+                   EvoVNatives.IsEntityPlayingAnim(
                        player.Handle,
-                       PlayerWeaponAnimSpec.AimAnimDict);
+                       PlayerWeaponAnimSpec.AimAnimDict,
+                       PlayerWeaponAnimSpec.AimAnimClip,
+                       3);
         }
 
         private void StopAimHold(Ped player)
@@ -246,9 +253,13 @@ namespace EvoV.AI
             }
 
             bool anyPlaying = false;
-            for (int i = 0; i < PlayerScriptedAnimDicts.Length; i++)
+            for (int i = 0; i < PlayerScriptedClips.Length; i++)
             {
-                if (EvoVNatives.IsAnyClipInDictPlaying(player.Handle, PlayerScriptedAnimDicts[i]))
+                if (EvoVNatives.IsEntityPlayingAnim(
+                    player.Handle,
+                    PlayerScriptedClips[i].Dict,
+                    PlayerScriptedClips[i].Clip,
+                    3))
                 {
                     anyPlaying = true;
                     break;

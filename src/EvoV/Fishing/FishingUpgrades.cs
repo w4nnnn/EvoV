@@ -184,50 +184,6 @@ namespace EvoV.Fishing
             }
         }
 
-        /// <summary>
-        /// Picks the highest-tier bait available in <paramref name="inventory"/> (Chum &gt; Glow &gt; Shrimp &gt; Dough &gt; Basic Worm).
-        /// </summary>
-        public static bool TrySelectBestBait(InventoryData inventory, out FishingBaitKind bait)
-        {
-            bait = FishingBaitKind.BasicWorm;
-            if (inventory == null)
-            {
-                return false;
-            }
-
-            if (inventory.GetTotalAmount(ItemBaitChum) > 0)
-            {
-                bait = FishingBaitKind.ChumLure;
-                return true;
-            }
-
-            if (inventory.GetTotalAmount(ItemBaitGlow) > 0)
-            {
-                bait = FishingBaitKind.GlowJig;
-                return true;
-            }
-
-            if (inventory.GetTotalAmount(ItemBaitShrimp) > 0)
-            {
-                bait = FishingBaitKind.Shrimp;
-                return true;
-            }
-
-            if (inventory.GetTotalAmount(ItemBaitDough) > 0)
-            {
-                bait = FishingBaitKind.SweetDough;
-                return true;
-            }
-
-            if (inventory.GetTotalAmount(ItemBaitWorm) > 0)
-            {
-                bait = FishingBaitKind.BasicWorm;
-                return true;
-            }
-
-            return false;
-        }
-
         public static bool TryParseBaitItem(string itemName, out FishingBaitKind bait)
         {
             if (string.Equals(itemName, ItemBaitWorm, StringComparison.OrdinalIgnoreCase))

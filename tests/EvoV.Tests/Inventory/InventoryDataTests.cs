@@ -256,6 +256,25 @@ namespace EvoV.Tests.Inventory
         }
 
         [Fact]
+        public void GrantNewCharacterStarterPack_Adds10WaterAnd10BurgerOnlyWhenEmpty()
+        {
+            var waterDef = new ItemDef { Name = InventoryData.StarterWaterItemName, Label = "Bottled Water", WeightGrams = 500f, MaxStack = 0 };
+            var burgerDef = new ItemDef { Name = InventoryData.StarterFoodItemName, Label = "Burger", WeightGrams = 350f, MaxStack = 0 };
+            ItemDef Resolver(string name) =>
+                name == waterDef.Name ? waterDef : (name == burgerDef.Name ? burgerDef : null);
+
+            var inv = new InventoryData();
+            Assert.Equal(2, inv.GrantNewCharacterStarterPack(Resolver));
+            Assert.Equal(10, inv.GetTotalAmount(InventoryData.StarterWaterItemName));
+            Assert.Equal(10, inv.GetTotalAmount(InventoryData.StarterFoodItemName));
+
+            // Idempotent: calling again on a non-empty inventory does not duplicate items.
+            Assert.Equal(0, inv.GrantNewCharacterStarterPack(Resolver));
+            Assert.Equal(10, inv.GetTotalAmount(InventoryData.StarterWaterItemName));
+            Assert.Equal(10, inv.GetTotalAmount(InventoryData.StarterFoodItemName));
+        }
+
+        [Fact]
         public void SplitStack_FailsOnWholeStackOrNoFreeSlot()
         {
             var inv = new InventoryData();
@@ -364,6 +383,53 @@ namespace EvoV.Tests.Inventory
             Assert.Equal(500, removed);
             Assert.Equal(0, inv.GetTotalAmount(ItemDef.NameCash));
             Assert.Single(inv.Items, x => x.DefName == "water");
+        }
+
+        [Fact]
+        public void AddItem_FiniteMaxStackOrMaxStackOne_IsAllOrNothing()
+        {
+            var inv = new InventoryData();
+            var rod = new ItemDef { Name = "fishing_rod", WeightGrams = 0f, Type = ItemDef.TypeItem, Unique = false, MaxStack = 1 };
+            var bait = new ItemDef { Name = "bait", WeightGrams = 0f, Type = ItemDef.TypeItem, Unique = false, MaxStack = 10 };
+
+            // Fill 29 of 30 slots (leaving exactly 1 free slot).
+            for (int i = 0; i < InventoryData.MaxSlots - 1; i++)
+            {
+                Assert.True(inv.AddItem(_defs[2], 1));
+            }
+
+            Assert.Equal(1, inv.FreeSlotCount());
+
+            // 2 non-stackable rods need 2 slots; must fail cleanly without adding 1.
+            Assert.False(inv.AddItem(rod, 2));
+            Assert.Equal(0, inv.GetTotalAmount("fishing_rod"));
+            Assert.Equal(1, inv.FreeSlotCount());
+
+            // 15 bait with MaxStack=10 needs 2 slots; must fail cleanly without adding 10.
+            Assert.False(inv.AddItem(bait, 15));
+            Assert.Equal(0, inv.GetTotalAmount("bait"));
+            Assert.Equal(1, inv.FreeSlotCount());
+
+            // 10 bait fits in 1 slot, then adding 5 more must fail without partially topping up.
+            Assert.True(inv.AddItem(bait, 10));
+            Assert.Equal(0, inv.FreeSlotCount());
+            Assert.False(inv.AddItem(bait, 5));
+            Assert.Equal(10, inv.GetTotalAmount("bait"));
+        }
+
+        [Fact]
+        public void AddItem_UniqueMultiple_DoesNotMutateWhenInsufficientSlots()
+        {
+            var inv = new InventoryData();
+            var pistol = _defs[2];
+
+            for (int i = 0; i < InventoryData.MaxSlots - 1; i++)
+            {
+                Assert.True(inv.AddItem(pistol, 1));
+            }
+
+            Assert.False(inv.AddItem(pistol, 2));
+            Assert.Equal(InventoryData.MaxSlots - 1, inv.Items.Count);
         }
     }
 }

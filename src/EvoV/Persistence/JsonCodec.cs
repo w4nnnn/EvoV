@@ -96,15 +96,39 @@ namespace EvoV.Persistence
         public static T TryLoadJson<T>(string path, EvoVLogger logger, string component, out bool wasCorrupt)
             where T : class
         {
+            return TryLoadJson<T>(path, logger, component, out wasCorrupt, out _);
+        }
+
+        public static T TryLoadJson<T>(
+            string path,
+            EvoVLogger logger,
+            string component,
+            out bool wasCorrupt,
+            out bool readFailed)
+            where T : class
+        {
             wasCorrupt = false;
+            readFailed = false;
             if (!File.Exists(path))
             {
                 return null;
             }
 
+            // Read failures (file locks, I/O, permissions) must not quarantine or overwrite valid files.
+            string json;
             try
             {
-                string json = File.ReadAllText(path, JsonCodec.Utf8NoBom);
+                json = File.ReadAllText(path, JsonCodec.Utf8NoBom);
+            }
+            catch (Exception ex)
+            {
+                readFailed = true;
+                logger?.Warn(component, $"Failed to read '{path}': {ex.Message}");
+                return null;
+            }
+
+            try
+            {
                 T loaded = JsonCodec.Deserialize<T>(json);
                 if (loaded != null)
                 {

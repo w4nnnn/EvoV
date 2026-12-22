@@ -97,5 +97,21 @@ namespace EvoV.Tests.Inventory
             Assert.Equal(WeaponToggleResult.None, tracker.ResolveToggle(0, 0u, out _, out _));
             Assert.False(tracker.HasEquippedWeapon);
         }
+
+        [Fact]
+        public void ResolveToggle_TracksAndClearsWeaponSerial()
+        {
+            var tracker = new EquippedWeaponTracker();
+
+            Assert.Equal(WeaponToggleResult.Equipped, tracker.ResolveToggle(0, PistolHash, out _, out _, "serial-a"));
+            Assert.Equal("serial-a", tracker.EquippedWeaponSerial);
+
+            // Switching to another gun with the same hash updates the tracked serial.
+            Assert.Equal(WeaponToggleResult.Switched, tracker.ResolveToggle(1, PistolHash, out _, out _, "serial-b"));
+            Assert.Equal("serial-b", tracker.EquippedWeaponSerial);
+
+            Assert.Equal(WeaponToggleResult.Holstered, tracker.ResolveToggle(1, PistolHash, out _, out _, "serial-b"));
+            Assert.Equal(string.Empty, tracker.EquippedWeaponSerial);
+        }
     }
 }

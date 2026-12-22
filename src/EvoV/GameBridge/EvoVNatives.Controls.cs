@@ -8,8 +8,6 @@ namespace EvoV.GameBridge
     {
         // Sandbox isolation, player switch, death/arrest restart, and script suppression
         private const ulong HashDisableControlAction = 0xFE99B66D079CF6BCUL;
-        private const ulong HashEnableControlAction = 0x351220255D64C155UL;
-        private const ulong HashDisableAllControlActions = 0x5F4B6931816E599BUL;
         private const ulong HashIsDisabledControlJustPressed = 0x91AEF906BCA88877UL;
         private const ulong HashIsDisabledControlPressed = 0xE2587F8CBBD87B1DUL;
         private const ulong HashIsPlayerSwitchInProgress = 0xD9D2CFFF49FAB35FUL;

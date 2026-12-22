@@ -18,6 +18,8 @@ namespace EvoV.Inventory
 
         public uint EquippedWeaponHash { get; private set; }
 
+        public string EquippedWeaponSerial { get; private set; } = string.Empty;
+
         public bool HasEquippedWeapon => EquippedSlot >= 0 && EquippedWeaponHash != 0;
 
         public bool IsSlotEquipped(int slot)
@@ -33,7 +35,8 @@ namespace EvoV.Inventory
             int slot,
             uint weaponHash,
             out int previousSlot,
-            out uint previousWeaponHash)
+            out uint previousWeaponHash,
+            string weaponSerial = null)
         {
             previousSlot = -1;
             previousWeaponHash = 0;
@@ -57,11 +60,13 @@ namespace EvoV.Inventory
                 previousWeaponHash = EquippedWeaponHash;
                 EquippedSlot = slot;
                 EquippedWeaponHash = weaponHash;
+                EquippedWeaponSerial = weaponSerial ?? string.Empty;
                 return WeaponToggleResult.Switched;
             }
 
             EquippedSlot = slot;
             EquippedWeaponHash = weaponHash;
+            EquippedWeaponSerial = weaponSerial ?? string.Empty;
             return WeaponToggleResult.Equipped;
         }
 
@@ -106,6 +111,7 @@ namespace EvoV.Inventory
         {
             EquippedSlot = -1;
             EquippedWeaponHash = 0;
+            EquippedWeaponSerial = string.Empty;
         }
     }
 }

@@ -42,17 +42,6 @@ namespace EvoV.UI
             return (itemCount + columns - 1) / columns;
         }
 
-        public static int ClampScrollRow(int scrollRow, int totalRows, int visibleRows)
-        {
-            int maxScroll = Math.Max(0, totalRows - Math.Max(1, visibleRows));
-            if (scrollRow < 0)
-            {
-                return 0;
-            }
-
-            return scrollRow > maxScroll ? maxScroll : scrollRow;
-        }
-
         public static float QuantizeDensity(float value)
         {
             if (float.IsNaN(value) || float.IsInfinity(value))

@@ -14,6 +14,16 @@ namespace EvoV.Survival
 
         public int TrevorCash { get; set; }
 
+        public bool MichaelUnread { get; set; }
+
+        public bool FranklinUnread { get; set; }
+
+        public bool TrevorUnread { get; set; }
+
+        public int Mp0Cash { get; set; }
+
+        public bool HasMp0Cash { get; set; }
+
         public int ActiveSlotIndex { get; set; }
 
         public bool IsActive { get; set; }

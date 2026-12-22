@@ -88,13 +88,14 @@ namespace EvoV.Tests.AI
         }
 
         [Theory]
-        [InlineData(5f, 200f, 20f)]
-        [InlineData(0.2f, 200f, 20f)]
-        [InlineData(30f, 200f, 30f)]
+        [InlineData(105f, 200f, 110f)]
+        [InlineData(100.2f, 200f, 110f)]
+        [InlineData(130f, 200f, 130f)]
+        [InlineData(105f, 400f, 130f)]
         [InlineData(500f, 200f, 200f)]
-        [InlineData(0f, 0f, 1f)]
-        [InlineData(0f, -5f, 1f)]
-        [InlineData(-20f, 200f, 20f)]
+        [InlineData(0f, 0f, 101f)]
+        [InlineData(0f, -5f, 101f)]
+        [InlineData(-20f, 200f, 110f)]
         public void ClampWoundedHealth_RespectsFloorAndMax(float current, float max, float expected)
         {
             Assert.Equal(
@@ -106,24 +107,30 @@ namespace EvoV.Tests.AI
         [InlineData(0f, 0f)]
         [InlineData(0f, 200f)]
         [InlineData(-100f, 150f)]
+        [InlineData(100f, 400f)]
         [InlineData(1f, 1f)]
-        public void ClampWoundedHealth_NeverReturnsAtOrBelowHalf(float current, float max)
+        public void ClampWoundedHealth_AlwaysStaysAboveDeathFloor100(float current, float max)
         {
             float result = NpcWoundEvaluator.ClampWoundedHealth(current, max, 0.1f);
-            Assert.True(result > 0.5f);
+            Assert.True(result > NpcWoundEvaluator.PedDeadHealth);
         }
 
         [Fact]
         public void EnterWounded_DisablesDiesWhenInjured_AndPinsHealthAboveFloor()
         {
-            // A near-death ped is lifted to the 25 hp survival minimum on wound entry.
+            // A near-death ped is lifted to at least 25 living hp (125 raw) on wound entry.
             Assert.Equal(
-                25,
-                NpcWoundEvaluator.GetWoundedEntryWriteHealth(1, 200, 0.1f));
+                125,
+                NpcWoundEvaluator.GetWoundedEntryWriteHealth(101, 200, 0.1f));
 
             Assert.Equal(
-                25,
-                NpcWoundEvaluator.GetWoundedEntryWriteHealth(20, 200, 0.1f));
+                125,
+                NpcWoundEvaluator.GetWoundedEntryWriteHealth(120, 200, 0.1f));
+
+            // At default 2x maxHealth (400 = 300 living hp), 10% living floor is 130 > 125.
+            Assert.Equal(
+                130,
+                NpcWoundEvaluator.GetWoundedEntryWriteHealth(101, 400, 0.1f));
         }
 
         [Fact]
@@ -131,12 +138,12 @@ namespace EvoV.Tests.AI
         {
             // Entry never deletes a healthy ped's health; a limb graze keeps the pre-shot HP.
             Assert.Equal(
-                100,
-                NpcWoundEvaluator.GetWoundedEntryWriteHealth(100, 200, 0.1f));
+                180,
+                NpcWoundEvaluator.GetWoundedEntryWriteHealth(180, 200, 0.1f));
 
             Assert.Equal(
-                25,
-                NpcWoundEvaluator.GetWoundedEntryWriteHealth(25, 200, 0.1f));
+                125,
+                NpcWoundEvaluator.GetWoundedEntryWriteHealth(125, 200, 0.1f));
 
             Assert.Equal(
                 200,
@@ -146,37 +153,48 @@ namespace EvoV.Tests.AI
         [Fact]
         public void MaintainWounded_ClampOnly_NeverReducesHealth()
         {
-            // The maintain clamp only lifts a wounded ped to the floor; it never lowers one.
+            // The maintain clamp only lifts a wounded ped to the living floor; it never lowers one.
             Assert.Equal(
-                100f,
+                180f,
+                NpcWoundEvaluator.ClampWoundedHealth(180, 200, 0.1f));
+
+            Assert.Equal(
+                110f,
+                NpcWoundEvaluator.ClampWoundedHealth(110, 200, 0.1f));
+
+            Assert.Equal(
+                110f,
                 NpcWoundEvaluator.ClampWoundedHealth(100, 200, 0.1f));
-
-            Assert.Equal(
-                20f,
-                NpcWoundEvaluator.ClampWoundedHealth(20, 200, 0.1f));
-
-            Assert.Equal(
-                20f,
-                NpcWoundEvaluator.ClampWoundedHealth(0, 200, 0.1f));
         }
 
         [Fact]
         public void MaintainWounded_RePinsAfterNonLimbDamage()
         {
-            // A later torso hit that drops health back below the floor is raised again on the
+            // A later torso hit that drops health back below the living floor is raised again on the
             // next pass; the clamp is the re-arming source for wounded peds.
             Assert.Equal(
-                20f,
-                NpcWoundEvaluator.ClampWoundedHealth(0, 200, 0.1f));
+                110f,
+                NpcWoundEvaluator.ClampWoundedHealth(100, 200, 0.1f));
 
             Assert.Equal(
-                20f,
-                NpcWoundEvaluator.ClampWoundedHealth(3, 200, 0.1f));
+                110f,
+                NpcWoundEvaluator.ClampWoundedHealth(103, 200, 0.1f));
 
             // A ped already at the floor stays there.
             Assert.Equal(
-                20f,
-                NpcWoundEvaluator.ClampWoundedHealth(20, 200, 0.1f));
+                110f,
+                NpcWoundEvaluator.ClampWoundedHealth(110, 200, 0.1f));
+        }
+
+        [Theory]
+        [InlineData(100, 400, 0f)]
+        [InlineData(101, 400, 1f / 300f)]
+        [InlineData(130, 400, 0.1f)]
+        [InlineData(250, 400, 0.5f)]
+        [InlineData(400, 400, 1f)]
+        public void NormalizeHealthFraction_UsesGtaDeathFloor100(int health, int maxHealth, float expected)
+        {
+            Assert.Equal(expected, NpcWoundEvaluator.NormalizeHealthFraction(health, maxHealth), precision: 4);
         }
 
         [Theory]
@@ -196,12 +214,12 @@ namespace EvoV.Tests.AI
         }
 
         [Theory]
-        [InlineData(100, 100, 200, 200)]
-        [InlineData(50, 100, 200, 100)]
-        [InlineData(25, 100, 200, 50)]
-        [InlineData(0, 100, 200, 1)]
-        [InlineData(100, 100, 1, 1)]
-        [InlineData(500, 100, 200, 200)]
+        [InlineData(200, 200, 400, 400)]
+        [InlineData(150, 200, 400, 250)]
+        [InlineData(125, 200, 400, 175)]
+        [InlineData(100, 200, 400, 101)]
+        [InlineData(200, 200, 101, 101)]
+        [InlineData(500, 200, 400, 400)]
         public void ScaleHealth_PreservesDamageFraction(
             int current,
             int currentMax,
