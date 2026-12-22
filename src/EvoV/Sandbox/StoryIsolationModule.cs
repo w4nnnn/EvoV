@@ -14,6 +14,7 @@ namespace EvoV.Sandbox
     {
         private const string ModuleName = "StoryIsolation";
         private const long SweepIntervalMs = 500;
+        private const long BlipSweepIntervalMs = 2500;
         private const int PlayerControlGroup = 0;
 
         private static readonly Control[] CharacterSwitchControls =
@@ -49,6 +50,8 @@ namespace EvoV.Sandbox
 
         private bool _hasSwept;
         private long _lastSweepMs;
+        private bool _hasSweptBlips;
+        private long _lastBlipSweepMs;
 
         public StoryIsolationModule(
             EvoVConfig config,
@@ -71,6 +74,8 @@ namespace EvoV.Sandbox
         {
             _hasSwept = false;
             _lastSweepMs = 0;
+            _hasSweptBlips = false;
+            _lastBlipSweepMs = 0;
             _hiddenBlipDisplays.Clear();
 
             SuppressDeathArrestRestart();
@@ -103,7 +108,7 @@ namespace EvoV.Sandbox
             {
                 _hasSwept = true;
                 _lastSweepMs = nowMs;
-                RunPeriodicSweep();
+                RunPeriodicSweep(nowMs);
             }
         }
 
@@ -140,13 +145,19 @@ namespace EvoV.Sandbox
             SuppressDeathArrestRestart();
         }
 
-        private void RunPeriodicSweep()
+        private void RunPeriodicSweep(long nowMs)
         {
             EvoVNatives.SetMissionFlag(false);
             EvoVNatives.SetRandomEventFlag(false);
 
             TerminateStoryScripts();
-            HideStoryBlips();
+            if (!_hasSweptBlips || nowMs < _lastBlipSweepMs || nowMs - _lastBlipSweepMs >= BlipSweepIntervalMs)
+            {
+                _hasSweptBlips = true;
+                _lastBlipSweepMs = nowMs;
+                HideStoryBlips();
+            }
+
             EvoVNatives.SetMinimapHideFow(true);
             ApplyWantedPolicy();
         }

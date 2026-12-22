@@ -28,6 +28,7 @@
     <Compile Remove="..\..\src\EvoV\EvoVScript*.cs" />
     <Compile Remove="..\..\src\EvoV\GameBridge\**\*.cs" />
     <Compile Remove="..\..\src\EvoV\AI\**\NpcBrainModule*.cs" />
+    <Compile Remove="..\..\src\EvoV\AI\**\NpcInteractionModule*.cs" />
     <Compile Remove="..\..\src\EvoV\AI\**\*Module.cs" />
     <Compile Remove="..\..\src\EvoV\AI\**\*Ui.cs" />
     <Compile Remove="..\..\src\EvoV\Character\AppearanceService.cs" />

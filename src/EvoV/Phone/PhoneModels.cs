@@ -112,15 +112,29 @@ namespace EvoV.Phone
 
     public readonly struct PhoneNpcReply
     {
-        public PhoneNpcReply(string replyText, bool wantsToMeet = false)
+        public PhoneNpcReply(
+            string replyText,
+            bool wantsToMeet = false,
+            int trustDelta = 0,
+            int? updatedMood = null,
+            string memoryNote = null)
         {
             ReplyText = replyText ?? string.Empty;
             WantsToMeet = wantsToMeet;
+            TrustDelta = trustDelta;
+            UpdatedMood = updatedMood;
+            MemoryNote = memoryNote ?? string.Empty;
         }
 
         public string ReplyText { get; }
 
         public bool WantsToMeet { get; }
+
+        public int TrustDelta { get; }
+
+        public int? UpdatedMood { get; }
+
+        public string MemoryNote { get; }
     }
 
     [DataContract]

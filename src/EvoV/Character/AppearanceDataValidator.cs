@@ -66,9 +66,9 @@ namespace EvoV.Character
                 MicroMorphs = SanitizeMicroMorphs(input.MicroMorphs),
                 HairDrawable = hairDrawable,
                 HairTexture = hairTexture,
-                HairColor = ClampInt(input.HairColor, 0, MaxHairTintIndex),
-                HairHighlightColor = ClampInt(input.HairHighlightColor, 0, MaxHairTintIndex),
-                EyeColor = ClampInt(input.EyeColor, 0, MaxEyeColorIndex),
+                HairColor = EvoVMath.ClampInt(input.HairColor, 0, MaxHairTintIndex),
+                HairHighlightColor = EvoVMath.ClampInt(input.HairHighlightColor, 0, MaxHairTintIndex),
+                EyeColor = EvoVMath.ClampInt(input.EyeColor, 0, MaxEyeColorIndex),
                 Overlays = SanitizeOverlays(input.Overlays),
                 Components = components,
                 Props = SanitizeProps(input.Props)
@@ -84,15 +84,15 @@ namespace EvoV.Character
 
             return new HeadBlendData
             {
-                ShapeFirstId = ClampInt(input.ShapeFirstId, MinHeadBlendId, MaxHeadBlendId),
-                ShapeSecondId = ClampInt(input.ShapeSecondId, MinHeadBlendId, MaxHeadBlendId),
-                ShapeThirdId = ClampInt(input.ShapeThirdId, MinHeadBlendId, MaxHeadBlendId),
-                SkinFirstId = ClampInt(input.SkinFirstId, MinHeadBlendId, MaxHeadBlendId),
-                SkinSecondId = ClampInt(input.SkinSecondId, MinHeadBlendId, MaxHeadBlendId),
-                SkinThirdId = ClampInt(input.SkinThirdId, MinHeadBlendId, MaxHeadBlendId),
-                ShapeMix = ClampFloat(input.ShapeMix, 0.0f, 1.0f, 0.5f),
-                SkinMix = ClampFloat(input.SkinMix, 0.0f, 1.0f, 0.5f),
-                ThirdMix = ClampFloat(input.ThirdMix, 0.0f, 1.0f, 0.0f)
+                ShapeFirstId = EvoVMath.ClampInt(input.ShapeFirstId, MinHeadBlendId, MaxHeadBlendId),
+                ShapeSecondId = EvoVMath.ClampInt(input.ShapeSecondId, MinHeadBlendId, MaxHeadBlendId),
+                ShapeThirdId = EvoVMath.ClampInt(input.ShapeThirdId, MinHeadBlendId, MaxHeadBlendId),
+                SkinFirstId = EvoVMath.ClampInt(input.SkinFirstId, MinHeadBlendId, MaxHeadBlendId),
+                SkinSecondId = EvoVMath.ClampInt(input.SkinSecondId, MinHeadBlendId, MaxHeadBlendId),
+                SkinThirdId = EvoVMath.ClampInt(input.SkinThirdId, MinHeadBlendId, MaxHeadBlendId),
+                ShapeMix = EvoVMath.ClampFloat(input.ShapeMix, 0.0f, 1.0f, 0.5f),
+                SkinMix = EvoVMath.ClampFloat(input.SkinMix, 0.0f, 1.0f, 0.5f),
+                ThirdMix = EvoVMath.ClampFloat(input.ThirdMix, 0.0f, 1.0f, 0.0f)
             };
         }
 
@@ -107,7 +107,7 @@ namespace EvoV.Character
             int count = Math.Min(input.Length, CharacterAppearance.MicroMorphCount);
             for (int i = 0; i < count; i++)
             {
-                result[i] = ClampFloat(input[i], -1.0f, 1.0f, 0.0f);
+                result[i] = EvoVMath.ClampFloat(input[i], -1.0f, 1.0f, 0.0f);
             }
 
             return result;
@@ -127,15 +127,15 @@ namespace EvoV.Character
 
                 int index = src.Index < 0 || src.Index >= DisabledOverlayIndex
                     ? DisabledOverlayIndex
-                    : ClampInt(src.Index, 0, MaxOverlayIndices[i]);
+                    : EvoVMath.ClampInt(src.Index, 0, MaxOverlayIndices[i]);
 
                 result[i] = new HeadOverlayEntry
                 {
                     Index = index,
-                    Opacity = ClampFloat(src.Opacity, 0.0f, 1.0f, 1.0f),
-                    ColorType = ClampInt(src.ColorType, 0, 2),
-                    ColorId = ClampInt(src.ColorId, 0, MaxHairTintIndex),
-                    SecondColorId = ClampInt(src.SecondColorId, 0, MaxHairTintIndex)
+                    Opacity = EvoVMath.ClampFloat(src.Opacity, 0.0f, 1.0f, 1.0f),
+                    ColorType = EvoVMath.ClampInt(src.ColorType, 0, 2),
+                    ColorId = EvoVMath.ClampInt(src.ColorId, 0, MaxHairTintIndex),
+                    SecondColorId = EvoVMath.ClampInt(src.SecondColorId, 0, MaxHairTintIndex)
                 };
             }
 
@@ -158,7 +158,7 @@ namespace EvoV.Character
                 {
                     DrawableId = Math.Max(0, src.DrawableId),
                     TextureId = Math.Max(0, src.TextureId),
-                    PaletteId = ClampInt(src.PaletteId, 0, MaxPaletteId)
+                    PaletteId = EvoVMath.ClampInt(src.PaletteId, 0, MaxPaletteId)
                 };
             }
 
@@ -187,9 +187,5 @@ namespace EvoV.Character
             return result;
         }
 
-        private static int ClampInt(int value, int min, int max) => EvoVMath.ClampInt(value, min, max);
-
-        private static float ClampFloat(float value, float min, float max, float fallback) =>
-            EvoVMath.ClampFloat(value, min, max, fallback);
     }
 }

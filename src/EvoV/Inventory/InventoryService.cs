@@ -259,12 +259,17 @@ namespace EvoV.Inventory
                 return true;
             }
 
+            if (delta == int.MinValue)
+            {
+                return false;
+            }
+
             int requestedSpend = -delta;
             int available = GetCashTotal();
-            int removable = Math.Min(requestedSpend, available);
-            if (removable > 0)
+            if (available < requestedSpend || !_inventory.TryRemoveAmount(ItemDef.NameCash, requestedSpend))
             {
-                _inventory.TryRemoveAmount(ItemDef.NameCash, removable);
+                _logger?.Warn(ComponentName, $"Cannot debit -${requestedSpend} ({reason}): insufficient cash (available=${available}).");
+                return false;
             }
 
             SyncCashMirror();

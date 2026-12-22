@@ -28,91 +28,6 @@ namespace EvoV.UI
         DevInventory = 4
     }
 
-    internal interface IMainMenuHubHost
-    {
-        bool IsSandboxActive { get; }
-        CharacterProfile ActiveProfile { get; }
-        string LastActiveProfileId { get; }
-
-        float PedDensity { get; }
-        float VehicleDensity { get; }
-        bool EnableWanted { get; }
-        bool EnableDebugLog { get; }
-        bool ShowDebugOverlay { get; }
-
-        string ToggleMenuKey { get; }
-        string InventoryToggleKey { get; }
-        string CarryBodyKey { get; }
-        string RestrainKey { get; }
-        int AutoSaveIntervalSeconds { get; }
-        bool EnableWeaponIntimidation { get; }
-        float ThreatRadiusMeters { get; }
-        float NpcMaxHealthMultiplier { get; }
-        bool EnableBodyCarry { get; }
-        float CarryDistanceMeters { get; }
-        int SurrenderLockSeconds { get; }
-        int RobberyCooldownMinutes { get; }
-        float WoundedHealthFraction { get; }
-        int WoundedSurrenderLockSeconds { get; }
-        int MaxLogFileSizeKb { get; }
-        bool EnableAiNpcChat { get; }
-        string AiProvider { get; }
-        string AiModel { get; }
-        string AiEndpointUrl { get; }
-        bool HasAiApiKey { get; }
-        string MaskedAiApiKey { get; }
-        int AiTimeoutMs { get; }
-        bool AiEnableThinking { get; }
-
-        IReadOnlyList<CharacterProfile> ListProfiles();
-        void EnterSandbox();
-        void ExitSandbox();
-        void OpenEditAppearance();
-        void StartNewCharacter();
-        void ActivateProfile(CharacterProfile profile);
-        bool DeleteProfile(CharacterProfile profile);
-        void SetPedDensity(float value);
-        void SetVehicleDensity(float value);
-        void SetEnableWanted(bool enabled);
-        void SetEnableDebugLog(bool enabled);
-        void SetShowDebugOverlay(bool enabled);
-        void DumpStateSnapshotToLog();
-
-        void SetToggleMenuKey(string key);
-        void SetInventoryToggleKey(string key);
-        void SetCarryBodyKey(string key);
-        void SetRestrainKey(string key);
-        void SetAutoSaveIntervalSeconds(int seconds);
-        void SetEnableWeaponIntimidation(bool enabled);
-        void SetThreatRadiusMeters(float meters);
-        void SetNpcMaxHealthMultiplier(float mult);
-        void SetEnableBodyCarry(bool enabled);
-        void SetCarryDistanceMeters(float meters);
-        void SetSurrenderLockSeconds(int seconds);
-        void SetRobberyCooldownMinutes(int minutes);
-        void SetWoundedHealthFraction(float fraction);
-        void SetWoundedSurrenderLockSeconds(int seconds);
-        void SetMaxLogFileSizeKb(int kb);
-        void SetEnableAiNpcChat(bool enabled);
-        void SetAiProvider(string provider);
-        void SetAiModel(string model);
-        void SetAiTimeoutMs(int timeoutMs);
-        void SetAiEnableThinking(bool enabled);
-        bool PasteAiApiKeyFromClipboard();
-        void ClearAiApiKey();
-        bool ReloadConfigFromDisk();
-        bool SaveConfigNow();
-        void ResetConfigToDefault();
-
-        bool DevAddCash(int delta);
-        bool DevResetCash();
-        bool DevAddBank(int delta);
-        bool DevGiveItem(string itemName, int amount);
-        bool DevGiveWeapon(string weaponName, string ammoName, int ammoAmount);
-        bool DevRefillVitals();
-        bool DevClearInventory();
-        string DevLogCoordinates();
-    }
 
     /// <summary>
     /// Translucent Matcha Noir &amp; Hot Pink F7 menu hosting the Character Switch hub
@@ -130,7 +45,7 @@ namespace EvoV.UI
 
         private static readonly string[] FilterLabels = { "Semua", "Pria", "Wanita" };
 
-        private readonly IMainMenuHubHost _host;
+        private readonly EvoVMainMenu _host;
         private readonly EvoVUiCanvas _ui = new EvoVUiCanvas();
         private readonly List<CachedProfileCard> _allProfiles = new List<CachedProfileCard>(16);
         private readonly List<CachedProfileCard> _filteredProfiles = new List<CachedProfileCard>(16);
@@ -153,7 +68,7 @@ namespace EvoV.UI
         private int _statusToastUntilMs;
         private Color _statusToastColor = InventoryPalette.Success;
 
-        public MainMenuHubUi(IMainMenuHubHost host)
+        public MainMenuHubUi(EvoVMainMenu host)
         {
             _host = host ?? throw new ArgumentNullException(nameof(host));
         }
@@ -777,7 +692,7 @@ namespace EvoV.UI
             if (dragging)
             {
                 float usableH = Math.Max(1f, track.H - thumbH);
-                float norm = EvoVUiCanvas.ClampFloat((_ui.Cursor.Y - track.Y - thumbH * 0.5f) / usableH, 0f, 1f);
+                float norm = EvoVMath.ClampFloat((_ui.Cursor.Y - track.Y - thumbH * 0.5f) / usableH, 0f, 1f);
                 scrollRow = (int)Math.Round(norm * maxScroll);
                 (thumbY, thumbH) = InventoryUiLayout.ComputeScrollThumb(track.Y, track.H, scrollRow, totalRows, visibleRows);
             }

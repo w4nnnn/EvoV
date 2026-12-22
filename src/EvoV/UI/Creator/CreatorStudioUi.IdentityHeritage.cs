@@ -33,7 +33,7 @@ namespace EvoV.UI
                 y += 88f;
 
                 int spawnCount = Math.Max(1, _host.SpawnCount);
-                int spawnIdx = EvoVUiCanvas.ClampInt(_host.SelectedSpawnIndex, 0, spawnCount - 1);
+                int spawnIdx = EvoVMath.ClampInt(_host.SelectedSpawnIndex, 0, spawnCount - 1);
                 string spawnLabel = _host.GetSpawnLabel(spawnIdx);
                 if (DrawWideStepperCard("STARTING SPAWN", spawnLabel, InnerX, y, InnerW, out int spawnDelta))
                 {
@@ -44,7 +44,7 @@ namespace EvoV.UI
             }
 
             int presetCount = Math.Max(1, _host.PresetCount);
-            int presetIdx = EvoVUiCanvas.ClampInt(_host.SelectedPresetIndex, 0, presetCount - 1);
+            int presetIdx = EvoVMath.ClampInt(_host.SelectedPresetIndex, 0, presetCount - 1);
             string presetLabel = _host.GetPresetLabel(presetIdx);
             if (DrawStepperRow("Starter Look Preset", presetLabel, InnerX, y, InnerW, out int presetDelta))
             {

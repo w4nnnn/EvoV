@@ -360,8 +360,8 @@ namespace EvoV.Banking
 
             if (!_inventoryService.Inventory.TryRemoveAmount(ItemDef.NameDirtyMoney, res.GrossAmount))
             {
-                // Roll back the queued batch if inventory removal failed unexpectedly.
-                _service.Load(_store.Load(_activeProfileId));
+                // Roll back only the newly queued batch in memory so active timers on other batches stay intact.
+                _service.TryRemoveBatchById(res.Batch?.BatchId);
                 _ui.ShowToast("Gagal mengambil Dirty Money dari tas.", InventoryPalette.Warning, _lastNowMs);
                 PlayFrontendSound("ERROR");
                 return;

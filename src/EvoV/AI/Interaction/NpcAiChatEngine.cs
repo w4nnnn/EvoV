@@ -70,13 +70,14 @@ namespace EvoV.AI
                 if (!string.IsNullOrWhiteSpace(configuredEndpoint) &&
                     configuredEndpoint.IndexOf("generativelanguage.googleapis.com", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
-                    return configuredEndpoint.Trim();
+                    string trimmed = configuredEndpoint.Trim();
+                    int queryIdx = trimmed.IndexOf('?');
+                    return queryIdx >= 0 ? trimmed.Substring(0, queryIdx) : trimmed;
                 }
 
                 return "https://generativelanguage.googleapis.com/v1beta/models/"
                     + Uri.EscapeDataString(safeModel)
-                    + ":generateContent?key="
-                    + Uri.EscapeDataString(apiKey ?? string.Empty);
+                    + ":generateContent";
             }
 
             if (norm == "coarena")
@@ -197,7 +198,11 @@ namespace EvoV.AI
             string personality = NpcInteractionLabels.PersonalityName(ctx.Personality);
             string gender = ctx.IsFemale ? "Perempuan" : "Laki-laki";
             string status;
-            if (ctx.ArrivedByPhoneMeetup)
+            if (ctx.IsCoercedFollowing)
+            {
+                status = "Sedang dipaksa ikut berjalan oleh pemain di bawah ancaman senjata (ketakutan)";
+            }
+            else if (ctx.ArrivedByPhoneMeetup)
             {
                 status = "Kontak kenalan pemain yang baru saja datang menemui pemain sesuai janjian lewat telepon/SMS";
             }
@@ -329,22 +334,28 @@ namespace EvoV.AI
                 sb.Append("Misi aktif darimu untuk pemain saat ini: ").Append(ctx.ActiveQuestSummary).Append(". ");
             }
 
+            if (!string.IsNullOrWhiteSpace(ctx.NpcAssignedTaskSummary))
+            {
+                sb.Append("Tugas/kesepakatan dari pemain untukmu saat ini: ").Append(ctx.NpcAssignedTaskSummary).Append(". ");
+            }
+
             // 5. Output contract
             sb.Append("Jawab natural sesuai identitas & situasi (maksimal 2 kalimat bahasa Indonesia, ASCII biasa tanpa emoji). ");
             sb.Append("BALAS HANYA JSON VALID dengan format: ");
-            sb.Append("{\"reply\":\"teks dialog\",\"action\":\"NONE\",\"cash\":0,\"trust_delta\":0,\"mood\":\"neutral\",\"item\":\"\",\"memory\":\"\",\"quest_type\":\"\",\"quest_target\":\"\",\"quest_reward\":0,\"quest_desc\":\"\"}. ");
-            sb.Append("Nilai action: NONE, FOLLOW, WAIT, ENTER_VEHICLE, DRIVE_TO_WAYPOINT, GUARD_AREA, HANDS_UP, FLEE, ATTACK, CALL_POLICE, CALL_BACKUP, GIVE_ITEM, SAVE_CONTACT, OFFER_QUEST, DISMISS. ");
+            sb.Append("{\"reply\":\"teks dialog\",\"action\":\"NONE\",\"cash\":0,\"trust_delta\":0,\"mood\":\"neutral\",\"item\":\"\",\"memory\":\"\",\"quest_type\":\"\",\"quest_target\":\"\",\"quest_reward\":0,\"quest_desc\":\"\",\"task_status\":\"\",\"task_fee\":0,\"task_desc\":\"\"}. ");
+            sb.Append("Nilai action: NONE, FOLLOW, COERCED_FOLLOW, WAIT, ENTER_VEHICLE, DRIVE_TO_WAYPOINT, GUARD_AREA, CREATE_DISTRACTION, HANDS_UP, FLEE, ATTACK, CALL_POLICE, CALL_BACKUP, GIVE_ITEM, SAVE_CONTACT, OFFER_QUEST, DISMISS. ");
             sb.Append("Nilai mood: neutral, friendly, happy, annoyed, scared, hostile. ");
             sb.Append("Nilai trust_delta: -20 sampai 20 sesuai sikap pemain. ");
             sb.Append("Jika pemain menghina keras, memprovokasi, menantang gelut/berantem, atau Trust sudah <= -25 dan kamu marah, gunakan action ATTACK agar kamu langsung maju memukul (atau FLEE jika sifatmu penakut). ");
             sb.Append("Jika pemain memalak, membegal, merampok, atau mengancammu lewat dialog: ");
             sb.Append(ctx.PlayerHasWeapon
-                ? "karena pemain sedang memegang senjata, gunakan HANDS_UP (dan isi cash > 0 dari uang kantongmu jika punya) untuk warga biasa/penakut, atau ATTACK/CALL_BACKUP/CALL_POLICE jika kamu polisi, geng, atau pemberani. "
+                ? "karena pemain sedang memegang senjata, gunakan HANDS_UP (dan isi cash > 0 dari uang kantongmu jika punya) untuk warga biasa/penakut, gunakan COERCED_FOLLOW jika pemain memaksamu ikut berjalan sebentar/pindah ke tempat sepi sambil mengancam dengan senjata, atau ATTACK/CALL_BACKUP/CALL_POLICE jika kamu polisi, geng, atau pemberani. "
                 : "karena pemain tidak memegang senjata, gunakan FLEE jika kamu penakut, CALL_POLICE jika kamu warga biasa yang melapor sambil kabur, atau ATTACK jika kamu pemberani/geng/polisi. ");
             if (!ctx.NpcHasPhone && ctx.Archetype != NpcArchetype.Police)
             {
                 sb.Append("Kamu tidak membawa handphone saat ini, jadi kamu TIDAK BISA memilih action CALL_POLICE (gunakan FLEE jika ingin kabur). ");
             }
+            sb.Append("Jika pemain memberimu tugas/quest bebas (mis. jaga lokasi/mobil, kawal, antar ke waypoint, alihkan perhatian/bikin ribut, ikut masuk mobil, dll.): kamu BOLEH tawar-menawar bayaran atau syarat dulu sesuai risiko, sifat, dan Trust dengan mengisi task_status:\"NEGOTIATING\", task_fee (nominal wajar 25-500), dan task_desc singkat. Jika sudah sepakat atau bayaran sudah diberikan (atau gratis karena Trust tinggi), isi task_status:\"ACCEPTED\", task_fee (nominal deal), task_desc, dan jalankan action yang cocok (FOLLOW, GUARD_AREA, DRIVE_TO_WAYPOINT, WAIT, ENTER_VEHICLE, CREATE_DISTRACTION, atau ATTACK jika sepakat bantu bertarung). Jika tugas selesai, isi task_status:\"COMPLETED\". ");
             sb.Append("Jika action GIVE_ITEM, berikan HANYA barang yang ada di tasmu sendiri (id: water, snack, burger, coffee, bandage, painkillers, energy_drink, lockpick). ");
             if (!ctx.HasAnyActiveQuest)
             {
@@ -588,6 +599,9 @@ namespace EvoV.AI
             string questTargetRaw = ExtractJsonStringProperty(trimmed, "quest_target");
             int questRewardRaw = ExtractJsonIntProperty(trimmed, "quest_reward");
             string questDescRaw = ExtractJsonStringProperty(trimmed, "quest_desc");
+            string taskStatusRaw = ExtractJsonStringProperty(trimmed, "task_status");
+            int taskFeeRaw = ExtractJsonIntProperty(trimmed, "task_fee");
+            string taskDescRaw = ExtractJsonStringProperty(trimmed, "task_desc");
 
             if (string.IsNullOrWhiteSpace(reply))
             {
@@ -668,9 +682,47 @@ namespace EvoV.AI
                 speech = ResolveSpeechForAction(action);
             }
 
+            NpcAssignedTaskInfo? assignedTask = ParseAssignedTask(taskStatusRaw, taskFeeRaw, taskDescRaw);
             string memoryNote = SanitizeAscii(memoryRaw, 140);
 
-            return new NpcInteractionOutcome(reply, speech, action, safeCash, trustDelta, parsedMood, giftItem, giftAmount, memoryNote, questOffer);
+            return new NpcInteractionOutcome(reply, speech, action, safeCash, trustDelta, parsedMood, giftItem, giftAmount, memoryNote, questOffer, assignedTask);
+        }
+
+        public static NpcAssignedTaskInfo? ParseAssignedTask(string rawStatus, int rawFee, string rawDesc)
+        {
+            if (string.IsNullOrWhiteSpace(rawStatus))
+            {
+                return null;
+            }
+
+            NpcAssignedTaskStatus status;
+            switch (rawStatus.Trim().ToUpperInvariant())
+            {
+                case "NEGOTIATING":
+                case "NEGOTIATE":
+                case "BARGAIN":
+                case "TAWAR":
+                    status = NpcAssignedTaskStatus.Negotiating;
+                    break;
+                case "ACCEPTED":
+                case "ACCEPT":
+                case "DEAL":
+                case "ACTIVE":
+                    status = NpcAssignedTaskStatus.Accepted;
+                    break;
+                case "COMPLETED":
+                case "COMPLETE":
+                case "DONE":
+                case "SELESAI":
+                    status = NpcAssignedTaskStatus.Completed;
+                    break;
+                default:
+                    return null;
+            }
+
+            int clampedFee = Math.Max(0, Math.Min(5000, rawFee));
+            string cleanDesc = SanitizeAscii(rawDesc, 110);
+            return new NpcAssignedTaskInfo(status, clampedFee, cleanDesc);
         }
 
         public static NpcQuestOffer BuildValidatedQuestOffer(
@@ -880,10 +932,47 @@ namespace EvoV.AI
                 return NpcInteractionEngine.EvaluateCommand(ctx, NpcCommandIntent.Greet, roll0To99);
             }
 
-            // 1. Intimidation / robbery keywords
+            // 1. Intimidation / robbery / coerced follow keywords
+            if (ctx.PlayerHasWeapon && ctx.Archetype != NpcArchetype.Police && !ctx.IsCompanion &&
+                ((ContainsAny(lower, "ikut", "jalan", "sini", "geser") &&
+                  (ctx.IsSurrendered || ctx.Mood == NpcMood.Scared || ContainsAny(lower, "paksa", "sepi", "gang", "tembak", "bunuh", "jangan", "diam", "sandera"))) ||
+                 ContainsAny(lower, "ikut paksa", "giring", "jadi sandera")))
+            {
+                return new NpcInteractionOutcome(
+                    "I-iya, jangan tembak! Saya ikut jalan sebentar, tolong jangan sakiti saya!",
+                    "GENERIC_FRIGHTENED_HIGH",
+                    NpcCommandIntent.CoercedFollow,
+                    trustDelta: -12,
+                    updatedMood: NpcMood.Scared);
+            }
+
             if (ContainsAny(lower, "serahkan", "rampok", "todong", "angkat tangan", "uangmu", "dompet", "kasih uang", "palak"))
             {
                 return NpcInteractionEngine.EvaluateCommand(ctx, NpcCommandIntent.Intimidate, roll0To99);
+            }
+
+            // 1a. Player-assigned distraction / guard task keywords
+            if (ctx.Archetype != NpcArchetype.Police &&
+                ContainsAny(lower, "alihkan perhatian", "bikin ribut", "distraksi", "buat keributan"))
+            {
+                if (ctx.TrustScore >= 15)
+                {
+                    return new NpcInteractionOutcome(
+                        "Oke, serahkan ke saya! Saya bikin ribut di sebelah sana biar perhatian teralihkan.",
+                        "GENERIC_CURSE_HIGH",
+                        NpcCommandIntent.CreateDistraction,
+                        trustDelta: 2,
+                        updatedMood: NpcMood.Friendly,
+                        assignedTask: new NpcAssignedTaskInfo(NpcAssignedTaskStatus.Accepted, 0, "Alihkan perhatian sekitar"));
+                }
+
+                return new NpcInteractionOutcome(
+                    "Boleh sih, tapi berisiko nih. Kasih saya $100 dulu baru saya alihkan perhatian mereka.",
+                    "GENERIC_HI",
+                    NpcCommandIntent.Greet,
+                    trustDelta: 0,
+                    updatedMood: NpcMood.Neutral,
+                    assignedTask: new NpcAssignedTaskInfo(NpcAssignedTaskStatus.Negotiating, 100, "Alihkan perhatian sekitar"));
             }
 
             // 1b. Fight provocation / direct insult keywords
@@ -1048,6 +1137,15 @@ namespace EvoV.AI
             {
                 case "FOLLOW":
                     return NpcCommandIntent.Follow;
+                case "COERCED_FOLLOW":
+                case "FOLLOW_SCARED":
+                case "FORCED_FOLLOW":
+                case "HOSTAGE_FOLLOW":
+                    return NpcCommandIntent.CoercedFollow;
+                case "CREATE_DISTRACTION":
+                case "DISTRACTION":
+                case "DISTRACT":
+                    return NpcCommandIntent.CreateDistraction;
                 case "WAIT":
                 case "WAIT_HERE":
                     return NpcCommandIntent.WaitHere;
@@ -1156,6 +1254,26 @@ namespace EvoV.AI
                 return NpcCommandIntent.Greet;
             }
 
+            if (action == NpcCommandIntent.CoercedFollow)
+            {
+                if (ctx.Archetype == NpcArchetype.Police || ctx.IsCompanion)
+                {
+                    return NpcCommandIntent.Greet;
+                }
+
+                if (!ctx.PlayerHasWeapon)
+                {
+                    return (ctx.Mood == NpcMood.Scared || ctx.Personality == NpcPersonalityTrait.Nervous)
+                        ? NpcCommandIntent.Flee
+                        : NpcCommandIntent.Greet;
+                }
+            }
+
+            if (action == NpcCommandIntent.CreateDistraction && ctx.Archetype == NpcArchetype.Police)
+            {
+                return NpcCommandIntent.Greet;
+            }
+
             return action;
         }
 
@@ -1177,7 +1295,10 @@ namespace EvoV.AI
                     return "GENERIC_INSULT_HIGH";
                 case NpcCommandIntent.HandsUp:
                 case NpcCommandIntent.Flee:
+                case NpcCommandIntent.CoercedFollow:
                     return "GENERIC_FRIGHTENED_HIGH";
+                case NpcCommandIntent.CreateDistraction:
+                    return "GENERIC_CURSE_HIGH";
                 case NpcCommandIntent.Attack:
                     return "GENERIC_INSULT_HIGH";
                 case NpcCommandIntent.Dismiss:
@@ -1201,6 +1322,8 @@ namespace EvoV.AI
                 case NpcCommandIntent.Flee:
                 case NpcCommandIntent.CallPolice:
                     return -5;
+                case NpcCommandIntent.CoercedFollow:
+                    return -10;
                 case NpcCommandIntent.Attack:
                 case NpcCommandIntent.CallBackup:
                     return -10;

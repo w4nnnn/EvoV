@@ -17,7 +17,7 @@ namespace EvoV.UI
         private void DrawFaceTab(float y)
         {
             IReadOnlyList<FaceGridZone> zones = CreatorStudioMath.FaceGridZones;
-            int safeZoneIdx = EvoVUiCanvas.ClampInt(_selectedZoneIndex, 0, zones.Count - 1);
+            int safeZoneIdx = EvoVMath.ClampInt(_selectedZoneIndex, 0, zones.Count - 1);
 
             // Zone selector (2 rows of 3 pills)
             float zoneBtnW = (InnerW - 12f) / 3f;
@@ -158,8 +158,8 @@ namespace EvoV.UI
 
             if (_isGridDragging && _ui.LeftPressed)
             {
-                float nextNormX = EvoVUiCanvas.ClampFloat((_ui.Cursor.X - gridX) / gridSize, 0f, 1f);
-                float nextNormY = EvoVUiCanvas.ClampFloat(1f - (_ui.Cursor.Y - gridY) / gridSize, 0f, 1f);
+                float nextNormX = EvoVMath.ClampFloat((_ui.Cursor.X - gridX) / gridSize, 0f, 1f);
+                float nextNormY = EvoVMath.ClampFloat(1f - (_ui.Cursor.Y - gridY) / gridSize, 0f, 1f);
                 float nextX = CreatorStudioMath.MapNormalizedToMorph(nextNormX);
                 float nextY = CreatorStudioMath.MapNormalizedToMorph(nextNormY);
 

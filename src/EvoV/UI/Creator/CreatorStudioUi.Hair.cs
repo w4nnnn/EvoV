@@ -101,7 +101,7 @@ namespace EvoV.UI
             }
             y += 72f;
 
-            int slotPos = EvoVUiCanvas.ClampInt(_host.SelectedOverlaySlotIndex, 0, OverlayInfos.Length - 1);
+            int slotPos = EvoVMath.ClampInt(_host.SelectedOverlaySlotIndex, 0, OverlayInfos.Length - 1);
             var slotInfo = OverlayInfos[slotPos];
             HeadOverlayEntry ov = app.Overlays[slotInfo.Slot];
 

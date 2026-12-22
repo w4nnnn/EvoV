@@ -115,6 +115,13 @@ namespace EvoV.Phone
 
         public Func<PhoneNpcContact, string, Task<PhoneNpcReply>> NpcContactSmsHandler { get; set; }
 
+        public Action<string, PhoneNpcReply> NpcContactOutcomeHandler { get; set; }
+
+        public void DeleteProfile(string profileId)
+        {
+            _store.Delete(profileId);
+        }
+
         public void OnSandboxEnter()
         {
             CleanupVisuals();
@@ -936,6 +943,7 @@ namespace EvoV.Phone
             if (!done.Task.IsFaulted && !done.Task.IsCanceled)
             {
                 reply = done.Task.Result;
+                NpcContactOutcomeHandler?.Invoke(done.ContactId, reply);
             }
 
             if (_state.CurrentScreen == PhoneScreen.ActiveCall &&
@@ -978,6 +986,7 @@ namespace EvoV.Phone
                 if (!item.Task.IsFaulted && !item.Task.IsCanceled)
                 {
                     reply = item.Task.Result;
+                    NpcContactOutcomeHandler?.Invoke(item.Contact.Id, reply);
                 }
 
                 string body = string.IsNullOrWhiteSpace(reply.ReplyText)

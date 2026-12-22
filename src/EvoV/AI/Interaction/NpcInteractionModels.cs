@@ -74,7 +74,32 @@ namespace EvoV.AI
         CompleteQuest = 20,
         CancelQuest = 21,
         ProvokeFight = 22,
-        Frisk = 23
+        Frisk = 23,
+        CoercedFollow = 24,
+        CreateDistraction = 25
+    }
+
+    public enum NpcAssignedTaskStatus
+    {
+        None = 0,
+        Negotiating = 1,
+        Accepted = 2,
+        Completed = 3
+    }
+
+    public readonly struct NpcAssignedTaskInfo
+    {
+        public NpcAssignedTaskInfo(NpcAssignedTaskStatus status, int agreedFee, string description)
+        {
+            Status = status;
+            AgreedFee = Math.Max(0, agreedFee);
+            Description = description ?? string.Empty;
+        }
+
+        public NpcAssignedTaskStatus Status { get; }
+        public int AgreedFee { get; }
+        public string Description { get; }
+        public bool HasTask => Status != NpcAssignedTaskStatus.None;
     }
 
     public enum NpcQuestType
@@ -218,7 +243,9 @@ namespace EvoV.AI
         public bool HasActiveQuestWithThisNpc { get; set; }
         public bool HasAnyActiveQuest { get; set; }
         public string ActiveQuestSummary { get; set; } = string.Empty;
+        public string NpcAssignedTaskSummary { get; set; } = string.Empty;
         public bool IsCompanion { get; set; }
+        public bool IsCoercedFollowing { get; set; }
         public bool IsWaiting { get; set; }
         public bool IsGuarding { get; set; }
         public bool IsDrivingToWaypoint { get; set; }
@@ -262,7 +289,8 @@ namespace EvoV.AI
             string giftItemDefName = null,
             int giftItemAmount = 0,
             string memoryNote = null,
-            NpcQuestOffer? questOffer = null)
+            NpcQuestOffer? questOffer = null,
+            NpcAssignedTaskInfo? assignedTask = null)
         {
             ReplyText = replyText ?? string.Empty;
             SpeechName = speechName ?? string.Empty;
@@ -274,6 +302,7 @@ namespace EvoV.AI
             GiftItemAmount = Math.Max(0, giftItemAmount);
             MemoryNote = memoryNote ?? string.Empty;
             QuestOffer = questOffer;
+            AssignedTask = assignedTask;
         }
 
         public string ReplyText { get; }
@@ -295,6 +324,8 @@ namespace EvoV.AI
         public string MemoryNote { get; }
 
         public NpcQuestOffer? QuestOffer { get; }
+
+        public NpcAssignedTaskInfo? AssignedTask { get; }
     }
 
     /// <summary>

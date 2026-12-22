@@ -1,5 +1,3 @@
-using System;
-using System.IO;
 using EvoV.Diagnostics;
 using EvoV.Interiors;
 
@@ -11,79 +9,20 @@ namespace EvoV.Persistence
     /// </summary>
     public sealed class PropertyStore
     {
-        private const string ComponentName = "PropertyStore";
-        private readonly string _profilesDir;
-        private readonly EvoVLogger _logger;
+        private readonly ProfileSidecarStore<ProfilePropertiesData> _inner;
 
         public PropertyStore(string profilesDir, EvoVLogger logger = null)
         {
-            _profilesDir = profilesDir ?? string.Empty;
-            _logger = logger;
+            _inner = new ProfileSidecarStore<ProfilePropertiesData>(
+                profilesDir, ".properties.json", "PropertyStore", logger);
         }
 
-        public string GetPath(string profileId)
-        {
-            if (string.IsNullOrWhiteSpace(profileId))
-            {
-                return null;
-            }
+        public string GetPath(string profileId) => _inner.GetPath(profileId);
 
-            string safe = ProfileStore.SanitizeProfileId(profileId);
-            if (string.IsNullOrWhiteSpace(safe))
-            {
-                return null;
-            }
+        public ProfilePropertiesData Load(string profileId) => _inner.Load(profileId);
 
-            return Path.Combine(_profilesDir, safe + ".properties.json");
-        }
+        public void Save(string profileId, ProfilePropertiesData data) => _inner.Save(profileId, data);
 
-        public ProfilePropertiesData Load(string profileId)
-        {
-            string path = GetPath(profileId);
-            if (string.IsNullOrEmpty(path) || !File.Exists(path))
-            {
-                return new ProfilePropertiesData();
-            }
-
-            ProfilePropertiesData data = AtomicFileStorage.TryLoadJson<ProfilePropertiesData>(
-                path, _logger, ComponentName, out _);
-            return data ?? new ProfilePropertiesData();
-        }
-
-        public void Save(string profileId, ProfilePropertiesData data)
-        {
-            string path = GetPath(profileId);
-            if (string.IsNullOrEmpty(path) || data == null)
-            {
-                return;
-            }
-
-            try
-            {
-                AtomicFileStorage.WriteFileAtomic(path, JsonCodec.Serialize(data));
-            }
-            catch (Exception ex)
-            {
-                _logger?.Warn(ComponentName, $"Failed to save properties for '{profileId}': {ex.Message}");
-            }
-        }
-
-        public void Delete(string profileId)
-        {
-            string path = GetPath(profileId);
-            if (string.IsNullOrEmpty(path) || !File.Exists(path))
-            {
-                return;
-            }
-
-            try
-            {
-                File.Delete(path);
-            }
-            catch (Exception ex)
-            {
-                _logger?.Warn(ComponentName, $"Failed to delete properties for '{profileId}': {ex.Message}");
-            }
-        }
+        public void Delete(string profileId) => _inner.Delete(profileId);
     }
 }

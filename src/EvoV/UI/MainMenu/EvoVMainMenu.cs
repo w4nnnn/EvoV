@@ -15,7 +15,7 @@ namespace EvoV.UI
     /// <summary>
     /// Central Sandbox Hub controller hosting <see cref="MainMenuHubUi"/> (Sandbox toggle, character slots, world settings, and diagnostics).
     /// </summary>
-    public sealed class EvoVMainMenu : IMainMenuHubHost
+    public sealed class EvoVMainMenu
     {
         private const string ComponentName = "EvoVMainMenu";
 
@@ -110,49 +110,49 @@ namespace EvoV.UI
 
         public bool IsMenuReopenSuppressed => _suppressMenuReopenOnDismiss;
 
-        bool IMainMenuHubHost.IsSandboxActive => IsSandboxActive();
+        internal bool IsSandboxActive => CheckSandboxActive();
 
-        CharacterProfile IMainMenuHubHost.ActiveProfile => GetActiveProfile();
+        internal CharacterProfile ActiveProfile => GetActiveProfile();
 
-        string IMainMenuHubHost.LastActiveProfileId => _config.LastActiveProfileId;
+        internal string LastActiveProfileId => _config.LastActiveProfileId;
 
-        float IMainMenuHubHost.PedDensity => MainMenuHubMath.QuantizeDensity(_config.PedDensity);
+        internal float PedDensity => MainMenuHubMath.QuantizeDensity(_config.PedDensity);
 
-        float IMainMenuHubHost.VehicleDensity => MainMenuHubMath.QuantizeDensity(_config.VehicleDensity);
+        internal float VehicleDensity => MainMenuHubMath.QuantizeDensity(_config.VehicleDensity);
 
-        bool IMainMenuHubHost.EnableWanted => _config.EnableWanted;
+        internal bool EnableWanted => _config.EnableWanted;
 
-        bool IMainMenuHubHost.EnableDebugLog => _config.EnableDebugLog;
+        internal bool EnableDebugLog => _config.EnableDebugLog;
 
-        bool IMainMenuHubHost.ShowDebugOverlay => _config.ShowDebugOverlay;
+        internal bool ShowDebugOverlay => _config.ShowDebugOverlay;
 
-        string IMainMenuHubHost.ToggleMenuKey => _config.ToggleMenuKey;
+        internal string ToggleMenuKey => _config.ToggleMenuKey;
 
-        string IMainMenuHubHost.InventoryToggleKey => _config.InventoryToggleKey;
+        internal string InventoryToggleKey => _config.InventoryToggleKey;
 
-        string IMainMenuHubHost.CarryBodyKey => _config.CarryBodyKey;
+        internal string CarryBodyKey => _config.CarryBodyKey;
 
-        string IMainMenuHubHost.RestrainKey => _config.RestrainKey;
+        internal string RestrainKey => _config.RestrainKey;
 
-        int IMainMenuHubHost.AutoSaveIntervalSeconds => _config.AutoSaveIntervalSeconds;
+        internal int AutoSaveIntervalSeconds => _config.AutoSaveIntervalSeconds;
 
-        bool IMainMenuHubHost.EnableWeaponIntimidation => _config.EnableWeaponIntimidation;
+        internal bool EnableWeaponIntimidation => _config.EnableWeaponIntimidation;
 
-        float IMainMenuHubHost.ThreatRadiusMeters => _config.ThreatRadiusMeters;
+        internal float ThreatRadiusMeters => _config.ThreatRadiusMeters;
 
-        float IMainMenuHubHost.NpcMaxHealthMultiplier => _config.NpcMaxHealthMultiplier;
+        internal float NpcMaxHealthMultiplier => _config.NpcMaxHealthMultiplier;
 
-        bool IMainMenuHubHost.EnableAiNpcChat => _config.EnableAiNpcChat;
+        internal bool EnableAiNpcChat => _config.EnableAiNpcChat;
 
-        string IMainMenuHubHost.AiProvider => _config.AiProvider;
+        internal string AiProvider => _config.AiProvider;
 
-        string IMainMenuHubHost.AiModel => _config.AiModel;
+        internal string AiModel => _config.AiModel;
 
-        string IMainMenuHubHost.AiEndpointUrl => _config.AiEndpointUrl;
+        internal string AiEndpointUrl => _config.AiEndpointUrl;
 
-        bool IMainMenuHubHost.HasAiApiKey => !string.IsNullOrWhiteSpace(_config.AiApiKey);
+        internal bool HasAiApiKey => !string.IsNullOrWhiteSpace(_config.AiApiKey);
 
-        string IMainMenuHubHost.MaskedAiApiKey
+        internal string MaskedAiApiKey
         {
             get
             {
@@ -171,23 +171,23 @@ namespace EvoV.UI
             }
         }
 
-        int IMainMenuHubHost.AiTimeoutMs => _config.AiTimeoutMs;
+        internal int AiTimeoutMs => _config.AiTimeoutMs;
 
-        bool IMainMenuHubHost.AiEnableThinking => _config.AiEnableThinking;
+        internal bool AiEnableThinking => _config.AiEnableThinking;
 
-        bool IMainMenuHubHost.EnableBodyCarry => _config.EnableBodyCarry;
+        internal bool EnableBodyCarry => _config.EnableBodyCarry;
 
-        float IMainMenuHubHost.CarryDistanceMeters => _config.CarryDistanceMeters;
+        internal float CarryDistanceMeters => _config.CarryDistanceMeters;
 
-        int IMainMenuHubHost.SurrenderLockSeconds => _config.SurrenderLockSeconds;
+        internal int SurrenderLockSeconds => _config.SurrenderLockSeconds;
 
-        int IMainMenuHubHost.RobberyCooldownMinutes => _config.RobberyCooldownMinutes;
+        internal int RobberyCooldownMinutes => _config.RobberyCooldownMinutes;
 
-        float IMainMenuHubHost.WoundedHealthFraction => _config.WoundedHealthFraction;
+        internal float WoundedHealthFraction => _config.WoundedHealthFraction;
 
-        int IMainMenuHubHost.WoundedSurrenderLockSeconds => _config.WoundedSurrenderLockSeconds;
+        internal int WoundedSurrenderLockSeconds => _config.WoundedSurrenderLockSeconds;
 
-        int IMainMenuHubHost.MaxLogFileSizeKb => _config.MaxLogFileSizeKb;
+        internal int MaxLogFileSizeKb => _config.MaxLogFileSizeKb;
 
         public void ToggleVisible()
         {
@@ -260,25 +260,25 @@ namespace EvoV.UI
                 });
         }
 
-        IReadOnlyList<CharacterProfile> IMainMenuHubHost.ListProfiles()
+        internal IReadOnlyList<CharacterProfile> ListProfiles()
         {
             return _profileStore.ListProfiles();
         }
 
-        void IMainMenuHubHost.EnterSandbox()
+        internal void EnterSandbox()
         {
             _onEnterSandbox?.Invoke();
         }
 
-        void IMainMenuHubHost.ExitSandbox()
+        internal void ExitSandbox()
         {
             _onExitSandbox?.Invoke();
         }
 
-        void IMainMenuHubHost.OpenEditAppearance()
+        internal void OpenEditAppearance()
         {
             CharacterProfile active = GetActiveProfile();
-            if (!IsSandboxActive() || active == null)
+            if (!CheckSandboxActive() || active == null)
             {
                 Notification.PostTicker("~y~EvoV: Enter Sandbox with a character first.", false);
                 return;
@@ -302,7 +302,7 @@ namespace EvoV.UI
                 });
         }
 
-        void IMainMenuHubHost.StartNewCharacter()
+        internal void StartNewCharacter()
         {
             if (_onRequestNewCharacter != null)
             {
@@ -313,7 +313,7 @@ namespace EvoV.UI
             BeginNewCharacterCreator();
         }
 
-        void IMainMenuHubHost.ActivateProfile(CharacterProfile profile)
+        internal void ActivateProfile(CharacterProfile profile)
         {
             if (profile == null)
             {
@@ -325,14 +325,14 @@ namespace EvoV.UI
             _onActivateProfile?.Invoke(profile, false);
         }
 
-        bool IMainMenuHubHost.DeleteProfile(CharacterProfile profile)
+        internal bool DeleteProfile(CharacterProfile profile)
         {
             if (profile == null)
             {
                 return false;
             }
 
-            if (IsSandboxActive())
+            if (CheckSandboxActive())
             {
                 CharacterProfile active = GetActiveProfile();
                 if (active != null && string.Equals(active.Id, profile.Id, StringComparison.OrdinalIgnoreCase))
@@ -368,7 +368,7 @@ namespace EvoV.UI
             return false;
         }
 
-        void IMainMenuHubHost.SetPedDensity(float value)
+        internal void SetPedDensity(float value)
         {
             float quantized = MainMenuHubMath.QuantizeDensity(value);
             if (Math.Abs(quantized - _config.PedDensity) < 0.01f)
@@ -380,7 +380,7 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        void IMainMenuHubHost.SetVehicleDensity(float value)
+        internal void SetVehicleDensity(float value)
         {
             float quantized = MainMenuHubMath.QuantizeDensity(value);
             if (Math.Abs(quantized - _config.VehicleDensity) < 0.01f)
@@ -392,7 +392,7 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        void IMainMenuHubHost.SetEnableWanted(bool enabled)
+        internal void SetEnableWanted(bool enabled)
         {
             if (_config.EnableWanted == enabled)
             {
@@ -403,7 +403,7 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        void IMainMenuHubHost.SetEnableDebugLog(bool enabled)
+        internal void SetEnableDebugLog(bool enabled)
         {
             if (_config.EnableDebugLog == enabled)
             {
@@ -414,7 +414,7 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        void IMainMenuHubHost.SetShowDebugOverlay(bool enabled)
+        internal void SetShowDebugOverlay(bool enabled)
         {
             if (_config.ShowDebugOverlay == enabled)
             {
@@ -425,12 +425,8 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        void IMainMenuHubHost.DumpStateSnapshotToLog()
-        {
-            DumpStateSnapshotToLog();
-        }
 
-        void IMainMenuHubHost.SetToggleMenuKey(string key)
+        internal void SetToggleMenuKey(string key)
         {
             if (string.IsNullOrWhiteSpace(key) || string.Equals(_config.ToggleMenuKey, key, StringComparison.OrdinalIgnoreCase))
             {
@@ -441,7 +437,7 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        void IMainMenuHubHost.SetInventoryToggleKey(string key)
+        internal void SetInventoryToggleKey(string key)
         {
             if (string.IsNullOrWhiteSpace(key) || string.Equals(_config.InventoryToggleKey, key, StringComparison.OrdinalIgnoreCase))
             {
@@ -452,7 +448,7 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        void IMainMenuHubHost.SetCarryBodyKey(string key)
+        internal void SetCarryBodyKey(string key)
         {
             if (string.IsNullOrWhiteSpace(key) || string.Equals(_config.CarryBodyKey, key, StringComparison.OrdinalIgnoreCase))
             {
@@ -463,7 +459,7 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        void IMainMenuHubHost.SetRestrainKey(string key)
+        internal void SetRestrainKey(string key)
         {
             if (string.IsNullOrWhiteSpace(key) || string.Equals(_config.RestrainKey, key, StringComparison.OrdinalIgnoreCase))
             {
@@ -474,7 +470,7 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        void IMainMenuHubHost.SetAutoSaveIntervalSeconds(int seconds)
+        internal void SetAutoSaveIntervalSeconds(int seconds)
         {
             int clamped = Math.Max(0, seconds);
             if (_config.AutoSaveIntervalSeconds == clamped)
@@ -486,7 +482,7 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        void IMainMenuHubHost.SetEnableWeaponIntimidation(bool enabled)
+        internal void SetEnableWeaponIntimidation(bool enabled)
         {
             if (_config.EnableWeaponIntimidation == enabled)
             {
@@ -497,7 +493,7 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        void IMainMenuHubHost.SetThreatRadiusMeters(float meters)
+        internal void SetThreatRadiusMeters(float meters)
         {
             float clamped = Math.Max(1f, Math.Min(15f, meters));
             if (Math.Abs(_config.ThreatRadiusMeters - clamped) < 0.01f)
@@ -509,7 +505,7 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        void IMainMenuHubHost.SetNpcMaxHealthMultiplier(float mult)
+        internal void SetNpcMaxHealthMultiplier(float mult)
         {
             float clamped = Math.Max(1f, Math.Min(10f, mult));
             if (Math.Abs(_config.NpcMaxHealthMultiplier - clamped) < 0.01f)
@@ -521,7 +517,7 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        void IMainMenuHubHost.SetEnableBodyCarry(bool enabled)
+        internal void SetEnableBodyCarry(bool enabled)
         {
             if (_config.EnableBodyCarry == enabled)
             {
@@ -532,7 +528,7 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        void IMainMenuHubHost.SetCarryDistanceMeters(float meters)
+        internal void SetCarryDistanceMeters(float meters)
         {
             float clamped = Math.Max(0.5f, Math.Min(5f, meters));
             if (Math.Abs(_config.CarryDistanceMeters - clamped) < 0.01f)
@@ -544,7 +540,7 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        void IMainMenuHubHost.SetSurrenderLockSeconds(int seconds)
+        internal void SetSurrenderLockSeconds(int seconds)
         {
             int clamped = Math.Max(3, Math.Min(120, seconds));
             if (_config.SurrenderLockSeconds == clamped)
@@ -556,7 +552,7 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        void IMainMenuHubHost.SetRobberyCooldownMinutes(int minutes)
+        internal void SetRobberyCooldownMinutes(int minutes)
         {
             int clamped = Math.Max(1, Math.Min(120, minutes));
             if (_config.RobberyCooldownMinutes == clamped)
@@ -568,7 +564,7 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        void IMainMenuHubHost.SetWoundedHealthFraction(float fraction)
+        internal void SetWoundedHealthFraction(float fraction)
         {
             float clamped = Math.Max(0.01f, Math.Min(0.5f, fraction));
             if (Math.Abs(_config.WoundedHealthFraction - clamped) < 0.005f)
@@ -580,7 +576,7 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        void IMainMenuHubHost.SetWoundedSurrenderLockSeconds(int seconds)
+        internal void SetWoundedSurrenderLockSeconds(int seconds)
         {
             int clamped = Math.Max(1, Math.Min(120, seconds));
             if (_config.WoundedSurrenderLockSeconds == clamped)
@@ -592,7 +588,7 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        void IMainMenuHubHost.SetMaxLogFileSizeKb(int kb)
+        internal void SetMaxLogFileSizeKb(int kb)
         {
             int clamped = Math.Max(128, kb);
             if (_config.MaxLogFileSizeKb == clamped)
@@ -604,7 +600,7 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        void IMainMenuHubHost.SetEnableAiNpcChat(bool enabled)
+        internal void SetEnableAiNpcChat(bool enabled)
         {
             if (_config.EnableAiNpcChat == enabled)
             {
@@ -615,7 +611,7 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        void IMainMenuHubHost.SetAiProvider(string provider)
+        internal void SetAiProvider(string provider)
         {
             string norm = EvoV.AI.NpcAiChatEngine.NormalizeProvider(provider);
             if (string.Equals(_config.AiProvider, norm, StringComparison.OrdinalIgnoreCase))
@@ -647,7 +643,7 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        bool IMainMenuHubHost.PasteAiApiKeyFromClipboard()
+        internal bool PasteAiApiKeyFromClipboard()
         {
             string clip = ReadClipboardTextSafe();
             if (string.IsNullOrWhiteSpace(clip))
@@ -666,7 +662,7 @@ namespace EvoV.UI
             return true;
         }
 
-        void IMainMenuHubHost.ClearAiApiKey()
+        internal void ClearAiApiKey()
         {
             if (string.IsNullOrEmpty(_config.AiApiKey))
             {
@@ -716,7 +712,7 @@ namespace EvoV.UI
             return result ?? string.Empty;
         }
 
-        void IMainMenuHubHost.SetAiModel(string model)
+        internal void SetAiModel(string model)
         {
             if (string.IsNullOrWhiteSpace(model) || string.Equals(_config.AiModel, model.Trim(), StringComparison.Ordinal))
             {
@@ -727,7 +723,7 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        void IMainMenuHubHost.SetAiTimeoutMs(int timeoutMs)
+        internal void SetAiTimeoutMs(int timeoutMs)
         {
             int clamped = Math.Max(1500, Math.Min(25000, timeoutMs));
             if (_config.AiTimeoutMs == clamped)
@@ -739,7 +735,7 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        void IMainMenuHubHost.SetAiEnableThinking(bool enabled)
+        internal void SetAiEnableThinking(bool enabled)
         {
             if (_config.AiEnableThinking == enabled)
             {
@@ -750,7 +746,7 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        bool IMainMenuHubHost.ReloadConfigFromDisk()
+        internal bool ReloadConfigFromDisk()
         {
             try
             {
@@ -776,7 +772,7 @@ namespace EvoV.UI
             }
         }
 
-        bool IMainMenuHubHost.SaveConfigNow()
+        internal bool SaveConfigNow()
         {
             try
             {
@@ -790,7 +786,7 @@ namespace EvoV.UI
             }
         }
 
-        void IMainMenuHubHost.ResetConfigToDefault()
+        internal void ResetConfigToDefault()
         {
             EvoVConfig def = EvoVConfig.CreateDefault();
             string keepProfileId = _config.LastActiveProfileId;
@@ -827,42 +823,42 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
-        bool IMainMenuHubHost.DevAddCash(int delta)
+        internal bool DevAddCash(int delta)
         {
             return _devAddCash != null && _devAddCash(delta);
         }
 
-        bool IMainMenuHubHost.DevResetCash()
+        internal bool DevResetCash()
         {
             return _devResetCash != null && _devResetCash();
         }
 
-        bool IMainMenuHubHost.DevAddBank(int delta)
+        internal bool DevAddBank(int delta)
         {
             return _devAddBank != null && _devAddBank(delta);
         }
 
-        bool IMainMenuHubHost.DevGiveItem(string itemName, int amount)
+        internal bool DevGiveItem(string itemName, int amount)
         {
             return _devGiveItem != null && _devGiveItem(itemName, amount);
         }
 
-        bool IMainMenuHubHost.DevGiveWeapon(string weaponName, string ammoName, int ammoAmount)
+        internal bool DevGiveWeapon(string weaponName, string ammoName, int ammoAmount)
         {
             return _devGiveWeapon != null && _devGiveWeapon(weaponName, ammoName, ammoAmount);
         }
 
-        bool IMainMenuHubHost.DevRefillVitals()
+        internal bool DevRefillVitals()
         {
             return _devRefillVitals != null && _devRefillVitals();
         }
 
-        bool IMainMenuHubHost.DevClearInventory()
+        internal bool DevClearInventory()
         {
             return _devClearInventory != null && _devClearInventory();
         }
 
-        string IMainMenuHubHost.DevLogCoordinates()
+        internal string DevLogCoordinates()
         {
             try
             {
@@ -907,7 +903,7 @@ namespace EvoV.UI
             }
         }
 
-        private void DumpStateSnapshotToLog()
+        internal void DumpStateSnapshotToLog()
         {
             if (_logger == null)
             {
@@ -920,7 +916,7 @@ namespace EvoV.UI
                 sb.AppendLine("=== EvoV State Snapshot ===");
                 sb.AppendLine(_logger.FormatDiagnosticsHeader());
 
-                bool sandboxActive = IsSandboxActive();
+                bool sandboxActive = CheckSandboxActive();
                 CharacterProfile profile = GetActiveProfile();
                 sb.AppendLine(string.Format(
                     CultureInfo.InvariantCulture,
@@ -1005,7 +1001,7 @@ namespace EvoV.UI
             }
         }
 
-        private bool IsSandboxActive()
+        private bool CheckSandboxActive()
         {
             return _isSandboxActive != null && _isSandboxActive();
         }

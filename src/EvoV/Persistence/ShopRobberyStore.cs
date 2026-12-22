@@ -1,5 +1,4 @@
-using System;
-using System.IO;
+using System.Collections.Generic;
 using EvoV.Diagnostics;
 using EvoV.Shops;
 
@@ -11,93 +10,27 @@ namespace EvoV.Persistence
     /// </summary>
     public sealed class ShopRobberyStore
     {
-        private const string ComponentName = "ShopRobberyStore";
-        private const string FileSuffix = ".shops.json";
-
-        private readonly string _profilesDir;
-        private readonly EvoVLogger _logger;
+        private readonly ProfileSidecarStore<ShopRobberyPersistenceData> _inner;
 
         public ShopRobberyStore(string profilesDir, EvoVLogger logger = null)
         {
-            if (string.IsNullOrWhiteSpace(profilesDir))
-            {
-                throw new ArgumentException("Profiles directory cannot be empty.", nameof(profilesDir));
-            }
-
-            _profilesDir = profilesDir;
-            _logger = logger;
+            _inner = new ProfileSidecarStore<ShopRobberyPersistenceData>(
+                profilesDir, ".shops.json", "ShopRobberyStore", logger, throwOnEmptyDir: true, rethrowSaveErrors: true);
         }
 
         public ShopRobberyPersistenceData Load(string profileId)
         {
-            string path = GetStorePath(profileId);
-            if (path == null)
+            return _inner.Load(profileId, data =>
             {
-                return new ShopRobberyPersistenceData();
-            }
-
-            ShopRobberyPersistenceData data = AtomicFileStorage.TryLoadJson<ShopRobberyPersistenceData>(
-                path,
-                _logger,
-                ComponentName,
-                out bool wasCorrupt);
-            if (data == null)
-            {
-                if (!wasCorrupt && File.Exists(path))
+                if (data.Stores == null)
                 {
-                    _logger?.Warn(ComponentName, $"Shop state file '{path}' deserialized to null; resetting.");
+                    data.Stores = new List<ShopRobberyStoreState>();
                 }
-
-                return new ShopRobberyPersistenceData();
-            }
-
-            if (data.Stores == null)
-            {
-                data.Stores = new System.Collections.Generic.List<ShopRobberyStoreState>();
-            }
-
-            return data;
+            });
         }
 
-        public void Save(string profileId, ShopRobberyPersistenceData data)
-        {
-            if (string.IsNullOrWhiteSpace(profileId) || data == null)
-            {
-                return;
-            }
+        public void Save(string profileId, ShopRobberyPersistenceData data) => _inner.Save(profileId, data);
 
-            string path = GetStorePath(profileId);
-            if (path == null)
-            {
-                return;
-            }
-
-            Directory.CreateDirectory(_profilesDir);
-            string json = JsonCodec.Serialize(data);
-            AtomicFileStorage.WriteFileAtomic(path, json);
-        }
-
-        public bool Delete(string profileId)
-        {
-            string path = GetStorePath(profileId);
-            if (path == null || !File.Exists(path))
-            {
-                return false;
-            }
-
-            File.Delete(path);
-            return true;
-        }
-
-        private string GetStorePath(string profileId)
-        {
-            string safeId = ProfileStore.SanitizeProfileId(profileId);
-            if (string.IsNullOrWhiteSpace(safeId))
-            {
-                return null;
-            }
-
-            return Path.Combine(_profilesDir, safeId + FileSuffix);
-        }
+        public bool Delete(string profileId) => _inner.Delete(profileId);
     }
 }

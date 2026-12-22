@@ -12,7 +12,7 @@ namespace EvoV.UI
     /// <summary>
     /// Character Creator host driving <see cref="CreatorStudioUi"/> for new freemode profiles and appearance editing.
     /// </summary>
-    public sealed partial class CharacterCreatorMenu : ICreatorStudioHost
+    public sealed partial class CharacterCreatorMenu
     {
         private const string ComponentName = "CharacterCreatorMenu";
 

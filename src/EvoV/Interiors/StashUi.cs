@@ -1,4 +1,5 @@
 using System;
+using EvoV.Core;
 using System.Drawing;
 using System.Globalization;
 using EvoV.Diagnostics;
@@ -510,7 +511,7 @@ namespace EvoV.Interiors
                 }
                 else
                 {
-                    float norm = EvoVUiCanvas.ClampFloat((_ui.Cursor.Y - track.Y - thumbH * 0.5f) / travel, 0f, 1f);
+                    float norm = EvoVMath.ClampFloat((_ui.Cursor.Y - track.Y - thumbH * 0.5f) / travel, 0f, 1f);
                     scrollRow = (int)Math.Round(norm * maxScroll);
                 }
             }
@@ -527,7 +528,7 @@ namespace EvoV.Interiors
 
             _ui.DrawText(weightText, rightX, headerY + 6f, 0.20f, InventoryPalette.TextSecondary, Alignment.Right, Font.ChaletLondon);
             _ui.DrawRect(barX, barY, barW, barH, InventoryPalette.EmptySlot);
-            _ui.DrawRect(barX, barY, barW * EvoVUiCanvas.ClampFloat(fraction, 0f, 1f), barH, barColor);
+            _ui.DrawRect(barX, barY, barW * EvoVMath.ClampFloat(fraction, 0f, 1f), barH, barColor);
         }
 
         private void HandlePointerGestures(StashContainerData stash)

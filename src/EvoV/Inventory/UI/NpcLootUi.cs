@@ -1,4 +1,5 @@
 using System;
+using EvoV.Core;
 using System.Collections.Generic;
 using System.Drawing;
 using EvoV.AI;
@@ -611,7 +612,7 @@ namespace EvoV.Inventory
             if (dragging)
             {
                 float usableH = Math.Max(1f, track.H - thumbH);
-                float norm = EvoVUiCanvas.ClampFloat((_ui.Cursor.Y - track.Y - thumbH * 0.5f) / usableH, 0f, 1f);
+                float norm = EvoVMath.ClampFloat((_ui.Cursor.Y - track.Y - thumbH * 0.5f) / usableH, 0f, 1f);
                 scrollRow = (int)Math.Round(norm * maxScroll);
                 (thumbY, thumbH) = InventoryUiLayout.ComputeScrollThumb(
                     track.Y,

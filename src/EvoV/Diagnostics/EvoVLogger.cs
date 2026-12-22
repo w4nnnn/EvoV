@@ -42,11 +42,14 @@ namespace EvoV.Diagnostics
 
         private readonly string _logFilePath;
         private readonly string _prevLogFilePath;
+        private readonly string _logDirectory;
         private readonly Func<bool> _debugEnabledProvider;
         private readonly long _defaultMaxFileSizeBytes;
         private readonly Func<int> _maxFileSizeKbProvider;
         private readonly object _syncRoot = new object();
         private readonly Queue<LogEntry> _recentEntries = new Queue<LogEntry>(MaxRingBufferEntries);
+        private bool _directoryEnsured;
+        private long _currentFileBytes = -1;
 
         public EvoVLogger(
             string logFilePath,
@@ -60,10 +63,10 @@ namespace EvoV.Diagnostics
             }
 
             _logFilePath = logFilePath;
-            string directory = Path.GetDirectoryName(logFilePath) ?? string.Empty;
+            _logDirectory = Path.GetDirectoryName(logFilePath) ?? string.Empty;
             string fileNameWithoutExt = Path.GetFileNameWithoutExtension(logFilePath);
             string extension = Path.GetExtension(logFilePath);
-            _prevLogFilePath = Path.Combine(directory, fileNameWithoutExt + ".prev" + extension);
+            _prevLogFilePath = Path.Combine(_logDirectory, fileNameWithoutExt + ".prev" + extension);
 
             _debugEnabledProvider = debugEnabledProvider;
             _defaultMaxFileSizeBytes = Math.Max(1, maxFileSizeKb) * 1024L;
@@ -178,10 +181,14 @@ namespace EvoV.Diagnostics
 
                 try
                 {
-                    string directory = Path.GetDirectoryName(_logFilePath);
-                    if (!string.IsNullOrEmpty(directory))
+                    if (!_directoryEnsured)
                     {
-                        Directory.CreateDirectory(directory);
+                        if (!string.IsNullOrEmpty(_logDirectory))
+                        {
+                            Directory.CreateDirectory(_logDirectory);
+                        }
+
+                        _directoryEnsured = true;
                     }
 
                     RotateIfNeeded();
@@ -195,6 +202,7 @@ namespace EvoV.Diagnostics
                         Environment.NewLine);
 
                     File.AppendAllText(_logFilePath, line, Utf8NoBom);
+                    _currentFileBytes += Utf8NoBom.GetByteCount(line);
                 }
                 catch
                 {
@@ -222,19 +230,23 @@ namespace EvoV.Diagnostics
 
         private void RotateIfNeeded()
         {
-            if (!File.Exists(_logFilePath))
+            if (_currentFileBytes < 0)
+            {
+                _currentFileBytes = File.Exists(_logFilePath) ? new FileInfo(_logFilePath).Length : 0L;
+            }
+
+            if (_currentFileBytes < GetMaxFileSizeBytes())
             {
                 return;
             }
 
-            var fileInfo = new FileInfo(_logFilePath);
-            if (fileInfo.Length < GetMaxFileSizeBytes())
+            if (File.Exists(_logFilePath))
             {
-                return;
+                File.Copy(_logFilePath, _prevLogFilePath, overwrite: true);
+                File.Delete(_logFilePath);
             }
 
-            File.Copy(_logFilePath, _prevLogFilePath, overwrite: true);
-            File.Delete(_logFilePath);
+            _currentFileBytes = 0L;
         }
     }
 }

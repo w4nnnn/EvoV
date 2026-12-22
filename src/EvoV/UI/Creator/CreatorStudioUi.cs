@@ -12,46 +12,6 @@ using Font = GTA.UI.Font;
 
 namespace EvoV.UI
 {
-    internal interface ICreatorStudioHost
-    {
-        bool IsEditMode { get; }
-        bool IsUndressPreviewActive { get; }
-        string WorkingName { get; }
-        CharacterGender WorkingGender { get; }
-        CharacterAppearance WorkingAppearance { get; }
-        int SelectedSpawnIndex { get; set; }
-        int SelectedPresetIndex { get; }
-        int SpawnCount { get; }
-        int PresetCount { get; }
-        int MaxHairDrawables { get; }
-        int MaxHairTextures { get; }
-        int MaxHairTints { get; }
-        int MaxMakeupTints { get; }
-        int MaxActiveOverlayStyles { get; }
-        int SelectedOverlaySlotIndex { get; set; }
-
-        string GetSpawnLabel(int index);
-        string GetPresetLabel(int index);
-        int GetClothingMaxDrawables(int componentId);
-        int GetClothingMaxTextures(int componentId);
-        int GetPropMaxDrawables(int propId);
-        int GetPropMaxTextures(int propId);
-
-        void PromptCharacterName();
-        void SetGender(CharacterGender gender);
-        void SelectPreset(int index);
-        void RandomizeAppearance();
-        void ToggleUndressPreview();
-        void SetHairDrawable(int drawable);
-        void SetHairTexture(int texture);
-        void SetClothingDrawable(int componentId, int drawable);
-        void SetClothingTexture(int componentId, int texture);
-        void SetPropDrawable(int propId, int drawableId);
-        void SetPropTexture(int propId, int texture);
-        void ApplyWorkingAppearance();
-        void ConfirmCreator();
-        void CancelCreator();
-    }
 
     /// <summary>
     /// Modern RP-inspired 2D Character Creator UI rendered via shared <see cref="EvoVUiCanvas"/> primitives.
@@ -120,7 +80,7 @@ namespace EvoV.UI
             (1, "Glasses", true)
         };
 
-        private readonly ICreatorStudioHost _host;
+        private readonly CharacterCreatorMenu _host;
         private readonly CreatorCameraController _camera;
         private readonly EvoVUiCanvas _ui = new EvoVUiCanvas();
 
@@ -140,7 +100,7 @@ namespace EvoV.UI
         private Color[] _hairPalette = Array.Empty<Color>();
         private Color[] _makeupPalette = Array.Empty<Color>();
 
-        public CreatorStudioUi(ICreatorStudioHost host, CreatorCameraController camera)
+        public CreatorStudioUi(CharacterCreatorMenu host, CreatorCameraController camera)
         {
             _host = host ?? throw new ArgumentNullException(nameof(host));
             _camera = camera ?? throw new ArgumentNullException(nameof(camera));

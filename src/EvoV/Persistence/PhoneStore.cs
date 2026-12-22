@@ -1,5 +1,3 @@
-using System;
-using System.IO;
 using EvoV.Diagnostics;
 using EvoV.Phone;
 
@@ -11,61 +9,20 @@ namespace EvoV.Persistence
     /// </summary>
     public sealed class PhoneStore
     {
-        private const string ComponentName = "PhoneStore";
-        private readonly string _profilesDir;
-        private readonly EvoVLogger _logger;
+        private readonly ProfileSidecarStore<PhoneSaveData> _inner;
 
         public PhoneStore(string profilesDir, EvoVLogger logger = null)
         {
-            _profilesDir = profilesDir ?? string.Empty;
-            _logger = logger;
+            _inner = new ProfileSidecarStore<PhoneSaveData>(
+                profilesDir, ".phone.json", "PhoneStore", logger);
         }
 
-        public string GetPath(string profileId)
-        {
-            if (string.IsNullOrWhiteSpace(profileId))
-            {
-                return null;
-            }
+        public string GetPath(string profileId) => _inner.GetPath(profileId);
 
-            string safe = ProfileStore.SanitizeProfileId(profileId);
-            if (string.IsNullOrWhiteSpace(safe))
-            {
-                return null;
-            }
+        public PhoneSaveData Load(string profileId) => _inner.Load(profileId);
 
-            return Path.Combine(_profilesDir, safe + ".phone.json");
-        }
+        public void Save(string profileId, PhoneSaveData data) => _inner.Save(profileId, data);
 
-        public PhoneSaveData Load(string profileId)
-        {
-            string path = GetPath(profileId);
-            if (string.IsNullOrEmpty(path) || !File.Exists(path))
-            {
-                return new PhoneSaveData();
-            }
-
-            PhoneSaveData data = AtomicFileStorage.TryLoadJson<PhoneSaveData>(
-                path, _logger, ComponentName, out _);
-            return data ?? new PhoneSaveData();
-        }
-
-        public void Save(string profileId, PhoneSaveData data)
-        {
-            string path = GetPath(profileId);
-            if (string.IsNullOrEmpty(path) || data == null)
-            {
-                return;
-            }
-
-            try
-            {
-                AtomicFileStorage.WriteFileAtomic(path, JsonCodec.Serialize(data));
-            }
-            catch (Exception ex)
-            {
-                _logger?.Warn(ComponentName, $"Failed to save phone data for '{profileId}': {ex.Message}");
-            }
-        }
+        public bool Delete(string profileId) => _inner.Delete(profileId);
     }
 }

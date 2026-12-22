@@ -237,6 +237,25 @@ namespace EvoV.Banking
                 batch.Clone());
         }
 
+        public bool TryRemoveBatchById(string batchId)
+        {
+            if (string.IsNullOrWhiteSpace(batchId))
+            {
+                return false;
+            }
+
+            for (int i = _batches.Count - 1; i >= 0; i--)
+            {
+                if (string.Equals(_batches[i].BatchId, batchId, StringComparison.Ordinal))
+                {
+                    _batches.RemoveAt(i);
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>
         /// Advances all active laundering batches by <paramref name="deltaMs"/> of active gameplay
         /// and returns any batches that finished this tick (removing them from <see cref="ActiveBatches"/>).

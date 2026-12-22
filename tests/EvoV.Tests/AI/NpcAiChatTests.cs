@@ -44,16 +44,20 @@ namespace EvoV.Tests.AI
                 NpcAiChatEngine.ResolveRequestUrl("ollama", "", "llama3.2:3b", ""));
 
             string geminiUrl = NpcAiChatEngine.ResolveRequestUrl("gemini", "http://127.0.0.1:11434/api/chat", "gemma-4-26b-a4b-it", "TESTKEY");
-            Assert.StartsWith("https://generativelanguage.googleapis.com/v1beta/models/gemma-4-26b-a4b-it:generateContent?key=TESTKEY", geminiUrl);
+            Assert.Equal("https://generativelanguage.googleapis.com/v1beta/models/gemma-4-26b-a4b-it:generateContent", geminiUrl);
+            Assert.DoesNotContain("TESTKEY", geminiUrl);
 
             string geminiDefaultUrl = NpcAiChatEngine.ResolveRequestUrl("gemini", "", "", "TESTKEY");
-            Assert.StartsWith("https://generativelanguage.googleapis.com/v1beta/models/gemma-4-26b-a4b-it:generateContent?key=TESTKEY", geminiDefaultUrl);
+            Assert.Equal("https://generativelanguage.googleapis.com/v1beta/models/gemma-4-26b-a4b-it:generateContent", geminiDefaultUrl);
 
             string gemini31Url = NpcAiChatEngine.ResolveRequestUrl("gemini", "", "gemma-4-31b-it", "TESTKEY");
-            Assert.StartsWith("https://generativelanguage.googleapis.com/v1beta/models/gemma-4-31b-it:generateContent?key=TESTKEY", gemini31Url);
+            Assert.Equal("https://generativelanguage.googleapis.com/v1beta/models/gemma-4-31b-it:generateContent", gemini31Url);
 
             string gemini35LiteUrl = NpcAiChatEngine.ResolveRequestUrl("gemini", "", "gemini-3.5-flash-lite", "TESTKEY");
-            Assert.StartsWith("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=TESTKEY", gemini35LiteUrl);
+            Assert.Equal("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", gemini35LiteUrl);
+
+            string geminiCustomWithQuery = NpcAiChatEngine.ResolveRequestUrl("gemini", "https://generativelanguage.googleapis.com/v1beta/models/x:generateContent?key=LEAK", "gemma-4-26b-a4b-it", "TESTKEY");
+            Assert.Equal("https://generativelanguage.googleapis.com/v1beta/models/x:generateContent", geminiCustomWithQuery);
 
             Assert.Equal(
                 "https://api.openai.com/v1/chat/completions",
@@ -723,6 +727,84 @@ namespace EvoV.Tests.AI
                 IsDead = true
             };
             Assert.Empty(NpcInteractionEngine.GetAvailableCommands(deadSurrenderedCtx));
+        }
+
+        [Fact]
+        public void CoercedFollow_AllowedWhenArmedCivilian_BlockedWhenUnarmedOrPolice()
+        {
+            var armedCivilian = new NpcContextSnapshot
+            {
+                NpcName = "Agus",
+                Archetype = NpcArchetype.Civilian,
+                Personality = NpcPersonalityTrait.Nervous,
+                PlayerHasWeapon = true
+            };
+
+            string prompt = NpcAiChatEngine.BuildSystemPrompt(armedCivilian);
+            Assert.Contains("COERCED_FOLLOW", prompt);
+
+            NpcInteractionOutcome coerced = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Iya jangan tembak, saya ikut!\",\"action\":\"COERCED_FOLLOW\",\"trust_delta\":-10,\"mood\":\"scared\"}",
+                armedCivilian);
+            Assert.Equal(NpcCommandIntent.CoercedFollow, coerced.ResolvedAction);
+            Assert.Equal(NpcMood.Scared, coerced.UpdatedMood);
+
+            // Unarmed player cannot force COERCED_FOLLOW: nervous civilian flees instead
+            var unarmedNervous = new NpcContextSnapshot
+            {
+                NpcName = "Agus",
+                Archetype = NpcArchetype.Civilian,
+                Personality = NpcPersonalityTrait.Nervous,
+                PlayerHasWeapon = false
+            };
+            NpcInteractionOutcome unarmedRes = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Nggak mau!\",\"action\":\"COERCED_FOLLOW\",\"mood\":\"scared\"}",
+                unarmedNervous);
+            Assert.Equal(NpcCommandIntent.Flee, unarmedRes.ResolvedAction);
+
+            // Police cannot be coerced to follow
+            var policeCtx = new NpcContextSnapshot
+            {
+                NpcName = "Officer Davis",
+                Archetype = NpcArchetype.Police,
+                PlayerHasWeapon = true
+            };
+            NpcInteractionOutcome policeRes = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Tidak mungkin!\",\"action\":\"COERCED_FOLLOW\"}",
+                policeCtx);
+            Assert.Equal(NpcCommandIntent.Greet, policeRes.ResolvedAction);
+        }
+
+        [Fact]
+        public void PlayerAssignedQuest_ParsesNegotiationAcceptanceAndDistraction()
+        {
+            var ctx = new NpcContextSnapshot
+            {
+                NpcName = "Rina",
+                Archetype = NpcArchetype.Civilian,
+                Personality = NpcPersonalityTrait.Chill,
+                NpcAssignedTaskSummary = "Sedang tawar-menawar tugas 'Alihkan perhatian' (minta bayaran $150, sudah dibayar $150)"
+            };
+
+            string prompt = NpcAiChatEngine.BuildSystemPrompt(ctx);
+            Assert.Contains("CREATE_DISTRACTION", prompt);
+            Assert.Contains("task_status", prompt);
+            Assert.Contains("sudah dibayar $150", prompt);
+
+            NpcInteractionOutcome negotiating = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Boleh, tapi kasih $150 dulu ya.\",\"action\":\"NONE\",\"task_status\":\"NEGOTIATING\",\"task_fee\":150,\"task_desc\":\"Jaga mobil di gang\"}",
+                ctx);
+            Assert.True(negotiating.AssignedTask.HasValue);
+            Assert.Equal(NpcAssignedTaskStatus.Negotiating, negotiating.AssignedTask.Value.Status);
+            Assert.Equal(150, negotiating.AssignedTask.Value.AgreedFee);
+            Assert.Equal("Jaga mobil di gang", negotiating.AssignedTask.Value.Description);
+
+            NpcInteractionOutcome accepted = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Siap, saya bikin ribut di sana sekarang!\",\"action\":\"CREATE_DISTRACTION\",\"task_status\":\"ACCEPTED\",\"task_fee\":150,\"task_desc\":\"Alihkan perhatian\"}",
+                ctx);
+            Assert.Equal(NpcCommandIntent.CreateDistraction, accepted.ResolvedAction);
+            Assert.True(accepted.AssignedTask.HasValue);
+            Assert.Equal(NpcAssignedTaskStatus.Accepted, accepted.AssignedTask.Value.Status);
         }
     }
 }

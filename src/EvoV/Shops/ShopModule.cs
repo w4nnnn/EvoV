@@ -112,6 +112,11 @@ namespace EvoV.Shops
 
         public int IntervalMs => 0;
 
+        public void DeleteProfile(string profileId)
+        {
+            _robberyStore?.Delete(profileId);
+        }
+
         public bool IsOpen => _isShopUiOpen || _safeDialUi.IsActive || _registerMinigameUi.IsActive;
 
         public bool IsRobberyActive => _activeRobbery != null;

@@ -1,5 +1,3 @@
-using System;
-using System.IO;
 using EvoV.Diagnostics;
 using EvoV.Fishing;
 
@@ -11,61 +9,20 @@ namespace EvoV.Persistence
     /// </summary>
     public sealed class FishingStatsStore
     {
-        private const string ComponentName = "FishingStatsStore";
-        private readonly string _profilesDir;
-        private readonly EvoVLogger _logger;
+        private readonly ProfileSidecarStore<FishingPersistenceData> _inner;
 
         public FishingStatsStore(string profilesDir, EvoVLogger logger = null)
         {
-            _profilesDir = profilesDir ?? string.Empty;
-            _logger = logger;
+            _inner = new ProfileSidecarStore<FishingPersistenceData>(
+                profilesDir, ".fishing.json", "FishingStatsStore", logger);
         }
 
-        public string GetPath(string profileId)
-        {
-            if (string.IsNullOrWhiteSpace(profileId))
-            {
-                return null;
-            }
+        public string GetPath(string profileId) => _inner.GetPath(profileId);
 
-            string safe = ProfileStore.SanitizeProfileId(profileId);
-            if (string.IsNullOrWhiteSpace(safe))
-            {
-                return null;
-            }
+        public FishingPersistenceData Load(string profileId) => _inner.Load(profileId);
 
-            return Path.Combine(_profilesDir, safe + ".fishing.json");
-        }
+        public void Save(string profileId, FishingPersistenceData data) => _inner.Save(profileId, data);
 
-        public FishingPersistenceData Load(string profileId)
-        {
-            string path = GetPath(profileId);
-            if (string.IsNullOrEmpty(path) || !File.Exists(path))
-            {
-                return new FishingPersistenceData();
-            }
-
-            FishingPersistenceData data = AtomicFileStorage.TryLoadJson<FishingPersistenceData>(
-                path, _logger, ComponentName, out _);
-            return data ?? new FishingPersistenceData();
-        }
-
-        public void Save(string profileId, FishingPersistenceData data)
-        {
-            string path = GetPath(profileId);
-            if (string.IsNullOrEmpty(path) || data == null)
-            {
-                return;
-            }
-
-            try
-            {
-                AtomicFileStorage.WriteFileAtomic(path, JsonCodec.Serialize(data));
-            }
-            catch (Exception ex)
-            {
-                _logger?.Warn(ComponentName, $"Failed to save fishing stats for '{profileId}': {ex.Message}");
-            }
-        }
+        public bool Delete(string profileId) => _inner.Delete(profileId);
     }
 }

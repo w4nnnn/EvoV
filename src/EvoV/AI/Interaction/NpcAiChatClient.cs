@@ -124,24 +124,37 @@ namespace EvoV.AI
             }
             catch (Exception ex)
             {
-                _logger?.Debug(ComponentName, $"AI chat request failed ({provider}): {ex.Message}. Falling back to offline chat.");
+                string safeError = SanitizeErrorMessage(ex.Message, config.AiApiKey);
+                _logger?.Debug(ComponentName, $"AI chat request failed ({provider}): {safeError}. Falling back to offline chat.");
                 return new NpcAiChatResult(
                     NpcAiChatEngine.EvaluateOfflineFreeChat(snapshot, playerMessage, fallbackRoll0To99),
                     usedLiveAi: false,
-                    errorReason: ex.Message);
+                    errorReason: safeError);
             }
         }
 
+        private const int MaxResponseBytes = 262144;
+
         private static string PostJson(string url, string payloadJson, string provider, string apiKey, int timeoutMs)
         {
-            var request = (HttpWebRequest)WebRequest.Create(url);
+            if (!Uri.TryCreate(url, UriKind.Absolute, out Uri uri) ||
+                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            {
+                throw new InvalidOperationException("Invalid AI endpoint URL scheme; only http and https are allowed.");
+            }
+
+            var request = (HttpWebRequest)WebRequest.Create(uri);
             request.Method = "POST";
             request.ContentType = "application/json; charset=utf-8";
             request.Accept = "application/json";
             request.Timeout = timeoutMs;
             request.ReadWriteTimeout = timeoutMs;
 
-            if ((provider == "openai" || provider == "coarena") && !string.IsNullOrWhiteSpace(apiKey))
+            if (provider == "gemini" && !string.IsNullOrWhiteSpace(apiKey))
+            {
+                request.Headers["x-goog-api-key"] = apiKey.Trim();
+            }
+            else if ((provider == "openai" || provider == "coarena") && !string.IsNullOrWhiteSpace(apiKey))
             {
                 request.Headers[HttpRequestHeader.Authorization] = "Bearer " + apiKey.Trim();
             }
@@ -161,11 +174,56 @@ namespace EvoV.AI
                     return string.Empty;
                 }
 
-                using (var reader = new StreamReader(respStream, Encoding.UTF8))
+                return ReadBoundedUtf8(respStream, MaxResponseBytes);
+            }
+        }
+
+        private static string ReadBoundedUtf8(Stream stream, int maxBytes)
+        {
+            var buffer = new byte[4096];
+            using (var ms = new MemoryStream())
+            {
+                int remaining = maxBytes;
+                while (remaining > 0)
                 {
-                    return reader.ReadToEnd();
+                    int toRead = Math.Min(buffer.Length, remaining);
+                    int read = stream.Read(buffer, 0, toRead);
+                    if (read <= 0)
+                    {
+                        break;
+                    }
+
+                    ms.Write(buffer, 0, read);
+                    remaining -= read;
+                }
+
+                return Encoding.UTF8.GetString(ms.ToArray());
+            }
+        }
+
+        private static string SanitizeErrorMessage(string message, string apiKey)
+        {
+            if (string.IsNullOrEmpty(message))
+            {
+                return string.Empty;
+            }
+
+            string result = message;
+            if (!string.IsNullOrWhiteSpace(apiKey))
+            {
+                string trimmedKey = apiKey.Trim();
+                if (trimmedKey.Length > 0)
+                {
+                    result = result.Replace(trimmedKey, "[REDACTED]");
+                    string escapedKey = Uri.EscapeDataString(trimmedKey);
+                    if (!string.Equals(escapedKey, trimmedKey, StringComparison.Ordinal))
+                    {
+                        result = result.Replace(escapedKey, "[REDACTED]");
+                    }
                 }
             }
+
+            return result;
         }
     }
 }

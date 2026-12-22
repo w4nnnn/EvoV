@@ -94,8 +94,8 @@ namespace EvoV.UI
                 float dx = EvoVNatives.GetDisabledControlNormal(0, (int)Control.LookLeftRight);
                 float dy = EvoVNatives.GetDisabledControlNormal(0, (int)Control.LookUpDown);
                 _virtualCursor = new PointF(
-                    ClampFloat(_virtualCursor.X + dx * VirtualCursorSpeed, 0f, screenW),
-                    ClampFloat(_virtualCursor.Y + dy * VirtualCursorSpeed, 0f, 1080f));
+                    EvoVMath.ClampFloat(_virtualCursor.X + dx * VirtualCursorSpeed, 0f, screenW),
+                    EvoVMath.ClampFloat(_virtualCursor.Y + dy * VirtualCursorSpeed, 0f, 1080f));
                 Cursor = _virtualCursor;
             }
             else
@@ -173,32 +173,7 @@ namespace EvoV.UI
                 return;
             }
 
-            if (!_spriteCache.TryGetValue(path, out CustomSprite sprite))
-            {
-                if (!System.IO.File.Exists(path))
-                {
-                    _spriteCache[path] = null;
-                    return;
-                }
-
-                if (!_textureLoadBudget.TryConsumeSlot(Game.FrameCount, bypassThrottle))
-                {
-                    return;
-                }
-
-                sprite = null;
-                try
-                {
-                    sprite = new CustomSprite(path, SizeF.Empty, PointF.Empty, color);
-                }
-                catch (Exception)
-                {
-                    sprite = null;
-                }
-
-                _spriteCache[path] = sprite;
-            }
-
+            CustomSprite sprite = TryResolveSprite(path, color, bypassThrottle);
             if (sprite == null)
             {
                 return;
@@ -239,32 +214,7 @@ namespace EvoV.UI
                 return;
             }
 
-            if (!_spriteCache.TryGetValue(path, out CustomSprite sprite))
-            {
-                if (!System.IO.File.Exists(path))
-                {
-                    _spriteCache[path] = null;
-                    return;
-                }
-
-                if (!_textureLoadBudget.TryConsumeSlot(Game.FrameCount, bypassThrottle))
-                {
-                    return;
-                }
-
-                sprite = null;
-                try
-                {
-                    sprite = new CustomSprite(path, SizeF.Empty, PointF.Empty, color);
-                }
-                catch (Exception)
-                {
-                    sprite = null;
-                }
-
-                _spriteCache[path] = sprite;
-            }
-
+            CustomSprite sprite = TryResolveSprite(path, color, bypassThrottle);
             if (sprite == null)
             {
                 return;
@@ -278,6 +228,37 @@ namespace EvoV.UI
             sprite.Size = new SizeF(w * xScale, h * yScale);
             sprite.Color = color;
             sprite.Draw();
+        }
+
+        private static CustomSprite TryResolveSprite(string path, Color initialColor, bool bypassThrottle)
+        {
+            if (_spriteCache.TryGetValue(path, out CustomSprite sprite))
+            {
+                return sprite;
+            }
+
+            if (!System.IO.File.Exists(path))
+            {
+                _spriteCache[path] = null;
+                return null;
+            }
+
+            if (!_textureLoadBudget.TryConsumeSlot(Game.FrameCount, bypassThrottle))
+            {
+                return null;
+            }
+
+            try
+            {
+                sprite = new CustomSprite(path, SizeF.Empty, PointF.Empty, initialColor);
+            }
+            catch (Exception)
+            {
+                sprite = null;
+            }
+
+            _spriteCache[path] = sprite;
+            return sprite;
         }
 
         /// <summary>
@@ -659,7 +640,7 @@ namespace EvoV.UI
 
             DrawRect(trackX, trackY, trackW, trackH, EvoVUiTheme.BgInset);
 
-            float norm = max > min ? ClampFloat((currentValue - min) / (max - min), 0f, 1f) : 0f;
+            float norm = max > min ? EvoVMath.ClampFloat((currentValue - min) / (max - min), 0f, 1f) : 0f;
             if (bipolar)
             {
                 float midX = trackX + trackW * 0.5f;
@@ -689,7 +670,7 @@ namespace EvoV.UI
 
             if (active && LeftPressed)
             {
-                float nextNorm = ClampFloat((Cursor.X - trackX) / trackW, 0f, 1f);
+                float nextNorm = EvoVMath.ClampFloat((Cursor.X - trackX) / trackW, 0f, 1f);
                 float next = min + nextNorm * (max - min);
                 int steps = Math.Max(1, quantizeSteps);
                 next = (float)Math.Round(next * steps, MidpointRounding.AwayFromZero) / steps;
@@ -721,9 +702,6 @@ namespace EvoV.UI
             DrawRect(x, thumbY, 4f, thumbH, EvoVUiTheme.AccentTeal);
         }
 
-        public static int ClampInt(int value, int min, int max) => EvoVMath.ClampInt(value, min, max);
-
-        public static float ClampFloat(float value, float min, float max) => EvoVMath.ClampFloat(value, min, max);
 
         /// <summary>
         /// Keeps Attack / Aim and Pause (ESC) disabled while the post-close grace is active,

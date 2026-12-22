@@ -199,7 +199,14 @@ namespace EvoV.Interiors
                 return false;
             }
 
-            ApplyPaymentDeduction(profile, spec.Name, "Sewa", cashDeducted, bankDeducted);
+            if (!TryApplyPaymentDeduction(profile, spec.Name, "Sewa", cashDeducted, bankDeducted))
+            {
+                _service.Load(_store.Load(_loadedProfileId));
+                feedback = "Gagal memotong dana tunai dari tas.";
+                Notification.PostTicker($"~r~Dynasty 8: {feedback}", false);
+                return false;
+            }
+
             SaveNow(force: true);
             _interiorModule.RefreshBlips();
             Notification.PostTicker($"~g~Dynasty 8: {feedback}", false);
@@ -225,7 +232,14 @@ namespace EvoV.Interiors
                 return false;
             }
 
-            ApplyPaymentDeduction(profile, spec.Name, "Beli", cashDeducted, bankDeducted);
+            if (!TryApplyPaymentDeduction(profile, spec.Name, "Beli", cashDeducted, bankDeducted))
+            {
+                _service.Load(_store.Load(_loadedProfileId));
+                feedback = "Gagal memotong dana tunai dari tas.";
+                Notification.PostTicker($"~r~Dynasty 8: {feedback}", false);
+                return false;
+            }
+
             SaveNow(force: true);
             _interiorModule.RefreshBlips();
             Notification.PostTicker($"~g~Dynasty 8: {feedback}", false);
@@ -241,8 +255,13 @@ namespace EvoV.Interiors
             }
         }
 
-        private void ApplyPaymentDeduction(CharacterProfile profile, string propertyName, string actionLabel, int cashDeducted, int bankDeducted)
+        private bool TryApplyPaymentDeduction(CharacterProfile profile, string propertyName, string actionLabel, int cashDeducted, int bankDeducted)
         {
+            if (cashDeducted > 0 && !_inventoryService.ApplyCashDelta(-cashDeducted, "property-" + actionLabel.ToLowerInvariant()))
+            {
+                return false;
+            }
+
             PhoneService phone = _phoneServiceProvider?.Invoke();
 
             if (bankDeducted > 0)
@@ -253,11 +272,11 @@ namespace EvoV.Interiors
 
             if (cashDeducted > 0)
             {
-                _inventoryService.ApplyCashDelta(-cashDeducted, "property-" + actionLabel.ToLowerInvariant());
                 phone?.RecordTransaction($"{actionLabel} {propertyName}", -cashDeducted, isBankAccount: false);
             }
 
             _survivalState.ForceAutoSave("property-transaction");
+            return true;
         }
 
         private void ProcessTickEvents(List<PropertyTickEvent> events, long nowMs)

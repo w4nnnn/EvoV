@@ -1,4 +1,5 @@
 using System;
+using EvoV.Core;
 using System.Drawing;
 using System.Globalization;
 using EvoV.Inventory;
@@ -863,7 +864,7 @@ namespace EvoV.UI
             const float trackH = 8f;
 
             _ui.DrawRect(trackX, trackY, trackW, trackH, InventoryPalette.Slot);
-            float norm = EvoVUiCanvas.ClampFloat(currentNorm, 0f, 1f);
+            float norm = EvoVMath.ClampFloat(currentNorm, 0f, 1f);
             _ui.DrawRect(trackX, trackY, trackW * norm, trackH, InventoryPalette.Success);
 
             float thumbX = trackX + trackW * norm - 6f;
@@ -877,7 +878,7 @@ namespace EvoV.UI
 
             if (active && _ui.LeftPressed)
             {
-                float candidate = EvoVUiCanvas.ClampFloat((_ui.Cursor.X - trackX) / trackW, 0f, 1f);
+                float candidate = EvoVMath.ClampFloat((_ui.Cursor.X - trackX) / trackW, 0f, 1f);
                 if (Math.Abs(candidate - currentNorm) >= 0.01f)
                 {
                     nextNorm = candidate;

@@ -128,6 +128,11 @@ namespace EvoV.Fishing
 
         public int IntervalMs => 0;
 
+        public void DeleteProfile(string profileId)
+        {
+            _statsStore?.Delete(profileId);
+        }
+
         public bool IsActive => _session.IsActive || _tensionRingUi.IsActive || _shopUi.IsOpen;
 
         public bool IsReeling => _tensionRingUi.IsActive || _shopUi.IsOpen;

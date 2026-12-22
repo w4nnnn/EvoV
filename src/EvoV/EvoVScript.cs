@@ -361,6 +361,7 @@ namespace EvoV
                 _phoneModule.NpcContactCallHandler = _npcInteractionModule.TrySummonContact;
                 _phoneModule.NpcContactPhoneChatHandler = _npcInteractionModule.HandlePhoneCallChatAsync;
                 _phoneModule.NpcContactSmsHandler = _npcInteractionModule.HandlePhoneSmsAsync;
+                _phoneModule.NpcContactOutcomeHandler = _npcInteractionModule.ApplyRemoteContactOutcome;
             }
             _scheduler.Register(_npcInteractionModule);
 
@@ -405,6 +406,9 @@ namespace EvoV
                     _stashModule.DeleteProfile(profileId);
                     _propertyModule.DeleteProfile(profileId);
                     _bankingModule.DeleteProfile(profileId);
+                    _phoneModule.DeleteProfile(profileId);
+                    _fishingModule.DeleteProfile(profileId);
+                    _shopModule.DeleteProfile(profileId);
                 },
                 devAddCash: HandleDevAddCash,
                 devResetCash: HandleDevResetCash,
@@ -545,6 +549,30 @@ namespace EvoV
                     phoneKey = Keys.P != toggleKey ? Keys.P : Keys.None;
                 }
 
+                // While typing free-text AI chat to an NPC or SMS/phone chat, capture all keyboard input
+                // (including Esc to cancel typing) before global Esc or any EvoV hotkey (F7/I/P/G/T/1-5) can fire.
+                if (_isSandboxActive && _npcInteractionModule != null && _npcInteractionModule.IsTypingChat)
+                {
+                    if (e.KeyCode == Keys.Escape)
+                    {
+                        EvoVNatives.DisableControlAction(0, (int)GTA.Control.FrontendPauseAlternate, true);
+                    }
+
+                    _npcInteractionModule.HandleKeyDown(e.KeyCode, e.Shift);
+                    return;
+                }
+
+                if (_isSandboxActive && _phoneModule != null && _phoneModule.IsTypingInput)
+                {
+                    if (e.KeyCode == Keys.Escape)
+                    {
+                        EvoVNatives.DisableControlAction(0, (int)GTA.Control.FrontendPauseAlternate, true);
+                    }
+
+                    _phoneModule.HandleKeyDown(e.KeyCode, e.Shift);
+                    return;
+                }
+
                 // Esc fallback: close whichever EvoV window is open before the game can
                 // consume the key for its pause menu. Checked before toggle/action keys
                 // so Esc always closes active windows first.
@@ -611,30 +639,6 @@ namespace EvoV
                         EvoVNatives.DisableControlAction(0, (int)GTA.Control.FrontendPauseAlternate, true);
                         return;
                     }
-                }
-
-                // While typing free-text AI chat to an NPC or SMS/phone chat, capture all keyboard input
-                // before any EvoV hotkey (F7/I/P/G/T/1-5) can fire.
-                if (_isSandboxActive && _npcInteractionModule != null && _npcInteractionModule.IsTypingChat)
-                {
-                    if (e.KeyCode == Keys.Escape)
-                    {
-                        EvoVNatives.DisableControlAction(0, (int)GTA.Control.FrontendPauseAlternate, true);
-                    }
-
-                    _npcInteractionModule.HandleKeyDown(e.KeyCode, e.Shift);
-                    return;
-                }
-
-                if (_isSandboxActive && _phoneModule != null && _phoneModule.IsTypingInput)
-                {
-                    if (e.KeyCode == Keys.Escape)
-                    {
-                        EvoVNatives.DisableControlAction(0, (int)GTA.Control.FrontendPauseAlternate, true);
-                    }
-
-                    _phoneModule.HandleKeyDown(e.KeyCode, e.Shift);
-                    return;
                 }
 
                 // Always let the menu toggle key win over action/hotbar binds so the user

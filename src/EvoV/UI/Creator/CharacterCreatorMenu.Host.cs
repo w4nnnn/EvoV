@@ -9,28 +9,28 @@ namespace EvoV.UI
 {
     public sealed partial class CharacterCreatorMenu
     {
-        bool ICreatorStudioHost.IsEditMode => _isEditMode;
-        bool ICreatorStudioHost.IsUndressPreviewActive => _isUndressPreviewActive;
-        string ICreatorStudioHost.WorkingName => _workingName;
-        CharacterGender ICreatorStudioHost.WorkingGender => _workingGender;
-        CharacterAppearance ICreatorStudioHost.WorkingAppearance => _workingAppearance;
+        internal bool IsEditMode => _isEditMode;
+        internal bool IsUndressPreviewActive => _isUndressPreviewActive;
+        internal string WorkingName => _workingName;
+        internal CharacterGender WorkingGender => _workingGender;
+        internal CharacterAppearance WorkingAppearance => _workingAppearance;
 
-        int ICreatorStudioHost.SelectedSpawnIndex
+        internal int SelectedSpawnIndex
         {
             get => _selectedSpawnIndex;
             set => _selectedSpawnIndex = value >= 0 && value < _spawnOptions.Count ? value : 0;
         }
 
-        int ICreatorStudioHost.SelectedPresetIndex => _selectedPresetIndex;
-        int ICreatorStudioHost.SpawnCount => _spawnOptions.Count;
-        int ICreatorStudioHost.PresetCount => _presetOptions.Count;
-        int ICreatorStudioHost.MaxHairDrawables => _maxHairDrawables;
-        int ICreatorStudioHost.MaxHairTextures => _maxHairTextures;
-        int ICreatorStudioHost.MaxHairTints => _maxHairTints;
-        int ICreatorStudioHost.MaxMakeupTints => _maxMakeupTints;
-        int ICreatorStudioHost.MaxActiveOverlayStyles => _maxActiveOverlayStyles;
+        internal int SelectedPresetIndex => _selectedPresetIndex;
+        internal int SpawnCount => _spawnOptions.Count;
+        internal int PresetCount => _presetOptions.Count;
+        internal int MaxHairDrawables => _maxHairDrawables;
+        internal int MaxHairTextures => _maxHairTextures;
+        internal int MaxHairTints => _maxHairTints;
+        internal int MaxMakeupTints => _maxMakeupTints;
+        internal int MaxActiveOverlayStyles => _maxActiveOverlayStyles;
 
-        int ICreatorStudioHost.SelectedOverlaySlotIndex
+        internal int SelectedOverlaySlotIndex
         {
             get => _selectedOverlaySlotIndex;
             set
@@ -43,42 +43,42 @@ namespace EvoV.UI
             }
         }
 
-        string ICreatorStudioHost.GetSpawnLabel(int index)
+        internal string GetSpawnLabel(int index)
         {
             return index >= 0 && index < _spawnOptions.Count ? _spawnOptions[index].Name : "Default";
         }
 
-        string ICreatorStudioHost.GetPresetLabel(int index)
+        internal string GetPresetLabel(int index)
         {
             return index >= 0 && index < _presetOptions.Count ? _presetOptions[index].Name : "Default";
         }
 
-        int ICreatorStudioHost.GetClothingMaxDrawables(int componentId)
+        internal int GetClothingMaxDrawables(int componentId)
         {
             return _clothingLimits.TryGetValue(componentId, out var state) ? state.MaxDrawables : 1;
         }
 
-        int ICreatorStudioHost.GetClothingMaxTextures(int componentId)
+        internal int GetClothingMaxTextures(int componentId)
         {
             return _clothingLimits.TryGetValue(componentId, out var state) ? state.MaxTextures : 1;
         }
 
-        int ICreatorStudioHost.GetPropMaxDrawables(int propId)
+        internal int GetPropMaxDrawables(int propId)
         {
             return _propLimits.TryGetValue(propId, out var state) ? state.MaxDrawables : 0;
         }
 
-        int ICreatorStudioHost.GetPropMaxTextures(int propId)
+        internal int GetPropMaxTextures(int propId)
         {
             return _propLimits.TryGetValue(propId, out var state) ? state.MaxTextures : 1;
         }
 
-        void ICreatorStudioHost.PromptCharacterName()
+        internal void PromptCharacterName()
         {
             PromptForCharacterName();
         }
 
-        void ICreatorStudioHost.SetGender(CharacterGender gender)
+        internal void SetGender(CharacterGender gender)
         {
             if (gender == _workingGender)
             {
@@ -96,7 +96,7 @@ namespace EvoV.UI
             RefreshDynamicLimitsAndSyncUi(Game.Player?.Character);
         }
 
-        void ICreatorStudioHost.SelectPreset(int index)
+        internal void SelectPreset(int index)
         {
             if (index < 0 || index >= _presetOptions.Count)
             {
@@ -114,7 +114,7 @@ namespace EvoV.UI
             }
         }
 
-        void ICreatorStudioHost.RandomizeAppearance()
+        internal void RandomizeAppearance()
         {
             _isUndressPreviewActive = false;
             _workingAppearance = CreatorStudioMath.GenerateRandomAppearance(
@@ -128,13 +128,13 @@ namespace EvoV.UI
             RefreshDynamicLimitsAndSyncUi(Game.Player?.Character);
         }
 
-        void ICreatorStudioHost.ToggleUndressPreview()
+        internal void ToggleUndressPreview()
         {
             _isUndressPreviewActive = !_isUndressPreviewActive;
             ApplyWorkingAppearanceToPed();
         }
 
-        void ICreatorStudioHost.SetHairDrawable(int drawable)
+        internal void SetHairDrawable(int drawable)
         {
             _workingAppearance.HairDrawable = drawable;
             _workingAppearance.Components[AppearanceDataValidator.HairComponentSlot].DrawableId = drawable;
@@ -151,14 +151,14 @@ namespace EvoV.UI
             ApplyWorkingAppearanceToPed();
         }
 
-        void ICreatorStudioHost.SetHairTexture(int texture)
+        internal void SetHairTexture(int texture)
         {
             _workingAppearance.HairTexture = texture;
             _workingAppearance.Components[AppearanceDataValidator.HairComponentSlot].TextureId = texture;
             ApplyWorkingAppearanceToPed();
         }
 
-        void ICreatorStudioHost.SetClothingDrawable(int componentId, int drawable)
+        internal void SetClothingDrawable(int componentId, int drawable)
         {
             _isUndressPreviewActive = false;
             ComponentVariationEntry entry = _workingAppearance.Components[componentId];
@@ -180,14 +180,14 @@ namespace EvoV.UI
             ApplyWorkingAppearanceToPed();
         }
 
-        void ICreatorStudioHost.SetClothingTexture(int componentId, int texture)
+        internal void SetClothingTexture(int componentId, int texture)
         {
             _isUndressPreviewActive = false;
             _workingAppearance.Components[componentId].TextureId = texture;
             ApplyWorkingAppearanceToPed();
         }
 
-        void ICreatorStudioHost.SetPropDrawable(int propId, int drawableId)
+        internal void SetPropDrawable(int propId, int drawableId)
         {
             _isUndressPreviewActive = false;
             PropEntry prop = _workingAppearance.Props[propId];
@@ -214,24 +214,24 @@ namespace EvoV.UI
             ApplyWorkingAppearanceToPed();
         }
 
-        void ICreatorStudioHost.SetPropTexture(int propId, int texture)
+        internal void SetPropTexture(int propId, int texture)
         {
             _isUndressPreviewActive = false;
             _workingAppearance.Props[propId].TextureId = texture;
             ApplyWorkingAppearanceToPed();
         }
 
-        void ICreatorStudioHost.ApplyWorkingAppearance()
+        internal void ApplyWorkingAppearance()
         {
             ApplyWorkingAppearanceToPed();
         }
 
-        void ICreatorStudioHost.ConfirmCreator()
+        internal void ConfirmCreator()
         {
             ConfirmCurrentSession();
         }
 
-        void ICreatorStudioHost.CancelCreator()
+        internal void CancelCreator()
         {
             Dismiss();
         }

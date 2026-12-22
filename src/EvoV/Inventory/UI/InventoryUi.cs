@@ -1,4 +1,5 @@
 using System;
+using EvoV.Core;
 using System.Collections.Generic;
 using System.Drawing;
 using EvoV.Diagnostics;
@@ -638,7 +639,7 @@ namespace EvoV.Inventory
             if (_draggingScrollbar)
             {
                 float usableH = Math.Max(1f, track.H - thumbH);
-                float norm = EvoVUiCanvas.ClampFloat((_ui.Cursor.Y - track.Y - thumbH * 0.5f) / usableH, 0f, 1f);
+                float norm = EvoVMath.ClampFloat((_ui.Cursor.Y - track.Y - thumbH * 0.5f) / usableH, 0f, 1f);
                 _scrollRow = (int)Math.Round(norm * maxScroll);
                 (thumbY, thumbH) = InventoryUiLayout.ComputeScrollThumb(
                     track.Y,
@@ -1012,7 +1013,7 @@ namespace EvoV.Inventory
             const float trackH = 6f;
 
             _ui.DrawRect(trackX, trackY, trackW, trackH, InventoryPalette.BgSolid);
-            float norm = EvoVUiCanvas.ClampFloat(fraction, 0f, 1f);
+            float norm = EvoVMath.ClampFloat(fraction, 0f, 1f);
             _ui.DrawRect(trackX, trackY, trackW * norm, trackH, InventoryPalette.Accent);
 
             float thumbX = trackX + trackW * norm - 5f;
@@ -1026,7 +1027,7 @@ namespace EvoV.Inventory
 
             if (active && _ui.LeftPressed)
             {
-                fraction = EvoVUiCanvas.ClampFloat((_ui.Cursor.X - trackX) / trackW, 0f, 1f);
+                fraction = EvoVMath.ClampFloat((_ui.Cursor.X - trackX) / trackW, 0f, 1f);
             }
         }
 
