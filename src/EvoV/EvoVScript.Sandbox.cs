@@ -263,6 +263,7 @@ namespace EvoV
                     _interiorModule?.OnSandboxExit();
                     _shopModule?.OnSandboxExit();
                     _fishingModule?.OnSandboxExit();
+                    _phoneModule?.OnSandboxExit();
                     _respawnManager?.OnSandboxExit();
                     _cashPickupModule?.OnSandboxExit();
                     _inventoryService?.OnSandboxExit();
@@ -279,6 +280,7 @@ namespace EvoV
                     _interiorModule?.OnSandboxEnter();
                     _shopModule?.OnSandboxEnter();
                     _fishingModule?.OnSandboxEnter();
+                    _phoneModule?.OnSandboxEnter();
                     _respawnManager?.OnSandboxEnter();
                     _cashPickupModule?.OnSandboxEnter();
                 }

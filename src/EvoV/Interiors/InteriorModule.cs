@@ -10,18 +10,20 @@ namespace EvoV.Interiors
 {
     /// <summary>
     /// Data-driven interior controller managing exterior blips, door interaction prompts,
-    /// non-blocking screen-fade door teleports, IPL/entity-set activation, and safe cleanup.
+    /// non-blocking screen-fade door teleports, Walk-In public IPL/entity-set streaming, and safe cleanup.
     /// </summary>
     public sealed class InteriorModule : IEvoVModule, IDisposable
     {
         private const string ModuleName = "Interiors";
         private const int PlayerControlGroup = 0;
+        private const int DoorStateUnlocked = 0;
 
         private readonly EvoVConfig _config;
         private readonly Func<bool> _isBlocked;
         private readonly EvoVLogger _logger;
         private readonly IReadOnlyList<InteriorSpec> _catalog;
         private readonly InteriorTransitionStateMachine _stateMachine = new InteriorTransitionStateMachine();
+        private readonly WalkInInteriorTracker _walkInTracker = new WalkInInteriorTracker();
         private readonly HashSet<int> _blipHandles = new HashSet<int>();
 
         private bool _sandboxActive;
@@ -54,6 +56,8 @@ namespace EvoV.Interiors
 
         public InteriorSpec ActiveInterior => _stateMachine.ActiveInterior;
 
+        public bool AreWalkInIplsApplied => _walkInTracker.IplsApplied;
+
         /// <summary>
         /// Returns true when <paramref name="blipHandle"/> belongs to an exterior interior marker
         /// so <see cref="Sandbox.StoryIsolationModule"/> does not hide it.
@@ -67,8 +71,15 @@ namespace EvoV.Interiors
         {
             _sandboxActive = true;
             CurrentContextPrompt = string.Empty;
+            if (_config.EnableInteriors)
+            {
+                EnsureWalkInIplsApplied();
+            }
+
             SyncBlips();
-            _logger?.Info(ModuleName, $"InteriorModule activated (Enabled={_config.EnableInteriors}, Blips={_blipHandles.Count}).");
+            _logger?.Info(
+                ModuleName,
+                $"InteriorModule activated (Enabled={_config.EnableInteriors}, WalkInIpls={_walkInTracker.RequestedIpls.Count}, Blips={_blipHandles.Count}).");
         }
 
         public void OnSandboxExit()
@@ -76,6 +87,7 @@ namespace EvoV.Interiors
             _sandboxActive = false;
             CurrentContextPrompt = string.Empty;
             RecoverAndReset(clearActiveInterior: true, reason: "sandbox-exit");
+            RestoreWalkInIpls();
             RemoveAllBlips();
             _logger?.Info(ModuleName, "InteriorModule released.");
         }
@@ -85,6 +97,7 @@ namespace EvoV.Interiors
             _sandboxActive = false;
             CurrentContextPrompt = string.Empty;
             RecoverAndReset(clearActiveInterior: true, reason: "dispose");
+            RestoreWalkInIpls();
             RemoveAllBlips();
         }
 
@@ -98,6 +111,11 @@ namespace EvoV.Interiors
             if (!_config.EnableInteriors)
             {
                 CurrentContextPrompt = string.Empty;
+                if (_walkInTracker.IplsApplied)
+                {
+                    RestoreWalkInIpls();
+                }
+
                 if (_blipsCreated)
                 {
                     RemoveAllBlips();
@@ -111,6 +129,7 @@ namespace EvoV.Interiors
                 return;
             }
 
+            EnsureWalkInIplsApplied();
             SyncBlips();
 
             Ped playerPed = Game.Player?.Character;
@@ -132,6 +151,9 @@ namespace EvoV.Interiors
                 return;
             }
 
+            UpdateWalkInProximityEntitySets(playerPed, nowMs);
+            UpdateWalkInDoorUnlocks(playerPed, nowMs);
+
             if (_isBlocked != null && _isBlocked())
             {
                 CurrentContextPrompt = string.Empty;
@@ -139,6 +161,222 @@ namespace EvoV.Interiors
             }
 
             UpdateDoorInteraction(playerPed, nowMs);
+        }
+
+        private void EnsureWalkInIplsApplied()
+        {
+            if (_walkInTracker.IplsApplied)
+            {
+                return;
+            }
+
+            int walkInCount = 0;
+            for (int i = 0; i < _catalog.Count; i++)
+            {
+                InteriorSpec spec = _catalog[i];
+                if (spec == null || !spec.IsValid() || spec.EntryMode != InteriorEntryMode.WalkIn)
+                {
+                    continue;
+                }
+
+                walkInCount++;
+
+                // Never activate global ON_ENTER_MP for Walk-In interiors: MP maps conflict with Story Mode IPLs and DOOR_SYSTEM.
+                ApplyIplRules(spec, trackForRestore: true);
+                TryEnableAndSyncWalkInInterior(spec);
+            }
+
+            _walkInTracker.MarkIplsApplied();
+            _logger?.Info(
+                ModuleName,
+                $"Applied Walk-In public interiors (Specs={walkInCount}, RequestedIpls={_walkInTracker.RequestedIpls.Count}, RemovedIpls={_walkInTracker.RemovedIpls.Count}).");
+        }
+
+        private void UpdateWalkInProximityEntitySets(Ped playerPed, long nowMs)
+        {
+            if (!_walkInTracker.ShouldRunProximitySync(nowMs))
+            {
+                return;
+            }
+
+            _walkInTracker.MarkProximitySyncRan(nowMs);
+            Vector3 pos = playerPed.Position;
+
+            for (int i = 0; i < _catalog.Count; i++)
+            {
+                InteriorSpec spec = _catalog[i];
+                if (spec == null ||
+                    !spec.IsValid() ||
+                    spec.EntryMode != InteriorEntryMode.WalkIn)
+                {
+                    continue;
+                }
+
+                if (!_walkInTracker.EvaluateProximityEntitySetSync(spec, pos.X, pos.Y, pos.Z, out _))
+                {
+                    continue;
+                }
+
+                TryEnableAndSyncWalkInInterior(spec);
+            }
+        }
+
+        private void TryEnableAndSyncWalkInInterior(InteriorSpec spec)
+        {
+            int interiorId = EvoVNatives.GetInteriorAtCoords(
+                spec.InteriorPosition.X,
+                spec.InteriorPosition.Y,
+                spec.InteriorPosition.Z);
+
+            if (!EvoVNatives.IsValidInterior(interiorId))
+            {
+                return;
+            }
+
+            EnableInteriorIfNeeded(interiorId);
+
+            if (!spec.HasEntitySetRules || !_walkInTracker.NeedsEntitySetApply(spec.Id, interiorId))
+            {
+                return;
+            }
+
+            ApplyEntitySets(interiorId, spec);
+            EvoVNatives.RefreshInterior(interiorId);
+            _walkInTracker.MarkEntitySetSynced(spec.Id, interiorId);
+            _logger?.Debug(ModuleName, $"Synced Walk-In entity sets for '{spec.Id}' (InteriorId={interiorId}).");
+        }
+
+        private static void EnableInteriorIfNeeded(int interiorId)
+        {
+            if (!EvoVNatives.IsValidInterior(interiorId))
+            {
+                return;
+            }
+
+            bool isDisabled = EvoVNatives.IsInteriorDisabled(interiorId);
+            bool isCapped = EvoVNatives.IsInteriorCapped(interiorId);
+            if (!isDisabled && !isCapped)
+            {
+                return;
+            }
+
+            EvoVNatives.PinInteriorInMemory(interiorId);
+            if (isDisabled)
+            {
+                EvoVNatives.DisableInterior(interiorId, false);
+            }
+
+            if (isCapped)
+            {
+                EvoVNatives.CapInterior(interiorId, false);
+            }
+        }
+
+        private void UpdateWalkInDoorUnlocks(Ped playerPed, long nowMs)
+        {
+            if (!_walkInTracker.ShouldRunDoorUnlock(nowMs))
+            {
+                return;
+            }
+
+            _walkInTracker.MarkDoorUnlockRan(nowMs);
+            Vector3 pos = playerPed.Position;
+
+            for (int i = 0; i < _catalog.Count; i++)
+            {
+                InteriorSpec spec = _catalog[i];
+                if (!_walkInTracker.IsWithinDoorUnlockRange(spec, pos.X, pos.Y, pos.Z))
+                {
+                    continue;
+                }
+
+                int unlockedSystemCount = 0;
+                IReadOnlyList<int> doorSystemHashes = spec.UnlockedDoorSystemHashes;
+                if (doorSystemHashes != null && doorSystemHashes.Count > 0)
+                {
+                    for (int d = 0; d < doorSystemHashes.Count; d++)
+                    {
+                        int doorHash = doorSystemHashes[d];
+                        if (doorHash == 0 || !EvoVNatives.IsDoorRegisteredWithSystem(doorHash))
+                        {
+                            continue;
+                        }
+
+                        if (EvoVNatives.DoorSystemGetDoorState(doorHash) != DoorStateUnlocked)
+                        {
+                            EvoVNatives.DoorSystemSetDoorState(
+                                doorHash,
+                                DoorStateUnlocked,
+                                requestDoor: false,
+                                forceUpdate: false);
+                            unlockedSystemCount++;
+                        }
+                    }
+                }
+
+                IReadOnlyList<InteriorDoorLockSpec> explicitDoors = spec.UnlockedDoors;
+                if (explicitDoors != null && explicitDoors.Count > 0)
+                {
+                    for (int d = 0; d < explicitDoors.Count; d++)
+                    {
+                        InteriorDoorLockSpec door = explicitDoors[d];
+                        if (door == null || !door.IsValid())
+                        {
+                            continue;
+                        }
+
+                        EvoVNatives.SetLockedUnstreamedInDoorOfType(
+                            door.ModelHash,
+                            door.Position.X,
+                            door.Position.Y,
+                            door.Position.Z,
+                            locked: false,
+                            xRotMult: 0.0f,
+                            yRotMult: 0.0f,
+                            zRotMult: door.Heading);
+                    }
+                }
+
+                if (unlockedSystemCount > 0)
+                {
+                    _logger?.Debug(ModuleName, $"Unlocked {unlockedSystemCount} DOOR_SYSTEM door(s) for '{spec.Id}'.");
+                }
+            }
+        }
+
+        private void RestoreWalkInIpls()
+        {
+            if (!_walkInTracker.IplsApplied)
+            {
+                return;
+            }
+
+            try
+            {
+                foreach (string ipl in _walkInTracker.RequestedIpls)
+                {
+                    if (EvoVNatives.IsIplActive(ipl))
+                    {
+                        EvoVNatives.RemoveIpl(ipl);
+                    }
+                }
+
+                foreach (string ipl in _walkInTracker.RemovedIpls)
+                {
+                    if (!EvoVNatives.IsIplActive(ipl))
+                    {
+                        EvoVNatives.RequestIpl(ipl);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger?.Error(ModuleName, "Failed restoring Walk-In IPL state during cleanup.", ex);
+            }
+            finally
+            {
+                _walkInTracker.Reset();
+            }
         }
 
         private void UpdateDoorInteraction(Ped playerPed, long nowMs)
@@ -267,27 +505,19 @@ namespace EvoV.Interiors
                 EnsureMpMapEnabled();
             }
 
-            LoadRequiredIpls(spec);
+            ApplyIplRules(spec, trackForRestore: false);
 
             int interiorId = EvoVNatives.GetInteriorAtCoords(
                 spec.InteriorPosition.X,
                 spec.InteriorPosition.Y,
                 spec.InteriorPosition.Z);
 
-            if (!EvoVNatives.IsValidInterior(interiorId) && !_mpMapActivated)
-            {
-                EnsureMpMapEnabled();
-                interiorId = EvoVNatives.GetInteriorAtCoords(
-                    spec.InteriorPosition.X,
-                    spec.InteriorPosition.Y,
-                    spec.InteriorPosition.Z);
-            }
-
             if (EvoVNatives.IsValidInterior(interiorId))
             {
                 UnpinCurrentInterior();
                 _pinnedInteriorId = interiorId;
                 EvoVNatives.PinInteriorInMemory(interiorId);
+                EnableInteriorIfNeeded(interiorId);
                 ApplyEntitySets(interiorId, spec);
                 EvoVNatives.RefreshInterior(interiorId);
             }
@@ -386,25 +616,49 @@ namespace EvoV.Interiors
             _logger?.Info(ModuleName, "Activated MP map instance priority for GTAO interior streaming.");
         }
 
-        private void LoadRequiredIpls(InteriorSpec spec)
+        private void ApplyIplRules(InteriorSpec spec, bool trackForRestore)
         {
-            IReadOnlyList<string> ipls = spec.RequiredIpls;
-            if (ipls == null || ipls.Count == 0)
+            IReadOnlyList<string> removedIpls = spec.RemovedIpls;
+            if (removedIpls != null)
             {
-                return;
+                for (int i = 0; i < removedIpls.Count; i++)
+                {
+                    string ipl = removedIpls[i];
+                    if (string.IsNullOrWhiteSpace(ipl))
+                    {
+                        continue;
+                    }
+
+                    if (EvoVNatives.IsIplActive(ipl))
+                    {
+                        EvoVNatives.RemoveIpl(ipl);
+                        if (trackForRestore)
+                        {
+                            _walkInTracker.RecordIplRemoved(ipl);
+                        }
+                    }
+                }
             }
 
-            for (int i = 0; i < ipls.Count; i++)
+            IReadOnlyList<string> requiredIpls = spec.RequiredIpls;
+            if (requiredIpls != null)
             {
-                string ipl = ipls[i];
-                if (string.IsNullOrWhiteSpace(ipl))
+                for (int i = 0; i < requiredIpls.Count; i++)
                 {
-                    continue;
-                }
+                    string ipl = requiredIpls[i];
+                    if (string.IsNullOrWhiteSpace(ipl))
+                    {
+                        continue;
+                    }
 
-                if (!EvoVNatives.IsIplActive(ipl))
-                {
-                    EvoVNatives.RequestIpl(ipl);
+                    if (!EvoVNatives.IsIplActive(ipl))
+                    {
+                        EvoVNatives.RequestIpl(ipl);
+                        if (trackForRestore)
+                        {
+                            _walkInTracker.RecordIplRequested(ipl);
+                        }
+                    }
                 }
             }
         }
@@ -547,7 +801,7 @@ namespace EvoV.Interiors
             for (int i = 0; i < _catalog.Count; i++)
             {
                 InteriorSpec spec = _catalog[i];
-                if (spec == null || !spec.IsValid())
+                if (spec == null || !spec.IsValid() || !spec.ShowBlip)
                 {
                     continue;
                 }

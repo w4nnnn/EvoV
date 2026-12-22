@@ -69,6 +69,12 @@ namespace EvoV.Core
         public string InventoryToggleKey { get; set; }
 
         [DataMember]
+        public bool EnablePhone { get; set; }
+
+        [DataMember]
+        public string PhoneToggleKey { get; set; }
+
+        [DataMember]
         public float CarryDistanceMeters { get; set; }
 
         [DataMember]
@@ -126,6 +132,8 @@ namespace EvoV.Core
             CarryBodyKey = "G";
             RestrainKey = "T";
             InventoryToggleKey = "I";
+            EnablePhone = true;
+            PhoneToggleKey = "P";
             CarryDistanceMeters = 1.8f;
             EnableDebugLog = false;
             ShowDebugOverlay = false;

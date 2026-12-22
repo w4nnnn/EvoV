@@ -200,6 +200,11 @@ namespace EvoV
             return GetCachedKey(_config?.InventoryToggleKey, Keys.I, ref _cachedInventoryKeyRaw, ref _cachedInventoryKey);
         }
 
+        private Keys GetPhoneKey()
+        {
+            return GetCachedKey(_config?.PhoneToggleKey, Keys.P, ref _cachedPhoneKeyRaw, ref _cachedPhoneKey);
+        }
+
         private static Keys GetCachedKey(string configured, Keys fallback, ref string cachedRaw, ref Keys cachedKey)
         {
             if (!string.Equals(configured, cachedRaw, StringComparison.Ordinal))

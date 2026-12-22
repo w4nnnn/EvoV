@@ -203,6 +203,9 @@ namespace EvoV.Core
         public int Cash { get; set; }
 
         [DataMember]
+        public int BankBalance { get; set; }
+
+        [DataMember]
         public int Health { get; set; } = 200;
 
         [DataMember]

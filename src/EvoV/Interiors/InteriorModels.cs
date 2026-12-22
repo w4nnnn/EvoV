@@ -47,6 +47,16 @@ namespace EvoV.Interiors
     }
 
     /// <summary>
+    /// High-level functional category for an enterable interior.
+    /// </summary>
+    public enum InteriorCategory
+    {
+        Safehouse = 0,
+        Public = 1,
+        Business = 2
+    }
+
+    /// <summary>
     /// Optional interior entity set entry with optional color/tint index for property upgrades.
     /// </summary>
     public sealed class InteriorEntitySetOption
@@ -63,11 +73,37 @@ namespace EvoV.Interiors
     }
 
     /// <summary>
-    /// Data-driven specification for an enterable interior (apartments, safehouses, future businesses).
+    /// Explicit door definition for unlocking a specific GTA V door prop via SET_LOCKED_UNSTREAMED_IN_DOOR_OF_TYPE.
+    /// </summary>
+    public sealed class InteriorDoorLockSpec
+    {
+        public InteriorDoorLockSpec(int modelHash, InteriorPoint3 position, float heading = 0.0f)
+        {
+            ModelHash = modelHash;
+            Position = position;
+            Heading = heading;
+        }
+
+        public int ModelHash { get; }
+
+        public InteriorPoint3 Position { get; }
+
+        public float Heading { get; }
+
+        public bool IsValid()
+        {
+            return ModelHash != 0 && Position.IsFinite() && !EvoVMath.IsNonFinite(Heading);
+        }
+    }
+
+    /// <summary>
+    /// Data-driven specification for an enterable interior (apartments, safehouses, public walk-ins, and future businesses).
     /// </summary>
     public sealed class InteriorSpec
     {
         public const float DefaultInteractRadiusMeters = 1.8f;
+        public const float DefaultWalkInActivationRadiusMeters = 120.0f;
+        public const float DefaultDoorUnlockRadiusMeters = 75.0f;
         public const int DefaultSafehouseBlipSprite = 40;
         public const int DefaultSafehouseBlipColor = 2;
 
@@ -88,7 +124,14 @@ namespace EvoV.Interiors
             int blipSprite = DefaultSafehouseBlipSprite,
             int blipColor = DefaultSafehouseBlipColor,
             bool blipShortRange = true,
-            float interactRadiusMeters = DefaultInteractRadiusMeters)
+            float interactRadiusMeters = DefaultInteractRadiusMeters,
+            IReadOnlyList<string> removedIpls = null,
+            InteriorCategory category = InteriorCategory.Safehouse,
+            bool showBlip = true,
+            float walkInActivationRadiusMeters = DefaultWalkInActivationRadiusMeters,
+            float doorUnlockRadiusMeters = DefaultDoorUnlockRadiusMeters,
+            IReadOnlyList<int> unlockedDoorSystemHashes = null,
+            IReadOnlyList<InteriorDoorLockSpec> unlockedDoors = null)
         {
             Id = id ?? string.Empty;
             Name = name ?? string.Empty;
@@ -100,6 +143,7 @@ namespace EvoV.Interiors
             InteriorSpawnHeading = interiorSpawnHeading;
             InteriorExitPosition = interiorExitPosition;
             RequiredIpls = requiredIpls ?? Array.Empty<string>();
+            RemovedIpls = removedIpls ?? Array.Empty<string>();
             DefaultEntitySets = defaultEntitySets ?? Array.Empty<InteriorEntitySetOption>();
             DisabledEntitySets = disabledEntitySets ?? Array.Empty<string>();
             RequiresMpMap = requiresMpMap;
@@ -107,6 +151,16 @@ namespace EvoV.Interiors
             BlipColor = blipColor;
             BlipShortRange = blipShortRange;
             InteractRadiusMeters = interactRadiusMeters > 0.25f ? interactRadiusMeters : DefaultInteractRadiusMeters;
+            Category = category;
+            ShowBlip = showBlip;
+            WalkInActivationRadiusMeters = walkInActivationRadiusMeters > 5.0f
+                ? walkInActivationRadiusMeters
+                : DefaultWalkInActivationRadiusMeters;
+            DoorUnlockRadiusMeters = doorUnlockRadiusMeters > 5.0f
+                ? doorUnlockRadiusMeters
+                : DefaultDoorUnlockRadiusMeters;
+            UnlockedDoorSystemHashes = unlockedDoorSystemHashes ?? Array.Empty<int>();
+            UnlockedDoors = unlockedDoors ?? Array.Empty<InteriorDoorLockSpec>();
         }
 
         public string Id { get; }
@@ -114,6 +168,8 @@ namespace EvoV.Interiors
         public string Name { get; }
 
         public InteriorEntryMode EntryMode { get; }
+
+        public InteriorCategory Category { get; }
 
         public InteriorPoint3 ExteriorEntryPosition { get; }
 
@@ -129,6 +185,8 @@ namespace EvoV.Interiors
 
         public IReadOnlyList<string> RequiredIpls { get; }
 
+        public IReadOnlyList<string> RemovedIpls { get; }
+
         public IReadOnlyList<InteriorEntitySetOption> DefaultEntitySets { get; }
 
         public IReadOnlyList<string> DisabledEntitySets { get; }
@@ -141,7 +199,23 @@ namespace EvoV.Interiors
 
         public bool BlipShortRange { get; }
 
+        public bool ShowBlip { get; }
+
         public float InteractRadiusMeters { get; }
+
+        public float WalkInActivationRadiusMeters { get; }
+
+        public float DoorUnlockRadiusMeters { get; }
+
+        public IReadOnlyList<int> UnlockedDoorSystemHashes { get; }
+
+        public IReadOnlyList<InteriorDoorLockSpec> UnlockedDoors { get; }
+
+        public bool HasIplRules => RequiredIpls.Count > 0 || RemovedIpls.Count > 0;
+
+        public bool HasEntitySetRules => DefaultEntitySets.Count > 0 || DisabledEntitySets.Count > 0;
+
+        public bool HasDoorUnlockRules => UnlockedDoorSystemHashes.Count > 0 || UnlockedDoors.Count > 0;
 
         public bool IsValid()
         {
@@ -154,7 +228,11 @@ namespace EvoV.Interiors
                    !EvoVMath.IsNonFinite(InteriorSpawnHeading) &&
                    InteriorExitPosition.IsFinite() &&
                    InteractRadiusMeters > 0.25f &&
-                   !EvoVMath.IsNonFinite(InteractRadiusMeters);
+                   !EvoVMath.IsNonFinite(InteractRadiusMeters) &&
+                   WalkInActivationRadiusMeters > 5.0f &&
+                   !EvoVMath.IsNonFinite(WalkInActivationRadiusMeters) &&
+                   DoorUnlockRadiusMeters > 5.0f &&
+                   !EvoVMath.IsNonFinite(DoorUnlockRadiusMeters);
         }
     }
 }

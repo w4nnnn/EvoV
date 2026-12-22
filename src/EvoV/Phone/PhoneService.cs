@@ -1,0 +1,72 @@
+using System;
+
+namespace EvoV.Phone
+{
+    /// <summary>
+    /// Lightweight facade exposing EvoV smartphone messaging and transaction logging
+    /// to other modules without coupling them to GTA UI or rendering.
+    /// </summary>
+    public sealed class PhoneService
+    {
+        private readonly PhoneState _state;
+        private readonly Func<string> _clockProvider;
+        private readonly Func<long> _nowMsProvider;
+        private readonly Action _onDirty;
+        private readonly Action<PhoneToneId> _onPlayTone;
+
+        public PhoneService(
+            PhoneState state,
+            Func<string> clockProvider = null,
+            Func<long> nowMsProvider = null,
+            Action onDirty = null,
+            Action<PhoneToneId> onPlayTone = null)
+        {
+            _state = state ?? throw new ArgumentNullException(nameof(state));
+            _clockProvider = clockProvider ?? (() => "--:--");
+            _nowMsProvider = nowMsProvider ?? (() => 0L);
+            _onDirty = onDirty;
+            _onPlayTone = onPlayTone;
+        }
+
+        public PhoneState State => _state;
+
+        public void PushMessage(
+            string sender,
+            string body,
+            bool hasWaypoint = false,
+            float waypointX = 0f,
+            float waypointY = 0f,
+            string waypointLabel = null)
+        {
+            string timestamp = _clockProvider();
+            long nowMs = _nowMsProvider();
+            bool shouldPlaySound = _state.PushMessage(
+                sender,
+                body,
+                timestamp,
+                nowMs,
+                hasWaypoint,
+                waypointX,
+                waypointY,
+                waypointLabel);
+
+            _onDirty?.Invoke();
+
+            if (shouldPlaySound)
+            {
+                _onPlayTone?.Invoke(_state.Settings.Tone);
+            }
+        }
+
+        public void RecordTransaction(string title, int delta, bool isBankAccount = false)
+        {
+            if (delta == 0)
+            {
+                return;
+            }
+
+            _state.RecordTransaction(title, delta, isBankAccount, _clockProvider());
+            _onDirty?.Invoke();
+        }
+    }
+}

@@ -12,6 +12,7 @@ using EvoV.GameBridge;
 using EvoV.Interiors;
 using EvoV.Inventory;
 using EvoV.Persistence;
+using EvoV.Phone;
 using EvoV.Sandbox;
 using EvoV.Shops;
 using EvoV.Survival;
@@ -53,6 +54,7 @@ namespace EvoV
         private readonly InteriorModule _interiorModule;
         private readonly ShopModule _shopModule;
         private readonly FishingModule _fishingModule;
+        private readonly PhoneModule _phoneModule;
         private readonly PlayerWeaponAnimModule _playerWeaponAnimModule;
         private readonly ObjectPool _pool;
         private readonly CreatorCameraController _cameraController;
@@ -73,6 +75,8 @@ namespace EvoV
         private Keys _cachedRestrainKey = Keys.T;
         private string _cachedInventoryKeyRaw;
         private Keys _cachedInventoryKey = Keys.I;
+        private string _cachedPhoneKeyRaw;
+        private Keys _cachedPhoneKey = Keys.P;
 
         public EvoVScript()
         {
@@ -100,6 +104,8 @@ namespace EvoV
             _cachedRestrainKey = ParseKey(_config.RestrainKey, Keys.T);
             _cachedInventoryKeyRaw = _config.InventoryToggleKey;
             _cachedInventoryKey = ParseKey(_config.InventoryToggleKey, Keys.I);
+            _cachedPhoneKeyRaw = _config.PhoneToggleKey;
+            _cachedPhoneKey = ParseKey(_config.PhoneToggleKey, Keys.P);
 
             _profileStore = new ProfileStore(profilesDir, _logger);
             _storySnapshot = new StorySnapshot();
@@ -232,6 +238,22 @@ namespace EvoV
                 storageRoot: storageRoot);
             _scheduler.Register(_fishingModule);
 
+            var phoneStore = new PhoneStore(profilesDir, _logger);
+            _phoneModule = new PhoneModule(
+                _config,
+                _survivalState,
+                phoneStore,
+                isBlocked: () =>
+                    (_creatorMenu != null && _creatorMenu.IsOpen) ||
+                    (_mainMenu != null && _mainMenu.IsOpen) ||
+                    (_inventoryService != null && _inventoryService.IsOpen) ||
+                    (_npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching)) ||
+                    (_interiorModule != null && _interiorModule.IsTransitioning) ||
+                    (_shopModule != null && _shopModule.IsOpen) ||
+                    (_fishingModule != null && _fishingModule.IsActive),
+                logger: _logger);
+            _scheduler.Register(_phoneModule);
+
             _playerWeaponAnimModule = new PlayerWeaponAnimModule(
                 _logger,
                 isPlayerBusy: IsPlayerBusyForWeaponAnims);
@@ -362,6 +384,7 @@ namespace EvoV
                 Keys carryKey = GetCarryKey();
                 Keys restrainKey = GetRestrainKey();
                 Keys inventoryKey = GetInventoryKey();
+                Keys phoneKey = GetPhoneKey();
                 if (carryKey == toggleKey)
                 {
                     // Never shadow the menu key; fall back to the documented default unless it is also toggleKey.
@@ -384,6 +407,11 @@ namespace EvoV
                 if (restrainKey == toggleKey || restrainKey == carryKey || restrainKey == inventoryKey)
                 {
                     restrainKey = Keys.T != toggleKey ? Keys.T : Keys.None;
+                }
+
+                if (phoneKey == toggleKey || phoneKey == carryKey || phoneKey == inventoryKey || phoneKey == restrainKey)
+                {
+                    phoneKey = Keys.P != toggleKey ? Keys.P : Keys.None;
                 }
 
                 // Esc fallback: close whichever EvoV window is open before the game can
@@ -412,6 +440,12 @@ namespace EvoV
                     if (_shopModule != null && _shopModule.IsOpen)
                     {
                         _shopModule.CloseFromKeybind();
+                        handled = true;
+                    }
+
+                    if (_phoneModule != null && _phoneModule.IsOpen)
+                    {
+                        _phoneModule.HandleKeyDown(Keys.Escape);
                         handled = true;
                     }
 
@@ -448,7 +482,32 @@ namespace EvoV
                 {
                     if (_isSandboxActive && !_creatorMenu.IsOpen && !_mainMenu.IsOpen && (_shopModule == null || !_shopModule.IsOpen) && (_fishingModule == null || !_fishingModule.IsActive))
                     {
+                        _phoneModule?.CloseFromKeybind();
                         _inventoryService?.Toggle();
+                    }
+
+                    return;
+                }
+
+                if (_isSandboxActive && _phoneModule != null && _phoneModule.IsOpen)
+                {
+                    if (phoneKey != Keys.None && e.KeyCode == phoneKey)
+                    {
+                        _phoneModule.ToggleFromKeybind();
+                        return;
+                    }
+
+                    if (_phoneModule.HandleKeyDown(e.KeyCode))
+                    {
+                        return;
+                    }
+                }
+
+                if (phoneKey != Keys.None && e.KeyCode == phoneKey)
+                {
+                    if (_isSandboxActive)
+                    {
+                        _phoneModule?.ToggleFromKeybind();
                     }
 
                     return;
@@ -588,6 +647,15 @@ namespace EvoV
 
             try
             {
+                _phoneModule?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ComponentName, "Error cleaning up PhoneModule during abort.", ex);
+            }
+
+            try
+            {
                 _survivalNeedsModule?.ResetRuntimeOverrides();
                 _survivalHud?.RestoreNativeMinimapBars();
                 _pool.HideAll();
@@ -701,6 +769,7 @@ namespace EvoV
                        (_npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching)) ||
                        (_shopModule != null && _shopModule.IsOpen) ||
                        (_fishingModule != null && _fishingModule.IsActive) ||
+                       (_phoneModule != null && _phoneModule.IsOpen) ||
                        (_inventoryService != null && _inventoryService.IsUsingItem) ||
                        (_interiorModule != null && _interiorModule.IsTransitioning);
             }

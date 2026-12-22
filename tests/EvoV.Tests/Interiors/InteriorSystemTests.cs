@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using EvoV.Interiors;
 using Xunit;
 
@@ -16,6 +17,7 @@ namespace EvoV.Tests.Interiors
             Assert.Same(InteriorCatalog.DefaultTestApartment, apt);
             Assert.True(apt.IsValid());
             Assert.Equal(InteriorEntryMode.Teleport, apt.EntryMode);
+            Assert.Equal(InteriorCategory.Safehouse, apt.Category);
             Assert.Equal(261.4586f, apt.InteriorPosition.X, 3);
             Assert.Equal(-998.8196f, apt.InteriorPosition.Y, 3);
             Assert.Equal(-99.00863f, apt.InteriorPosition.Z, 3);
@@ -23,6 +25,90 @@ namespace EvoV.Tests.Interiors
             Assert.Contains("Studio_Lo_Strip_A", apt.DisabledEntitySets);
             Assert.Contains("Studio_Lo_Booze_A", apt.DisabledEntitySets);
             Assert.Contains("Studio_Lo_Smoke_A", apt.DisabledEntitySets);
+        }
+
+        [Fact]
+        public void InteriorCatalog_AllEntriesAreValidWithUniqueIds()
+        {
+            var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (InteriorSpec spec in InteriorCatalog.All)
+            {
+                Assert.NotNull(spec);
+                Assert.True(spec.IsValid(), $"Interior '{spec.Id}' should be valid.");
+                Assert.True(seenIds.Add(spec.Id), $"Duplicate interior ID '{spec.Id}'.");
+            }
+        }
+
+        [Fact]
+        public void InteriorCatalog_ContainsAllPublicWalkInAndTeleportInteriors()
+        {
+            string[] expectedWalkInIds =
+            {
+                InteriorCatalog.SimeonDealershipId,
+                InteriorCatalog.VangelicoJewelStoreId,
+                InteriorCatalog.FibLobbyId,
+                InteriorCatalog.LifeinvaderLobbyId,
+                InteriorCatalog.LesterFactoryId,
+                InteriorCatalog.CluckinBellFarmsId,
+                InteriorCatalog.ONeilRanchFarmhouseId,
+                InteriorCatalog.LostMcSafehouseId,
+                InteriorCatalog.MaxRendaShopId,
+                InteriorCatalog.VanillaUnicornStripClubId
+            };
+
+            foreach (string id in expectedWalkInIds)
+            {
+                InteriorSpec spec = InteriorCatalog.FindById(id);
+                Assert.NotNull(spec);
+                Assert.Equal(InteriorEntryMode.WalkIn, spec.EntryMode);
+                Assert.Equal(InteriorCategory.Public, spec.Category);
+                Assert.False(spec.RequiresMpMap, $"Walk-in interior '{id}' must not trigger global ON_ENTER_MP.");
+                Assert.True(spec.HasIplRules || spec.HasEntitySetRules, $"Walk-in interior '{id}' must define IPL or entity-set rules.");
+            }
+
+            string[] expectedDoorSystemIds =
+            {
+                InteriorCatalog.SimeonDealershipId,
+                InteriorCatalog.VangelicoJewelStoreId,
+                InteriorCatalog.FibLobbyId,
+                InteriorCatalog.LifeinvaderLobbyId,
+                InteriorCatalog.LesterFactoryId,
+                InteriorCatalog.CluckinBellFarmsId,
+                InteriorCatalog.VanillaUnicornStripClubId
+            };
+
+            foreach (string id in expectedDoorSystemIds)
+            {
+                InteriorSpec spec = InteriorCatalog.FindById(id);
+                Assert.NotNull(spec);
+                Assert.NotEmpty(spec.UnlockedDoorSystemHashes);
+                Assert.True(spec.HasDoorUnlockRules);
+            }
+
+            IReadOnlyList<InteriorSpec> walkIns = InteriorCatalog.GetByEntryMode(InteriorEntryMode.WalkIn);
+            Assert.Equal(21, walkIns.Count); // 10 public walk-ins + 9 Ammu-Nation + 2 Gun Clubs
+
+            IReadOnlyList<InteriorSpec> publicSpecs = InteriorCatalog.GetByCategory(InteriorCategory.Public);
+            Assert.Equal(21, publicSpecs.Count); // 21 walk-ins
+        }
+
+        [Fact]
+        public void InteriorCatalog_SimeonAndLester_DefineExpectedEntitySetRules()
+        {
+            InteriorSpec simeon = InteriorCatalog.FindById(InteriorCatalog.SimeonDealershipId);
+            Assert.NotNull(simeon);
+            Assert.Contains("shr_int", simeon.RequiredIpls);
+            Assert.Contains(simeon.DefaultEntitySets, e => e.Name == "csr_beforeMission");
+            Assert.Contains(simeon.DefaultEntitySets, e => e.Name == "shutter_open");
+            Assert.Contains("shutter_closed", simeon.DisabledEntitySets);
+
+            InteriorSpec lester = InteriorCatalog.FindById(InteriorCatalog.LesterFactoryId);
+            Assert.NotNull(lester);
+            Assert.Contains("id2_14_during_door", lester.RequiredIpls);
+            Assert.Contains("id2_14_during1", lester.RequiredIpls);
+            Assert.Contains("V_53_Agency_Blueprint", lester.DisabledEntitySets);
+            Assert.Contains("v_53_agency _overalls", lester.DisabledEntitySets);
         }
 
         [Fact]
@@ -38,7 +124,7 @@ namespace EvoV.Tests.Interiors
         }
 
         [Fact]
-        public void InteriorCatalog_DoorRangeChecks_MatchExteriorAndExitPoints()
+        public void InteriorCatalog_DoorRangeChecks_MatchExteriorAndExitPointsAndIgnoreWalkIns()
         {
             InteriorSpec apt = InteriorCatalog.DefaultTestApartment;
 
@@ -53,6 +139,13 @@ namespace EvoV.Tests.Interiors
                 apt.ExteriorEntryPosition.Y,
                 apt.ExteriorEntryPosition.Z);
             Assert.Null(farExterior);
+
+            // Standing directly on a Walk-In interior coordinate must not trigger teleport door prompt
+            InteriorSpec simeon = InteriorCatalog.FindById(InteriorCatalog.SimeonDealershipId);
+            Assert.Null(InteriorCatalog.FindExteriorDoorInRange(
+                simeon.ExteriorEntryPosition.X,
+                simeon.ExteriorEntryPosition.Y,
+                simeon.ExteriorEntryPosition.Z));
 
             Assert.True(InteriorCatalog.IsWithinExitRange(
                 apt,
@@ -78,6 +171,114 @@ namespace EvoV.Tests.Interiors
 
             Assert.False(missingId.IsValid());
             Assert.False(nanCoord.IsValid());
+        }
+
+        [Fact]
+        public void WalkInInteriorTracker_TracksIplsAndProximityEntitySetSyncWithHysteresis()
+        {
+            var tracker = new WalkInInteriorTracker();
+            InteriorSpec simeon = InteriorCatalog.FindById(InteriorCatalog.SimeonDealershipId);
+            Assert.NotNull(simeon);
+
+            // IPL tracking
+            Assert.False(tracker.IplsApplied);
+            tracker.RecordIplRemoved("rc12b_default");
+            tracker.RecordIplRequested("rc12b_hospitalinterior");
+            tracker.MarkIplsApplied();
+            Assert.True(tracker.IplsApplied);
+            Assert.Contains("rc12b_default", tracker.RemovedIpls);
+            Assert.Contains("rc12b_hospitalinterior", tracker.RequestedIpls);
+
+            // Throttling
+            Assert.True(tracker.ShouldRunProximitySync(1000));
+            tracker.MarkProximitySyncRan(1000);
+            Assert.False(tracker.ShouldRunProximitySync(1500));
+            Assert.True(tracker.ShouldRunProximitySync(2000));
+
+            // Inside radius -> needs apply until marked synced
+            Assert.True(tracker.EvaluateProximityEntitySetSync(
+                simeon,
+                simeon.InteriorPosition.X + 10f,
+                simeon.InteriorPosition.Y,
+                simeon.InteriorPosition.Z,
+                out bool within));
+            Assert.True(within);
+            Assert.True(tracker.NeedsEntitySetApply(simeon.Id, 7170));
+
+            tracker.MarkEntitySetSynced(simeon.Id, 7170);
+            Assert.False(tracker.NeedsEntitySetApply(simeon.Id, 7170));
+
+            // Different interior handle -> needs re-apply
+            Assert.True(tracker.NeedsEntitySetApply(simeon.Id, 7171));
+            tracker.MarkEntitySetSynced(simeon.Id, 7170);
+
+            // Slightly outside activation radius but within hysteresis -> keeps synced cache
+            float hysteresisEdge = simeon.WalkInActivationRadiusMeters + 10f;
+            Assert.False(tracker.EvaluateProximityEntitySetSync(
+                simeon,
+                simeon.InteriorPosition.X + hysteresisEdge,
+                simeon.InteriorPosition.Y,
+                simeon.InteriorPosition.Z,
+                out within));
+            Assert.False(within);
+            Assert.False(tracker.NeedsEntitySetApply(simeon.Id, 7170));
+
+            // Far outside activation radius + hysteresis -> clears cache so next visit re-syncs
+            float farDistance = simeon.WalkInActivationRadiusMeters + WalkInInteriorTracker.ExitHysteresisMeters + 10f;
+            Assert.False(tracker.EvaluateProximityEntitySetSync(
+                simeon,
+                simeon.InteriorPosition.X + farDistance,
+                simeon.InteriorPosition.Y,
+                simeon.InteriorPosition.Z,
+                out within));
+            Assert.True(tracker.NeedsEntitySetApply(simeon.Id, 7170));
+
+            // Reset clears all state
+            tracker.Reset();
+            Assert.False(tracker.IplsApplied);
+            Assert.Empty(tracker.RequestedIpls);
+            Assert.Empty(tracker.RemovedIpls);
+            Assert.Equal(0, tracker.SyncedEntitySetCount);
+        }
+
+        [Fact]
+        public void WalkInInteriorTracker_DoorUnlockThrottlingAndRangeCheck_WorksAsExpected()
+        {
+            var tracker = new WalkInInteriorTracker();
+            InteriorSpec simeon = InteriorCatalog.FindById(InteriorCatalog.SimeonDealershipId);
+            InteriorSpec farmhouse = InteriorCatalog.FindById(InteriorCatalog.ONeilRanchFarmhouseId);
+            Assert.NotNull(simeon);
+            Assert.NotNull(farmhouse);
+
+            Assert.True(tracker.ShouldRunDoorUnlock(1000));
+            tracker.MarkDoorUnlockRan(1000);
+            Assert.False(tracker.ShouldRunDoorUnlock(1500));
+            Assert.True(tracker.ShouldRunDoorUnlock(1750));
+
+            Assert.True(tracker.IsWithinDoorUnlockRange(
+                simeon,
+                simeon.InteriorPosition.X + 10f,
+                simeon.InteriorPosition.Y,
+                simeon.InteriorPosition.Z));
+
+            Assert.False(tracker.IsWithinDoorUnlockRange(
+                simeon,
+                simeon.InteriorPosition.X + simeon.DoorUnlockRadiusMeters + 20f,
+                simeon.InteriorPosition.Y,
+                simeon.InteriorPosition.Z));
+
+            // Interiors without door rules are excluded from door unlock sweep
+            Assert.False(tracker.IsWithinDoorUnlockRange(
+                farmhouse,
+                farmhouse.InteriorPosition.X,
+                farmhouse.InteriorPosition.Y,
+                farmhouse.InteriorPosition.Z));
+
+            // Verify critical fake/shut IPL removals from InteriorsV reference
+            Assert.Contains("fakeint", simeon.RemovedIpls);
+            Assert.Contains("fakeint_lod", simeon.RemovedIpls);
+            Assert.Contains("facelobbyfake", InteriorCatalog.FindById(InteriorCatalog.LifeinvaderLobbyId).RemovedIpls);
+            Assert.Contains("bh1_16_doors_shut", InteriorCatalog.FindById(InteriorCatalog.MaxRendaShopId).RemovedIpls);
         }
 
         [Fact]
