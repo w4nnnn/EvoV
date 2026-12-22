@@ -428,10 +428,10 @@ namespace EvoV.Inventory
         }
 
         /// <summary>
-        /// Drops (removes) the whole stack in the given slot. Phase 2 scope: remove and
-        /// log; no world pickup entity is spawned.
+        /// Drops (removes) <paramref name="amount"/> items (or the whole stack when omitted) from the given slot.
+        /// Phase 2 scope: remove and log; no world pickup entity is spawned.
         /// </summary>
-        public bool DropSlot(int slot)
+        public bool DropSlot(int slot, int? amount = null)
         {
             InventoryItem item = _inventory.GetSlot(slot);
             if (item == null || !_catalog.TryGet(item.DefName, out ItemDef def))
@@ -439,13 +439,23 @@ namespace EvoV.Inventory
                 return false;
             }
 
+            int dropAmount = amount.HasValue
+                ? Math.Max(1, Math.Min(item.Amount, amount.Value))
+                : item.Amount;
+
             if (_equipped.IsSlotEquipped(slot))
             {
                 SyncEquippedAmmoToInventory();
             }
 
-            _inventory.RemoveFromSlot(slot, item.Amount);
-            if (_equipped.OnSlotRemoved(slot, out _))
+            int removed = _inventory.RemoveFromSlot(slot, dropAmount);
+            if (removed <= 0)
+            {
+                return false;
+            }
+
+            bool slotCleared = _inventory.GetSlot(slot) == null;
+            if (slotCleared && _equipped.OnSlotRemoved(slot, out _))
             {
                 StripPedWeaponsAndClearProfile();
             }
@@ -456,8 +466,11 @@ namespace EvoV.Inventory
             }
 
             SaveNow("drop-slot");
-            NotifyItemToast(def, ItemToastKind.Dropped, "DIJATUHKAN", item.Amount > 1 ? $"x{item.Amount}" : string.Empty);
-            _logger?.Info(ComponentName, $"Dropped {item.Amount}x {def.Label} from slot {slot}.");
+            string toastDetail = def.IsMoneyItem
+                ? InventoryPalette.Cash(removed)
+                : (removed > 1 ? $"x{removed}" : string.Empty);
+            NotifyItemToast(def, ItemToastKind.Dropped, "DIJATUHKAN", toastDetail);
+            _logger?.Info(ComponentName, $"Dropped {removed}x {def.Label} from slot {slot}.");
             return true;
         }
 

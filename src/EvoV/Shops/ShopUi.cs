@@ -39,6 +39,11 @@ namespace EvoV.Shops
             ShopCategory.Utility
         };
 
+        private static readonly ShopCategory[] HospitalCategories =
+        {
+            ShopCategory.Medical
+        };
+
         private readonly InventoryService _inventory;
         private readonly ItemDefCatalog _catalog;
         private readonly EvoVLogger _logger;
@@ -79,7 +84,9 @@ namespace EvoV.Shops
         public void OpenForStore(ShopLocation store)
         {
             _activeStore = store;
-            _activeCategory = ShopCategory.All;
+            _activeCategory = store != null && store.Brand == ShopBrand.HospitalPharmacy
+                ? ShopCategory.Medical
+                : ShopCategory.All;
             _scrollRow = 0;
             _selectedIndex = 0;
             _quantity = 1;
@@ -222,12 +229,15 @@ namespace EvoV.Shops
 
         private void DrawCategoryTabs(float x, float y, float w, float h)
         {
+            ShopCategory[] activeCategories = _activeStore != null && _activeStore.Brand == ShopBrand.HospitalPharmacy
+                ? HospitalCategories
+                : Categories;
             float gap = 8f;
-            float tabW = (w - gap * (Categories.Length - 1)) / Categories.Length;
+            float tabW = (w - gap * (activeCategories.Length - 1)) / activeCategories.Length;
 
-            for (int i = 0; i < Categories.Length; i++)
+            for (int i = 0; i < activeCategories.Length; i++)
             {
-                ShopCategory cat = Categories[i];
+                ShopCategory cat = activeCategories[i];
                 float tx = x + i * (tabW + gap);
                 bool active = _activeCategory == cat;
                 bool hover = _ui.Hit(tx, y, tabW, h);
@@ -623,7 +633,8 @@ namespace EvoV.Shops
 
         private void RebuildOffers()
         {
-            _filteredOffers = ShopCatalog.FilterByCategory(_activeCategory);
+            IReadOnlyList<ShopOffer> sourceOffers = ShopCatalog.OffersForBrand(_activeStore?.Brand ?? ShopBrand.Store247);
+            _filteredOffers = ShopCatalog.FilterByCategory(_activeCategory, sourceOffers);
             if (_selectedIndex >= _filteredOffers.Count)
             {
                 _selectedIndex = 0;

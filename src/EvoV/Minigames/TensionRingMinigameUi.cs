@@ -115,7 +115,11 @@ namespace EvoV.Minigames
                 return _state.Status;
             }
 
-            if (events.EnteredZone)
+            if (events.ThrashStarted)
+            {
+                MinigameAudio.PlayTumblerLock();
+            }
+            else if (events.EnteredZone)
             {
                 MinigameAudio.PlaySweetSpotTick();
             }
@@ -135,16 +139,18 @@ namespace EvoV.Minigames
             const float baseCy = 838f;
 
             bool inZone = _state.IsNeedleInZone();
+            bool isThrashing = _state.IsThrashing;
             float progress = Math.Max(0f, Math.Min(1f, _state.CatchProgress01));
             float tension = Math.Max(0f, Math.Min(1f, _state.LineTension01));
             float dangerFlash01 = tension >= TensionRingMinigameState.TensionWarningThreshold
                 ? (tension - TensionRingMinigameState.TensionWarningThreshold) / (1f - TensionRingMinigameState.TensionWarningThreshold)
                 : 0f;
+            float thrashPulse01 = isThrashing ? (0.5f + 0.5f * (float)Math.Sin(nowMs * 0.022)) : 0f;
 
             MinigameFeedbackMath.ComputeShakeOffset(
                 proximity01: 0f,
                 inSweetSpot: false,
-                missFlash01: dangerFlash01 * 0.85f,
+                missFlash01: Math.Max(dangerFlash01 * 0.85f, isThrashing ? 0.45f : 0f),
                 nowMs: nowMs,
                 out float shakeDx,
                 out float shakeDy);
@@ -161,10 +167,14 @@ namespace EvoV.Minigames
             // 1. Matcha Noir dark-glass circular disc backing (World-First: no fullscreen dim).
             _ui.DrawTextureRotated(_discPath, cx, cy, RingDiameter, RingDiameter, 0f, Color.FromArgb(215, 16, 20, 17), bypassThrottle: true);
 
-            // 2. Pulse halo (Matcha green in zone, red when tension is critical, Hot Pink / Matcha idle).
+            // 2. Pulse halo (Hot Pink/Red surge during Thrash, red on critical tension, Matcha green in zone).
             float pulse = MinigameFeedbackMath.ComputePulseScale(_state.GetProximity01(), inZone, nowMs);
             Color glowColor;
-            if (dangerFlash01 > 0.1f)
+            if (isThrashing)
+            {
+                glowColor = Color.FromArgb((int)(150 + 95 * thrashPulse01), 255, 62, 118);
+            }
+            else if (dangerFlash01 > 0.1f)
             {
                 glowColor = Color.FromArgb((int)(145 + 95 * dangerFlash01), 245, 68, 86);
             }
@@ -186,24 +196,37 @@ namespace EvoV.Minigames
             _ui.DrawTextureRotated(_trackPath, cx, cy, RingDiameter, RingDiameter, 0f, Color.FromArgb(220, 42, 54, 46), bypassThrottle: true);
 
             // 4. Moving target zone arc.
-            Color arcColor = inZone
-                ? InventoryPalette.Success
-                : (_isIllegalAccent ? InventoryPalette.Accent : InventoryPalette.Matcha);
+            Color arcColor = isThrashing
+                ? Color.FromArgb((int)(190 + 65 * thrashPulse01), 255, 68, 122)
+                : (inZone ? InventoryPalette.Success : (_isIllegalAccent ? InventoryPalette.Accent : InventoryPalette.Matcha));
             _ui.DrawTextureRotated(_cachedArcPath, cx, cy, RingDiameter, RingDiameter, _state.ZoneCenterDeg, arcColor, bypassThrottle: true);
 
             // 5. Player reel needle.
-            Color needleColor = dangerFlash01 > 0.25f
+            Color needleColor = (isThrashing || dangerFlash01 > 0.25f)
                 ? Color.FromArgb(255, 255, 108, 108)
                 : (inZone ? Color.FromArgb(255, 255, 255, 255) : Color.FromArgb(255, 255, 232, 132));
             _ui.DrawTextureRotated(_needlePath, cx, cy, RingDiameter, RingDiameter, _state.NeedleAngleDeg, needleColor, bypassThrottle: true);
 
-            // Minimalist center timer inside ring.
+            // Minimalist center timer inside ring (+ crisp "LEPAS!" cue during Red Surge / Thrash).
             float secsLeft = _state.TimeRemainingMs / 1000f;
             string timerStr = string.Format(CultureInfo.InvariantCulture, "{0:0.0}s", secsLeft);
-            Color timerColor = secsLeft <= 5f || dangerFlash01 > 0.15f
-                ? Color.FromArgb(255, 255, 96, 96)
+            Color timerColor = isThrashing || secsLeft <= 5f || dangerFlash01 > 0.15f
+                ? Color.FromArgb(255, 255, 96, 116)
                 : (inZone ? InventoryPalette.Success : InventoryPalette.TextSecondary);
-            _ui.DrawTextCenteredY(timerStr, cx, cy - 16f, 32f, 0.32f, timerColor, Alignment.Center, Font.ChaletLondon);
+            float timerY = isThrashing ? (cy - 24f) : (cy - 16f);
+            _ui.DrawTextCenteredY(timerStr, cx, timerY, 32f, 0.32f, timerColor, Alignment.Center, Font.ChaletLondon);
+            if (isThrashing)
+            {
+                _ui.DrawTextCenteredY(
+                    "LEPAS!",
+                    cx,
+                    cy + 6f,
+                    22f,
+                    0.24f,
+                    Color.FromArgb((int)(195 + 60 * thrashPulse01), 255, 78, 132),
+                    Alignment.Center,
+                    Font.ChaletComprimeCologne);
+            }
 
             float barX = cx - BarWidth * 0.5f;
 

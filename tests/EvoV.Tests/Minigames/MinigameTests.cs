@@ -100,6 +100,38 @@ namespace EvoV.Tests.Minigames
         }
 
         [Fact]
+        public void CircleClick_TrailingGraceAllowsLateClickImmediatelyAfterExitAndExpiresAfterWindow()
+        {
+            // Default zone is 24 deg (+/-12 deg around 90 => [78, 102]).
+            Assert.Equal(24f, CircleClickMinigameState.DefaultZoneWidthDeg);
+            Assert.Equal(24, MinigameFeedbackMath.SelectArcAssetSpan(CircleClickMinigameState.DefaultZoneWidthDeg));
+            Assert.Equal(18f, CircleClickMinigameState.SpeedRampPerHitDegPerSec);
+
+            var game = new CircleClickMinigameState();
+            // Place cursor near trailing edge (101 deg) moving clockwise at 235 deg/sec.
+            game.Start(hasLockpick: false, timeLimitMs: 18000, fixedZoneCenterDeg: 90f, startCursorDeg: 101f);
+            Assert.True(game.IsCursorInSweetSpot());
+
+            // One 16ms tick moves cursor ~3.76 deg to ~104.76 deg (just outside 102 deg),
+            // but still within the 65ms trailing coyote-time grace window.
+            game.Step(16);
+            Assert.False(game.IsCursorInSweetSpot());
+            Assert.True(game.CanRegisterHit());
+            Assert.Equal(CircleClickHitResult.StageHit, game.TryHit(nextFixedZoneCenterDeg: 270f));
+            Assert.Equal(1, game.CompletedHits);
+            // Grace must reset immediately after a stage hit so the new zone doesn't inherit it.
+            Assert.False(game.CanRegisterHit());
+
+            // Verify grace expires cleanly once time exceeds TrailingGraceMs.
+            game.Start(hasLockpick: false, timeLimitMs: 18000, fixedZoneCenterDeg: 90f, startCursorDeg: 101f);
+            game.Step(16);
+            Assert.True(game.CanRegisterHit());
+            game.Step(CircleClickMinigameState.TrailingGraceMs);
+            Assert.False(game.CanRegisterHit());
+            Assert.Equal(CircleClickHitResult.Miss, game.TryHit());
+        }
+
+        [Fact]
         public void SafeDial_EmitsDialClickAndSweetSpotEntryEventsAndUnlocksAllPins()
         {
             var dial = new SafeDialMinigameState();

@@ -5,14 +5,15 @@ using EvoV.Inventory;
 namespace EvoV.Shops
 {
     /// <summary>
-    /// Retail chain brand for convenience stores across San Andreas.
+    /// Retail chain brand for convenience stores and hospital pharmacies across San Andreas.
     /// </summary>
     public enum ShopBrand
     {
         Store247 = 0,
         LtdGasoline = 1,
         RobsLiquor = 2,
-        AceLiquor = 3
+        AceLiquor = 3,
+        HospitalPharmacy = 4
     }
 
     /// <summary>
@@ -47,6 +48,7 @@ namespace EvoV.Shops
     public static class ShopClerkPolicy
     {
         public const string DefaultClerkModelName = "mp_m_shopkeep_01";
+        public const string HospitalClerkModelName = "s_m_m_doctor_01";
         public const float SpawnRadiusMeters = 35f;
         public const float DespawnRadiusMeters = 48f;
         public const float SpawnRadiusSq = SpawnRadiusMeters * SpawnRadiusMeters;
@@ -71,10 +73,12 @@ namespace EvoV.Shops
     public sealed class ShopLocation
     {
         public const int DefaultStoreBlipSprite = 52;
+        public const int HospitalBlipSprite = 61;
         public const int BlipColor247 = 2;        // Green
         public const int BlipColorLtd = 5;        // Yellow
         public const int BlipColorRobs = 3;       // Blue
         public const int BlipColorAce = 47;       // Orange
+        public const int BlipColorHospital = 1;   // Red (Medical Cross)
         public const int BlipColorCooldown = 40;  // Grey (closed / recently robbed)
         public const float DefaultInteractRadius = 2.6f;
         public const float DefaultSafeInteractRadius = 2.3f;
@@ -103,7 +107,8 @@ namespace EvoV.Shops
             float safeInteractRadius = DefaultSafeInteractRadius,
             int blipSprite = DefaultStoreBlipSprite,
             int? blipColor = null,
-            bool blipShortRange = true)
+            bool blipShortRange = true,
+            bool canBeRobbed = true)
         {
             Id = id ?? string.Empty;
             Name = name ?? string.Empty;
@@ -129,6 +134,7 @@ namespace EvoV.Shops
             BlipSprite = blipSprite;
             BlipColor = blipColor ?? DefaultColorForBrand(brand);
             BlipShortRange = blipShortRange;
+            CanBeRobbed = canBeRobbed;
         }
 
         public string Id { get; }
@@ -179,6 +185,8 @@ namespace EvoV.Shops
 
         public bool BlipShortRange { get; }
 
+        public bool CanBeRobbed { get; }
+
         public static int DefaultColorForBrand(ShopBrand brand)
         {
             switch (brand)
@@ -186,21 +194,33 @@ namespace EvoV.Shops
                 case ShopBrand.LtdGasoline: return BlipColorLtd;
                 case ShopBrand.RobsLiquor: return BlipColorRobs;
                 case ShopBrand.AceLiquor: return BlipColorAce;
+                case ShopBrand.HospitalPharmacy: return BlipColorHospital;
                 default: return BlipColor247;
             }
         }
 
         public bool IsValid()
         {
-            return !string.IsNullOrWhiteSpace(Id)
+            bool baseValid = !string.IsNullOrWhiteSpace(Id)
                 && !string.IsNullOrWhiteSpace(Name)
                 && InteractRadius > 0f
-                && SafeInteractRadius > 0f
-                && RegisterPayoutMin > 0 && RegisterPayoutMax >= RegisterPayoutMin
-                && SafePayoutMin > 0 && SafePayoutMax >= SafePayoutMin
                 && IsFinite(CounterX) && IsFinite(CounterY) && IsFinite(CounterZ)
                 && IsFinite(ClerkX) && IsFinite(ClerkY) && IsFinite(ClerkZ)
-                && IsFinite(ClerkHeading)
+                && IsFinite(ClerkHeading);
+
+            if (!baseValid)
+            {
+                return false;
+            }
+
+            if (!CanBeRobbed)
+            {
+                return true;
+            }
+
+            return SafeInteractRadius > 0f
+                && RegisterPayoutMin > 0 && RegisterPayoutMax >= RegisterPayoutMin
+                && SafePayoutMin > 0 && SafePayoutMax >= SafePayoutMin
                 && IsFinite(SafeX) && IsFinite(SafeY) && IsFinite(SafeZ);
         }
 
@@ -382,6 +402,60 @@ namespace EvoV.Shops
                 1395.08f, 3609.32f, 34.98f, 360, 700, 1250, 2150, safeComboCount: 3)
         };
 
+        /// <summary>
+        /// 5 hospital pharmacy counters across Los Santos and Blaine County (non-robbable,
+        /// staffed by hospital medical personnel, selling full medical supplies).
+        /// </summary>
+        public static readonly IReadOnlyList<ShopLocation> DefaultHospitalLocations = new List<ShopLocation>
+        {
+            new ShopLocation("hospital_pillbox", "Apotek Pillbox Hill Medical", "Pillbox Hill", ShopBrand.HospitalPharmacy,
+                358.56f, -593.77f, 28.79f, 357.43f, -593.36f, 27.79f, 250.0f,
+                0f, 0f, 0f, 0, 0, 0, 0, interactRadius: 3.0f,
+                blipSprite: ShopLocation.HospitalBlipSprite, blipColor: ShopLocation.BlipColorHospital,
+                blipShortRange: true, canBeRobbed: false),
+            new ShopLocation("hospital_central_ls", "Apotek Central LS Medical", "Davis", ShopBrand.HospitalPharmacy,
+                338.93f, -1394.19f, 32.51f, 339.85f, -1394.96f, 31.51f, 50.0f,
+                0f, 0f, 0f, 0, 0, 0, 0, interactRadius: 3.0f,
+                blipSprite: ShopLocation.HospitalBlipSprite, blipColor: ShopLocation.BlipColorHospital,
+                blipShortRange: true, canBeRobbed: false),
+            new ShopLocation("hospital_mount_zonah", "Apotek Mount Zonah Medical", "Rockford Hills", ShopBrand.HospitalPharmacy,
+                -450.85f, -340.62f, 34.50f, -449.67f, -340.83f, 33.50f, 80.0f,
+                0f, 0f, 0f, 0, 0, 0, 0, interactRadius: 3.0f,
+                blipSprite: ShopLocation.HospitalBlipSprite, blipColor: ShopLocation.BlipColorHospital,
+                blipShortRange: true, canBeRobbed: false),
+            new ShopLocation("hospital_sandy_shores", "Apotek Sandy Shores Medical", "Sandy Shores", ShopBrand.HospitalPharmacy,
+                1840.01f, 3671.86f, 34.28f, 1839.41f, 3672.90f, 33.28f, 210.0f,
+                0f, 0f, 0f, 0, 0, 0, 0, interactRadius: 3.0f,
+                blipSprite: ShopLocation.HospitalBlipSprite, blipColor: ShopLocation.BlipColorHospital,
+                blipShortRange: true, canBeRobbed: false),
+            new ShopLocation("hospital_paleto_bay", "Apotek Paleto Bay Medical", "Paleto Bay", ShopBrand.HospitalPharmacy,
+                -246.91f, 6332.08f, 32.43f, -247.76f, 6331.23f, 31.43f, 315.0f,
+                0f, 0f, 0f, 0, 0, 0, 0, interactRadius: 3.0f,
+                blipSprite: ShopLocation.HospitalBlipSprite, blipColor: ShopLocation.BlipColorHospital,
+                blipShortRange: true, canBeRobbed: false)
+        };
+
+        /// <summary>
+        /// Combined list of all 20 convenience stores and 5 hospital pharmacies.
+        /// </summary>
+        public static readonly IReadOnlyList<ShopLocation> AllDefaultLocations = BuildAllDefaultLocations();
+
+        private static IReadOnlyList<ShopLocation> BuildAllDefaultLocations()
+        {
+            var combined = new List<ShopLocation>(DefaultLocations.Count + DefaultHospitalLocations.Count);
+            for (int i = 0; i < DefaultLocations.Count; i++)
+            {
+                combined.Add(DefaultLocations[i]);
+            }
+
+            for (int i = 0; i < DefaultHospitalLocations.Count; i++)
+            {
+                combined.Add(DefaultHospitalLocations[i]);
+            }
+
+            return combined;
+        }
+
         public static readonly IReadOnlyList<ShopOffer> Default247Offers = new List<ShopOffer>
         {
             // Makanan & Minuman
@@ -391,10 +465,8 @@ namespace EvoV.Shops
             new ShopOffer("energy_drink", 15, ShopCategory.FoodAndDrink, maxPerPurchase: 10),
             new ShopOffer("burger", 18, ShopCategory.FoodAndDrink, maxPerPurchase: 10),
 
-            // Medis
+            // Medis ringan saja di toko kelontong
             new ShopOffer("bandage", 35, ShopCategory.Medical, maxPerPurchase: 10),
-            new ShopOffer("painkillers", 60, ShopCategory.Medical, maxPerPurchase: 5),
-            new ShopOffer("medkit", 180, ShopCategory.Medical, maxPerPurchase: 3),
 
             // Perlengkapan
             new ShopOffer("flashlight", 95, ShopCategory.Utility, maxPerPurchase: 1),
@@ -406,6 +478,18 @@ namespace EvoV.Shops
             new ShopOffer("fishing_bait", 15, ShopCategory.Utility, maxPerPurchase: 20)
         };
 
+        public static readonly IReadOnlyList<ShopOffer> DefaultHospitalOffers = new List<ShopOffer>
+        {
+            new ShopOffer("bandage", 30, ShopCategory.Medical, maxPerPurchase: 10),
+            new ShopOffer("painkillers", 60, ShopCategory.Medical, maxPerPurchase: 5),
+            new ShopOffer("medkit", 180, ShopCategory.Medical, maxPerPurchase: 3)
+        };
+
+        public static IReadOnlyList<ShopOffer> OffersForBrand(ShopBrand brand)
+        {
+            return brand == ShopBrand.HospitalPharmacy ? DefaultHospitalOffers : Default247Offers;
+        }
+
         public static string BrandBlipName(ShopBrand brand)
         {
             switch (brand)
@@ -413,6 +497,7 @@ namespace EvoV.Shops
                 case ShopBrand.LtdGasoline: return "LTD Gasoline";
                 case ShopBrand.RobsLiquor: return "Rob's Liquor";
                 case ShopBrand.AceLiquor: return "Ace Liquor";
+                case ShopBrand.HospitalPharmacy: return "Apotek Rumah Sakit";
                 default: return "24/7 Supermarket";
             }
         }
@@ -491,7 +576,7 @@ namespace EvoV.Shops
             for (int i = 0; i < list.Count; i++)
             {
                 ShopLocation loc = list[i];
-                if (loc == null || !loc.IsValid())
+                if (loc == null || !loc.IsValid() || !loc.CanBeRobbed)
                 {
                     continue;
                 }

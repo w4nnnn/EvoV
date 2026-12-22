@@ -65,6 +65,8 @@ namespace EvoV.Shops
         private ShopLocation _activeSafeStore;
         private uint _clerkModelHash;
         private bool _clerkModelRequested;
+        private uint _hospitalClerkModelHash;
+        private bool _hospitalClerkModelRequested;
         private long _nextClerkSyncMs;
         private long _nextBlipSyncMs;
         private long _combatSuppressUntilMs;
@@ -90,7 +92,7 @@ namespace EvoV.Shops
             _isBlocked = isBlocked;
             _onReportRobberyAlarm = onReportRobberyAlarm;
             _logger = logger;
-            _locations = locations ?? ShopCatalog.DefaultLocations;
+            _locations = locations ?? ShopCatalog.AllDefaultLocations;
 
             _safeDialUi = new SafeDialMinigameUi(storageRoot);
             _registerMinigameUi = new CircleClickMinigameUi(storageRoot);
@@ -293,7 +295,7 @@ namespace EvoV.Shops
                     RobberyTriggerRadiusMeters,
                     _locations);
 
-                if (holdupStore != null && !_robberyState.IsStoreOnCooldown(holdupStore.Id, nowUnix))
+                if (holdupStore != null && holdupStore.CanBeRobbed && !_robberyState.IsStoreOnCooldown(holdupStore.Id, nowUnix))
                 {
                     bool aiming = IsPlayerAimingAtClerkOrCounter(playerPed, holdupStore);
                     if (aiming)
@@ -312,13 +314,18 @@ namespace EvoV.Shops
                 return;
             }
 
+            bool isHospital = nearby.Brand == ShopBrand.HospitalPharmacy;
             if (playerPed.IsInVehicle())
             {
-                CurrentContextPrompt = "Turun dari kendaraan untuk belanja di " + nearby.Name;
+                CurrentContextPrompt = isHospital
+                    ? "Turun dari kendaraan untuk ke apotek " + nearby.Name
+                    : "Turun dari kendaraan untuk belanja di " + nearby.Name;
                 return;
             }
 
-            long remCooldown = _robberyState.GetRemainingCooldownSeconds(nearby.Id, nowUnix);
+            long remCooldown = nearby.CanBeRobbed
+                ? _robberyState.GetRemainingCooldownSeconds(nearby.Id, nowUnix)
+                : 0;
             if (remCooldown > 0)
             {
                 long mins = (remCooldown + 59) / 60;
@@ -326,7 +333,9 @@ namespace EvoV.Shops
                 return;
             }
 
-            CurrentContextPrompt = "Tekan E untuk belanja di " + nearby.Name;
+            CurrentContextPrompt = isHospital
+                ? "Tekan E untuk beli alat medis di " + nearby.Name
+                : "Tekan E untuk belanja di " + nearby.Name;
             EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
             if (EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context))
             {
@@ -819,7 +828,8 @@ namespace EvoV.Shops
 
         private void SyncNearbyClerks(Vector3 playerPos)
         {
-            bool anyNeedsSpawn = false;
+            bool anyRetailNeedsSpawn = false;
+            bool anyHospitalNeedsSpawn = false;
             for (int i = 0; i < _locations.Count; i++)
             {
                 ShopLocation loc = _locations[i];
@@ -843,7 +853,15 @@ namespace EvoV.Shops
                 bool shouldExist = ShopClerkPolicy.ShouldClerkBeSpawned(hasHandle, distSq);
                 if (shouldExist && !hasHandle && !isThisStoreBeingRobbed)
                 {
-                    anyNeedsSpawn = true;
+                    if (loc.Brand == ShopBrand.HospitalPharmacy)
+                    {
+                        anyHospitalNeedsSpawn = true;
+                    }
+                    else
+                    {
+                        anyRetailNeedsSpawn = true;
+                    }
+
                     TrySpawnClerk(loc);
                 }
                 else if (!shouldExist && hasHandle)
@@ -853,32 +871,64 @@ namespace EvoV.Shops
                 }
             }
 
-            if (!anyNeedsSpawn && _clerkModelRequested && _clerkModelHash != 0u)
+            if (!anyRetailNeedsSpawn && _clerkModelRequested && _clerkModelHash != 0u)
             {
                 EvoVNatives.SetModelAsNoLongerNeeded(unchecked((int)_clerkModelHash));
                 _clerkModelRequested = false;
+            }
+
+            if (!anyHospitalNeedsSpawn && _hospitalClerkModelRequested && _hospitalClerkModelHash != 0u)
+            {
+                EvoVNatives.SetModelAsNoLongerNeeded(unchecked((int)_hospitalClerkModelHash));
+                _hospitalClerkModelRequested = false;
             }
         }
 
         private void TrySpawnClerk(ShopLocation loc)
         {
-            if (_clerkModelHash == 0u)
+            bool isHospital = loc.Brand == ShopBrand.HospitalPharmacy;
+            uint modelHash;
+            bool modelRequested;
+            if (isHospital)
             {
-                _clerkModelHash = EvoVNatives.GetHashKey(ShopClerkPolicy.DefaultClerkModelName);
+                if (_hospitalClerkModelHash == 0u)
+                {
+                    _hospitalClerkModelHash = EvoVNatives.GetHashKey(ShopClerkPolicy.HospitalClerkModelName);
+                }
+
+                modelHash = _hospitalClerkModelHash;
+                modelRequested = _hospitalClerkModelRequested;
+            }
+            else
+            {
+                if (_clerkModelHash == 0u)
+                {
+                    _clerkModelHash = EvoVNatives.GetHashKey(ShopClerkPolicy.DefaultClerkModelName);
+                }
+
+                modelHash = _clerkModelHash;
+                modelRequested = _clerkModelRequested;
             }
 
-            if (_clerkModelHash == 0u)
+            if (modelHash == 0u)
             {
                 return;
             }
 
-            int modelInt = unchecked((int)_clerkModelHash);
+            int modelInt = unchecked((int)modelHash);
             if (!EvoVNatives.HasModelLoaded(modelInt))
             {
-                if (!_clerkModelRequested)
+                if (!modelRequested)
                 {
                     EvoVNatives.RequestModel(modelInt);
-                    _clerkModelRequested = true;
+                    if (isHospital)
+                    {
+                        _hospitalClerkModelRequested = true;
+                    }
+                    else
+                    {
+                        _clerkModelRequested = true;
+                    }
                 }
 
                 return;
@@ -887,7 +937,7 @@ namespace EvoV.Shops
             EvoVNatives.RequestCollisionAtCoord(loc.ClerkX, loc.ClerkY, loc.ClerkZ);
             int pedHandle = EvoVNatives.CreatePed(
                 CivilianPedType,
-                _clerkModelHash,
+                modelHash,
                 loc.ClerkX,
                 loc.ClerkY,
                 loc.ClerkZ,
@@ -901,6 +951,17 @@ namespace EvoV.Shops
             EvoVNatives.SetEntityHeading(pedHandle, loc.ClerkHeading);
             EvoVNatives.SetBlockingOfNonTemporaryEvents(pedHandle, true);
             EvoVNatives.SetPedDropsWeaponsWhenDead(pedHandle, false);
+            if (!loc.CanBeRobbed)
+            {
+                Ped spawnedPed = Entity.FromHandle(pedHandle) as Ped;
+                if (spawnedPed != null && spawnedPed.Exists())
+                {
+                    spawnedPed.IsInvincible = true;
+                }
+
+                EvoVNatives.FreezeEntityPosition(pedHandle, true);
+            }
+
             EvoVNatives.TaskStandStill(pedHandle, -1);
 
             _clerkHandles[loc.Id] = pedHandle;
@@ -932,6 +993,20 @@ namespace EvoV.Shops
                 }
 
                 _clerkModelRequested = false;
+            }
+
+            if (_hospitalClerkModelRequested && _hospitalClerkModelHash != 0u)
+            {
+                try
+                {
+                    EvoVNatives.SetModelAsNoLongerNeeded(unchecked((int)_hospitalClerkModelHash));
+                }
+                catch
+                {
+                    // Ignore cleanup errors during abort.
+                }
+
+                _hospitalClerkModelRequested = false;
             }
         }
 
@@ -978,7 +1053,7 @@ namespace EvoV.Shops
                     continue;
                 }
 
-                bool onCooldown = _robberyState.IsStoreOnCooldown(loc.Id, nowUnix);
+                bool onCooldown = loc.CanBeRobbed && _robberyState.IsStoreOnCooldown(loc.Id, nowUnix);
                 EvoVNatives.SetBlipSprite(blip, loc.BlipSprite);
                 EvoVNatives.SetBlipColour(blip, onCooldown ? ShopLocation.BlipColorCooldown : loc.BlipColor);
                 EvoVNatives.SetBlipScale(blip, 0.80f);
@@ -995,7 +1070,7 @@ namespace EvoV.Shops
             }
 
             _blipsCreated = true;
-            _logger?.Debug(ModuleName, $"Created {_blipHandles.Count} protected convenience store blips.");
+            _logger?.Debug(ModuleName, $"Created {_blipHandles.Count} protected shop & hospital pharmacy blips.");
         }
 
         private void SyncBlipCooldownVisuals(long nowUnix)
@@ -1013,7 +1088,7 @@ namespace EvoV.Shops
                     continue;
                 }
 
-                bool onCooldown = _robberyState.IsStoreOnCooldown(loc.Id, nowUnix);
+                bool onCooldown = loc.CanBeRobbed && _robberyState.IsStoreOnCooldown(loc.Id, nowUnix);
                 if (_blipCooldownVisual.TryGetValue(loc.Id, out bool prev) && prev == onCooldown)
                 {
                     continue;

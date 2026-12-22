@@ -28,6 +28,12 @@ namespace EvoV.Fishing
         UpgradeGear = 3
     }
 
+    internal enum FishingPaymentMethod
+    {
+        Cash = 0,
+        DirtyMoney = 1
+    }
+
     internal readonly struct FishingShopCommand
     {
         public FishingShopCommand(
@@ -35,13 +41,15 @@ namespace EvoV.Fishing
             string itemName = null,
             int quantity = 1,
             int unitPrice = 0,
-            FishingUpgradeKind upgradeKind = FishingUpgradeKind.Rod)
+            FishingUpgradeKind upgradeKind = FishingUpgradeKind.Rod,
+            FishingPaymentMethod paymentMethod = FishingPaymentMethod.Cash)
         {
             Kind = kind;
             ItemName = itemName ?? string.Empty;
             Quantity = quantity;
             UnitPrice = unitPrice;
             UpgradeKind = upgradeKind;
+            PaymentMethod = paymentMethod;
         }
 
         public FishingShopActionKind Kind { get; }
@@ -49,6 +57,7 @@ namespace EvoV.Fishing
         public int Quantity { get; }
         public int UnitPrice { get; }
         public FishingUpgradeKind UpgradeKind { get; }
+        public FishingPaymentMethod PaymentMethod { get; }
     }
 
     /// <summary>
@@ -94,16 +103,28 @@ namespace EvoV.Fishing
                 "Umpan dasar untuk ikan air tawar & pesisir umum.",
                 illegalOnly: false),
             new BaitOffer(
+                FishingUpgradeCatalog.ItemBaitDough,
+                "Sweet Dough Bait",
+                25,
+                "Umpan manis spesialis Air Tawar. Meningkatkan peluang Carp, Pike & Sturgeon.",
+                illegalOnly: false),
+            new BaitOffer(
                 FishingUpgradeCatalog.ItemBaitShrimp,
                 "Shrimp Bait",
                 40,
-                "Ikan menyambar 20% lebih cepat. Peluang Salmon & Tuna meningkat.",
+                "Ikan menyambar 20% lebih cepat. Peluang ikan Uncommon & Rare meningkat.",
+                illegalOnly: false),
+            new BaitOffer(
+                FishingUpgradeCatalog.ItemBaitGlow,
+                "Glow Jig Lure",
+                60,
+                "Lure bercahaya spesialis malam & laut dalam. Boost besar ikan Rare legal (Marlin, Swordfish, Lobster).",
                 illegalOnly: false),
             new BaitOffer(
                 FishingUpgradeCatalog.ItemBaitChum,
                 "Chum Lure",
                 85,
-                "Umpan predator berbau tajam. Sangat efektif memancing Stingray & Tiger Shark.",
+                "Umpan predator berbau tajam. Sangat efektif memancing Stingray, Sea Turtle & Hiu.",
                 illegalOnly: true)
         };
 
@@ -174,7 +195,10 @@ namespace EvoV.Fishing
         private FishBuyerDef _activeBuyer;
         private FishingShopTab _activeTab = FishingShopTab.SellFish;
         private int _selectedIndex;
+        private int _sellScrollRow;
+        private int _baitScrollRow;
         private int _baitQuantity = 5;
+        private FishingPaymentMethod _paymentMethod = FishingPaymentMethod.Cash;
         private bool _waitAcceptRelease;
 
         private string _notice = string.Empty;
@@ -190,7 +214,12 @@ namespace EvoV.Fishing
             _activeBuyer = buyer;
             _activeTab = FishingShopTab.SellFish;
             _selectedIndex = 0;
+            _sellScrollRow = 0;
+            _baitScrollRow = 0;
             _baitQuantity = 5;
+            _paymentMethod = buyer != null && buyer.Kind == FishingBuyerKind.IllegalFence
+                ? FishingPaymentMethod.DirtyMoney
+                : FishingPaymentMethod.Cash;
             _notice = string.Empty;
             _noticeIsError = false;
             _noticeUntilMs = 0;
@@ -449,6 +478,8 @@ namespace EvoV.Fishing
                 {
                     _activeTab = tab;
                     _selectedIndex = 0;
+                    _sellScrollRow = 0;
+                    _baitScrollRow = 0;
                     _baitQuantity = 5;
                     MinigameAudio.PlayDialClick();
                 }
@@ -471,69 +502,104 @@ namespace EvoV.Fishing
             }
 
             const int cols = 3;
-            const int rows = 2;
+            const int visibleRows = 2;
             const float pad = 14f;
-            float cellW = (w - pad * 2f - CellGap * (cols - 1)) / cols;
-            float cellH = (h - pad * 2f - CellGap * (rows - 1)) / rows;
-
-            for (int i = 0; i < _carriedFish.Count && i < cols * rows; i++)
+            int totalRows = (_carriedFish.Count + cols - 1) / cols;
+            int maxScroll = Math.Max(0, totalRows - visibleRows);
+            if (_sellScrollRow > maxScroll)
             {
-                FishSpeciesDef sp = _carriedFish[i];
-                catalog.TryGet(sp.ItemName, out ItemDef def);
-                int qty = inventory.Inventory.GetTotalAmount(sp.ItemName);
+                _sellScrollRow = maxScroll;
+            }
 
-                int r = i / cols;
-                int c = i % cols;
-                float cx = x + pad + c * (cellW + CellGap);
-                float cy = y + pad + r * (cellH + CellGap);
-
-                bool selected = i == _selectedIndex;
-                bool hover = _ui.Hit(cx, cy, cellW, cellH);
-
-                _ui.DrawRect(cx, cy, cellW, cellH, selected ? InventoryPalette.SlotActive : (hover ? InventoryPalette.SlotHover : InventoryPalette.Slot));
-                _ui.DrawOutline(cx, cy, cellW, cellH, selected ? 2f : 1f, selected ? InventoryPalette.Accent : (hover ? InventoryPalette.Outline : InventoryPalette.OutlineVariant));
-
-                // Top-left quantity pill.
-                string qtyTag = "x" + qty.ToString(CultureInfo.InvariantCulture);
-                float qtyW = Math.Max(36f, _ui.MeasureTextWidth(qtyTag, 0.25f, Font.ChaletLondon) + 12f);
-                _ui.DrawRect(cx + 8f, cy + 8f, qtyW, 22f, InventoryPalette.BadgeBg);
-                _ui.DrawTextCenteredY(qtyTag, cx + 8f + qtyW * 0.5f, cy + 8f, 22f, 0.25f, InventoryPalette.TextSecondary, Alignment.Center, Font.ChaletLondon);
-
-                // Top-right unit price pill.
-                string priceTag = InventoryPalette.Cash(sp.SellPrice);
-                float priceW = Math.Max(48f, _ui.MeasureTextWidth(priceTag, 0.26f, Font.ChaletLondon) + 14f);
-                _ui.DrawRect(cx + cellW - priceW - 8f, cy + 8f, priceW, 22f, InventoryPalette.BadgeBg);
-                _ui.DrawTextCenteredY(priceTag, cx + cellW - 8f - priceW * 0.5f, cy + 8f, 22f, 0.26f, sp.IsIllegal ? InventoryPalette.Accent : InventoryPalette.Success, Alignment.Center, Font.ChaletLondon);
-
-                // Center fish PNG icon.
-                float iconSize = Math.Min(cellW - 44f, cellH - 86f);
-                iconSize = Math.Max(52f, Math.Min(88f, iconSize));
-                string iconPath = ResolveIconPath(def, catalog);
-                InventorySlotPainter.DrawItemIcon(_ui, def, cx + (cellW - iconSize) * 0.5f, cy + 38f, iconSize, iconPath: iconPath);
-
-                // Name + subtotal.
-                _ui.DrawText(
-                    FitTextCached(sp.Label, cellW - 16f, 0.29f, Font.ChaletLondon),
-                    cx + cellW * 0.5f,
-                    cy + cellH - 46f,
-                    0.29f,
-                    InventoryPalette.Text,
-                    Alignment.Center,
-                    Font.ChaletLondon);
-                _ui.DrawText(
-                    "Total: " + InventoryPalette.Cash(sp.SellPrice * qty),
-                    cx + cellW * 0.5f,
-                    cy + cellH - 24f,
-                    0.24f,
-                    sp.IsIllegal ? InventoryPalette.Accent : InventoryPalette.Success,
-                    Alignment.Center,
-                    Font.ChaletLondon);
-
-                if (hover && _ui.LeftJustPressed && !_waitAcceptRelease)
+            if (maxScroll > 0 && _ui.Hit(x, y, w, h))
+            {
+                if (_ui.ScrollUp && _sellScrollRow > 0)
                 {
-                    _selectedIndex = i;
-                    MinigameAudio.PlayDialClick();
+                    _sellScrollRow--;
                 }
+                else if (_ui.ScrollDown && _sellScrollRow < maxScroll)
+                {
+                    _sellScrollRow++;
+                }
+            }
+
+            float scrollbarSpace = maxScroll > 0 ? 12f : 0f;
+            float innerW = w - pad * 2f - scrollbarSpace;
+            float innerH = h - pad * 2f;
+            float cellW = (innerW - CellGap * (cols - 1)) / cols;
+            float cellH = (innerH - CellGap * (visibleRows - 1)) / visibleRows;
+
+            for (int r = 0; r < visibleRows; r++)
+            {
+                int rowIndex = _sellScrollRow + r;
+                for (int c = 0; c < cols; c++)
+                {
+                    int i = rowIndex * cols + c;
+                    if (i >= _carriedFish.Count)
+                    {
+                        continue;
+                    }
+
+                    FishSpeciesDef sp = _carriedFish[i];
+                    catalog.TryGet(sp.ItemName, out ItemDef def);
+                    int qty = inventory.Inventory.GetTotalAmount(sp.ItemName);
+
+                    float cx = x + pad + c * (cellW + CellGap);
+                    float cy = y + pad + r * (cellH + CellGap);
+
+                    bool selected = i == _selectedIndex;
+                    bool hover = _ui.Hit(cx, cy, cellW, cellH);
+
+                    _ui.DrawRect(cx, cy, cellW, cellH, selected ? InventoryPalette.SlotActive : (hover ? InventoryPalette.SlotHover : InventoryPalette.Slot));
+                    _ui.DrawOutline(cx, cy, cellW, cellH, selected ? 2f : 1f, selected ? InventoryPalette.Accent : (hover ? InventoryPalette.Outline : InventoryPalette.OutlineVariant));
+
+                    // Top-left quantity pill.
+                    string qtyTag = "x" + qty.ToString(CultureInfo.InvariantCulture);
+                    float qtyW = Math.Max(36f, _ui.MeasureTextWidth(qtyTag, 0.25f, Font.ChaletLondon) + 12f);
+                    _ui.DrawRect(cx + 8f, cy + 8f, qtyW, 22f, InventoryPalette.BadgeBg);
+                    _ui.DrawTextCenteredY(qtyTag, cx + 8f + qtyW * 0.5f, cy + 8f, 22f, 0.25f, InventoryPalette.TextSecondary, Alignment.Center, Font.ChaletLondon);
+
+                    // Top-right unit price pill.
+                    string priceTag = InventoryPalette.Cash(sp.SellPrice);
+                    float priceW = Math.Max(48f, _ui.MeasureTextWidth(priceTag, 0.26f, Font.ChaletLondon) + 14f);
+                    _ui.DrawRect(cx + cellW - priceW - 8f, cy + 8f, priceW, 22f, InventoryPalette.BadgeBg);
+                    _ui.DrawTextCenteredY(priceTag, cx + cellW - 8f - priceW * 0.5f, cy + 8f, 22f, 0.26f, sp.IsIllegal ? InventoryPalette.Accent : InventoryPalette.Success, Alignment.Center, Font.ChaletLondon);
+
+                    // Center fish PNG icon.
+                    float iconSize = Math.Min(cellW - 44f, cellH - 86f);
+                    iconSize = Math.Max(52f, Math.Min(88f, iconSize));
+                    string iconPath = ResolveIconPath(def, catalog);
+                    InventorySlotPainter.DrawItemIcon(_ui, def, cx + (cellW - iconSize) * 0.5f, cy + 38f, iconSize, iconPath: iconPath);
+
+                    // Name + subtotal.
+                    _ui.DrawText(
+                        FitTextCached(sp.Label, cellW - 16f, 0.29f, Font.ChaletLondon),
+                        cx + cellW * 0.5f,
+                        cy + cellH - 46f,
+                        0.29f,
+                        InventoryPalette.Text,
+                        Alignment.Center,
+                        Font.ChaletLondon);
+                    _ui.DrawText(
+                        "Total: " + InventoryPalette.Cash(sp.SellPrice * qty),
+                        cx + cellW * 0.5f,
+                        cy + cellH - 24f,
+                        0.24f,
+                        sp.IsIllegal ? InventoryPalette.Accent : InventoryPalette.Success,
+                        Alignment.Center,
+                        Font.ChaletLondon);
+
+                    if (hover && _ui.LeftJustPressed && !_waitAcceptRelease)
+                    {
+                        _selectedIndex = i;
+                        MinigameAudio.PlayDialClick();
+                    }
+                }
+            }
+
+            if (maxScroll > 0)
+            {
+                DrawScrollbar(x + w - 12f, y + pad, innerH, visibleRows, totalRows, _sellScrollRow, maxScroll);
             }
         }
 
@@ -555,13 +621,15 @@ namespace EvoV.Fishing
             float cy = y + pad;
             bool isFence = _activeBuyer.Kind == FishingBuyerKind.IllegalFence;
 
-            FishingSaleCalculator.PreviewSale(inventory.Inventory, _activeBuyer.Kind, out int totalCount, out int totalPayout);
+            FishingSaleCalculator.PreviewSale(inventory.Inventory, _activeBuyer.Kind, out int totalCount, out int totalPayout, stats);
 
             if (_carriedFish.Count > 0 && _selectedIndex >= 0 && _selectedIndex < _carriedFish.Count)
             {
                 FishSpeciesDef sp = _carriedFish[_selectedIndex];
                 catalog.TryGet(sp.ItemName, out ItemDef def);
                 int qty = inventory.Inventory.GetTotalAmount(sp.ItemName);
+                int trophyCount = stats != null ? Math.Min(qty, stats.GetTrophyCount(sp.ItemName)) : 0;
+                int singlePayout = qty * sp.SellPrice + trophyCount * FishingSaleCalculator.GetTrophyUnitBonus(sp);
 
                 // Preview box.
                 const float previewH = 128f;
@@ -577,7 +645,8 @@ namespace EvoV.Fishing
                 cy += 32f;
 
                 string tag = sp.IsIllegal ? "ILEGAL • DIRTY MONEY" : "LEGAL • TUNAI";
-                _ui.DrawText($"{tag}  •  {InventoryPalette.Cash(sp.SellPrice)} / ekor", x + pad, cy, 0.26f, sp.IsIllegal ? InventoryPalette.Accent : InventoryPalette.Success, Alignment.Left, Font.ChaletLondon);
+                string trophyTag = trophyCount > 0 ? $"  •  {trophyCount} TROPHY (+40%)" : string.Empty;
+                _ui.DrawText($"{tag}  •  {InventoryPalette.Cash(sp.SellPrice)} / item{trophyTag}", x + pad, cy, 0.25f, sp.IsIllegal ? InventoryPalette.Accent : InventoryPalette.Success, Alignment.Left, Font.ChaletLondon);
                 cy += 26f;
 
                 string desc = def != null ? def.Description : string.Empty;
@@ -591,7 +660,7 @@ namespace EvoV.Fishing
                     singleBtnY,
                     innerW,
                     44f,
-                    $"JUAL {qty}x {sp.Label.ToUpperInvariant()} (+{InventoryPalette.Cash(sp.SellPrice * qty)})",
+                    $"JUAL {qty}x {sp.Label.ToUpperInvariant()} (+{InventoryPalette.Cash(singlePayout)})",
                     enabled: qty > 0,
                     primary: false))
                 {
@@ -626,59 +695,95 @@ namespace EvoV.Fishing
             _ui.DrawOutline(x, y, w, h, 1f, InventoryPalette.OutlineVariant);
 
             const int cols = 2;
+            const int visibleRows = 2;
             const float pad = 14f;
-            float cellW = (w - pad * 2f - CellGap) / cols;
-            const float cellH = 210f;
-
-            for (int i = 0; i < _visibleBaits.Count; i++)
+            int totalRows = (_visibleBaits.Count + cols - 1) / cols;
+            int maxScroll = Math.Max(0, totalRows - visibleRows);
+            if (_baitScrollRow > maxScroll)
             {
-                BaitOffer offer = _visibleBaits[i];
-                catalog.TryGet(offer.ItemName, out ItemDef def);
-                int owned = inventory.Inventory.GetTotalAmount(offer.ItemName);
+                _baitScrollRow = maxScroll;
+            }
 
-                int r = i / cols;
-                int c = i % cols;
-                float cx = x + pad + c * (cellW + CellGap);
-                float cy = y + pad + r * (cellH + CellGap);
-
-                bool selected = i == _selectedIndex;
-                bool hover = _ui.Hit(cx, cy, cellW, cellH);
-
-                _ui.DrawRect(cx, cy, cellW, cellH, selected ? InventoryPalette.SlotActive : (hover ? InventoryPalette.SlotHover : InventoryPalette.Slot));
-                _ui.DrawOutline(cx, cy, cellW, cellH, selected ? 2f : 1f, selected ? InventoryPalette.Accent : (hover ? InventoryPalette.Outline : InventoryPalette.OutlineVariant));
-
-                if (owned > 0)
+            if (maxScroll > 0 && _ui.Hit(x, y, w, h))
+            {
+                if (_ui.ScrollUp && _baitScrollRow > 0)
                 {
-                    string ownedTag = "x" + owned.ToString(CultureInfo.InvariantCulture);
-                    float tagW = Math.Max(36f, _ui.MeasureTextWidth(ownedTag, 0.25f, Font.ChaletLondon) + 12f);
-                    _ui.DrawRect(cx + 8f, cy + 8f, tagW, 22f, InventoryPalette.BadgeBg);
-                    _ui.DrawTextCenteredY(ownedTag, cx + 8f + tagW * 0.5f, cy + 8f, 22f, 0.25f, InventoryPalette.TextSecondary, Alignment.Center, Font.ChaletLondon);
+                    _baitScrollRow--;
                 }
-
-                string priceTag = InventoryPalette.Cash(offer.UnitPrice) + "/pcs";
-                float priceW = Math.Max(64f, _ui.MeasureTextWidth(priceTag, 0.25f, Font.ChaletLondon) + 14f);
-                _ui.DrawRect(cx + cellW - priceW - 8f, cy + 8f, priceW, 22f, InventoryPalette.BadgeBg);
-                _ui.DrawTextCenteredY(priceTag, cx + cellW - 8f - priceW * 0.5f, cy + 8f, 22f, 0.25f, offer.IllegalOnly ? InventoryPalette.Accent : InventoryPalette.Success, Alignment.Center, Font.ChaletLondon);
-
-                const float iconSize = 84f;
-                string iconPath = ResolveIconPath(def, catalog);
-                InventorySlotPainter.DrawItemIcon(_ui, def, cx + (cellW - iconSize) * 0.5f, cy + 40f, iconSize, iconPath: iconPath);
-
-                _ui.DrawText(offer.Label, cx + cellW * 0.5f, cy + cellH - 54f, 0.31f, InventoryPalette.Text, Alignment.Center, Font.ChaletComprimeCologne);
-                _ui.DrawText(
-                    offer.IllegalOnly ? "KHUSUS BLACK MARKET" : "TERSEDIA DI FISH MARKET",
-                    cx + cellW * 0.5f,
-                    cy + cellH - 26f,
-                    0.23f,
-                    offer.IllegalOnly ? InventoryPalette.Accent : InventoryPalette.TextSecondary,
-                    Alignment.Center,
-                    Font.ChaletLondon);
-
-                if (hover && _ui.LeftJustPressed && !_waitAcceptRelease)
+                else if (_ui.ScrollDown && _baitScrollRow < maxScroll)
                 {
-                    _selectedIndex = i;
-                    MinigameAudio.PlayDialClick();
+                    _baitScrollRow++;
                 }
+            }
+
+            float scrollbarSpace = maxScroll > 0 ? 12f : 0f;
+            float innerW = w - pad * 2f - scrollbarSpace;
+            float innerH = h - pad * 2f;
+            float cellW = (innerW - CellGap * (cols - 1)) / cols;
+            float cellH = (innerH - CellGap * (visibleRows - 1)) / visibleRows;
+
+            for (int r = 0; r < visibleRows; r++)
+            {
+                int rowIndex = _baitScrollRow + r;
+                for (int c = 0; c < cols; c++)
+                {
+                    int i = rowIndex * cols + c;
+                    if (i >= _visibleBaits.Count)
+                    {
+                        continue;
+                    }
+
+                    BaitOffer offer = _visibleBaits[i];
+                    catalog.TryGet(offer.ItemName, out ItemDef def);
+                    int owned = inventory.Inventory.GetTotalAmount(offer.ItemName);
+
+                    float cx = x + pad + c * (cellW + CellGap);
+                    float cy = y + pad + r * (cellH + CellGap);
+
+                    bool selected = i == _selectedIndex;
+                    bool hover = _ui.Hit(cx, cy, cellW, cellH);
+
+                    _ui.DrawRect(cx, cy, cellW, cellH, selected ? InventoryPalette.SlotActive : (hover ? InventoryPalette.SlotHover : InventoryPalette.Slot));
+                    _ui.DrawOutline(cx, cy, cellW, cellH, selected ? 2f : 1f, selected ? InventoryPalette.Accent : (hover ? InventoryPalette.Outline : InventoryPalette.OutlineVariant));
+
+                    if (owned > 0)
+                    {
+                        string ownedTag = "x" + owned.ToString(CultureInfo.InvariantCulture);
+                        float tagW = Math.Max(36f, _ui.MeasureTextWidth(ownedTag, 0.25f, Font.ChaletLondon) + 12f);
+                        _ui.DrawRect(cx + 8f, cy + 8f, tagW, 22f, InventoryPalette.BadgeBg);
+                        _ui.DrawTextCenteredY(ownedTag, cx + 8f + tagW * 0.5f, cy + 8f, 22f, 0.25f, InventoryPalette.TextSecondary, Alignment.Center, Font.ChaletLondon);
+                    }
+
+                    string priceTag = InventoryPalette.Cash(offer.UnitPrice) + "/pcs";
+                    float priceW = Math.Max(64f, _ui.MeasureTextWidth(priceTag, 0.25f, Font.ChaletLondon) + 14f);
+                    _ui.DrawRect(cx + cellW - priceW - 8f, cy + 8f, priceW, 22f, InventoryPalette.BadgeBg);
+                    _ui.DrawTextCenteredY(priceTag, cx + cellW - 8f - priceW * 0.5f, cy + 8f, 22f, 0.25f, offer.IllegalOnly ? InventoryPalette.Accent : InventoryPalette.Success, Alignment.Center, Font.ChaletLondon);
+
+                    float iconSize = Math.Max(64f, Math.Min(92f, cellH - 116f));
+                    string iconPath = ResolveIconPath(def, catalog);
+                    InventorySlotPainter.DrawItemIcon(_ui, def, cx + (cellW - iconSize) * 0.5f, cy + 40f, iconSize, iconPath: iconPath);
+
+                    _ui.DrawText(offer.Label, cx + cellW * 0.5f, cy + cellH - 54f, 0.31f, InventoryPalette.Text, Alignment.Center, Font.ChaletComprimeCologne);
+                    _ui.DrawText(
+                        offer.IllegalOnly ? "KHUSUS BLACK MARKET" : "TERSEDIA DI FISH MARKET",
+                        cx + cellW * 0.5f,
+                        cy + cellH - 26f,
+                        0.23f,
+                        offer.IllegalOnly ? InventoryPalette.Accent : InventoryPalette.TextSecondary,
+                        Alignment.Center,
+                        Font.ChaletLondon);
+
+                    if (hover && _ui.LeftJustPressed && !_waitAcceptRelease)
+                    {
+                        _selectedIndex = i;
+                        MinigameAudio.PlayDialClick();
+                    }
+                }
+            }
+
+            if (maxScroll > 0)
+            {
+                DrawScrollbar(x + w - 12f, y + pad, innerH, visibleRows, totalRows, _baitScrollRow, maxScroll);
             }
         }
 
@@ -702,6 +807,10 @@ namespace EvoV.Fishing
             BaitOffer offer = _visibleBaits[_selectedIndex];
             catalog.TryGet(offer.ItemName, out ItemDef def);
             bool isFence = _activeBuyer.Kind == FishingBuyerKind.IllegalFence;
+            bool dirtyOnly = offer.IllegalOnly || FishingUpgradeCatalog.RequiresDirtyMoneyForBait(offer.ItemName);
+            FishingPaymentMethod activePay = dirtyOnly
+                ? FishingPaymentMethod.DirtyMoney
+                : (isFence ? _paymentMethod : FishingPaymentMethod.Cash);
 
             const float pad = 16f;
             float innerW = w - pad * 2f;
@@ -719,14 +828,22 @@ namespace EvoV.Fishing
             _ui.DrawText(offer.Label, x + pad, cy, 0.44f, InventoryPalette.Text, Alignment.Left, Font.ChaletComprimeCologne);
             cy += 32f;
 
-            string payMode = isFence ? "Dirty Money / Tunai" : "Tunai";
-            _ui.DrawText($"{InventoryPalette.Cash(offer.UnitPrice)} / pcs  •  {payMode}", x + pad, cy, 0.27f, InventoryPalette.Success, Alignment.Left, Font.ChaletLondon);
+            string payLabel = activePay == FishingPaymentMethod.DirtyMoney ? "Dirty Money" : "Tunai";
+            Color payColor = activePay == FishingPaymentMethod.DirtyMoney ? InventoryPalette.Accent : InventoryPalette.Success;
+            _ui.DrawText($"{InventoryPalette.Cash(offer.UnitPrice)} / pcs  •  {payLabel}", x + pad, cy, 0.27f, payColor, Alignment.Left, Font.ChaletLondon);
             cy += 28f;
 
             _ui.DrawWrappedText(offer.Description, x + pad, cy, innerW, 0.27f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
 
-            // Quantity stepper (- / qty / +)
+            // Payment method selector at Illegal Fence (placed cleanly above Quantity stepper).
             float stepY = y + h - pad - 114f;
+            if (isFence)
+            {
+                float payY = stepY - 76f;
+                DrawPaymentSelector(x + pad, payY, innerW, dirtyOnly);
+            }
+
+            // Quantity stepper (- / qty / +)
             const float btnSize = 40f;
             _ui.DrawText("JUMLAH BELI", x + pad, stepY - 22f, 0.24f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
 
@@ -758,11 +875,19 @@ namespace EvoV.Fishing
             }
 
             int totalCost = offer.UnitPrice * _baitQuantity;
-            bool canAfford = CanAfford(inventory, totalCost, isFence);
+            bool canAfford = CanAfford(inventory, totalCost, activePay);
+            string curSuffix = isFence
+                ? (activePay == FishingPaymentMethod.DirtyMoney ? " DIRTY" : " TUNAI")
+                : string.Empty;
             float buyY = y + h - pad - 52f;
-            if (DrawActionButton(x + pad, buyY, innerW, 48f, $"BELI {_baitQuantity}x ({InventoryPalette.Cash(totalCost)})", enabled: canAfford, primary: true))
+            if (DrawActionButton(x + pad, buyY, innerW, 48f, $"BELI {_baitQuantity}x ({InventoryPalette.Cash(totalCost)}{curSuffix})", enabled: canAfford, primary: true))
             {
-                onCommand?.Invoke(_activeBuyer, new FishingShopCommand(FishingShopActionKind.BuyBait, itemName: offer.ItemName, quantity: _baitQuantity, unitPrice: offer.UnitPrice));
+                onCommand?.Invoke(_activeBuyer, new FishingShopCommand(
+                    FishingShopActionKind.BuyBait,
+                    itemName: offer.ItemName,
+                    quantity: _baitQuantity,
+                    unitPrice: offer.UnitPrice,
+                    paymentMethod: activePay));
             }
         }
 
@@ -783,9 +908,13 @@ namespace EvoV.Fishing
             for (int i = 0; i < UpgradeKinds.Length; i++)
             {
                 FishingUpgradeKind kind = UpgradeKinds[i];
+                bool isFence = _activeBuyer.Kind == FishingBuyerKind.IllegalFence;
+                int shopMaxLv = FishingUpgradeCatalog.GetMaxLevelForShop(isFence);
                 int curLv = stats.GetUpgradeLevel(kind);
-                bool isMax = curLv >= FishingUpgradeCatalog.MaxLevel;
-                int cost = FishingUpgradeCatalog.GetUpgradeCost(kind, curLv);
+                int displayMax = Math.Max(shopMaxLv, curLv);
+                bool isMax = curLv >= shopMaxLv;
+                bool dirtyOnly = !isMax && FishingUpgradeCatalog.RequiresDirtyMoneyForUpgrade(curLv);
+                int cost = isMax ? 0 : FishingUpgradeCatalog.GetUpgradeCost(kind, curLv);
 
                 int r = i / cols;
                 int c = i % cols;
@@ -801,10 +930,11 @@ namespace EvoV.Fishing
                 // Top-left category label & top-right price/MAX badge.
                 _ui.DrawText(FishingUpgradeCatalog.UpgradeDisplayName(kind).ToUpperInvariant(), cx + 14f, cy + 12f, 0.25f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
 
-                string badge = isMax ? "MAX" : InventoryPalette.Cash(cost);
-                float badgeW = Math.Max(52f, _ui.MeasureTextWidth(badge, 0.26f, Font.ChaletLondon) + 14f);
+                string badge = isMax ? "MAX" : (dirtyOnly ? InventoryPalette.Cash(cost) + " DIRTY" : InventoryPalette.Cash(cost));
+                Color badgeColor = (isMax || dirtyOnly) ? InventoryPalette.Accent : InventoryPalette.Success;
+                float badgeW = Math.Max(52f, _ui.MeasureTextWidth(badge, 0.25f, Font.ChaletLondon) + 14f);
                 _ui.DrawRect(cx + cellW - badgeW - 10f, cy + 10f, badgeW, 24f, InventoryPalette.BadgeBg);
-                _ui.DrawTextCenteredY(badge, cx + cellW - 10f - badgeW * 0.5f, cy + 10f, 24f, 0.26f, isMax ? InventoryPalette.Accent : InventoryPalette.Success, Alignment.Center, Font.ChaletLondon);
+                _ui.DrawTextCenteredY(badge, cx + cellW - 10f - badgeW * 0.5f, cy + 10f, 24f, 0.25f, badgeColor, Alignment.Center, Font.ChaletLondon);
 
                 // Subtle icon + current tier title.
                 InventorySlotPainter.DrawItemIcon(_ui, rodDef, cx + 14f, cy + 46f, 56f, iconPath: rodIcon);
@@ -817,24 +947,30 @@ namespace EvoV.Fishing
                     Alignment.Left,
                     Font.ChaletComprimeCologne);
                 _ui.DrawText(
-                    $"Level {curLv} / {FishingUpgradeCatalog.MaxLevel}",
+                    $"Level {curLv} / {displayMax}",
                     cx + 80f,
                     cy + 80f,
                     0.26f,
-                    InventoryPalette.Success,
+                    curLv > FishingUpgradeCatalog.MaxLegalLevel ? InventoryPalette.Accent : InventoryPalette.Success,
                     Alignment.Left,
                     Font.ChaletLondon);
 
-                // 3-segment level progress bar.
+                // Multi-segment level progress bar (3 pips at Legal Market, 5 pips at Illegal Fence).
                 float pipY = cy + cellH - 54f;
                 const float pipGap = 6f;
-                float pipW = (cellW - 28f - pipGap * 2f) / 3f;
-                for (int lv = 1; lv <= 3; lv++)
+                float pipW = (cellW - 28f - pipGap * (displayMax - 1)) / displayMax;
+                for (int lv = 1; lv <= displayMax; lv++)
                 {
                     float px = cx + 14f + (lv - 1) * (pipW + pipGap);
-                    Color pipCol = lv <= curLv ? InventoryPalette.Success : InventoryPalette.BgSolid;
+                    bool isContrabandPip = lv > FishingUpgradeCatalog.MaxLegalLevel;
+                    Color pipCol = lv <= curLv
+                        ? (isContrabandPip ? InventoryPalette.Accent : InventoryPalette.Success)
+                        : InventoryPalette.BgSolid;
+                    Color pipOutline = lv <= curLv
+                        ? (isContrabandPip ? InventoryPalette.Accent : InventoryPalette.Matcha)
+                        : (isContrabandPip ? InventoryPalette.Outline : InventoryPalette.OutlineVariant);
                     _ui.DrawRect(px, pipY, pipW, 10f, pipCol);
-                    _ui.DrawOutline(px, pipY, pipW, 10f, 1f, lv <= curLv ? InventoryPalette.Matcha : InventoryPalette.OutlineVariant);
+                    _ui.DrawOutline(px, pipY, pipW, 10f, 1f, pipOutline);
                 }
 
                 string nextHint = isMax
@@ -876,11 +1012,14 @@ namespace EvoV.Fishing
             }
 
             FishingUpgradeKind kind = UpgradeKinds[_selectedIndex];
-            int curLv = stats.GetUpgradeLevel(kind);
-            bool isMax = curLv >= FishingUpgradeCatalog.MaxLevel;
-            int nextLv = Math.Min(FishingUpgradeCatalog.MaxLevel, curLv + 1);
-            int cost = FishingUpgradeCatalog.GetUpgradeCost(kind, curLv);
             bool isFence = _activeBuyer.Kind == FishingBuyerKind.IllegalFence;
+            int shopMaxLv = FishingUpgradeCatalog.GetMaxLevelForShop(isFence);
+            int curLv = stats.GetUpgradeLevel(kind);
+            int displayMax = Math.Max(shopMaxLv, curLv);
+            bool isMax = curLv >= shopMaxLv;
+            int nextLv = Math.Min(shopMaxLv, curLv + 1);
+            bool dirtyOnly = !isMax && FishingUpgradeCatalog.RequiresDirtyMoneyForUpgrade(curLv);
+            int cost = isMax ? 0 : FishingUpgradeCatalog.GetUpgradeCost(kind, curLv);
 
             const float pad = 16f;
             float innerW = w - pad * 2f;
@@ -896,7 +1035,14 @@ namespace EvoV.Fishing
 
             _ui.DrawText(FishingUpgradeCatalog.UpgradeDisplayName(kind).ToUpperInvariant(), x + pad + 102f, cy + 20f, 0.25f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
             _ui.DrawText(FitTextCached(FishingUpgradeCatalog.TierName(kind, curLv), innerW - 114f, 0.38f, Font.ChaletComprimeCologne), x + pad + 102f, cy + 42f, 0.38f, InventoryPalette.Text, Alignment.Left, Font.ChaletComprimeCologne);
-            _ui.DrawText($"LEVEL AKTIF: {curLv} / {FishingUpgradeCatalog.MaxLevel}", x + pad + 102f, cy + 74f, 0.25f, InventoryPalette.Success, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawText(
+                $"LEVEL AKTIF: {curLv} / {displayMax}",
+                x + pad + 102f,
+                cy + 74f,
+                0.25f,
+                curLv > FishingUpgradeCatalog.MaxLegalLevel ? InventoryPalette.Accent : InventoryPalette.Success,
+                Alignment.Left,
+                Font.ChaletLondon);
             cy += boxH + 16f;
 
             if (isMax)
@@ -904,7 +1050,7 @@ namespace EvoV.Fishing
                 _ui.DrawText("STATUS: MAKSIMAL", x + pad, cy, 0.34f, InventoryPalette.Accent, Alignment.Left, Font.ChaletComprimeCologne);
                 cy += 30f;
                 _ui.DrawWrappedText(
-                    "Komponen ini sudah berada di level tertinggi (Lv.3): " + FishingUpgradeCatalog.TierBonusDescription(kind, 3),
+                    $"Komponen ini sudah berada di level tertinggi (Lv.{curLv}): " + FishingUpgradeCatalog.TierBonusDescription(kind, curLv),
                     x + pad,
                     cy,
                     innerW,
@@ -919,13 +1065,19 @@ namespace EvoV.Fishing
                 cy += 30f;
 
                 _ui.DrawRect(x + pad, cy, innerW, 74f, InventoryPalette.BgSolid);
-                _ui.DrawOutline(x + pad, cy, innerW, 74f, 1f, InventoryPalette.Matcha);
-                _ui.DrawText("EFEK BARU", x + pad + 12f, cy + 8f, 0.23f, InventoryPalette.Success, Alignment.Left, Font.ChaletLondon);
+                _ui.DrawOutline(x + pad, cy, innerW, 74f, 1f, dirtyOnly ? InventoryPalette.Accent : InventoryPalette.Matcha);
+                _ui.DrawText("EFEK BARU", x + pad + 12f, cy + 8f, 0.23f, dirtyOnly ? InventoryPalette.Accent : InventoryPalette.Success, Alignment.Left, Font.ChaletLondon);
                 _ui.DrawWrappedText(FishingUpgradeCatalog.TierBonusDescription(kind, nextLv), x + pad + 12f, cy + 28f, innerW - 24f, 0.26f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
                 cy += 88f;
 
-                string payText = isFence ? "Pembayaran: Dirty Money (prioritas) atau Tunai" : "Pembayaran: Tunai";
-                _ui.DrawText(payText, x + pad, cy, 0.25f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
+                if (isFence)
+                {
+                    DrawPaymentSelector(x + pad, cy, innerW, dirtyOnly);
+                }
+                else
+                {
+                    _ui.DrawText("Pembayaran: Tunai", x + pad, cy, 0.25f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
+                }
             }
 
             // Rig summary card above button.
@@ -943,15 +1095,81 @@ namespace EvoV.Fishing
                 Font.ChaletLondon);
 
             // Upgrade CTA button.
+            FishingPaymentMethod activePay = dirtyOnly
+                ? FishingPaymentMethod.DirtyMoney
+                : (isFence ? _paymentMethod : FishingPaymentMethod.Cash);
             float btnY = y + h - pad - 52f;
-            bool canAfford = !isMax && CanAfford(inventory, cost, isFence);
+            bool canAfford = !isMax && CanAfford(inventory, cost, activePay);
+            string curSuffix = (dirtyOnly || isFence)
+                ? (activePay == FishingPaymentMethod.DirtyMoney ? " DIRTY" : " TUNAI")
+                : string.Empty;
             string btnLabel = isMax
                 ? "SUDAH LEVEL MAKSIMAL"
-                : $"UPGRADE LV.{curLv} -> LV.{nextLv} ({InventoryPalette.Cash(cost)})";
+                : $"UPGRADE LV.{curLv} -> LV.{nextLv} ({InventoryPalette.Cash(cost)}{curSuffix})";
             if (DrawActionButton(x + pad, btnY, innerW, 48f, btnLabel, enabled: canAfford, primary: true))
             {
-                onCommand?.Invoke(_activeBuyer, new FishingShopCommand(FishingShopActionKind.UpgradeGear, upgradeKind: kind));
+                onCommand?.Invoke(_activeBuyer, new FishingShopCommand(
+                    FishingShopActionKind.UpgradeGear,
+                    upgradeKind: kind,
+                    paymentMethod: activePay));
             }
+        }
+
+        private void DrawPaymentSelector(float x, float y, float w, bool dirtyOnly)
+        {
+            const float btnH = 34f;
+            const float gap = 8f;
+            float btnW = (w - gap) * 0.5f;
+
+            string title = dirtyOnly ? "METODE BAYAR (KHUSUS DIRTY MONEY)" : "METODE BAYAR";
+            _ui.DrawText(title, x, y, 0.23f, dirtyOnly ? InventoryPalette.Accent : InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
+
+            float by = y + 20f;
+            bool dirtySelected = dirtyOnly || _paymentMethod == FishingPaymentMethod.DirtyMoney;
+            bool cashSelected = !dirtyOnly && _paymentMethod == FishingPaymentMethod.Cash;
+
+            // Left button: DIRTY MONEY
+            bool dirtyHover = !dirtySelected && _ui.Hit(x, by, btnW, btnH);
+            Color dirtyBg = dirtySelected ? InventoryPalette.SlotActive : (dirtyHover ? InventoryPalette.SlotHover : InventoryPalette.BgSolid);
+            Color dirtyBorder = dirtySelected ? InventoryPalette.Accent : (dirtyHover ? InventoryPalette.Outline : InventoryPalette.OutlineVariant);
+            Color dirtyFg = dirtySelected ? InventoryPalette.Accent : InventoryPalette.TextSecondary;
+            _ui.DrawRect(x, by, btnW, btnH, dirtyBg);
+            _ui.DrawOutline(x, by, btnW, btnH, dirtySelected ? 1.5f : 1f, dirtyBorder);
+            _ui.DrawTextCenteredY("DIRTY MONEY", x + btnW * 0.5f, by, btnH, 0.25f, dirtyFg, Alignment.Center, Font.ChaletLondon);
+            if (dirtyHover && _ui.LeftJustPressed && !_waitAcceptRelease)
+            {
+                _paymentMethod = FishingPaymentMethod.DirtyMoney;
+                MinigameAudio.PlayDialClick();
+            }
+
+            // Right button: TUNAI (disabled when dirtyOnly is true)
+            float cashX = x + btnW + gap;
+            bool cashHover = !dirtyOnly && !cashSelected && _ui.Hit(cashX, by, btnW, btnH);
+            Color cashBg = dirtyOnly
+                ? InventoryPalette.ActionDisabledBg
+                : (cashSelected ? InventoryPalette.SlotActive : (cashHover ? InventoryPalette.SlotHover : InventoryPalette.BgSolid));
+            Color cashBorder = dirtyOnly
+                ? InventoryPalette.OutlineVariant
+                : (cashSelected ? InventoryPalette.Matcha : (cashHover ? InventoryPalette.Outline : InventoryPalette.OutlineVariant));
+            Color cashFg = dirtyOnly
+                ? InventoryPalette.ActionDisabledFg
+                : (cashSelected ? InventoryPalette.Success : InventoryPalette.TextSecondary);
+            _ui.DrawRect(cashX, by, btnW, btnH, cashBg);
+            _ui.DrawOutline(cashX, by, btnW, btnH, cashSelected ? 1.5f : 1f, cashBorder);
+            _ui.DrawTextCenteredY("TUNAI", cashX + btnW * 0.5f, by, btnH, 0.25f, cashFg, Alignment.Center, Font.ChaletLondon);
+            if (cashHover && _ui.LeftJustPressed && !_waitAcceptRelease)
+            {
+                _paymentMethod = FishingPaymentMethod.Cash;
+                MinigameAudio.PlayDialClick();
+            }
+        }
+
+        private void DrawScrollbar(float trackX, float trackY, float trackH, int visibleRows, int totalRows, int scrollRow, int maxScroll)
+        {
+            _ui.DrawRect(trackX, trackY, 4f, trackH, InventoryPalette.BgSolid);
+            float thumbH = Math.Max(36f, trackH * (visibleRows / (float)totalRows));
+            float thumbY = trackY + (trackH - thumbH) * (scrollRow / (float)maxScroll);
+            _ui.DrawRect(trackX, thumbY, 4f, thumbH, InventoryPalette.Accent);
         }
 
         private bool DrawActionButton(float x, float y, float w, float h, string label, bool enabled, bool primary)
@@ -1054,10 +1272,14 @@ namespace EvoV.Fishing
             }
         }
 
-        private static bool CanAfford(InventoryService inventory, int cost, bool allowDirtyMoney)
+        private static bool CanAfford(InventoryService inventory, int cost, FishingPaymentMethod paymentMethod)
         {
             if (cost <= 0) return true;
-            if (allowDirtyMoney && inventory.Inventory.GetTotalAmount(FishingCatalog.ItemDirtyMoney) >= cost) return true;
+            if (paymentMethod == FishingPaymentMethod.DirtyMoney)
+            {
+                return inventory.Inventory.GetTotalAmount(FishingCatalog.ItemDirtyMoney) >= cost;
+            }
+
             return inventory.GetCashTotal() >= cost;
         }
     }

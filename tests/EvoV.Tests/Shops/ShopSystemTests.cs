@@ -98,6 +98,43 @@ namespace EvoV.Tests.Shops
             Assert.NotEmpty(ShopCatalog.FilterByCategory(ShopCategory.Medical));
             Assert.NotEmpty(ShopCatalog.FilterByCategory(ShopCategory.Utility));
             Assert.Equal(ShopCatalog.Default247Offers.Count, ShopCatalog.FilterByCategory(ShopCategory.All).Count);
+
+            // Convenience stores only carry light medical supplies (bandage), not painkillers/medkit.
+            Assert.Contains("bandage", names);
+            Assert.DoesNotContain("painkillers", names);
+            Assert.DoesNotContain("medkit", names);
+        }
+
+        [Fact]
+        public void DefaultHospitalLocationsAndOffers_All5ValidNonRobbableAndSellFullMedicalLineup()
+        {
+            var ids = new HashSet<string>();
+            Assert.Equal(5, ShopCatalog.DefaultHospitalLocations.Count);
+            Assert.Equal(25, ShopCatalog.AllDefaultLocations.Count);
+
+            foreach (ShopLocation loc in ShopCatalog.DefaultHospitalLocations)
+            {
+                Assert.True(loc.IsValid(), $"Invalid hospital pharmacy: {loc.Id}");
+                Assert.True(ids.Add(loc.Id), $"Duplicate hospital id: {loc.Id}");
+                Assert.Equal(ShopBrand.HospitalPharmacy, loc.Brand);
+                Assert.Equal(ShopLocation.HospitalBlipSprite, loc.BlipSprite);
+                Assert.Equal(ShopLocation.BlipColorHospital, loc.BlipColor);
+                Assert.False(loc.CanBeRobbed);
+            }
+
+            var offerNames = new HashSet<string>();
+            foreach (ShopOffer offer in ShopCatalog.DefaultHospitalOffers)
+            {
+                Assert.True(offer.IsValid());
+                Assert.Equal(ShopCategory.Medical, offer.Category);
+                Assert.True(offerNames.Add(offer.ItemName));
+            }
+
+            Assert.Contains("bandage", offerNames);
+            Assert.Contains("painkillers", offerNames);
+            Assert.Contains("medkit", offerNames);
+            Assert.Same(ShopCatalog.DefaultHospitalOffers, ShopCatalog.OffersForBrand(ShopBrand.HospitalPharmacy));
+            Assert.Same(ShopCatalog.Default247Offers, ShopCatalog.OffersForBrand(ShopBrand.Store247));
         }
 
         [Fact]

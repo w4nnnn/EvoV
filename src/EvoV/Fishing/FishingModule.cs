@@ -40,6 +40,9 @@ namespace EvoV.Fishing
         private const long WaterProbeIntervalMs = 250;
         private const long ToastDurationMs = 3400;
         private const long CombatSuppressAfterCloseMs = 400;
+        private const long JumpSuppressGraceMs = 550;
+        private const long HotspotIntervalMs = 12 * 60 * 1000; // Rotate hotspot every 12 minutes
+        private const long HotspotDurationMs = 10 * 60 * 1000; // Active for 10 minutes
         private const float ShopAbandonDistanceSq = 6.5f * 6.5f;
         private static readonly string[] WaitEllipses = { string.Empty, ".", "..", "..." };
 
@@ -71,15 +74,30 @@ namespace EvoV.Fishing
         private long _lastNowMs;
         private long _nextWaterProbeMs;
         private long _combatSuppressUntilMs;
+        private bool _suppressJumpUntilRelease;
+        private long _jumpSuppressUntilMs;
         private Vector3 _shopFramePlayerPos;
         private long _shopFrameNowMs;
         private bool _cachedNearWater;
         private FishingZoneKind _cachedWaterZone = FishingZoneKind.Coastal;
         private string _cachedSpotLabel = "Pesisir";
+        private Vector3 _cachedWaterHitPos;
+        private Vector3 _castWaterPos;
+        private FishingBaitKind? _selectedBait;
+        private FishingSpotDef _activeHotspot;
+        private int _hotspotBlipHandle;
+        private long _hotspotEndsAtMs;
+        private long _nextHotspotAtMs;
         private bool _waitBiteKeyRelease;
         private long _biteStartedAtMs;
+        private bool _activeReelLineOverloaded;
+        private bool _activeReelUnderleveledZone;
+        private FishingZoneKind _activeReelZone;
 
         private string _bannerText = string.Empty;
+        private string _bannerFittedText = string.Empty;
+        private float _bannerBoxW;
+        private bool _bannerLayoutDirty;
         private bool _bannerIsWarning;
         private long _bannerUntilMs;
 
@@ -127,6 +145,8 @@ namespace EvoV.Fishing
             HolsterFishingRod(Game.Player?.Character, notify: false);
             _shopUi.Close();
             _combatSuppressUntilMs = 0;
+            _suppressJumpUntilRelease = false;
+            _jumpSuppressUntilMs = 0;
             CurrentContextPrompt = string.Empty;
             _nextWaterProbeMs = 0;
             _cachedNearWater = false;
@@ -146,6 +166,8 @@ namespace EvoV.Fishing
             HolsterFishingRod(Game.Player?.Character, notify: false);
             _shopUi.Close();
             _combatSuppressUntilMs = 0;
+            _suppressJumpUntilRelease = false;
+            _jumpSuppressUntilMs = 0;
             CurrentContextPrompt = string.Empty;
             SaveStats();
             _boundProfileId = null;
@@ -170,6 +192,8 @@ namespace EvoV.Fishing
             {
                 CreateBlips();
             }
+
+            UpdateDynamicHotspot(nowMs);
 
             Ped playerPed = Game.Player?.Character;
             if (playerPed == null || !playerPed.Exists())
@@ -223,6 +247,7 @@ namespace EvoV.Fishing
             }
 
             EvoVUiCanvas.SuppressCombatDuringGrace(ref _combatSuppressUntilMs, nowMs);
+            UpdateJumpSuppression(nowMs);
 
             // Keep equipped fishing rod prop synced, attached, and auto-holstered on unsafe states.
             UpdateEquippedRodState(playerPed);
@@ -279,7 +304,7 @@ namespace EvoV.Fishing
             if (nowMs >= _nextWaterProbeMs)
             {
                 _nextWaterProbeMs = nowMs + WaterProbeIntervalMs;
-                _cachedNearWater = ProbeWaterInFront(playerPed, out _cachedWaterZone, out _cachedSpotLabel);
+                _cachedNearWater = ProbeWaterInFront(playerPed, out _cachedWaterZone, out _cachedSpotLabel, out _cachedWaterHitPos);
             }
 
             if (!_cachedNearWater)
@@ -300,25 +325,47 @@ namespace EvoV.Fishing
                 return;
             }
 
-            if (!FishingUpgradeCatalog.TrySelectBestBait(_inventory.Inventory, out FishingBaitKind bestBait))
+            if (!FishingUpgradeCatalog.TryResolveSelectedBait(_inventory.Inventory, _selectedBait, out FishingBaitKind activeBait))
             {
                 CurrentContextPrompt = $"Spot Memancing ({_cachedSpotLabel}) — Butuh Umpan (beli di 24/7 atau Fish Market)";
                 return;
             }
 
+            _selectedBait = activeBait;
+
+            // Allow [R] quick-cycle between owned bait types while standing at water's edge.
+            int ownedBaitKinds = FishingUpgradeCatalog.CountOwnedBaitTypes(_inventory.Inventory);
+            if (ownedBaitKinds > 1)
+            {
+                EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Reload, true);
+                if (EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Reload)
+                    && FishingUpgradeCatalog.TryCycleOwnedBait(_inventory.Inventory, activeBait, out FishingBaitKind nextBait))
+                {
+                    _selectedBait = nextBait;
+                    activeBait = nextBait;
+                    MinigameAudio.PlayDialClick();
+                    ShowBanner($"Umpan aktif: {FishingUpgradeCatalog.BaitLabel(activeBait)}", isWarning: false, nowMs);
+                }
+            }
+
+            FishingEnvironmentModifiers env = ComputeEnvironmentModifiers(pos);
             string zoneName = FishingCatalog.ZoneDisplayName(_cachedWaterZone);
             string spotPart = string.Equals(_cachedSpotLabel, zoneName, StringComparison.OrdinalIgnoreCase)
                 ? zoneName
                 : $"{_cachedSpotLabel} • {zoneName}";
-            CurrentContextPrompt = $"[E] Mulai Memancing ({spotPart} • {FishingUpgradeCatalog.BaitLabel(bestBait)})";
+            string envPart = string.IsNullOrEmpty(env.ActiveTags) ? string.Empty : $" • {env.ActiveTags}";
+            string gearWarn = FishingUpgradeCatalog.FormatZoneGearWarning(_cachedWaterZone, _stats);
+            string gearWarnPart = string.IsNullOrEmpty(gearWarn) ? string.Empty : $" • {gearWarn}";
+            string baitCycleHint = ownedBaitKinds > 1 ? " | [R] Umpan" : string.Empty;
+            CurrentContextPrompt = $"[E] Mulai Memancing ({spotPart} • {FishingUpgradeCatalog.BaitLabel(activeBait)}{envPart}{gearWarnPart}){baitCycleHint}";
             EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
             if (EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context))
             {
-                StartFishingCast(playerPed, _cachedWaterZone, bestBait, nowMs);
+                StartFishingCast(playerPed, _cachedWaterZone, activeBait, env, nowMs);
             }
         }
 
-        private void StartFishingCast(Ped playerPed, FishingZoneKind zone, FishingBaitKind bait, long nowMs)
+        private void StartFishingCast(Ped playerPed, FishingZoneKind zone, FishingBaitKind bait, FishingEnvironmentModifiers env, long nowMs)
         {
             string baitItem = FishingUpgradeCatalog.BaitItemName(bait);
             if (!_inventory.Inventory.TryRemoveAmount(baitItem, 1))
@@ -329,11 +376,19 @@ namespace EvoV.Fishing
 
             _inventory.SaveNow("fishing-consume-bait");
             FishingEffectiveStats gearStats = FishingUpgradeCatalog.ComputeStats(_stats, bait);
-            _session.BeginCast(zone, gearStats: gearStats);
+            _session.BeginCast(zone, gearStats: gearStats, env: env);
             _waitBiteKeyRelease = true;
+            _castWaterPos = _cachedWaterHitPos != Vector3.Zero
+                ? _cachedWaterHitPos
+                : playerPed.Position + playerPed.ForwardVector * 5.0f;
+
+            EvoVNatives.RequestWaterPtfxAsset();
+            EvoVNatives.SpawnWaterSplashFx(_castWaterPos, 0.55f);
+            EvoVNatives.PlayWaterSplashSound(_castWaterPos, strong: false);
+
             StartFishingScenario(playerPed);
             MinigameAudio.PlayDialClick();
-            _logger?.Info(ModuleName, $"Started fishing cast in zone={zone}, bait={bait}, rig=({gearStats.RodLevel}/{gearStats.LineLevel}/{gearStats.HookLevel}/{gearStats.BobberLevel}).");
+            _logger?.Info(ModuleName, $"Started fishing cast in zone={zone}, bait={bait}, env='{env.ActiveTags}', rig=({gearStats.RodLevel}/{gearStats.LineLevel}/{gearStats.HookLevel}/{gearStats.BobberLevel}).");
         }
 
         private void UpdateActiveSession(Ped playerPed, long nowMs, long dtMs)
@@ -383,44 +438,90 @@ namespace EvoV.Fishing
                 return;
             }
 
-            _session.Step(dtMs, out bool biteJustStarted, out bool biteExpired);
+            _session.Step(dtMs, out bool biteJustStarted, out bool biteExpired, out bool nibbleJustHappened);
+            if (nibbleJustHappened)
+            {
+                // Subtle water ripple/splash fake bite — striking now will spook the fish.
+                EvoVNatives.SpawnWaterSplashFx(_castWaterPos, 0.38f);
+                EvoVNatives.PlayWaterSplashSound(_castWaterPos, strong: false);
+            }
+
             if (biteJustStarted)
             {
                 _biteStartedAtMs = nowMs;
+                EvoVNatives.SpawnWaterSplashFx(_castWaterPos, 1.15f);
+                EvoVNatives.PlayWaterSplashSound(_castWaterPos, strong: true);
                 MinigameAudio.PlayTumblerLock();
             }
             else if (biteExpired)
             {
+                ArmJumpSuppress(nowMs);
                 MinigameAudio.PlayFailBuzz();
                 StopFishingScenario(playerPed);
                 ShowBanner("Terlambat! Ikan lepas dari kail.", isWarning: true, nowMs);
                 return;
             }
 
-            if (_session.Phase == FishingPhase.BiteWindow && !_waitBiteKeyRelease)
+            if (!_waitBiteKeyRelease)
             {
                 bool hookPressed =
                     EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context)
                     || EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Jump)
                     || EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Attack);
-                if (hookPressed && _session.TryHookBite())
+
+                if (_session.Phase == FishingPhase.CastingWaiting && hookPressed)
+                {
+                    // Struck too early (fooled by a nibble or impatient).
+                    ArmJumpSuppress(nowMs);
+                    _session.TryPrematureHook();
+                    StopFishingScenario(playerPed);
+                    MinigameAudio.PlayFailBuzz();
+                    ShowBanner("Terlalu cepat! Ikan kaget dan kabur.", isWarning: true, nowMs);
+                    return;
+                }
+
+                if (_session.Phase == FishingPhase.BiteWindow && hookPressed && _session.TryHookBite())
                 {
                     FishingCatchRoll pending = _session.PendingCatch;
                     FishingEffectiveStats gear = _session.ActiveStats;
-                    string subtitle = pending.Species.IsIllegal
-                        ? $"TARIKAN BERAT • SPESIES DILINDUNGI ({FishingCatalog.ZoneDisplayName(_session.Zone)})"
-                        : $"{FishingCatalog.ZoneDisplayName(_session.Zone)} • Rod {gear.RodLevel} • Line {gear.LineLevel} • Hook {gear.HookLevel}";
 
-                    float effectiveZoneWidth = pending.Species.ZoneWidthDeg + gear.ZoneWidthBonusDeg;
+                    TensionRingModifiers ringMods = FishingUpgradeCatalog.ComputeReelProfile(
+                        gear,
+                        _session.Zone,
+                        pending,
+                        out float effectiveDiff,
+                        out float effectiveZoneWidth,
+                        out bool lineOverloaded,
+                        out bool underleveledZone);
+
+                    _activeReelLineOverloaded = lineOverloaded;
+                    _activeReelUnderleveledZone = underleveledZone;
+                    _activeReelZone = _session.Zone;
+
+                    string subtitle;
+                    if (lineOverloaded)
+                    {
+                        float maxKg = FishingUpgradeCatalog.GetLineMaxWeightKg(gear.LineLevel);
+                        subtitle = $"SENAR KEWALAHAN! (Batas {maxKg:0} kg) • {FishingCatalog.ZoneDisplayName(_session.Zone)}";
+                    }
+                    else if (pending.Species.IsIllegal)
+                    {
+                        subtitle = $"TARIKAN BERAT • SPESIES DILINDUNGI ({FishingCatalog.ZoneDisplayName(_session.Zone)})";
+                    }
+                    else
+                    {
+                        subtitle = $"{FishingCatalog.ZoneDisplayName(_session.Zone)} • Rod {gear.RodLevel} • Line {gear.LineLevel} • Hook {gear.HookLevel}";
+                    }
+
                     _tensionRingUi.Open(
-                        title: pending.Species.IsIllegal ? "TARIK IKAN LANGKA!" : "TARIK IKAN",
+                        title: lineOverloaded ? "BEBAN BERAT!" : (pending.Species.IsIllegal ? "TARIK IKAN LANGKA!" : "TARIK IKAN"),
                         subtitle: subtitle,
-                        difficulty01: pending.Species.Difficulty01,
+                        difficulty01: effectiveDiff,
                         zoneWidthDeg: effectiveZoneWidth,
                         timeLimitMs: pending.Species.ReelTimeLimitMs,
-                        isIllegalAccent: pending.Species.IsIllegal,
+                        isIllegalAccent: pending.Species.IsIllegal || lineOverloaded,
                         nowMs: nowMs,
-                        modifiers: gear.ToTensionRingModifiers());
+                        modifiers: ringMods);
                     MinigameAudio.PlaySweetSpotTick();
                     return;
                 }
@@ -431,6 +532,7 @@ namespace EvoV.Fishing
 
         private void HandleReelFinished(MinigameStatus status, Ped playerPed, long nowMs)
         {
+            ArmJumpSuppress(nowMs);
             FishingCatchRoll catchRoll = _session.PendingCatch;
             _session.Reset();
             StopFishingScenario(playerPed);
@@ -441,24 +543,41 @@ namespace EvoV.Fishing
                 bool added = _inventory.AddItem(sp.ItemName, 1);
                 if (added)
                 {
-                    _stats.RecordCatch(catchRoll);
+                    _stats.RecordCatch(catchRoll, out bool isNewPb);
                     SaveStats();
                     string weightStr = catchRoll.WeightKg.ToString("0.0", CultureInfo.InvariantCulture);
-                    if (sp.IsIllegal)
+                    string trophyTag = catchRoll.IsTrophy ? " [TROPHY +40%]" : string.Empty;
+                    string pbTag = isNewPb ? " • REKOR BARU!" : string.Empty;
+
+                    if (sp.IsMysteryLoot)
                     {
-                        ShowBanner($"Tertangkap [ILEGAL]: {sp.Label} ({weightStr} kg)! Jual di Black Market Fence.", isWarning: true, nowMs);
+                        bool isOpenable = string.Equals(sp.ItemName, FishingCatalog.ItemSunkenChest, StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(sp.ItemName, FishingCatalog.ItemMessageBottle, StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(sp.ItemName, FishingCatalog.ItemSmugglerCase, StringComparison.OrdinalIgnoreCase);
+                        string hint = isOpenable
+                            ? "Buka via Use di Inventory atau jual!"
+                            : (sp.IsIllegal ? "Jual ke Black Market Fence." : "Jual di Fish Market.");
+                        ShowBanner($"Menemukan Harta: {sp.Label}! {hint}", isWarning: sp.IsIllegal, nowMs);
+                    }
+                    else if (sp.IsIllegal)
+                    {
+                        ShowBanner($"Tertangkap [ILEGAL]: {sp.Label} ({weightStr} kg){trophyTag}{pbTag}", isWarning: true, nowMs);
                     }
                     else
                     {
-                        ShowBanner($"Berhasil menangkap {sp.Label} ({weightStr} kg)!", isWarning: false, nowMs);
+                        ShowBanner($"Berhasil menangkap {sp.Label} ({weightStr} kg){trophyTag}{pbTag}", isWarning: false, nowMs);
                     }
 
                     if (_catalog.TryGet(sp.ItemName, out ItemDef def))
                     {
-                        _inventory.NotifyItemToast(def, ItemToastKind.Received, sp.IsIllegal ? "ILEGAL" : "TANGKAPAN", $"{weightStr} kg");
+                        string badge = sp.IsMysteryLoot
+                            ? "HARTA"
+                            : (isNewPb ? "REKOR BARU!" : (catchRoll.IsTrophy ? "TROPHY" : (sp.IsIllegal ? "ILEGAL" : "TANGKAPAN")));
+                        string sub = sp.IsMysteryLoot ? sp.Label : $"{weightStr} kg";
+                        _inventory.NotifyItemToast(def, ItemToastKind.Received, badge, sub);
                     }
 
-                    _logger?.Info(ModuleName, $"Caught fish '{sp.ItemName}' ({weightStr} kg, illegal={sp.IsIllegal}).");
+                    _logger?.Info(ModuleName, $"Caught '{sp.ItemName}' ({weightStr} kg, trophy={catchRoll.IsTrophy}, newPb={isNewPb}, illegal={sp.IsIllegal}).");
                 }
                 else
                 {
@@ -467,7 +586,23 @@ namespace EvoV.Fishing
             }
             else if (status == MinigameStatus.Failed)
             {
-                ShowBanner("Senar putus! Tensi terlalu tinggi.", isWarning: true, nowMs);
+                if (_activeReelLineOverloaded)
+                {
+                    int lineLv = _stats.GetUpgradeLevel(FishingUpgradeKind.Line);
+                    string lineName = FishingUpgradeCatalog.TierName(FishingUpgradeKind.Line, lineLv);
+                    float maxKg = FishingUpgradeCatalog.GetLineMaxWeightKg(lineLv);
+                    ShowBanner($"Senar {lineName} (maks {maxKg:0} kg) tidak kuat menahan beban ikan ini! Upgrade Line di Fish Market.", isWarning: true, nowMs);
+                }
+                else if (_activeReelUnderleveledZone)
+                {
+                    int rodLv = _stats.GetUpgradeLevel(FishingUpgradeKind.Rod);
+                    string rodName = FishingUpgradeCatalog.TierName(FishingUpgradeKind.Rod, rodLv);
+                    ShowBanner($"Arus {FishingCatalog.ZoneDisplayName(_activeReelZone)} terlalu berat untuk {rodName}! Upgrade Rod & Line di Fish Market.", isWarning: true, nowMs);
+                }
+                else
+                {
+                    ShowBanner("Senar putus! Tensi terlalu tinggi.", isWarning: true, nowMs);
+                }
             }
             else if (status == MinigameStatus.FailedTimeout)
             {
@@ -500,7 +635,8 @@ namespace EvoV.Fishing
 
         private void HandleShopCommand(FishBuyerDef buyer, FishingShopCommand cmd, Vector3 playerPos, long nowMs)
         {
-            bool allowDirtyPay = buyer.Kind == FishingBuyerKind.IllegalFence;
+            bool isIllegalFence = buyer.Kind == FishingBuyerKind.IllegalFence;
+            FishingPaymentMethod payMethod = isIllegalFence ? cmd.PaymentMethod : FishingPaymentMethod.Cash;
 
             switch (cmd.Kind)
             {
@@ -513,10 +649,10 @@ namespace EvoV.Fishing
                 case FishingShopActionKind.BuyBait:
                     int qty = Math.Max(1, Math.Min(20, cmd.Quantity));
                     string label = _catalog.TryGet(cmd.ItemName, out ItemDef baitDef) ? baitDef.Label : cmd.ItemName;
-                    TryBuyBaitPack(cmd.ItemName, label, qty, cmd.UnitPrice * qty, allowDirtyPay, nowMs);
+                    TryBuyBaitPack(cmd.ItemName, label, qty, cmd.UnitPrice * qty, payMethod, nowMs);
                     break;
                 case FishingShopActionKind.UpgradeGear:
-                    TryPurchaseUpgrade(cmd.UpgradeKind, allowDirtyPay, nowMs);
+                    TryPurchaseUpgrade(cmd.UpgradeKind, isIllegalFence, payMethod, nowMs);
                     break;
             }
         }
@@ -540,7 +676,8 @@ namespace EvoV.Fishing
                 return;
             }
 
-            int payout = qty * sp.SellPrice;
+            int trophies = _stats.ConsumeTrophies(sp.ItemName, qty);
+            int payout = qty * sp.SellPrice + trophies * FishingSaleCalculator.GetTrophyUnitBonus(sp);
             if (wantIllegal)
             {
                 _inventory.AddItem(FishingCatalog.ItemDirtyMoney, payout);
@@ -575,12 +712,15 @@ namespace EvoV.Fishing
             _shopUi.SetFeedback(msg, isError: alertedPolice, nowMs);
         }
 
-        private void TryBuyBaitPack(string itemName, string label, int quantity, int cost, bool allowDirtyMoney, long nowMs)
+        private void TryBuyBaitPack(string itemName, string label, int quantity, int cost, FishingPaymentMethod paymentMethod, long nowMs)
         {
-            if (!TryDebitPayment(cost, allowDirtyMoney, out string paidWith))
+            bool dirtyOnly = FishingUpgradeCatalog.RequiresDirtyMoneyForBait(itemName);
+            FishingPaymentMethod effectiveMethod = dirtyOnly ? FishingPaymentMethod.DirtyMoney : paymentMethod;
+
+            if (!TryDebitPayment(cost, effectiveMethod, out string paidWith))
             {
                 MinigameAudio.PlayFailBuzz();
-                string needed = allowDirtyMoney ? "Dirty Money / Cash" : "Cash";
+                string needed = effectiveMethod == FishingPaymentMethod.DirtyMoney ? "Dirty Money" : "Tunai";
                 _shopUi.SetFeedback($"{needed} tidak cukup (butuh ${cost:N0}).", isError: true, nowMs);
                 return;
             }
@@ -599,10 +739,11 @@ namespace EvoV.Fishing
             _shopUi.SetFeedback($"Berhasil membeli {quantity}x {label} (-${cost:N0} {paidWith}).", isError: false, nowMs);
         }
 
-        private void TryPurchaseUpgrade(FishingUpgradeKind kind, bool allowDirtyMoney, long nowMs)
+        private void TryPurchaseUpgrade(FishingUpgradeKind kind, bool isIllegalFence, FishingPaymentMethod paymentMethod, long nowMs)
         {
             int curLv = _stats.GetUpgradeLevel(kind);
-            if (curLv >= FishingUpgradeCatalog.MaxLevel)
+            int shopMaxLv = FishingUpgradeCatalog.GetMaxLevelForShop(isIllegalFence);
+            if (curLv >= shopMaxLv)
             {
                 MinigameAudio.PlayFailBuzz();
                 _shopUi.SetFeedback($"{FishingUpgradeCatalog.UpgradeDisplayName(kind)} sudah level maksimal.", isError: true, nowMs);
@@ -610,11 +751,14 @@ namespace EvoV.Fishing
             }
 
             int cost = FishingUpgradeCatalog.GetUpgradeCost(kind, curLv);
-            if (!TryDebitPayment(cost, allowDirtyMoney, out string paidWith))
+            bool dirtyOnly = FishingUpgradeCatalog.RequiresDirtyMoneyForUpgrade(curLv);
+            FishingPaymentMethod effectiveMethod = dirtyOnly ? FishingPaymentMethod.DirtyMoney : paymentMethod;
+
+            if (!TryDebitPayment(cost, effectiveMethod, out string paidWith))
             {
                 MinigameAudio.PlayFailBuzz();
-                string needed = allowDirtyMoney ? "Dirty Money / Cash" : "Cash";
-                _shopUi.SetFeedback($"{needed} tidak cukup untuk upgrade (butuh ${cost:N0}).", isError: true, nowMs);
+                string needed = effectiveMethod == FishingPaymentMethod.DirtyMoney ? "Dirty Money" : "Tunai";
+                _shopUi.SetFeedback($"{needed} tidak cukup untuk upgrade (butuh ${cost:N0} {needed}).", isError: true, nowMs);
                 return;
             }
 
@@ -632,15 +776,15 @@ namespace EvoV.Fishing
             _logger?.Info(ModuleName, $"Upgraded {kind} to Lv.{nextLv} for ${cost} ({paidWith}).");
         }
 
-        private bool TryDebitPayment(int cost, bool allowDirtyMoney, out string paidWith)
+        private bool TryDebitPayment(int cost, FishingPaymentMethod paymentMethod, out string paidWith)
         {
-            paidWith = "Cash";
+            paidWith = paymentMethod == FishingPaymentMethod.DirtyMoney ? "Dirty Money" : "Tunai";
             if (cost <= 0)
             {
                 return true;
             }
 
-            if (allowDirtyMoney)
+            if (paymentMethod == FishingPaymentMethod.DirtyMoney)
             {
                 int dirty = _inventory.Inventory.GetTotalAmount(FishingCatalog.ItemDirtyMoney);
                 if (dirty >= cost && _inventory.Inventory.TryRemoveAmount(FishingCatalog.ItemDirtyMoney, cost))
@@ -648,11 +792,13 @@ namespace EvoV.Fishing
                     paidWith = "Dirty Money";
                     return true;
                 }
+
+                return false;
             }
 
             if (_inventory.GetCashTotal() >= cost && _inventory.ApplyCashDelta(-cost, "fishing-shop-purchase"))
             {
-                paidWith = "Cash";
+                paidWith = "Tunai";
                 return true;
             }
 
@@ -678,7 +824,7 @@ namespace EvoV.Fishing
 
         private void ExecuteBuyerSale(FishBuyerDef buyer, Vector3 playerPos, long nowMs)
         {
-            FishingSaleResult result = FishingSaleCalculator.ExecuteSale(_inventory.Inventory, buyer.Kind);
+            FishingSaleResult result = FishingSaleCalculator.ExecuteSale(_inventory.Inventory, buyer.Kind, _stats);
             if (!result.Success)
             {
                 MinigameAudio.PlayFailBuzz();
@@ -723,9 +869,10 @@ namespace EvoV.Fishing
             _logger?.Info(ModuleName, $"Sold {result.FishSoldCount} fish at '{buyer.Id}' for ${result.TotalPayout} (dirty={result.IsDirtyMoney}, policeAlert={alertedPolice}).");
         }
 
-        private bool ProbeWaterInFront(Ped playerPed, out FishingZoneKind zone, out string spotLabel)
+        private bool ProbeWaterInFront(Ped playerPed, out FishingZoneKind zone, out string spotLabel, out Vector3 waterHitPos)
         {
             Vector3 pos = playerPed.Position;
+            waterHitPos = Vector3.Zero;
             zone = FishingCatalog.ResolveZone(pos.X, pos.Y, pos.Z, out FishingSpotDef matchedSpot);
             spotLabel = matchedSpot != null ? matchedSpot.Name : FishingCatalog.ZoneDisplayName(zone);
 
@@ -747,6 +894,7 @@ namespace EvoV.Fishing
                     float drop = pos.Z - waterZ;
                     if (drop >= -1.2f && drop <= 14.0f)
                     {
+                        waterHitPos = new Vector3(px, py, waterZ);
                         return true;
                     }
                 }
@@ -756,12 +904,90 @@ namespace EvoV.Fishing
                     float drop = pos.Z - hitPos.Z;
                     if (drop >= -1.2f && drop <= 14.0f)
                     {
+                        waterHitPos = hitPos;
                         return true;
                     }
                 }
             }
 
             return false;
+        }
+
+        private FishingEnvironmentModifiers ComputeEnvironmentModifiers(Vector3 playerPos)
+        {
+            int hour = EvoVNatives.GetClockHours();
+            bool isRain = EvoVNatives.IsRainingOrStormWeather();
+            bool inHotspot = _activeHotspot != null
+                && _activeHotspot.DistanceSquaredTo(playerPos.X, playerPos.Y, playerPos.Z) <= (_activeHotspot.Radius * 1.5f) * (_activeHotspot.Radius * 1.5f);
+            return FishingEnvironmentModifiers.Compute(hour, isRain, inHotspot);
+        }
+
+        private void UpdateDynamicHotspot(long nowMs)
+        {
+            if (FishingCatalog.DefaultSpots.Count == 0)
+            {
+                return;
+            }
+
+            if (_nextHotspotAtMs == 0)
+            {
+                _nextHotspotAtMs = nowMs + 15000; // Activate first hotspot 15s after entering sandbox
+                return;
+            }
+
+            if (_activeHotspot != null && nowMs >= _hotspotEndsAtMs)
+            {
+                ClearHotspotBlip();
+                _activeHotspot = null;
+                _nextHotspotAtMs = nowMs + (HotspotIntervalMs - HotspotDurationMs);
+                return;
+            }
+
+            if (_activeHotspot == null && nowMs >= _nextHotspotAtMs)
+            {
+                int idx = _rng.Next(0, FishingCatalog.DefaultSpots.Count);
+                _activeHotspot = FishingCatalog.DefaultSpots[idx];
+                _hotspotEndsAtMs = nowMs + HotspotDurationMs;
+                CreateHotspotBlip(_activeHotspot);
+                _logger?.Info(ModuleName, $"Activated dynamic fishing hotspot at '{_activeHotspot.Name}'.");
+            }
+        }
+
+        private void CreateHotspotBlip(FishingSpotDef spot)
+        {
+            ClearHotspotBlip();
+            if (spot == null)
+            {
+                return;
+            }
+
+            int blip = EvoVNatives.AddBlipForCoord(spot.X, spot.Y, spot.Z);
+            if (blip == 0)
+            {
+                return;
+            }
+
+            EvoVNatives.SetBlipSprite(blip, 68);
+            EvoVNatives.SetBlipColour(blip, 46); // Bright gold/yellow hotspot marker
+            EvoVNatives.SetBlipScale(blip, 1.05f);
+            EvoVNatives.SetBlipAsShortRange(blip, false);
+            EvoVNatives.SetBlipName(blip, $"Hotspot Mancing: {spot.Name}");
+            _hotspotBlipHandle = blip;
+            _blipHandles.Add(blip);
+        }
+
+        private void ClearHotspotBlip()
+        {
+            if (_hotspotBlipHandle != 0)
+            {
+                if (EvoVNatives.DoesBlipExist(_hotspotBlipHandle))
+                {
+                    EvoVNatives.RemoveBlip(_hotspotBlipHandle);
+                }
+
+                _blipHandles.Remove(_hotspotBlipHandle);
+                _hotspotBlipHandle = 0;
+            }
         }
 
         private bool IsFishingRodSlotEquipped(int slot)
@@ -771,7 +997,91 @@ namespace EvoV.Fishing
 
         private bool HandleCustomItemUse(int slot, InventoryItem item, ItemDef def)
         {
-            if (item == null || def == null || !string.Equals(def.Name, FishingCatalog.ItemFishingRod, StringComparison.OrdinalIgnoreCase))
+            if (item == null || def == null)
+            {
+                return false;
+            }
+
+            // 1. Selecting active bait manually from Inventory / Hotbar.
+            if (FishingUpgradeCatalog.TryParseBaitItem(def.Name, out FishingBaitKind pickedBait))
+            {
+                _selectedBait = pickedBait;
+                MinigameAudio.PlayDialClick();
+                _inventory.NotifyItemToast(def, ItemToastKind.Equipped, "UMPAN AKTIF");
+                return true;
+            }
+
+            // 2. Opening a Sunken Chest for cash + bonus premium bait (high-variance gamble vs $720 fence sell).
+            if (string.Equals(def.Name, FishingCatalog.ItemSunkenChest, StringComparison.OrdinalIgnoreCase))
+            {
+                if (_inventory.Inventory.TryRemoveAmount(FishingCatalog.ItemSunkenChest, 1))
+                {
+                    int cashReward = _rng.Next(250, 751);
+                    string bonusBaitItem = _rng.Next(2) == 0
+                        ? FishingUpgradeCatalog.ItemBaitGlow
+                        : FishingUpgradeCatalog.ItemBaitChum;
+                    int bonusBaitQty = _rng.Next(1, 4);
+                    _inventory.ApplyCashDelta(cashReward, "fishing-sunken-chest");
+                    _inventory.AddItem(bonusBaitItem, bonusBaitQty);
+                    _inventory.SaveNow("fishing-open-chest");
+                    MinigameAudio.PlayUnlockSuccess();
+
+                    string baitLabel = _catalog.TryGet(bonusBaitItem, out ItemDef baitDef) ? baitDef.Label : bonusBaitItem;
+                    ShowBanner($"Sunken Chest dibuka: +${cashReward:N0} & {bonusBaitQty}x {baitLabel}!", isWarning: false, _lastNowMs);
+                    _inventory.NotifyItemToast(def, ItemToastKind.Used, "DIBUKA", $"+${cashReward:N0} & {bonusBaitQty}x {baitLabel}");
+                }
+
+                return true;
+            }
+
+            // 2b. Opening a Message in a Bottle for cash + fishing tip (gamble vs $40 market sell).
+            if (string.Equals(def.Name, FishingCatalog.ItemMessageBottle, StringComparison.OrdinalIgnoreCase))
+            {
+                if (_inventory.Inventory.TryRemoveAmount(FishingCatalog.ItemMessageBottle, 1))
+                {
+                    int cashReward = _rng.Next(25, 76);
+                    _inventory.ApplyCashDelta(cashReward, "fishing-message-bottle");
+                    MinigameAudio.PlayUnlockSuccess();
+
+                    string[] tips =
+                    {
+                        "Tip: Ikan lebih cepat menyambar saat Subuh (05-07) & Senja (17-19).",
+                        "Tip: Gunakan Glow Jig di Laut Dalam & Malam Hari untuk Marlin & Swordfish.",
+                        "Tip: Hujan meningkatkan peluang ikan Trophy (+40% harga jual).",
+                        "Tip: Ikuti blip emas Hotspot Mancing untuk peluang ikan langka tinggi."
+                    };
+                    string tip = tips[_rng.Next(tips.Length)];
+                    ShowBanner($"Botol dibuka (+${cashReward:N0}) — {tip}", isWarning: false, _lastNowMs);
+                    _inventory.NotifyItemToast(def, ItemToastKind.Used, "DIBUKA", $"+${cashReward:N0}");
+                }
+
+                return true;
+            }
+
+            // 2c. Opening a Smuggler's Waterproof Case for Dirty Money + contraband utility (gamble vs $1,100 fence sell).
+            if (string.Equals(def.Name, FishingCatalog.ItemSmugglerCase, StringComparison.OrdinalIgnoreCase))
+            {
+                if (_inventory.Inventory.TryRemoveAmount(FishingCatalog.ItemSmugglerCase, 1))
+                {
+                    int dirtyReward = _rng.Next(550, 1151);
+                    bool giveLockpick = _rng.Next(2) == 0;
+                    string bonusItem = giveLockpick ? "lockpick" : FishingUpgradeCatalog.ItemBaitChum;
+                    int bonusQty = giveLockpick ? _rng.Next(1, 3) : _rng.Next(2, 5);
+                    _inventory.AddItem(FishingCatalog.ItemDirtyMoney, dirtyReward);
+                    _inventory.AddItem(bonusItem, bonusQty);
+                    _inventory.SaveNow("fishing-open-smuggler-case");
+                    MinigameAudio.PlayUnlockSuccess();
+
+                    string bonusLabel = _catalog.TryGet(bonusItem, out ItemDef bDef) ? bDef.Label : bonusItem;
+                    ShowBanner($"Smuggler Case dibuka: +${dirtyReward:N0} Dirty Money & {bonusQty}x {bonusLabel}!", isWarning: true, _lastNowMs);
+                    _inventory.NotifyItemToast(def, ItemToastKind.Used, "DIBUKA", $"+${dirtyReward:N0} Dirty & {bonusQty}x {bonusLabel}");
+                }
+
+                return true;
+            }
+
+            // 3. Equipping / holstering the Fishing Rod.
+            if (!string.Equals(def.Name, FishingCatalog.ItemFishingRod, StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }
@@ -1055,6 +1365,11 @@ namespace EvoV.Fishing
 
         private void CancelSession(Ped playerPed, bool clearBanner)
         {
+            if (_session.IsActive || _tensionRingUi.IsActive)
+            {
+                ArmJumpSuppress(_lastNowMs);
+            }
+
             _tensionRingUi.Cancel();
             _session.Reset();
             _biteStartedAtMs = 0;
@@ -1063,6 +1378,32 @@ namespace EvoV.Fishing
             {
                 _bannerText = string.Empty;
                 _bannerUntilMs = 0;
+            }
+        }
+
+        private void ArmJumpSuppress(long nowMs)
+        {
+            _suppressJumpUntilRelease = true;
+            _jumpSuppressUntilMs = Math.Max(_jumpSuppressUntilMs, nowMs + JumpSuppressGraceMs);
+        }
+
+        private void UpdateJumpSuppression(long nowMs)
+        {
+            // Option 1: Lock Jump after any fishing session ends until SPACE is released + grace window.
+            if (_suppressJumpUntilRelease || nowMs < _jumpSuppressUntilMs)
+            {
+                EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Jump, true);
+                if (_suppressJumpUntilRelease && !EvoVNatives.IsDisabledControlPressed(PlayerControlGroup, (int)Control.Jump))
+                {
+                    _suppressJumpUntilRelease = false;
+                    _jumpSuppressUntilMs = Math.Max(_jumpSuppressUntilMs, nowMs + JumpSuppressGraceMs);
+                }
+            }
+
+            // Option 2: Safe-edge lock — disable Jump while holding Fishing Rod near water so SPACE never plunges player in.
+            if (_rodEquipped && _cachedNearWater && !_inventory.IsOpen && !_shopUi.IsOpen)
+            {
+                EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Jump, true);
             }
         }
 
@@ -1114,11 +1455,18 @@ namespace EvoV.Fishing
 
             if (gear.HasBitePreview && pendingSpecies != null)
             {
+                bool isTrophyHint = gear.HasTrophyPreview && (_session.PendingCatch?.IsTrophy ?? false);
                 if (pendingSpecies.IsIllegal)
                 {
                     accentColor = InventoryPalette.Accent;
                     titleColor = InventoryPalette.Accent;
-                    biteHeadline = "IKAN ILEGAL!";
+                    biteHeadline = isTrophyHint ? "ILEGAL TROPHY!" : "IKAN ILEGAL!";
+                }
+                else if (isTrophyHint)
+                {
+                    accentColor = InventoryPalette.Accent;
+                    titleColor = InventoryPalette.Accent;
+                    biteHeadline = "IKAN TROPHY!";
                 }
                 else if (pendingSpecies.Tier == FishingFishTier.Rare)
                 {
@@ -1231,19 +1579,33 @@ namespace EvoV.Fishing
             float screenW = 1080f * Math.Max(1f, GameScreen.AspectRatio);
             float cx = screenW * 0.5f;
             const float y = 128f;
-            const float w = 560f;
             const float h = 40f;
+            const float padX = 24f;
+            const float minW = 360f;
+            float maxW = Math.Min(1040f, screenW - 80f);
+
+            if (_bannerLayoutDirty)
+            {
+                float textW = _hud.MeasureTextWidth(_bannerText, 0.27f, Font.ChaletLondon);
+                _bannerBoxW = Math.Max(minW, Math.Min(maxW, textW + padX * 2f));
+                _bannerFittedText = _hud.FitTextWithEllipsis(_bannerText, _bannerBoxW - padX * 2f, 0.27f, Font.ChaletLondon);
+                _bannerLayoutDirty = false;
+            }
+
+            float w = Math.Min(maxW, _bannerBoxW);
             float left = cx - w * 0.5f;
 
             Color accent = _bannerIsWarning ? InventoryPalette.Accent : InventoryPalette.Success;
             _hud.DrawRect(left, y, w, h, InventoryPalette.BgSolid);
             _hud.DrawOutline(left, y, w, h, 1f, accent);
-            _hud.DrawTextCenteredY(_bannerText, cx, y, h, 0.27f, InventoryPalette.Text, Alignment.Center, Font.ChaletLondon);
+            _hud.DrawTextCenteredY(_bannerFittedText, cx, y, h, 0.27f, InventoryPalette.Text, Alignment.Center, Font.ChaletLondon);
         }
 
         private void ShowBanner(string text, bool isWarning, long nowMs)
         {
             _bannerText = text ?? string.Empty;
+            _bannerFittedText = _bannerText;
+            _bannerLayoutDirty = true;
             _bannerIsWarning = isWarning;
             _bannerUntilMs = nowMs + ToastDurationMs;
         }
@@ -1294,6 +1656,10 @@ namespace EvoV.Fishing
             }
 
             _blipHandles.Clear();
+            _hotspotBlipHandle = 0;
+            _activeHotspot = null;
+            _nextHotspotAtMs = 0;
+            _hotspotEndsAtMs = 0;
             _blipsCreated = false;
         }
 

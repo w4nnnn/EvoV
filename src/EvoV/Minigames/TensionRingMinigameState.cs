@@ -13,13 +13,15 @@ namespace EvoV.Minigames
             bool tensionWarningTick,
             bool completed,
             bool lineSnapped,
-            bool timedOut)
+            bool timedOut,
+            bool thrashStarted = false)
         {
             EnteredZone = enteredZone;
             TensionWarningTick = tensionWarningTick;
             Completed = completed;
             LineSnapped = lineSnapped;
             TimedOut = timedOut;
+            ThrashStarted = thrashStarted;
         }
 
         public bool EnteredZone { get; }
@@ -31,6 +33,8 @@ namespace EvoV.Minigames
         public bool LineSnapped { get; }
 
         public bool TimedOut { get; }
+
+        public bool ThrashStarted { get; }
     }
 
     /// <summary>
@@ -38,20 +42,22 @@ namespace EvoV.Minigames
     /// </summary>
     public readonly struct TensionRingModifiers
     {
-        public static readonly TensionRingModifiers Default = new TensionRingModifiers(1f, 1f, 1f, 1f, 1f);
+        public static readonly TensionRingModifiers Default = new TensionRingModifiers(1f, 1f, 1f, 1f, 1f, 1f);
 
         public TensionRingModifiers(
             float progressGainMult = 1f,
             float progressLossMult = 1f,
             float tensionGainMult = 1f,
             float tensionCoolMult = 1f,
-            float zoneSpeedMult = 1f)
+            float zoneSpeedMult = 1f,
+            float thrashTensionMult = 1f)
         {
             ProgressGainMult = progressGainMult > 0.1f ? progressGainMult : 1f;
             ProgressLossMult = progressLossMult > 0.1f ? progressLossMult : 1f;
             TensionGainMult = tensionGainMult > 0.1f ? tensionGainMult : 1f;
             TensionCoolMult = tensionCoolMult > 0.1f ? tensionCoolMult : 1f;
             ZoneSpeedMult = zoneSpeedMult > 0.1f ? zoneSpeedMult : 1f;
+            ThrashTensionMult = thrashTensionMult > 0.1f ? thrashTensionMult : 1f;
         }
 
         public float ProgressGainMult { get; }
@@ -59,6 +65,7 @@ namespace EvoV.Minigames
         public float TensionGainMult { get; }
         public float TensionCoolMult { get; }
         public float ZoneSpeedMult { get; }
+        public float ThrashTensionMult { get; }
     }
 
     /// <summary>
@@ -76,17 +83,24 @@ namespace EvoV.Minigames
     public sealed class TensionRingMinigameState
     {
         public const float DefaultZoneWidthDeg = 42f;
-        public const float MinZoneWidthDeg = 22f;
+        public const float MinZoneWidthDeg = 20f;
         public const float MaxZoneWidthDeg = 60f;
         public const long DefaultTimeLimitMs = 26000;
-        public const float InitialCatchProgress = 0.22f;
+        public const float InitialCatchProgress = 0.12f;
         public const float TensionWarningThreshold = 0.72f;
         public const long TensionWarningTickIntervalMs = 280;
+        public const float ThrashMinDifficulty = 0.40f;
+        public const float LastStandMinDifficulty = 0.60f;
+        public const float LastStandProgressThreshold = 0.70f;
+        private const float NeedleAccelerationDegPerSecSq = 560f;
 
         private readonly Random _rng;
         private TensionRingModifiers _modifiers = TensionRingModifiers.Default;
         private float _zoneVelocityDegPerSec;
+        private float _needleVelocityDegPerSec;
         private long _nextZoneShiftMs;
+        private long _nextThrashMs;
+        private long _thrashRemainingMs;
         private long _elapsedMs;
         private bool _wasInZone;
         private long _nextTensionTickMs;
@@ -119,6 +133,12 @@ namespace EvoV.Minigames
 
         public bool IsReeling { get; private set; }
 
+        /// <summary>True during a fish Red Surge / Thrash burst when holding reel rapidly spikes tension.</summary>
+        public bool IsThrashing => _thrashRemainingMs > 0;
+
+        /// <summary>True when a Rare/Illegal fish enters its final high-aggression Last Stand (&gt;= 70% progress).</summary>
+        public bool IsLastStand => Difficulty >= LastStandMinDifficulty && CatchProgress01 >= LastStandProgressThreshold;
+
         public void Start(
             float difficulty01 = 0.35f,
             float? zoneWidthDeg = null,
@@ -137,16 +157,30 @@ namespace EvoV.Minigames
             ZoneCenterDeg = initialZoneCenterDeg.HasValue
                 ? MinigameFeedbackMath.WrapAngle360(initialZoneCenterDeg.Value)
                 : (float)(_rng.NextDouble() * 360.0);
-            NeedleAngleDeg = initialNeedleAngleDeg.HasValue
-                ? MinigameFeedbackMath.WrapAngle360(initialNeedleAngleDeg.Value)
-                : ZoneCenterDeg;
+
+            if (initialNeedleAngleDeg.HasValue)
+            {
+                NeedleAngleDeg = MinigameFeedbackMath.WrapAngle360(initialNeedleAngleDeg.Value);
+            }
+            else if (Difficulty >= ThrashMinDifficulty)
+            {
+                float sign = _rng.Next(2) == 0 ? -1f : 1f;
+                NeedleAngleDeg = MinigameFeedbackMath.WrapAngle360(ZoneCenterDeg + sign * (ZoneWidthDeg * 0.36f));
+            }
+            else
+            {
+                NeedleAngleDeg = ZoneCenterDeg;
+            }
 
             CatchProgress01 = InitialCatchProgress;
             LineTension01 = 0.10f;
             IsReeling = false;
+            _needleVelocityDegPerSec = 0f;
             _elapsedMs = 0;
             _wasInZone = IsNeedleInZone();
             _nextTensionTickMs = 0;
+            _thrashRemainingMs = 0;
+            ScheduleNextThrash();
             PickNextZoneMotion();
 
             Status = MinigameStatus.Active;
@@ -168,6 +202,8 @@ namespace EvoV.Minigames
             TimeRemainingMs = 0;
             IsReeling = false;
             _wasInZone = false;
+            _needleVelocityDegPerSec = 0f;
+            _thrashRemainingMs = 0;
         }
 
         public bool IsNeedleInZone()
@@ -214,26 +250,89 @@ namespace EvoV.Minigames
 
             float dtSec = dtMs / 1000f;
 
-            // 1. Move target zone (fish thrashing / swimming).
+            // 0. Update fish Thrash (Red Surge) state for Uncommon+ fish.
+            bool thrashStarted = false;
+            if (_thrashRemainingMs > 0)
+            {
+                _thrashRemainingMs = Math.Max(0, _thrashRemainingMs - dtMs);
+                if (_thrashRemainingMs == 0)
+                {
+                    ScheduleNextThrash();
+                }
+            }
+            else if (Difficulty >= ThrashMinDifficulty && _elapsedMs >= _nextThrashMs)
+            {
+                long dur = (long)(1400 + (Difficulty - ThrashMinDifficulty) * 1400 + _rng.Next(0, 350));
+                _thrashRemainingMs = Math.Min(2500, dur);
+                thrashStarted = true;
+                PickNextZoneMotion();
+            }
+
+            // 1. Move target zone (fish thrashing / swimming, faster in Last Stand).
             if (_elapsedMs >= _nextZoneShiftMs)
             {
                 PickNextZoneMotion();
             }
 
-            ZoneCenterDeg = MinigameFeedbackMath.WrapAngle360(ZoneCenterDeg + _zoneVelocityDegPerSec * dtSec);
+            float zoneVel = _zoneVelocityDegPerSec;
+            if (IsLastStand)
+            {
+                zoneVel *= 1.25f;
+            }
 
-            // 2. Move player needle: holding reels clockwise, releasing drifts counter-clockwise.
+            if (IsThrashing)
+            {
+                zoneVel *= 1.15f;
+            }
+
+            ZoneCenterDeg = MinigameFeedbackMath.WrapAngle360(ZoneCenterDeg + zoneVel * dtSec);
+
+            // 2. Move player needle with momentum/inertia: holding accelerates clockwise,
+            // releasing accelerates counter-clockwise so narrow zones reward smooth feathering.
             float reelCwSpeed = 128f + Difficulty * 22f;
             float slackCcwSpeed = 96f + Difficulty * 26f;
-            float needleDelta = isReelingHeld ? (reelCwSpeed * dtSec) : (-slackCcwSpeed * dtSec);
-            NeedleAngleDeg = MinigameFeedbackMath.WrapAngle360(NeedleAngleDeg + needleDelta);
+            float targetVel = isReelingHeld ? reelCwSpeed : -slackCcwSpeed;
+            float maxDeltaVel = NeedleAccelerationDegPerSecSq * dtSec;
+            float velDiff = targetVel - _needleVelocityDegPerSec;
+            if (Math.Abs(velDiff) <= maxDeltaVel)
+            {
+                _needleVelocityDegPerSec = targetVel;
+            }
+            else
+            {
+                _needleVelocityDegPerSec += Math.Sign(velDiff) * maxDeltaVel;
+            }
 
-            // 3. Evaluate zone overlap -> update catch progress & line tension.
+            NeedleAngleDeg = MinigameFeedbackMath.WrapAngle360(NeedleAngleDeg + _needleVelocityDegPerSec * dtSec);
+
+            // 3. Evaluate zone overlap + Thrash surge -> update catch progress & line tension.
             bool inZone = IsNeedleInZone();
             bool enteredZone = inZone && !_wasInZone;
             _wasInZone = inZone;
 
-            if (inZone)
+            if (IsThrashing)
+            {
+                if (isReelingHeld)
+                {
+                    // Forcing the reel while fish thrashes rapidly spikes line tension (~2.2x), dampened by Lv.4-5 rods.
+                    float thrashTension = (0.36f + Difficulty * 0.22f) * 2.2f * _modifiers.TensionGainMult * _modifiers.ThrashTensionMult;
+                    LineTension01 = EvoVMath.ClampFloat(LineTension01 + thrashTension * dtSec, 0f, 1f);
+                    if (inZone)
+                    {
+                        float reducedGain = (0.10f - Difficulty * 0.03f) * _modifiers.ProgressGainMult;
+                        CatchProgress01 = EvoVMath.ClampFloat(CatchProgress01 + Math.Max(0.02f, reducedGain) * dtSec, 0f, 1f);
+                    }
+                }
+                else
+                {
+                    // Letting go during Thrash safely bleeds tension and holds progress steady.
+                    float safeCool = 0.22f * _modifiers.TensionCoolMult;
+                    LineTension01 = EvoVMath.ClampFloat(LineTension01 - safeCool * dtSec, 0f, 1f);
+                    float lightLoss = (inZone ? 0.01f : 0.04f) * _modifiers.ProgressLossMult;
+                    CatchProgress01 = EvoVMath.ClampFloat(CatchProgress01 - lightLoss * dtSec, 0f, 1f);
+                }
+            }
+            else if (inZone)
             {
                 float progressGainPerSec = (0.24f - Difficulty * 0.075f) * _modifiers.ProgressGainMult;
                 float tensionCoolPerSec = 0.26f * _modifiers.TensionCoolMult;
@@ -253,13 +352,13 @@ namespace EvoV.Minigames
             if (CatchProgress01 >= 1f)
             {
                 Status = MinigameStatus.Succeeded;
-                return new TensionRingStepEvents(enteredZone, false, completed: true, false, false);
+                return new TensionRingStepEvents(enteredZone, false, completed: true, false, false, thrashStarted);
             }
 
             if (LineTension01 >= 1f)
             {
                 Status = MinigameStatus.Failed;
-                return new TensionRingStepEvents(enteredZone, false, false, lineSnapped: true, false);
+                return new TensionRingStepEvents(enteredZone, false, false, lineSnapped: true, false, thrashStarted);
             }
 
             bool warningTick = false;
@@ -269,7 +368,22 @@ namespace EvoV.Minigames
                 _nextTensionTickMs = _elapsedMs + TensionWarningTickIntervalMs;
             }
 
-            return new TensionRingStepEvents(enteredZone, warningTick, false, false, false);
+            return new TensionRingStepEvents(enteredZone, warningTick, false, false, false, thrashStarted);
+        }
+
+        private void ScheduleNextThrash()
+        {
+            if (Difficulty < ThrashMinDifficulty)
+            {
+                _nextThrashMs = long.MaxValue;
+                return;
+            }
+
+            // Higher difficulty triggers Thrash bursts more frequently (approx every 3.5s..6.5s).
+            float t = EvoVMath.ClampFloat((Difficulty - ThrashMinDifficulty) / (1f - ThrashMinDifficulty), 0f, 1f);
+            int minGap = (int)(5200 - t * 2200);
+            int maxGap = (int)(7600 - t * 2600);
+            _nextThrashMs = _elapsedMs + _rng.Next(minGap, Math.Max(minGap + 400, maxGap));
         }
 
         private void PickNextZoneMotion()
@@ -281,6 +395,12 @@ namespace EvoV.Minigames
 
             long minHold = (long)(1350 - Difficulty * 500);
             long maxHold = (long)(2600 - Difficulty * 750);
+            if (IsLastStand)
+            {
+                minHold = (long)(minHold * 0.62f);
+                maxHold = (long)(maxHold * 0.62f);
+            }
+
             if (maxHold <= minHold)
             {
                 maxHold = minHold + 250;

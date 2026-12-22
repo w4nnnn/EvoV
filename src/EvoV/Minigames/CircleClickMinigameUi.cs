@@ -83,13 +83,6 @@ namespace EvoV.Minigames
                 return _state.Status;
             }
 
-            bool timedOut = _state.Step(dtMs);
-            if (timedOut)
-            {
-                MinigameAudio.PlayFailBuzz();
-                return _state.Status;
-            }
-
             if (_state.Status == MinigameStatus.Active && !_waitAcceptRelease)
             {
                 bool trigger =
@@ -124,6 +117,13 @@ namespace EvoV.Minigames
                             return _state.Status;
                     }
                 }
+            }
+
+            bool timedOut = _state.Step(dtMs);
+            if (timedOut)
+            {
+                MinigameAudio.PlayFailBuzz();
+                return _state.Status;
             }
 
             DrawRingHud(nowMs);

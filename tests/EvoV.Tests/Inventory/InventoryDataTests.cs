@@ -241,6 +241,21 @@ namespace EvoV.Tests.Inventory
         }
 
         [Fact]
+        public void RemoveFromSlot_SupportsPartialDropAndClearsSlotWhenDepleted()
+        {
+            var inv = new InventoryData();
+            inv.AddItem(_defs[0], 10);
+
+            Assert.Equal(3, inv.RemoveFromSlot(0, 3));
+            Assert.NotNull(inv.GetSlot(0));
+            Assert.Equal(7, inv.GetSlot(0).Amount);
+
+            Assert.Equal(7, inv.RemoveFromSlot(0, 7));
+            Assert.Null(inv.GetSlot(0));
+            Assert.Empty(inv.Items);
+        }
+
+        [Fact]
         public void SplitStack_FailsOnWholeStackOrNoFreeSlot()
         {
             var inv = new InventoryData();

@@ -758,7 +758,7 @@ namespace EvoV.Inventory
             if (displaySlot != _splitSlot)
             {
                 _splitSlot = displaySlot;
-                _splitFraction = 0.5f;
+                _splitFraction = item.Amount == 2 ? 0f : 0.5f;
                 _ui.ActiveSliderId = null;
             }
 
@@ -835,30 +835,34 @@ namespace EvoV.Inventory
                 _ui.DrawText(fittedVal, cx, statsY + 28f, 0.23f, valCol, Alignment.Left, Font.ChaletLondon);
             }
 
-            // Inline split controls in the right-side inspector when stack > 1.
+            // Inline quantity slider in the right-side inspector when stack > 1 (applies to both PECAH and JATUHKAN).
+            int selectedQty = item.Amount;
+            string selectedDisplay = def.IsMoneyItem ? InventoryPalette.Cash(selectedQty) : selectedQty.ToString();
             if (canSplit)
             {
-                int maxSplit = item.Amount - 1;
-                int splitAmount = Math.Max(1, Math.Min(maxSplit, (int)Math.Round(_splitFraction * maxSplit)));
-                string splitDisplay = def.IsMoneyItem ? InventoryPalette.Cash(splitAmount) : splitAmount.ToString();
+                selectedQty = Math.Max(1, Math.Min(item.Amount, 1 + (int)Math.Round(_splitFraction * (item.Amount - 1))));
+                selectedDisplay = def.IsMoneyItem ? InventoryPalette.Cash(selectedQty) : selectedQty.ToString();
                 DrawPinkSlider(
                     "inv-split",
-                    splitDisplay,
+                    selectedDisplay,
                     innerX,
                     sliderY,
                     innerW,
                     sliderH,
                     ref _splitFraction);
 
-                splitAmount = Math.Max(1, Math.Min(maxSplit, (int)Math.Round(_splitFraction * maxSplit)));
-                splitDisplay = def.IsMoneyItem ? InventoryPalette.Cash(splitAmount) : splitAmount.ToString();
-                if (DrawSplitButton($"PECAH {splitDisplay}", innerX, splitBtnY, innerW, splitBtnH))
+                selectedQty = Math.Max(1, Math.Min(item.Amount, 1 + (int)Math.Round(_splitFraction * (item.Amount - 1))));
+                selectedDisplay = def.IsMoneyItem ? InventoryPalette.Cash(selectedQty) : selectedQty.ToString();
+                bool canSplitSelected = selectedQty < item.Amount;
+                string splitBtnLabel = canSplitSelected ? $"PECAH {selectedDisplay}" : "PECAH";
+                if (DrawSplitButton(splitBtnLabel, innerX, splitBtnY, innerW, splitBtnH, enabled: canSplitSelected))
                 {
-                    if (_service.SplitSlot(displaySlot, splitAmount))
+                    if (_service.SplitSlot(displaySlot, selectedQty))
                     {
-                        string toastDetail = def.IsMoneyItem ? InventoryPalette.Cash(splitAmount) : $"{splitAmount}x {def.Label}";
+                        string toastDetail = def.IsMoneyItem ? InventoryPalette.Cash(selectedQty) : $"{selectedQty}x {def.Label}";
                         ShowToast($"Dipecah: {toastDetail}");
-                        _splitFraction = 0.5f;
+                        InventoryItem remaining = _service.Inventory.GetSlot(displaySlot);
+                        _splitFraction = (remaining != null && remaining.Amount == 2) ? 0f : 0.5f;
                         _ui.ActiveSliderId = null;
                     }
                     else
@@ -879,15 +883,29 @@ namespace EvoV.Inventory
                 TriggerUseSlot(displaySlot);
             }
 
-            if (DrawPinkButton("JATUHKAN", innerX + btnW + 8f, btnY, btnW, btnH, InventoryPalette.Destructive, InventoryPalette.DestructiveHover, InventoryPalette.OnDestructive, true))
+            string dropBtnLabel = !canSplit
+                ? "JATUHKAN"
+                : (selectedQty >= item.Amount ? "JATUHKAN SEMUA" : $"JATUHKAN {selectedDisplay}");
+            if (DrawPinkButton(dropBtnLabel, innerX + btnW + 8f, btnY, btnW, btnH, InventoryPalette.Destructive, InventoryPalette.DestructiveHover, InventoryPalette.OnDestructive, true))
             {
+                int dropQty = canSplit ? selectedQty : item.Amount;
                 string droppedLabel = def.Label;
-                if (_service.DropSlot(displaySlot))
+                bool isMoney = def.IsMoneyItem;
+                if (_service.DropSlot(displaySlot, dropQty))
                 {
-                    ShowToast($"Dibuang: {droppedLabel}");
-                    if (_service.Inventory.GetSlot(displaySlot) == null)
+                    string droppedDetail = isMoney
+                        ? InventoryPalette.Cash(dropQty)
+                        : (dropQty > 1 ? $"{dropQty}x {droppedLabel}" : droppedLabel);
+                    ShowToast($"Dibuang: {droppedDetail}");
+                    InventoryItem remaining = _service.Inventory.GetSlot(displaySlot);
+                    if (remaining == null)
                     {
                         _selectedSlot = -1;
+                    }
+                    else
+                    {
+                        _splitFraction = remaining.Amount == 2 ? 0f : 0.5f;
+                        _ui.ActiveSliderId = null;
                     }
                 }
             }
@@ -959,18 +977,23 @@ namespace EvoV.Inventory
             DrawItemIcon(def, gx + 6f, gy + 6f, ghostSize - 12f, Color.FromArgb(230, 255, 255, 255));
         }
 
-        private bool DrawSplitButton(string label, float x, float y, float w, float h)
+        private bool DrawSplitButton(string label, float x, float y, float w, float h, bool enabled = true)
         {
-            bool hovered = _ui.Hit(x, y, w, h);
-            Color bg = hovered ? InventoryPalette.SlotActive : InventoryPalette.Slot;
-            Color border = hovered ? InventoryPalette.Accent : InventoryPalette.OutlineVariant;
+            bool hovered = enabled && _ui.Hit(x, y, w, h);
+            Color bg = !enabled
+                ? InventoryPalette.ActionDisabledBg
+                : (hovered ? InventoryPalette.SlotActive : InventoryPalette.Slot);
+            Color border = !enabled
+                ? InventoryPalette.OutlineVariant
+                : (hovered ? InventoryPalette.Accent : InventoryPalette.OutlineVariant);
+            Color fg = !enabled ? InventoryPalette.ActionDisabledFg : InventoryPalette.Text;
 
             _ui.DrawRect(x, y, w, h, bg);
             _ui.DrawOutline(x, y, w, h, 1f, border);
 
             string fitted = _ui.FitTextWithEllipsis(label, w - 12f, 0.22f, Font.ChaletLondon);
-            _ui.DrawTextCenteredY(fitted, x + w * 0.5f, y, h, 0.22f, InventoryPalette.Text, Alignment.Center, Font.ChaletLondon);
-            return hovered && _ui.LeftJustPressed;
+            _ui.DrawTextCenteredY(fitted, x + w * 0.5f, y, h, 0.22f, fg, Alignment.Center, Font.ChaletLondon);
+            return enabled && hovered && _ui.LeftJustPressed;
         }
 
         private void DrawPinkSlider(string sliderId, string valueText, float x, float y, float w, float h, ref float fraction)
@@ -980,7 +1003,7 @@ namespace EvoV.Inventory
 
             _ui.DrawRect(x, y, w, h, (hovered || active) ? InventoryPalette.SlotHover : InventoryPalette.Slot);
             _ui.DrawOutline(x, y, w, h, 1f, active ? InventoryPalette.Accent : InventoryPalette.OutlineVariant);
-            _ui.DrawText("Pecah jumlah", x + 10f, y + 6f, 0.21f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawText("Pilih jumlah", x + 10f, y + 6f, 0.21f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
             _ui.DrawText(valueText, x + w - 10f, y + 6f, 0.22f, InventoryPalette.Accent, Alignment.Right, Font.ChaletLondon);
 
             float trackX = x + 10f;

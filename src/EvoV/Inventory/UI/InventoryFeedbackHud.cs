@@ -233,11 +233,13 @@ namespace EvoV.Inventory
             string catalogPath)
         {
             const float cardW = 244f;
-            const float cardH = 62f;
+            const float compactCardH = 62f;
+            const float detailCardH = 72f;
             const float gap = 10f;
             int count = entries.Count;
             float totalW = count * cardW + (count - 1) * gap;
             float startX = (screenW - totalW) * 0.5f;
+            float bottomY = y + compactCardH;
 
             for (int i = 0; i < count; i++)
             {
@@ -248,8 +250,11 @@ namespace EvoV.Inventory
                     continue;
                 }
 
+                bool hasDetail = !string.IsNullOrEmpty(entry.DetailText);
+                float cardH = hasDetail ? detailCardH : compactCardH;
                 float cx = startX + i * (cardW + gap);
-                DrawSingleToast(cx, y, cardW, cardH, entry, alpha, catalogPath);
+                float cy = bottomY - cardH;
+                DrawSingleToast(cx, cy, cardW, cardH, entry, alpha, catalogPath);
             }
         }
 
@@ -290,29 +295,34 @@ namespace EvoV.Inventory
                 ScaleAlpha(InventoryPalette.White, alpha),
                 iconPath);
 
-            // Top row: status badge + optional effect/detail on right
             Color badgeColor = ResolveBadgeColor(entry.Kind);
             string badge = entry.ActionBadge ?? string.Empty;
-            _ui.DrawText(badge, textX, y + 8f, 0.18f, ScaleAlpha(badgeColor, alpha), Alignment.Left, Font.ChaletLondon);
+            bool hasDetail = !string.IsNullOrEmpty(entry.DetailText);
 
-            if (!string.IsNullOrEmpty(entry.DetailText))
+            if (hasDetail)
             {
+                // 3-row layout when detail text is present: badge -> item name -> detail effect.
+                string fittedBadge = _ui.FitTextWithEllipsis(badge, textW, 0.17f, Font.ChaletLondon);
+                _ui.DrawText(fittedBadge, textX, y + 7f, 0.17f, ScaleAlpha(badgeColor, alpha), Alignment.Left, Font.ChaletLondon);
+
+                string fittedLabel = _ui.FitTextWithEllipsis(entry.Label, textW, 0.24f, Font.ChaletLondon);
+                _ui.DrawText(fittedLabel, textX, y + 23f, 0.24f, ScaleAlpha(InventoryPalette.Text, alpha), Alignment.Left, Font.ChaletLondon);
+
                 Color detailColor = entry.Kind == ItemToastKind.Used || entry.Kind == ItemToastKind.Received
                     ? InventoryPalette.Success
                     : InventoryPalette.TextSecondary;
-                _ui.DrawText(
-                    entry.DetailText,
-                    x + w - pad,
-                    y + 8f,
-                    0.18f,
-                    ScaleAlpha(detailColor, alpha),
-                    Alignment.Right,
-                    Font.ChaletLondon);
+                string fittedDetail = _ui.FitTextWithEllipsis(entry.DetailText, textW, 0.18f, Font.ChaletLondon);
+                _ui.DrawText(fittedDetail, textX, y + 47f, 0.18f, ScaleAlpha(detailColor, alpha), Alignment.Left, Font.ChaletLondon);
             }
+            else
+            {
+                // Compact 2-row layout when no detail text is present: badge -> item name.
+                string fittedBadge = _ui.FitTextWithEllipsis(badge, textW, 0.18f, Font.ChaletLondon);
+                _ui.DrawText(fittedBadge, textX, y + 8f, 0.18f, ScaleAlpha(badgeColor, alpha), Alignment.Left, Font.ChaletLondon);
 
-            // Bottom row: item name
-            string fittedLabel = _ui.FitTextWithEllipsis(entry.Label, textW, 0.25f, Font.ChaletLondon);
-            _ui.DrawText(fittedLabel, textX, y + 29f, 0.25f, ScaleAlpha(InventoryPalette.Text, alpha), Alignment.Left, Font.ChaletLondon);
+                string fittedLabel = _ui.FitTextWithEllipsis(entry.Label, textW, 0.25f, Font.ChaletLondon);
+                _ui.DrawText(fittedLabel, textX, y + 29f, 0.25f, ScaleAlpha(InventoryPalette.Text, alpha), Alignment.Left, Font.ChaletLondon);
+            }
         }
 
         private static Color ResolveBadgeColor(ItemToastKind kind)

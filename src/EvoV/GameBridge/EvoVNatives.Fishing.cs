@@ -24,6 +24,32 @@ namespace EvoV.GameBridge
         // ENTITY::IS_ENTITY_IN_WATER (Entity entity) -> BOOL
         private const ulong HashIsEntityInWater = 0xCFB0A0D8EDD145A3UL;
 
+        // CLOCK::GET_CLOCK_HOURS () -> int
+        private const ulong HashGetClockHours = 0x25223CA6B4D20B7FUL;
+
+        // MISC::GET_PREV_WEATHER_TYPE_HASH_NAME () -> Hash
+        private const ulong HashGetPrevWeatherTypeHashName = 0x564B884A05EC45A3UL;
+
+        // STREAMING::REQUEST_NAMED_PTFX_ASSET (const char* fxName) -> void
+        private const ulong HashRequestNamedPtfxAsset = 0xB80D8756B4668AB6UL;
+
+        // STREAMING::HAS_NAMED_PTFX_ASSET_LOADED (const char* fxName) -> BOOL
+        private const ulong HashHasNamedPtfxAssetLoaded = 0x8702416E512EC454UL;
+
+        // GRAPHICS::USE_PARTICLE_FX_ASSET (const char* name) -> void
+        private const ulong HashUseParticleFxAsset = 0x6C38AF3693A69A91UL;
+
+        // GRAPHICS::START_PARTICLE_FX_NON_LOOPED_AT_COORD (...) -> BOOL
+        private const ulong HashStartParticleFxNonLoopedAtCoord = 0x25129531F77B9ED3UL;
+
+        // AUDIO::PLAY_SOUND_FROM_COORD (...) -> void
+        private const ulong HashPlaySoundFromCoord = 0x8D8686B622B88120UL;
+
+        private const int WeatherHashRain = 0x54A69840;
+        private const int WeatherHashThunder = unchecked((int)0xB677829F);
+        private const int WeatherHashClearing = 0x6DB1A50D;
+        private const string WaterPtfxAsset = "core";
+
         public static bool GetWaterHeight(float x, float y, float z, out float waterHeight)
         {
             var heightArg = new OutputArgument();
@@ -75,6 +101,62 @@ namespace EvoV.GameBridge
             }
 
             return Function.Call<bool>((Hash)HashIsEntityInWater, entityHandle);
+        }
+
+        public static int GetClockHours()
+        {
+            return Function.Call<int>((Hash)HashGetClockHours);
+        }
+
+        public static bool IsRainingOrStormWeather()
+        {
+            int hash = Function.Call<int>((Hash)HashGetPrevWeatherTypeHashName);
+            return hash == WeatherHashRain || hash == WeatherHashThunder || hash == WeatherHashClearing;
+        }
+
+        public static void RequestWaterPtfxAsset()
+        {
+            Function.Call((Hash)HashRequestNamedPtfxAsset, WaterPtfxAsset);
+        }
+
+        public static void SpawnWaterSplashFx(Vector3 waterPos, float scale = 0.65f)
+        {
+            if (!Function.Call<bool>((Hash)HashHasNamedPtfxAssetLoaded, WaterPtfxAsset))
+            {
+                Function.Call((Hash)HashRequestNamedPtfxAsset, WaterPtfxAsset);
+                return;
+            }
+
+            Function.Call((Hash)HashUseParticleFxAsset, WaterPtfxAsset);
+            Function.Call<bool>(
+                (Hash)HashStartParticleFxNonLoopedAtCoord,
+                "water_splash_ped_in",
+                waterPos.X,
+                waterPos.Y,
+                waterPos.Z + 0.05f,
+                0f,
+                0f,
+                0f,
+                scale,
+                false,
+                false,
+                false);
+        }
+
+        public static void PlayWaterSplashSound(Vector3 waterPos, bool strong)
+        {
+            string soundName = strong ? "SPLASH_WATER_LARGE" : "SPLASH_WATER_SMALL";
+            Function.Call(
+                (Hash)HashPlaySoundFromCoord,
+                -1,
+                soundName,
+                waterPos.X,
+                waterPos.Y,
+                waterPos.Z,
+                "DLC_EXEC_WH_AUDIO_SOUNDS",
+                false,
+                25,
+                false);
         }
     }
 }

@@ -50,7 +50,8 @@ namespace EvoV.Fishing
             float maxWeightKg,
             int freshwaterWeight,
             int coastalWeight,
-            int deepSeaWeight)
+            int deepSeaWeight,
+            bool isMysteryLoot = false)
         {
             ItemName = itemName ?? string.Empty;
             Label = label ?? string.Empty;
@@ -65,6 +66,7 @@ namespace EvoV.Fishing
             FreshwaterWeight = freshwaterWeight;
             CoastalWeight = coastalWeight;
             DeepSeaWeight = deepSeaWeight;
+            IsMysteryLoot = isMysteryLoot;
         }
 
         public string ItemName { get; }
@@ -80,6 +82,7 @@ namespace EvoV.Fishing
         public int FreshwaterWeight { get; }
         public int CoastalWeight { get; }
         public int DeepSeaWeight { get; }
+        public bool IsMysteryLoot { get; }
 
         public int WeightForZone(FishingZoneKind zone)
         {
@@ -183,14 +186,100 @@ namespace EvoV.Fishing
 
     public sealed class FishingCatchRoll
     {
+        public const float TrophyThresholdFraction = 0.90f;
+        public const float TrophySellBonusFraction = 0.40f;
+
         public FishingCatchRoll(FishSpeciesDef species, float weightKg)
         {
             Species = species ?? throw new ArgumentNullException(nameof(species));
             WeightKg = weightKg;
+
+            float span = Math.Max(0.1f, species.MaxWeightKg - species.MinWeightKg);
+            float norm = (weightKg - species.MinWeightKg) / span;
+            IsTrophy = !species.IsMysteryLoot && norm >= TrophyThresholdFraction;
         }
 
         public FishSpeciesDef Species { get; }
         public float WeightKg { get; }
+        public bool IsTrophy { get; }
+    }
+
+    public readonly struct FishingEnvironmentModifiers
+    {
+        public static readonly FishingEnvironmentModifiers Neutral = new FishingEnvironmentModifiers(1f, 1f, 1f, 0f, string.Empty, false);
+
+        public FishingEnvironmentModifiers(
+            float waitTimeMult,
+            float rareWeightMult,
+            float illegalWeightMult,
+            float weightBiasBonus,
+            string activeTags,
+            bool isNight = false)
+        {
+            WaitTimeMult = waitTimeMult > 0.2f ? waitTimeMult : 1f;
+            RareWeightMult = rareWeightMult > 0.2f ? rareWeightMult : 1f;
+            IllegalWeightMult = illegalWeightMult > 0.2f ? illegalWeightMult : 1f;
+            WeightBiasBonus = EvoVMath.ClampFloat(weightBiasBonus, 0f, 0.5f);
+            ActiveTags = activeTags ?? string.Empty;
+            IsNight = isNight;
+        }
+
+        public float WaitTimeMult { get; }
+        public float RareWeightMult { get; }
+        public float IllegalWeightMult { get; }
+        public float WeightBiasBonus { get; }
+        public string ActiveTags { get; }
+        public bool IsNight { get; }
+
+        public static FishingEnvironmentModifiers Compute(int clockHour, bool isRainingOrStorm, bool isHotspot)
+        {
+            float waitMult = 1f;
+            float rareMult = 1f;
+            float illegalMult = 1f;
+            float weightBonus = 0f;
+            string tags = string.Empty;
+            bool isNight = false;
+
+            if (clockHour >= 5 && clockHour <= 7)
+            {
+                waitMult *= 0.78f;
+                tags = AppendTag(tags, "Bonus Subuh");
+            }
+            else if (clockHour >= 17 && clockHour <= 19)
+            {
+                waitMult *= 0.78f;
+                tags = AppendTag(tags, "Bonus Senja");
+            }
+            else if (clockHour >= 21 || clockHour <= 4)
+            {
+                isNight = true;
+                rareMult *= 1.30f;
+                illegalMult *= 1.45f;
+                tags = AppendTag(tags, "Bonus Malam");
+            }
+
+            if (isRainingOrStorm)
+            {
+                rareMult *= 1.25f;
+                weightBonus += 0.14f;
+                tags = AppendTag(tags, "Bonus Hujan");
+            }
+
+            if (isHotspot)
+            {
+                waitMult *= 0.75f;
+                rareMult *= 1.50f;
+                illegalMult *= 1.25f;
+                tags = AppendTag(tags, "Hotspot Aktif");
+            }
+
+            return new FishingEnvironmentModifiers(waitMult, rareMult, illegalMult, weightBonus, tags, isNight);
+        }
+
+        private static string AppendTag(string existing, string tag)
+        {
+            return string.IsNullOrEmpty(existing) ? tag : existing + " • " + tag;
+        }
     }
 
     public sealed class FishingSaleResult
@@ -225,24 +314,71 @@ namespace EvoV.Fishing
         public const string ItemFishingRod = "fishing_rod";
         public const string ItemFishingBait = "fishing_bait";
         public const string ItemDirtyMoney = "dirty_money";
+        public const string ItemSunkenChest = "fish_loot_chest";
+        public const string ItemMessageBottle = "fish_loot_bottle";
+        public const string ItemSmugglerCase = "fish_loot_case";
 
         public static readonly IReadOnlyList<FishSpeciesDef> Species = new List<FishSpeciesDef>
         {
-            // Legal fish (sell at Fish Market -> clean cash)
-            new FishSpeciesDef("fish_mackerel", "Mackerel", FishingFishTier.Common, false, 45, 0.22f, 44f, 24000, 0.4f, 1.4f,
-                freshwaterWeight: 35, coastalWeight: 40, deepSeaWeight: 18),
+            // Legal fish — Freshwater / Coastal / DeepSea identities (sell at Fish Market -> clean cash)
+            new FishSpeciesDef("fish_mackerel", "Mackerel", FishingFishTier.Common, false, 40, 0.22f, 44f, 24000, 0.4f, 1.4f,
+                freshwaterWeight: 26, coastalWeight: 36, deepSeaWeight: 24),
+            new FishSpeciesDef("fish_trout", "Rainbow Trout", FishingFishTier.Common, false, 55, 0.28f, 42f, 24000, 0.6f, 2.8f,
+                freshwaterWeight: 34, coastalWeight: 6, deepSeaWeight: 0),
             new FishSpeciesDef("fish_bass", "Largemouth Bass", FishingFishTier.Common, false, 75, 0.34f, 40f, 24000, 0.8f, 3.2f,
-                freshwaterWeight: 40, coastalWeight: 24, deepSeaWeight: 12),
-            new FishSpeciesDef("fish_salmon", "Pacific Salmon", FishingFishTier.Uncommon, false, 140, 0.50f, 34f, 26000, 1.8f, 6.5f,
-                freshwaterWeight: 20, coastalWeight: 18, deepSeaWeight: 22),
-            new FishSpeciesDef("fish_tuna", "Bluefin Tuna", FishingFishTier.Rare, false, 280, 0.68f, 30f, 28000, 5.0f, 22.0f,
-                freshwaterWeight: 5, coastalWeight: 7, deepSeaWeight: 20),
+                freshwaterWeight: 30, coastalWeight: 18, deepSeaWeight: 12),
+            new FishSpeciesDef("fish_catfish", "Channel Catfish", FishingFishTier.Uncommon, false, 125, 0.44f, 36f, 25000, 1.5f, 12.0f,
+                freshwaterWeight: 24, coastalWeight: 4, deepSeaWeight: 0),
+            new FishSpeciesDef("fish_snapper", "Red Snapper", FishingFishTier.Uncommon, false, 120, 0.46f, 35f, 25000, 1.0f, 5.5f,
+                freshwaterWeight: 0, coastalWeight: 26, deepSeaWeight: 16),
+            new FishSpeciesDef("fish_pike", "Northern Pike", FishingFishTier.Uncommon, false, 140, 0.48f, 34f, 25000, 2.0f, 10.5f,
+                freshwaterWeight: 20, coastalWeight: 0, deepSeaWeight: 0),
+            new FishSpeciesDef("fish_salmon", "Pacific Salmon", FishingFishTier.Uncommon, false, 145, 0.50f, 34f, 26000, 1.8f, 6.5f,
+                freshwaterWeight: 14, coastalWeight: 16, deepSeaWeight: 18),
+            new FishSpeciesDef("fish_crab", "King Crab", FishingFishTier.Uncommon, false, 155, 0.50f, 34f, 25000, 1.2f, 4.8f,
+                freshwaterWeight: 0, coastalWeight: 22, deepSeaWeight: 10),
+            new FishSpeciesDef("fish_mahimahi", "Mahi-Mahi", FishingFishTier.Uncommon, false, 200, 0.54f, 32f, 26000, 3.0f, 15.0f,
+                freshwaterWeight: 0, coastalWeight: 10, deepSeaWeight: 28),
+            new FishSpeciesDef("fish_carp", "Golden Carp", FishingFishTier.Rare, false, 230, 0.60f, 31f, 26000, 2.0f, 14.0f,
+                freshwaterWeight: 10, coastalWeight: 0, deepSeaWeight: 0),
+            new FishSpeciesDef("fish_octopus", "Pacific Octopus", FishingFishTier.Rare, false, 265, 0.64f, 30f, 27000, 2.5f, 11.0f,
+                freshwaterWeight: 0, coastalWeight: 9, deepSeaWeight: 8),
+            new FishSpeciesDef("fish_lobster", "Spiny Lobster", FishingFishTier.Rare, false, 275, 0.65f, 29f, 27000, 1.5f, 6.0f,
+                freshwaterWeight: 0, coastalWeight: 10, deepSeaWeight: 6),
+            new FishSpeciesDef("fish_tuna", "Bluefin Tuna", FishingFishTier.Rare, false, 325, 0.68f, 29f, 28000, 5.0f, 22.0f,
+                freshwaterWeight: 2, coastalWeight: 5, deepSeaWeight: 12),
+            new FishSpeciesDef("fish_swordfish", "Swordfish", FishingFishTier.Rare, false, 480, 0.74f, 27f, 28000, 18.0f, 95.0f,
+                freshwaterWeight: 0, coastalWeight: 2, deepSeaWeight: 11),
+            new FishSpeciesDef("fish_sturgeon", "Lake Sturgeon", FishingFishTier.Rare, false, 360, 0.76f, 26f, 28000, 14.0f, 68.0f,
+                freshwaterWeight: 6, coastalWeight: 0, deepSeaWeight: 0),
+            new FishSpeciesDef("fish_marlin", "Blue Marlin", FishingFishTier.Rare, false, 580, 0.80f, 25f, 29000, 35.0f, 160.0f,
+                freshwaterWeight: 0, coastalWeight: 1, deepSeaWeight: 9),
 
             // Illegal / protected fish (sell at Black Market Fence -> dirty_money + police alert risk)
-            new FishSpeciesDef("fish_stingray", "Protected Stingray", FishingFishTier.Illegal, true, 480, 0.78f, 28f, 28000, 4.5f, 15.0f,
-                freshwaterWeight: 0, coastalWeight: 8, deepSeaWeight: 18),
-            new FishSpeciesDef("fish_tiger_shark", "Juvenile Tiger Shark", FishingFishTier.Illegal, true, 950, 0.90f, 24f, 30000, 18.0f, 55.0f,
-                freshwaterWeight: 0, coastalWeight: 3, deepSeaWeight: 10)
+            new FishSpeciesDef("fish_stingray", "Protected Stingray", FishingFishTier.Illegal, true, 560, 0.78f, 26f, 28000, 4.5f, 15.0f,
+                freshwaterWeight: 0, coastalWeight: 4, deepSeaWeight: 5),
+            new FishSpeciesDef("fish_sea_turtle", "Protected Sea Turtle", FishingFishTier.Illegal, true, 680, 0.82f, 25f, 29000, 12.0f, 45.0f,
+                freshwaterWeight: 0, coastalWeight: 3, deepSeaWeight: 4),
+            new FishSpeciesDef("fish_tiger_shark", "Juvenile Tiger Shark", FishingFishTier.Illegal, true, 1150, 0.90f, 23f, 30000, 18.0f, 55.0f,
+                freshwaterWeight: 0, coastalWeight: 2, deepSeaWeight: 4),
+            new FishSpeciesDef("fish_hammerhead", "Hammerhead Shark", FishingFishTier.Illegal, true, 1550, 0.95f, 21f, 32000, 40.0f, 130.0f,
+                freshwaterWeight: 0, coastalWeight: 0, deepSeaWeight: 2),
+
+            // Mystery Loot / Sunken Junk & Treasure
+            new FishSpeciesDef("fish_loot_boot", "Rusty Boot", FishingFishTier.Common, false, 15, 0.18f, 48f, 20000, 0.9f, 1.5f,
+                freshwaterWeight: 5, coastalWeight: 4, deepSeaWeight: 2, isMysteryLoot: true),
+            new FishSpeciesDef("fish_loot_bottle", "Message in a Bottle", FishingFishTier.Uncommon, false, 40, 0.25f, 44f, 22000, 0.4f, 0.6f,
+                freshwaterWeight: 4, coastalWeight: 4, deepSeaWeight: 2, isMysteryLoot: true),
+            new FishSpeciesDef("fish_loot_watch", "Waterlogged Watch", FishingFishTier.Rare, true, 340, 0.45f, 35f, 24000, 0.2f, 0.3f,
+                freshwaterWeight: 0, coastalWeight: 2, deepSeaWeight: 2, isMysteryLoot: true),
+            new FishSpeciesDef("fish_loot_pearl", "Black Pearl", FishingFishTier.Rare, false, 540, 0.56f, 32f, 26000, 0.05f, 0.12f,
+                freshwaterWeight: 0, coastalWeight: 2, deepSeaWeight: 2, isMysteryLoot: true),
+            new FishSpeciesDef("fish_loot_chest", "Sunken Chest", FishingFishTier.Illegal, true, 720, 0.64f, 29f, 27000, 6.0f, 12.0f,
+                freshwaterWeight: 0, coastalWeight: 1, deepSeaWeight: 2, isMysteryLoot: true),
+            new FishSpeciesDef("fish_loot_coin", "Sunken Gold Coin", FishingFishTier.Illegal, true, 920, 0.68f, 28f, 27000, 0.15f, 0.25f,
+                freshwaterWeight: 0, coastalWeight: 1, deepSeaWeight: 2, isMysteryLoot: true),
+            new FishSpeciesDef("fish_loot_case", "Smuggler's Waterproof Case", FishingFishTier.Illegal, true, 1100, 0.76f, 26f, 28000, 4.5f, 8.5f,
+                freshwaterWeight: 0, coastalWeight: 0, deepSeaWeight: 2, isMysteryLoot: true)
         };
 
         public static readonly IReadOnlyList<FishingSpotDef> DefaultSpots = new List<FishingSpotDef>
@@ -250,7 +386,7 @@ namespace EvoV.Fishing
             new FishingSpotDef("del_perro_pier", "Del Perro Pier", FishingZoneKind.Coastal, -1850.5f, -1248.8f, 8.6f, 32f),
             new FishingSpotDef("vespucci_beach", "Vespucci Beach Shore", FishingZoneKind.Coastal, -1612.0f, -1128.0f, 1.6f, 35f),
             new FishingSpotDef("alamo_sea_south", "Alamo Sea Shore", FishingZoneKind.Freshwater, 1301.2f, 4226.4f, 33.9f, 38f),
-            new FishingSpotDef("paleto_cove", "Paleto Cove Pier", FishingZoneKind.DeepSea, -1594.5f, 5202.8f, 4.3f, 32f),
+            new FishingSpotDef("paleto_cove", "Paleto Cove Pier", FishingZoneKind.Coastal, -1594.5f, 5202.8f, 4.3f, 32f),
             new FishingSpotDef("zancudo_river", "Zancudo River Bank", FishingZoneKind.Freshwater, -1520.0f, 2610.0f, 2.8f, 35f)
         };
 
@@ -390,15 +526,82 @@ namespace EvoV.Fishing
     {
         public static FishingCatchRoll RollCatch(FishingZoneKind zone, Random rng)
         {
-            return RollCatch(zone, rng, stats: null);
+            return RollCatch(zone, rng, stats: null, env: null);
         }
 
-        public static FishingCatchRoll RollCatch(FishingZoneKind zone, Random rng, FishingEffectiveStats? stats)
+        public static FishingCatchRoll RollCatch(
+            FishingZoneKind zone,
+            Random rng,
+            FishingEffectiveStats? stats,
+            FishingEnvironmentModifiers? env = null)
         {
             Random r = rng ?? new Random();
-            float rareMult = stats.HasValue ? stats.Value.RareWeightMult : 1f;
-            float illegalMult = stats.HasValue ? stats.Value.IllegalWeightMult : 1f;
-            float weightBias = stats.HasValue ? stats.Value.WeightBias01 : 0f;
+            FishingEnvironmentModifiers envMod = env ?? FishingEnvironmentModifiers.Neutral;
+            float uncommonMult = stats.HasValue ? stats.Value.UncommonWeightMult : 1f;
+            float rareMult = (stats.HasValue ? stats.Value.RareWeightMult : 1f) * envMod.RareWeightMult;
+            float illegalMult = (stats.HasValue ? stats.Value.IllegalWeightMult : 1f) * envMod.IllegalWeightMult;
+            float synergyWeightBonus = 0f;
+
+            // Zone & time-of-day specialist bait synergies so every premium bait excels in its intended niche.
+            if (stats.HasValue)
+            {
+                switch (stats.Value.Bait)
+                {
+                    case FishingBaitKind.SweetDough:
+                        if (zone == FishingZoneKind.Freshwater)
+                        {
+                            rareMult *= 1.75f;
+                            synergyWeightBonus += 0.08f;
+                        }
+                        break;
+                    case FishingBaitKind.Shrimp:
+                        if (zone == FishingZoneKind.Coastal)
+                        {
+                            rareMult *= 1.55f;
+                            synergyWeightBonus += 0.05f;
+                        }
+                        break;
+                    case FishingBaitKind.GlowJig:
+                        if (zone == FishingZoneKind.DeepSea)
+                        {
+                            rareMult *= 1.60f;
+                            synergyWeightBonus += 0.12f;
+                        }
+                        if (envMod.IsNight)
+                        {
+                            rareMult *= 1.35f;
+                            synergyWeightBonus += 0.12f;
+                        }
+                        break;
+                    case FishingBaitKind.ChumLure:
+                        if (zone == FishingZoneKind.Coastal || zone == FishingZoneKind.DeepSea)
+                        {
+                            illegalMult *= 1.40f;
+                            synergyWeightBonus += 0.05f;
+                        }
+                        break;
+                }
+            }
+
+            // Deep-sea rod reach: short fiberglass rod (Lv.1) struggles to reach deep drop-offs.
+            if (zone == FishingZoneKind.DeepSea && stats.HasValue)
+            {
+                if (stats.Value.RodLevel == 1)
+                {
+                    rareMult *= 0.75f;
+                    illegalMult *= 0.75f;
+                }
+                else if (stats.Value.RodLevel == 2)
+                {
+                    rareMult *= 0.92f;
+                    illegalMult *= 0.92f;
+                }
+            }
+
+            float weightBias = EvoVMath.ClampFloat(
+                (stats.HasValue ? stats.Value.WeightBias01 : 0f) + envMod.WeightBiasBonus + synergyWeightBonus,
+                0f,
+                0.75f);
 
             float totalWeight = 0f;
             float[] weights = new float[FishingCatalog.Species.Count];
@@ -412,9 +615,13 @@ namespace EvoV.Fishing
                     {
                         w *= illegalMult;
                     }
-                    else if (sp.Tier == FishingFishTier.Uncommon || sp.Tier == FishingFishTier.Rare)
+                    else if (sp.Tier == FishingFishTier.Rare)
                     {
                         w *= rareMult;
+                    }
+                    else if (sp.Tier == FishingFishTier.Uncommon)
+                    {
+                        w *= uncommonMult;
                     }
                 }
 
@@ -443,7 +650,7 @@ namespace EvoV.Fishing
                 }
             }
 
-            // Hook upgrade biases weight roll toward upper trophy end of [MinWeightKg..MaxWeightKg].
+            // Hook upgrade & storm weather bias weight roll toward upper trophy end of [MinWeightKg..MaxWeightKg].
             double u = r.NextDouble();
             if (weightBias > 0.001f)
             {
@@ -457,7 +664,7 @@ namespace EvoV.Fishing
     }
 
     /// <summary>
-    /// Pure-C# state machine managing the cast -> wait -> bite reaction -> reel lifecycle.
+    /// Pure-C# state machine managing the cast -> wait (with fake nibbles) -> bite reaction -> reel lifecycle.
     /// </summary>
     public sealed class FishingSessionState
     {
@@ -466,6 +673,8 @@ namespace EvoV.Fishing
         public const long DefaultBiteWindowMs = 1750;
 
         private readonly Random _rng;
+        private long _nextNibbleAtRemainingMs;
+        private int _nibblesRemaining;
 
         public FishingSessionState(Random rng = null)
         {
@@ -488,27 +697,63 @@ namespace EvoV.Fishing
 
         public bool IsActive => Phase != FishingPhase.Idle;
 
+        public static long BaseBiteWindowForTier(FishingFishTier tier)
+        {
+            switch (tier)
+            {
+                case FishingFishTier.Common: return 2300;
+                case FishingFishTier.Uncommon: return 1900;
+                case FishingFishTier.Rare: return 1600;
+                default: return 1300; // Illegal
+            }
+        }
+
         public void BeginCast(
             FishingZoneKind zone,
             long? fixedWaitMs = null,
             long? fixedBiteWindowMs = null,
-            FishingEffectiveStats? gearStats = null)
+            FishingEffectiveStats? gearStats = null,
+            FishingEnvironmentModifiers? env = null)
         {
             Zone = zone;
             ActiveStats = gearStats ?? FishingUpgradeCatalog.ComputeStats(null, FishingBaitKind.BasicWorm);
-            PendingCatch = FishingLootTable.RollCatch(zone, _rng, ActiveStats);
+            FishingEnvironmentModifiers envMod = env ?? FishingEnvironmentModifiers.Neutral;
+            PendingCatch = FishingLootTable.RollCatch(zone, _rng, ActiveStats, envMod);
 
             long rawWait = fixedWaitMs.HasValue && fixedWaitMs.Value > 0
                 ? fixedWaitMs.Value
                 : _rng.Next((int)MinWaitMs, (int)MaxWaitMs + 1);
+            float rodDepthWaitMult = zone == FishingZoneKind.DeepSea
+                ? (ActiveStats.RodLevel == 1 ? 1.20f : (ActiveStats.RodLevel == 2 ? 1.08f : 1.0f))
+                : 1.0f;
             WaitRemainingMs = fixedWaitMs.HasValue
                 ? rawWait
-                : Math.Max(1800, (long)Math.Round(rawWait * ActiveStats.WaitTimeMult));
+                : Math.Max(1800, (long)Math.Round(rawWait * ActiveStats.WaitTimeMult * envMod.WaitTimeMult * rodDepthWaitMult));
 
+            long baseBite = PendingCatch?.Species != null
+                ? BaseBiteWindowForTier(PendingCatch.Species.Tier)
+                : DefaultBiteWindowMs;
             BiteWindowTotalMs = fixedBiteWindowMs.HasValue && fixedBiteWindowMs.Value > 200
                 ? fixedBiteWindowMs.Value
-                : DefaultBiteWindowMs + ActiveStats.BiteWindowBonusMs;
+                : baseBite + ActiveStats.BiteWindowBonusMs;
             BiteRemainingMs = BiteWindowTotalMs;
+
+            // Schedule 1-2 fake nibbles during longer waits so players must wait for the real strike.
+            // Bobber Lv.5 (Black-Ops Pulse) filters out 1 fake nibble.
+            if (!fixedWaitMs.HasValue && WaitRemainingMs >= 3200)
+            {
+                int rawNibbles = WaitRemainingMs >= 5200 ? _rng.Next(1, 3) : 1;
+                _nibblesRemaining = Math.Max(0, rawNibbles - ActiveStats.FakeNibbleReduction);
+                _nextNibbleAtRemainingMs = _nibblesRemaining > 0
+                    ? (long)(WaitRemainingMs * (0.45 + _rng.NextDouble() * 0.25))
+                    : 0;
+            }
+            else
+            {
+                _nibblesRemaining = 0;
+                _nextNibbleAtRemainingMs = 0;
+            }
+
             Phase = FishingPhase.CastingWaiting;
         }
 
@@ -517,8 +762,14 @@ namespace EvoV.Fishing
         /// </summary>
         public bool Step(long dtMs, out bool biteJustStarted, out bool biteExpired)
         {
+            return Step(dtMs, out biteJustStarted, out biteExpired, out _);
+        }
+
+        public bool Step(long dtMs, out bool biteJustStarted, out bool biteExpired, out bool nibbleJustHappened)
+        {
             biteJustStarted = false;
             biteExpired = false;
+            nibbleJustHappened = false;
             if (dtMs <= 0)
             {
                 return false;
@@ -531,8 +782,18 @@ namespace EvoV.Fishing
                 {
                     Phase = FishingPhase.BiteWindow;
                     BiteRemainingMs = BiteWindowTotalMs;
+                    _nibblesRemaining = 0;
                     biteJustStarted = true;
                     return true;
+                }
+
+                if (_nibblesRemaining > 0 && WaitRemainingMs <= _nextNibbleAtRemainingMs)
+                {
+                    nibbleJustHappened = true;
+                    _nibblesRemaining--;
+                    _nextNibbleAtRemainingMs = _nibblesRemaining > 0
+                        ? Math.Max(900, (long)(WaitRemainingMs * 0.45))
+                        : 0;
                 }
             }
             else if (Phase == FishingPhase.BiteWindow)
@@ -547,6 +808,21 @@ namespace EvoV.Fishing
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// Player struck too early during <see cref="FishingPhase.CastingWaiting"/> (e.g. fooled by a nibble).
+        /// Spooks the fish and resets the session.
+        /// </summary>
+        public bool TryPrematureHook()
+        {
+            if (Phase != FishingPhase.CastingWaiting)
+            {
+                return false;
+            }
+
+            Reset();
+            return true;
         }
 
         public bool TryHookBite()
@@ -566,12 +842,29 @@ namespace EvoV.Fishing
             PendingCatch = null;
             WaitRemainingMs = 0;
             BiteRemainingMs = 0;
+            _nibblesRemaining = 0;
+            _nextNibbleAtRemainingMs = 0;
         }
     }
 
     public static class FishingSaleCalculator
     {
-        public static void PreviewSale(InventoryData inventory, FishingBuyerKind buyerKind, out int fishCount, out int totalPayout)
+        public static int GetTrophyUnitBonus(FishSpeciesDef species)
+        {
+            if (species == null || species.IsMysteryLoot)
+            {
+                return 0;
+            }
+
+            return (int)Math.Round(species.SellPrice * FishingCatchRoll.TrophySellBonusFraction);
+        }
+
+        public static void PreviewSale(
+            InventoryData inventory,
+            FishingBuyerKind buyerKind,
+            out int fishCount,
+            out int totalPayout,
+            FishingPersistenceData stats = null)
         {
             fishCount = 0;
             totalPayout = 0;
@@ -593,12 +886,16 @@ namespace EvoV.Fishing
                 if (qty > 0)
                 {
                     fishCount += qty;
-                    totalPayout += qty * sp.SellPrice;
+                    int trophies = stats != null ? Math.Min(qty, stats.GetTrophyCount(sp.ItemName)) : 0;
+                    totalPayout += qty * sp.SellPrice + trophies * GetTrophyUnitBonus(sp);
                 }
             }
         }
 
-        public static FishingSaleResult ExecuteSale(InventoryData inventory, FishingBuyerKind buyerKind)
+        public static FishingSaleResult ExecuteSale(
+            InventoryData inventory,
+            FishingBuyerKind buyerKind,
+            FishingPersistenceData stats = null)
         {
             if (inventory == null)
             {
@@ -608,6 +905,7 @@ namespace EvoV.Fishing
             bool wantIllegal = buyerKind == FishingBuyerKind.IllegalFence;
             int totalSold = 0;
             int totalPayout = 0;
+            int totalTrophiesSold = 0;
 
             for (int i = 0; i < FishingCatalog.Species.Count; i++)
             {
@@ -625,23 +923,39 @@ namespace EvoV.Fishing
 
                 if (inventory.TryRemoveAmount(sp.ItemName, qty))
                 {
+                    int trophies = stats != null ? stats.ConsumeTrophies(sp.ItemName, qty) : 0;
                     totalSold += qty;
-                    totalPayout += qty * sp.SellPrice;
+                    totalTrophiesSold += trophies;
+                    totalPayout += qty * sp.SellPrice + trophies * GetTrophyUnitBonus(sp);
                 }
             }
 
             if (totalSold <= 0 || totalPayout <= 0)
             {
                 string emptyMsg = wantIllegal
-                    ? "Kamu tidak membawa ikan ilegal untuk dijual."
-                    : "Kamu tidak membawa ikan legal untuk dijual.";
+                    ? "Kamu tidak membawa tangkapan ilegal untuk dijual."
+                    : "Kamu tidak membawa tangkapan legal untuk dijual.";
                 return new FishingSaleResult(false, 0, 0, wantIllegal, emptyMsg);
             }
 
             string currencyLabel = wantIllegal ? "Dirty Money" : "Cash";
-            string msg = $"Terjual {totalSold} ikan (+${totalPayout:N0} {currencyLabel}).";
+            string trophyNote = totalTrophiesSold > 0 ? $" (termasuk {totalTrophiesSold} Trophy)" : string.Empty;
+            string msg = $"Terjual {totalSold} tangkapan{trophyNote} (+${totalPayout:N0} {currencyLabel}).";
             return new FishingSaleResult(true, totalSold, totalPayout, wantIllegal, msg);
         }
+    }
+
+    [DataContract]
+    public sealed class FishSpeciesRecord
+    {
+        [DataMember]
+        public string ItemName { get; set; } = string.Empty;
+
+        [DataMember]
+        public float BestWeightKg { get; set; }
+
+        [DataMember]
+        public int TrophyCount { get; set; }
     }
 
     [DataContract]
@@ -680,6 +994,9 @@ namespace EvoV.Fishing
         [DataMember]
         public int BobberLevel { get; set; } = FishingUpgradeCatalog.MinLevel;
 
+        [DataMember]
+        public List<FishSpeciesRecord> SpeciesRecords { get; set; } = new List<FishSpeciesRecord>();
+
         public int GetUpgradeLevel(FishingUpgradeKind kind)
         {
             switch (kind)
@@ -709,10 +1026,50 @@ namespace EvoV.Fishing
             LineLevel = FishingUpgradeCatalog.ClampLevel(LineLevel);
             HookLevel = FishingUpgradeCatalog.ClampLevel(HookLevel);
             BobberLevel = FishingUpgradeCatalog.ClampLevel(BobberLevel);
+            if (SpeciesRecords == null)
+            {
+                SpeciesRecords = new List<FishSpeciesRecord>();
+            }
+        }
+
+        public float GetBestWeightKg(string itemName)
+        {
+            FishSpeciesRecord rec = FindRecord(itemName);
+            return rec != null ? rec.BestWeightKg : 0f;
+        }
+
+        public int GetTrophyCount(string itemName)
+        {
+            FishSpeciesRecord rec = FindRecord(itemName);
+            return rec != null ? Math.Max(0, rec.TrophyCount) : 0;
+        }
+
+        public int ConsumeTrophies(string itemName, int maxCount)
+        {
+            if (maxCount <= 0)
+            {
+                return 0;
+            }
+
+            FishSpeciesRecord rec = FindRecord(itemName);
+            if (rec == null || rec.TrophyCount <= 0)
+            {
+                return 0;
+            }
+
+            int used = Math.Min(rec.TrophyCount, maxCount);
+            rec.TrophyCount -= used;
+            return used;
         }
 
         public void RecordCatch(FishingCatchRoll roll)
         {
+            RecordCatch(roll, out _);
+        }
+
+        public void RecordCatch(FishingCatchRoll roll, out bool isNewPersonalBest)
+        {
+            isNewPersonalBest = false;
             if (roll?.Species == null)
             {
                 return;
@@ -733,6 +1090,57 @@ namespace EvoV.Fishing
                 HeaviestCatchKg = roll.WeightKg;
                 HeaviestCatchName = roll.Species.Label;
             }
+
+            if (!roll.Species.IsMysteryLoot)
+            {
+                FishSpeciesRecord rec = GetOrCreateRecord(roll.Species.ItemName);
+                if (roll.WeightKg > rec.BestWeightKg)
+                {
+                    isNewPersonalBest = rec.BestWeightKg > 0f || roll.IsTrophy;
+                    rec.BestWeightKg = roll.WeightKg;
+                }
+
+                if (roll.IsTrophy)
+                {
+                    rec.TrophyCount++;
+                }
+            }
+        }
+
+        private FishSpeciesRecord FindRecord(string itemName)
+        {
+            if (SpeciesRecords == null || string.IsNullOrWhiteSpace(itemName))
+            {
+                return null;
+            }
+
+            for (int i = 0; i < SpeciesRecords.Count; i++)
+            {
+                if (string.Equals(SpeciesRecords[i].ItemName, itemName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return SpeciesRecords[i];
+                }
+            }
+
+            return null;
+        }
+
+        private FishSpeciesRecord GetOrCreateRecord(string itemName)
+        {
+            if (SpeciesRecords == null)
+            {
+                SpeciesRecords = new List<FishSpeciesRecord>();
+            }
+
+            FishSpeciesRecord existing = FindRecord(itemName);
+            if (existing != null)
+            {
+                return existing;
+            }
+
+            var created = new FishSpeciesRecord { ItemName = itemName };
+            SpeciesRecords.Add(created);
+            return created;
         }
 
         public void RecordSale(int payout, bool isIllegal)

@@ -12,11 +12,12 @@ namespace EvoV.Minigames
     /// </summary>
     public sealed class CircleClickMinigameState
     {
-        public const float DefaultZoneWidthDeg = 22f;
+        public const float DefaultZoneWidthDeg = 24f;
         public const float LockpickZoneWidthDeg = 34f;
         public const float DefaultSpeedDegPerSec = 235f;
         public const float LockpickSpeedDegPerSec = 185f;
-        public const float SpeedRampPerHitDegPerSec = 24f;
+        public const float SpeedRampPerHitDegPerSec = 18f;
+        public const long TrailingGraceMs = 65;
         public const int DefaultRequiredHits = 5;
         public const int LockpickRequiredHits = 4;
         public const int DefaultMaxMistakes = 2;
@@ -26,6 +27,7 @@ namespace EvoV.Minigames
         public const float MinZoneSeparationDeg = 95f;
 
         private Random _rng = new Random();
+        private long _trailingGraceRemainingMs;
 
         public MinigameStatus Status { get; private set; } = MinigameStatus.Idle;
 
@@ -74,6 +76,7 @@ namespace EvoV.Minigames
             Direction = 1;
             CompletedHits = 0;
             MistakeCount = 0;
+            _trailingGraceRemainingMs = 0;
             ZoneCenterDeg = fixedZoneCenterDeg.HasValue
                 ? MinigameFeedbackMath.WrapAngle360(fixedZoneCenterDeg.Value)
                 : RollNextZoneCenter(CursorAngleDeg);
@@ -102,12 +105,28 @@ namespace EvoV.Minigames
             TimeRemainingMs = Math.Max(0, TimeRemainingMs - dtMs);
             if (TimeRemainingMs <= 0)
             {
+                _trailingGraceRemainingMs = 0;
                 Status = MinigameStatus.FailedTimeout;
                 return true;
             }
 
+            bool wasInSweetSpot = IsCursorInSweetSpot();
             float deltaDeg = Direction * AngularSpeedDegPerSec * (dtMs / 1000f);
             CursorAngleDeg = MinigameFeedbackMath.WrapAngle360(CursorAngleDeg + deltaDeg);
+
+            if (IsCursorInSweetSpot())
+            {
+                _trailingGraceRemainingMs = TrailingGraceMs;
+            }
+            else if (wasInSweetSpot)
+            {
+                _trailingGraceRemainingMs = Math.Max(0, TrailingGraceMs - dtMs);
+            }
+            else if (_trailingGraceRemainingMs > 0)
+            {
+                _trailingGraceRemainingMs = Math.Max(0, _trailingGraceRemainingMs - dtMs);
+            }
+
             return false;
         }
 
@@ -120,6 +139,16 @@ namespace EvoV.Minigames
 
             float halfWidth = ZoneWidthDeg * 0.5f;
             return MinigameFeedbackMath.CircularAngleDistance(CursorAngleDeg, ZoneCenterDeg) <= halfWidth;
+        }
+
+        /// <summary>
+        /// True when the cursor is inside the sweet spot or still within the brief trailing
+        /// coyote-time grace window immediately after exiting the zone.
+        /// </summary>
+        public bool CanRegisterHit()
+        {
+            return Status == MinigameStatus.Active
+                && (IsCursorInSweetSpot() || _trailingGraceRemainingMs > 0);
         }
 
         /// <summary>
@@ -149,8 +178,9 @@ namespace EvoV.Minigames
                 return CircleClickHitResult.Ignored;
             }
 
-            if (IsCursorInSweetSpot())
+            if (CanRegisterHit())
             {
+                _trailingGraceRemainingMs = 0;
                 CompletedHits++;
                 if (CompletedHits >= RequiredHits)
                 {
@@ -166,6 +196,7 @@ namespace EvoV.Minigames
                 return CircleClickHitResult.StageHit;
             }
 
+            _trailingGraceRemainingMs = 0;
             MistakeCount++;
             if (MistakeCount >= MaxMistakes)
             {
