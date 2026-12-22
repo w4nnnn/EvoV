@@ -806,5 +806,43 @@ namespace EvoV.Tests.AI
             Assert.True(accepted.AssignedTask.HasValue);
             Assert.Equal(NpcAssignedTaskStatus.Accepted, accepted.AssignedTask.Value.Status);
         }
+
+        [Fact]
+        public void ArmedGuardOrGang_DoesNotFleeOnProvocation_AndPromptIncludesNpcWeapon()
+        {
+            var guardCtx = new NpcContextSnapshot
+            {
+                NpcName = "Penjaga",
+                Archetype = NpcArchetype.Security,
+                Personality = NpcPersonalityTrait.Nervous,
+                NpcHasWeapon = true,
+                NpcWeaponName = "Pistol",
+                NpcHealthPercent = 100,
+                TrustScore = -10
+            };
+
+            string prompt = NpcAiChatEngine.BuildSystemPrompt(guardCtx);
+            Assert.Contains("Kamu sendiri membawa senjata (Pistol)", prompt);
+            Assert.Contains("JANGAN kabur (FLEE)", prompt);
+
+            // Even if LLM replies with FLEE, guard converts to ATTACK
+            NpcInteractionOutcome fleeAttempt = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Aduh bahaya!\",\"action\":\"FLEE\",\"mood\":\"scared\"}",
+                guardCtx);
+            Assert.Equal(NpcCommandIntent.Attack, fleeAttempt.ResolvedAction);
+
+            // Even if LLM replies NONE + scared, guard stands ground and attacks
+            NpcInteractionOutcome scaredNone = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Jangan macam-macam!\",\"action\":\"NONE\",\"mood\":\"scared\"}",
+                guardCtx);
+            Assert.Equal(NpcCommandIntent.Attack, scaredNone.ResolvedAction);
+
+            // Critically injured guard (< 25% HP) is allowed to flee
+            guardCtx.NpcHealthPercent = 20;
+            NpcInteractionOutcome lowHpFlee = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Saya mundur dulu!\",\"action\":\"FLEE\",\"mood\":\"scared\"}",
+                guardCtx);
+            Assert.Equal(NpcCommandIntent.Flee, lowHpFlee.ResolvedAction);
+        }
     }
 }

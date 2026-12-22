@@ -306,7 +306,8 @@ namespace EvoV
                     (_stashModule != null && _stashModule.IsOpen) ||
                     (_bankingModule != null && _bankingModule.IsOpen),
                 logger: _logger,
-                propertyModuleProvider: () => _propertyModule);
+                propertyModuleProvider: () => _propertyModule,
+                hasPhoneProvider: () => _inventoryService != null && _inventoryService.Inventory.GetTotalAmount("phone") > 0);
             _scheduler.Register(_phoneModule);
 
             var bankingStore = new BankingStore(profilesDir, _logger);
@@ -362,6 +363,24 @@ namespace EvoV
                 _phoneModule.NpcContactPhoneChatHandler = _npcInteractionModule.HandlePhoneCallChatAsync;
                 _phoneModule.NpcContactSmsHandler = _npcInteractionModule.HandlePhoneSmsAsync;
                 _phoneModule.NpcContactOutcomeHandler = _npcInteractionModule.ApplyRemoteContactOutcome;
+            _npcBrainModule.TryConsumeRestraintItem = () =>
+            {
+                if (_inventoryService == null) return null;
+                string item = NpcRestrainSpec.SelectRestraintItem(
+                    _inventoryService.Inventory.GetTotalAmount(NpcRestrainSpec.HandcuffsItemName),
+                    _inventoryService.Inventory.GetTotalAmount(NpcRestrainSpec.RopeItemName));
+                if (string.IsNullOrEmpty(item)) return null;
+                if (!_inventoryService.Inventory.TryRemoveAmount(item, 1)) return null;
+                _inventoryService.SaveNow("npc-restrain");
+                return item;
+            };
+            _npcBrainModule.TryReturnRestraintItem = itemName =>
+            {
+                if (_inventoryService == null || string.IsNullOrEmpty(itemName)) return false;
+                if (!_inventoryService.AddItem(itemName, 1)) return false;
+                _inventoryService.SaveNow("npc-unrestrain");
+                return true;
+            };
             }
             _scheduler.Register(_npcInteractionModule);
 

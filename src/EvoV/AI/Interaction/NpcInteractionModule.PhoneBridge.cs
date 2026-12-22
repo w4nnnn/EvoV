@@ -127,11 +127,19 @@ namespace EvoV.AI
 
         public Task<PhoneNpcReply> HandlePhoneCallChatAsync(PhoneNpcContact contact, string playerMessage)
         {
+            if (contact != null && !string.IsNullOrWhiteSpace(contact.Id))
+            {
+                _pendingSpontaneousReplyContacts.Remove(contact.Id);
+            }
             return SendRemoteContactChatAsync(contact, playerMessage, isSms: false);
         }
 
         public Task<PhoneNpcReply> HandlePhoneSmsAsync(PhoneNpcContact contact, string playerMessage)
         {
+            if (contact != null && !string.IsNullOrWhiteSpace(contact.Id))
+            {
+                _pendingSpontaneousReplyContacts.Remove(contact.Id);
+            }
             return SendRemoteContactChatAsync(contact, playerMessage, isSms: true);
         }
 
@@ -521,7 +529,7 @@ namespace EvoV.AI
 
         private void UpdateSpontaneousAmbientSms(Ped player, long nowMs)
         {
-            if (_phoneService == null || _phoneService.State.Settings.AirplaneMode)
+            if (_phoneService == null || !_phoneService.HasPhone || _phoneService.State.Settings.AirplaneMode)
             {
                 return;
             }
@@ -551,7 +559,10 @@ namespace EvoV.AI
             for (int i = 0; i < contacts.Count; i++)
             {
                 PhoneNpcContact c = contacts[i];
-                if (c != null && c.TrustScore >= 25)
+                if (c != null &&
+                    c.TrustScore >= 25 &&
+                    !_pendingSpontaneousReplyContacts.Contains(c.Id) &&
+                    !_phoneService.State.HasUnreadMessageFromContact(c.Id))
                 {
                     eligible.Add(c);
                 }
@@ -595,6 +606,7 @@ namespace EvoV.AI
                 picked.MemorySummary,
                 _rng.Next(0, 100));
 
+            _pendingSpontaneousReplyContacts.Add(picked.Id);
             _phoneService.PushMessage(picked.Name, body, contactId: picked.Id);
         }
 

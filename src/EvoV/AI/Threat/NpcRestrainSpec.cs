@@ -35,6 +35,38 @@ namespace EvoV.AI
         public const int PlayerUncuffAnimDurationMs = 1500;
 
         public const uint WeaponUnarmedHash = 0xA2719263u;
+        public const string RopeItemName = "rope";
+        public const string HandcuffsItemName = "handcuffs";
+
+        public static string SelectRestraintItem(int handcuffsCount, int ropeCount)
+        {
+            if (handcuffsCount > 0)
+            {
+                return HandcuffsItemName;
+            }
+
+            if (ropeCount > 0)
+            {
+                return RopeItemName;
+            }
+
+            return null;
+        }
+
+        public static string FormatRestraintItemLabel(string itemName)
+        {
+            if (string.Equals(itemName, HandcuffsItemName, StringComparison.OrdinalIgnoreCase))
+            {
+                return "Borgol";
+            }
+
+            if (string.Equals(itemName, RopeItemName, StringComparison.OrdinalIgnoreCase))
+            {
+                return "Tali";
+            }
+
+            return "Ikatan";
+        }
 
         public static bool CanRestrain(
             NpcTrackedState state,

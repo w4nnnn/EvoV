@@ -230,6 +230,8 @@ namespace EvoV.AI
         public string RecentWorldIncident { get; set; } = string.Empty;
         public bool PlayerHasWeapon { get; set; }
         public string PlayerWeaponName { get; set; } = string.Empty;
+        public bool NpcHasWeapon { get; set; }
+        public string NpcWeaponName { get; set; } = string.Empty;
         public bool PlayerHasNearbyVehicle { get; set; }
         public string PlayerVehicleName { get; set; } = string.Empty;
         public bool PlayerVehicleDamaged { get; set; }

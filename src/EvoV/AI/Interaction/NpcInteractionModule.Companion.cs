@@ -304,14 +304,26 @@ namespace EvoV.AI
                     _npcRegistry.MarkTaskDispatched(attacker.Handle, _lastNowMs);
                 }
 
-                // Disable civilian flee instinct and force aggressive melee/combat engagement
+                // Disable flee instinct and force aggressive armed/melee combat engagement
                 EvoVNatives.SetPedFleeAttributes(attacker.Handle, 0, false);
-                EvoVNatives.SetPedCombatAttributes(attacker.Handle, 46, true); // BF_AlwaysFight
-                EvoVNatives.SetPedCombatAttributes(attacker.Handle, 5, true);  // BF_CanFightArmedPedsWhenNotArmed
-                EvoVNatives.SetPedCombatMovement(attacker.Handle, 2);          // Offensive
-                EvoVNatives.SetPedCombatAbility(attacker.Handle, 1);           // Average/competent melee
+                EvoVNatives.SetPedCombatAttributes(attacker.Handle, 17, false); // BF_AlwaysFlee = false
+                EvoVNatives.SetPedCombatAttributes(attacker.Handle, 0, true);   // BF_CanUseCover
+                EvoVNatives.SetPedCombatAttributes(attacker.Handle, 46, true);  // BF_AlwaysFight
+                EvoVNatives.SetPedCombatAttributes(attacker.Handle, 5, true);   // BF_CanFightArmedPedsWhenNotArmed
+                EvoVNatives.SetPedCombatMovement(attacker.Handle, 2);           // Offensive
+
+                Weapon bestWeapon = attacker.Weapons?.BestWeapon;
+                bool hasRealWeapon = bestWeapon != null && bestWeapon.Hash != WeaponHash.Unarmed;
+                EvoVNatives.SetPedCombatAbility(attacker.Handle, hasRealWeapon ? 2 : 1);
                 EvoVNatives.SetPedAsEnemy(attacker.Handle, true);
                 attacker.Task.ClearAll();
+
+                if (hasRealWeapon)
+                {
+                    attacker.Weapons.Select(bestWeapon);
+                    EvoVNatives.SetCurrentPedWeapon(attacker.Handle, (uint)bestWeapon.Hash, true);
+                }
+
                 EvoVNatives.TaskCombatPed(attacker.Handle, victim.Handle);
             }
             catch

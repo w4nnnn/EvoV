@@ -468,5 +468,20 @@ namespace EvoV.Tests.Phone
                 "Raka", "Mekanik", "Del Perro", "CLEAR", 23, 60, string.Empty, 50);
             Assert.False(string.IsNullOrWhiteSpace(nightMsg));
         }
+
+        [Fact]
+        public void HasUnreadMessageFromContact_TracksUnreadPerContact()
+        {
+            var state = new PhoneState();
+            Assert.False(state.HasUnreadMessageFromContact("npc_budi"));
+
+            state.PushMessage("Budi", "Halo, lagi dimana?", "12:00", 1000L, contactId: "npc_budi");
+            Assert.True(state.HasUnreadMessageFromContact("npc_budi"));
+            Assert.False(state.HasUnreadMessageFromContact("npc_siti"));
+
+            // Outgoing message from player is marked read or doesn't affect other contacts
+            state.Messages[0].IsRead = true;
+            Assert.False(state.HasUnreadMessageFromContact("npc_budi"));
+        }
     }
 }

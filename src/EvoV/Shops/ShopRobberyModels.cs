@@ -148,6 +148,16 @@ namespace EvoV.Shops
         public const long ClerkRegisterEmptyMs = 10000;
         public const long ManualRegisterCrackMs = 8000;
         public const long LockpickRegisterCrackMs = 4500;
+        public const string LockpickItemName = "lockpick";
+        public const double LockpickBreakChanceOnMistakeFail = 0.70;
+        public const double LockpickBreakChanceOnTimeout = 0.40;
+
+        public static bool ShouldBreakLockpickOnFailure(double roll0To1, bool timedOut)
+        {
+            double clamped = roll0To1 < 0.0 ? 0.0 : (roll0To1 > 1.0 ? 1.0 : roll0To1);
+            double threshold = timedOut ? LockpickBreakChanceOnTimeout : LockpickBreakChanceOnMistakeFail;
+            return clamped < threshold;
+        }
         public const long SilentAlarmDelayMs = 7000;
         public const long AimGraceBeforeFleeMs = 4500;
         public const float IntimidationShotBoost = 0.18f;

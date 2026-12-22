@@ -11,6 +11,11 @@ namespace EvoV.AI
     {
         private bool _restrainAnimDictsRequested;
         private readonly Dictionary<int, int> _restrainedAppliedHandles = new Dictionary<int, int>(16);
+        private readonly Dictionary<int, string> _restraintItemByHandle = new Dictionary<int, string>(16);
+
+        public Func<string> TryConsumeRestraintItem { get; set; }
+
+        public Func<string, bool> TryReturnRestraintItem { get; set; }
         private readonly Dictionary<int, long> _restrainedAnimLastMs = new Dictionary<int, long>(16);
         private readonly List<int> _restrainedTeardownBuffer = new List<int>(16);
 
@@ -150,6 +155,16 @@ namespace EvoV.AI
         private void ApplyRestraint(long nowMs, Ped playerPed, Ped targetPed, NpcTrackedState state)
         {
             int handle = targetPed.Handle;
+            string usedItem = null;
+            if (TryConsumeRestraintItem != null)
+            {
+                usedItem = TryConsumeRestraintItem();
+                if (string.IsNullOrEmpty(usedItem))
+                {
+                    Notification.PostTicker("~y~EvoV: Butuh Tali atau Handcuffs untuk mengikat NPC.", false);
+                    return;
+                }
+            }
 
             // Player cuffing animation (short upper-body clip).
             if (EvoVNatives.HasAnimDictLoaded(NpcRestrainSpec.PlayerCuffAnimDict))
@@ -192,6 +207,10 @@ namespace EvoV.AI
             _surrenderKneelLastMs.Remove(handle);
             _postSurrenderFleeAtMs.Remove(handle);
             _restrainedAppliedHandles[handle] = targetPed.Model.Hash;
+            if (!string.IsNullOrEmpty(usedItem))
+            {
+                _restraintItemByHandle[handle] = usedItem;
+            }
 
             _registry.RequestStateTransition(
                 handle,
@@ -201,7 +220,8 @@ namespace EvoV.AI
                 forceOverride: true);
             _registry.MarkTaskDispatched(handle, nowMs);
 
-            Notification.PostTicker("~g~EvoV: NPC restrained.", false);
+            string itemLabel = NpcRestrainSpec.FormatRestraintItemLabel(usedItem);
+            Notification.PostTicker($"~g~EvoV: NPC diikat dengan {itemLabel}.", false);
         }
 
         private void ReleaseRestraint(long nowMs, Ped playerPed, Ped targetPed, NpcTrackedState state)
@@ -232,6 +252,9 @@ namespace EvoV.AI
 
             _restrainedAppliedHandles.Remove(handle);
             _restrainedAnimLastMs.Remove(handle);
+            _restraintItemByHandle.Remove(handle);
+            _restraintItemByHandle.TryGetValue(handle, out string returnedItem);
+            _restraintItemByHandle.Remove(handle);
 
             _registry.ReleaseRestraint(
                 handle,
@@ -241,7 +264,22 @@ namespace EvoV.AI
             EvoVNatives.TaskSmartFleePed(handle, playerPed.Handle, 150f, -1);
             _registry.MarkTaskDispatched(handle, nowMs);
 
-            Notification.PostTicker("~y~EvoV: NPC released.", false);
+            if (!string.IsNullOrEmpty(returnedItem) && TryReturnRestraintItem != null)
+            {
+                string itemLabel = NpcRestrainSpec.FormatRestraintItemLabel(returnedItem);
+                if (TryReturnRestraintItem(returnedItem))
+                {
+                    Notification.PostTicker($"~y~EvoV: Ikatan dilepas ({itemLabel} kembali ke tas).", false);
+                }
+                else
+                {
+                    Notification.PostTicker($"~y~EvoV: Ikatan dilepas, tapi tas penuh ({itemLabel} tidak muat).", false);
+                }
+            }
+            else
+            {
+                Notification.PostTicker("~y~EvoV: Ikatan NPC dilepas.", false);
+            }
         }
 
         private void MaintainRestrainedPose(int handle, long nowMs)

@@ -34,6 +34,7 @@ namespace EvoV.Phone
         private readonly PhoneStore _store;
         private readonly Func<bool> _isBlocked;
         private readonly Func<PropertyModule> _propertyModuleProvider;
+        private readonly Func<bool> _hasPhoneProvider;
         private readonly EvoVLogger _logger;
 
         private readonly PhoneState _state;
@@ -77,13 +78,15 @@ namespace EvoV.Phone
             PhoneStore store,
             Func<bool> isBlocked,
             EvoVLogger logger = null,
-            Func<PropertyModule> propertyModuleProvider = null)
+            Func<PropertyModule> propertyModuleProvider = null,
+            Func<bool> hasPhoneProvider = null)
         {
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _survivalState = survivalState ?? throw new ArgumentNullException(nameof(survivalState));
             _store = store ?? throw new ArgumentNullException(nameof(store));
             _isBlocked = isBlocked ?? (() => false);
             _propertyModuleProvider = propertyModuleProvider;
+            _hasPhoneProvider = hasPhoneProvider ?? (() => true);
             _logger = logger;
 
             _state = new PhoneState
@@ -96,7 +99,8 @@ namespace EvoV.Phone
                 clockProvider: GetFormattedClock,
                 nowMsProvider: () => _lastNowMs,
                 onDirty: MarkDirty,
-                onPlayTone: PlayNotificationTone);
+                onPlayTone: PlayNotificationTone,
+                hasPhoneProvider: _hasPhoneProvider);
         }
 
         public string Name => ComponentName;
@@ -182,6 +186,12 @@ namespace EvoV.Phone
                 PlayUiSound("CANCEL", "HUD_FRONTEND_DEFAULT_SOUNDSET");
                 CleanupVisuals();
                 SaveIfDirty(force: false);
+                return;
+            }
+
+            if (!_hasPhoneProvider())
+            {
+                Notification.PostTicker("~y~EvoV: Kamu tidak punya HP. Beli di toko kelontong.", false);
                 return;
             }
 
@@ -307,8 +317,9 @@ namespace EvoV.Phone
             EvoVNatives.DisableControlAction(0, (int)GTA.Control.Phone, true);
 
             Ped ped = Game.Player?.Character;
+            bool hasPhone = _hasPhoneProvider();
             bool pedInvalid = ped == null || !ped.Exists() || !ped.IsAlive;
-            if (_state.IsOpen && (pedInvalid || _isBlocked() || Game.IsPaused))
+            if (_state.IsOpen && (!hasPhone || pedInvalid || _isBlocked() || Game.IsPaused))
             {
                 CloseFromKeybind();
             }
@@ -345,7 +356,7 @@ namespace EvoV.Phone
             PollPendingCallChat();
             PollPendingSmsReplies(nowMs);
 
-            if (Game.IsPaused || GTA.UI.Screen.IsFadedOut)
+            if (!hasPhone || Game.IsPaused || GTA.UI.Screen.IsFadedOut)
             {
                 return;
             }

@@ -917,6 +917,27 @@ namespace EvoV.Phone
             return true;
         }
 
+        public bool HasUnreadMessageFromContact(string contactId)
+        {
+            if (string.IsNullOrWhiteSpace(contactId))
+            {
+                return false;
+            }
+
+            for (int i = 0; i < _messages.Count; i++)
+            {
+                PhoneMessage msg = _messages[i];
+                if (msg != null &&
+                    !msg.IsRead &&
+                    string.Equals(msg.ContactId, contactId, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         public PhoneNpcContact FindContact(string contactId)
         {
             if (string.IsNullOrWhiteSpace(contactId))

@@ -474,6 +474,7 @@ namespace EvoV.Shops
             new ShopOffer("repair_kit", 150, ShopCategory.Utility, maxPerPurchase: 3),
             new ShopOffer("radio", 220, ShopCategory.Utility, maxPerPurchase: 2),
             new ShopOffer("phone", 350, ShopCategory.Utility, maxPerPurchase: 1),
+            new ShopOffer("rope", 65, ShopCategory.Utility, maxPerPurchase: 3),
             new ShopOffer("fishing_rod", 250, ShopCategory.Utility, maxPerPurchase: 1),
             new ShopOffer("fishing_bait", 15, ShopCategory.Utility, maxPerPurchase: 20)
         };

@@ -417,13 +417,19 @@ namespace EvoV.Shops
                 EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
                 if (EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context))
                 {
+                    if (!hasLockpick)
+                    {
+                        GTA.UI.Notification.PostTicker("~y~EvoV: Butuh Lockpick untuk membobol mesin kasir (cari dari loot gang).", false);
+                        return;
+                    }
+
                     if (!CanFitDirtyMoney(store.RegisterPayoutMax))
                     {
                         GTA.UI.Notification.PostTicker("~y~EvoV: Tas penuh — tidak ada ruang untuk uang kotor kasir.", false);
                         return;
                     }
 
-                    _registerMinigameUi.Open("KASIR " + store.Name, hasLockpick, nowMs);
+                    _registerMinigameUi.Open("KASIR " + store.Name, true, nowMs);
                     _pedAnimator.Maintain(playerPed, MinigameAnimKind.RegisterForce);
                     CurrentContextPrompt = string.Empty;
                     return;
@@ -495,11 +501,11 @@ namespace EvoV.Shops
             }
             else if (canForceRegister)
             {
-                CurrentContextPrompt = !CanFitDirtyMoney(store.RegisterPayoutMax)
-                    ? "Tas penuh — tidak ada ruang untuk uang kotor kasir"
-                    : (hasLockpick
-                        ? "Tekan E untuk bongkar kasir (Lockpick — zona lebih lebar)"
-                        : "Tekan E untuk bongkar mesin kasir secara paksa");
+                CurrentContextPrompt = !hasLockpick
+                    ? "Butuh Lockpick untuk membobol mesin kasir"
+                    : (!CanFitDirtyMoney(store.RegisterPayoutMax)
+                        ? "Tas penuh — tidak ada ruang untuk uang kotor kasir"
+                        : "Tekan E untuk bobol mesin kasir (Lockpick)");
             }
             else
             {
@@ -578,8 +584,24 @@ namespace EvoV.Shops
             }
             else if (status == MinigameStatus.Failed || status == MinigameStatus.FailedTimeout)
             {
+                bool timedOut = status == MinigameStatus.FailedTimeout;
+                bool lockpickBroke = ActiveRobberySession.ShouldBreakLockpickOnFailure(_rng.NextDouble(), timedOut);
+                if (lockpickBroke && _inventory.Inventory.TryRemoveAmount(ActiveRobberySession.LockpickItemName, 1))
+                {
+                    _inventory.SaveNow("lockpick-break");
+                    GTA.UI.Notification.PostTicker("~r~EvoV: Lockpick patah saat membobol kasir!", false);
+                    if (_catalog.TryGet(ActiveRobberySession.LockpickItemName, out ItemDef lockpickDef))
+                    {
+                        _inventory.NotifyItemToast(lockpickDef, ItemToastKind.Dropped, "LOCKPICK PATAH", "-1 Lockpick");
+                    }
+                }
+                else
+                {
+                    GTA.UI.Notification.PostTicker("~y~EvoV: Gagal membobol kasir — lockpick masih utuh.", false);
+                }
+
                 _onReportRobberyAlarm?.Invoke(nowMs, playerPos, _activeRobbery.LethalEscalation);
-                _logger?.Info(ModuleName, $"Register forcing minigame failed at '{_activeRobbery.Store.Id}' ({status}).");
+                _logger?.Info(ModuleName, $"Register forcing minigame failed at '{_activeRobbery.Store.Id}' ({status}, lockpickBroke={lockpickBroke}).");
             }
         }
 

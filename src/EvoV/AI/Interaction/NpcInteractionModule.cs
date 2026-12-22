@@ -94,6 +94,7 @@ namespace EvoV.AI
         private long _lastCoercedTickMs;
         private long _nextAmbientSmsMs;
         private string _lastAmbientSmsContactId = string.Empty;
+        private readonly HashSet<string> _pendingSpontaneousReplyContacts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         private sealed class CoercedFollowRecord
         {
@@ -236,6 +237,7 @@ namespace EvoV.AI
             _meetupPedHandles.Clear();
             _nextAmbientSmsMs = 0;
             _lastAmbientSmsContactId = string.Empty;
+            _pendingSpontaneousReplyContacts.Clear();
             _trustByPedHandle.Clear();
             _moodByPedHandle.Clear();
             _npcInventoryByPedHandle.Clear();
@@ -1598,6 +1600,31 @@ namespace EvoV.AI
                 hasWeapon = false;
             }
 
+            bool npcHasWeapon = false;
+            string npcWeaponName = string.Empty;
+            try
+            {
+                Weapon npcBest = ped.Weapons?.BestWeapon;
+                if (npcBest != null && npcBest.Hash != WeaponHash.Unarmed)
+                {
+                    npcHasWeapon = true;
+                    npcWeaponName = npcBest.Hash.ToString();
+                }
+                else
+                {
+                    Weapon npcCur = ped.Weapons?.Current;
+                    if (npcCur != null && npcCur.Hash != WeaponHash.Unarmed)
+                    {
+                        npcHasWeapon = true;
+                        npcWeaponName = npcCur.Hash.ToString();
+                    }
+                }
+            }
+            catch
+            {
+                npcHasWeapon = false;
+            }
+
             Vehicle nearbyVeh = FindPlayerVehicle(player);
             bool hasVehicle = nearbyVeh != null && nearbyVeh.Exists();
             string vehicleName = string.Empty;
@@ -1671,6 +1698,8 @@ namespace EvoV.AI
                 RecentWorldIncident = incident,
                 PlayerHasWeapon = hasWeapon,
                 PlayerWeaponName = weaponName,
+                NpcHasWeapon = npcHasWeapon,
+                NpcWeaponName = npcWeaponName,
                 PlayerHasNearbyVehicle = hasVehicle,
                 PlayerVehicleName = vehicleName ?? string.Empty,
                 PlayerVehicleDamaged = vehicleDamaged,
@@ -1842,6 +1871,80 @@ namespace EvoV.AI
             return string.Empty;
         }
 
+        private static int ComputeJoaatHash(string input)
+        {
+            if (string.IsNullOrEmpty(input))
+            {
+                return 0;
+            }
+
+            uint hash = 0u;
+            for (int i = 0; i < input.Length; i++)
+            {
+                char c = input[i];
+                if (c >= 'A' && c <= 'Z')
+                {
+                    c = (char)(c + ('a' - 'A'));
+                }
+                hash += c;
+                hash += hash << 10;
+                hash ^= hash >> 6;
+            }
+            hash += hash << 3;
+            hash ^= hash >> 11;
+            hash += hash << 15;
+            return unchecked((int)hash);
+        }
+
+        private static readonly HashSet<int> SecurityModelHashes = new HashSet<int>
+        {
+            ComputeJoaatHash("s_m_m_security_01"),
+            ComputeJoaatHash("s_m_m_highsec_01"),
+            ComputeJoaatHash("s_m_m_highsec_02"),
+            ComputeJoaatHash("s_m_m_armoured_01"),
+            ComputeJoaatHash("s_m_m_armoured_02"),
+            ComputeJoaatHash("s_m_y_doorman_01"),
+            ComputeJoaatHash("s_m_m_bouncer_01"),
+            ComputeJoaatHash("s_m_m_chemsec_01"),
+            ComputeJoaatHash("s_m_m_prisguard_01"),
+            ComputeJoaatHash("s_m_m_fibsec_01"),
+            ComputeJoaatHash("s_m_m_ciasec_01"),
+            ComputeJoaatHash("s_m_y_blackops_01"),
+            ComputeJoaatHash("s_m_y_blackops_02"),
+            ComputeJoaatHash("s_m_y_blackops_03"),
+            ComputeJoaatHash("mp_m_securoguard_01")
+        };
+
+        private static readonly HashSet<int> SecurityRelGroupHashes = new HashSet<int>
+        {
+            ComputeJoaatHash("SECURITY_GUARD"),
+            ComputeJoaatHash("PRIVATE_SECURITY"),
+            ComputeJoaatHash("ARMY")
+        };
+
+        private static bool IsSecurityPed(Ped ped)
+        {
+            if (ped == null || !ped.Exists())
+            {
+                return false;
+            }
+
+            try
+            {
+                if (SecurityModelHashes.Contains(ped.Model.Hash))
+                {
+                    return true;
+                }
+
+                int relHash = ped.RelationshipGroup.Hash;
+                return SecurityRelGroupHashes.Contains(relHash);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private NpcArchetype ResolveArchetype(Ped ped)
         {
             if (_npcRegistry != null && _npcRegistry.States.TryGetValue(ped.Handle, out NpcTrackedState tracked))
@@ -1854,8 +1957,15 @@ namespace EvoV.AI
                 if (tracked.IsGangOrSecurity)
                 {
                     int pedType = EvoVNatives.GetPedType(ped.Handle);
-                    return pedType == 6 || pedType == 27 ? NpcArchetype.Security : NpcArchetype.GangMember;
+                    return (pedType == 6 || pedType == 27 || pedType == 26 || IsSecurityPed(ped))
+                        ? NpcArchetype.Security
+                        : NpcArchetype.GangMember;
                 }
+            }
+
+            if (IsSecurityPed(ped))
+            {
+                return NpcArchetype.Security;
             }
 
             int rawPedType = EvoVNatives.GetPedType(ped.Handle);

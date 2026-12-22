@@ -318,7 +318,13 @@ namespace EvoV.AI
                 sb.Append("Pemain memasang titik tujuan (Waypoint) di peta. ");
             }
 
-            // 4. NPC Own Inventory Awareness
+            // 4. NPC Own Inventory & Weapon Awareness
+            if (ctx.NpcHasWeapon)
+            {
+                sb.Append("Kamu sendiri membawa senjata (")
+                  .Append(string.IsNullOrWhiteSpace(ctx.NpcWeaponName) ? "Senjata" : ctx.NpcWeaponName)
+                  .Append("). ");
+            }
             sb.Append("Uang di kantongmu sendiri: $").Append(Math.Max(0, ctx.NpcPocketCash).ToString(CultureInfo.InvariantCulture)).Append(". ");
             if (!string.IsNullOrWhiteSpace(ctx.NpcInventorySummary))
             {
@@ -346,7 +352,11 @@ namespace EvoV.AI
             sb.Append("Nilai action: NONE, FOLLOW, COERCED_FOLLOW, WAIT, ENTER_VEHICLE, DRIVE_TO_WAYPOINT, GUARD_AREA, CREATE_DISTRACTION, HANDS_UP, FLEE, ATTACK, CALL_POLICE, CALL_BACKUP, GIVE_ITEM, SAVE_CONTACT, OFFER_QUEST, DISMISS. ");
             sb.Append("Nilai mood: neutral, friendly, happy, annoyed, scared, hostile. ");
             sb.Append("Nilai trust_delta: -20 sampai 20 sesuai sikap pemain. ");
-            sb.Append("Jika pemain menghina keras, memprovokasi, menantang gelut/berantem, atau Trust sudah <= -25 dan kamu marah, gunakan action ATTACK agar kamu langsung maju memukul (atau FLEE jika sifatmu penakut). ");
+            sb.Append("Jika pemain menghina keras, memprovokasi, menantang gelut/berantem, atau Trust sudah <= -25 dan kamu marah, gunakan action ATTACK agar kamu langsung maju melawan (atau FLEE jika sifatmu penakut dan tidak bersenjata). ");
+            if (ShouldStandGroundAndFight(ctx))
+            {
+                sb.Append("Karena kamu penjaga wilayah/geng/polisi atau membawa senjata, JANGAN kabur (FLEE) saat diprovokasi atau ditantang; gunakan ATTACK atau CALL_BACKUP untuk melawan! ");
+            }
             sb.Append("Jika pemain memalak, membegal, merampok, atau mengancammu lewat dialog: ");
             sb.Append(ctx.PlayerHasWeapon
                 ? "karena pemain sedang memegang senjata, gunakan HANDS_UP (dan isi cash > 0 dari uang kantongmu jika punya) untuk warga biasa/penakut, gunakan COERCED_FOLLOW jika pemain memaksamu ikut berjalan sebentar/pindah ke tempat sepi sambil mengancam dengan senjata, atau ATTACK/CALL_BACKUP/CALL_POLICE jika kamu polisi, geng, atau pemberani. "
@@ -580,6 +590,28 @@ namespace EvoV.AI
             return ExtractJsonStringProperty(rawResponseJson, "response");
         }
 
+        public static bool ShouldStandGroundAndFight(NpcContextSnapshot ctx)
+        {
+            if (ctx == null || ctx.IsCompanion || ctx.IsSurrendered || ctx.IsRestrained)
+            {
+                return false;
+            }
+
+            if (ctx.NpcHealthPercent > 0 && ctx.NpcHealthPercent < 25)
+            {
+                return false;
+            }
+
+            if (ctx.Archetype == NpcArchetype.Security ||
+                ctx.Archetype == NpcArchetype.GangMember ||
+                ctx.Archetype == NpcArchetype.Police)
+            {
+                return true;
+            }
+
+            return ctx.NpcHasWeapon && ctx.Personality != NpcPersonalityTrait.Nervous;
+        }
+
         public static NpcInteractionOutcome ParseAiReply(string rawAssistantText, NpcContextSnapshot ctx)
         {
             if (string.IsNullOrWhiteSpace(rawAssistantText))
@@ -612,6 +644,10 @@ namespace EvoV.AI
             reply = SanitizeAscii(reply, MaxReplyLength);
             NpcCommandIntent action = ParseActionTag(actionRaw);
             action = EnforceGameplayGuards(action, ctx);
+            if (action == NpcCommandIntent.Flee && ShouldStandGroundAndFight(ctx))
+            {
+                action = NpcCommandIntent.Attack;
+            }
 
             int safeCash = 0;
             if (cashRaw > 0 && (action == NpcCommandIntent.HandsUp || action == NpcCommandIntent.GiveItem || (ctx != null && ctx.PlayerHasWeapon)))
@@ -638,26 +674,32 @@ namespace EvoV.AI
             int trustDelta = clampedAiTrust != 0 ? clampedAiTrust : ResolveTrustDeltaForAction(action);
             NpcMood? parsedMood = ParseMoodTag(moodRaw);
 
-            // Auto-escalation: if AI replies with hostile mood while trust is already low (or drops below -30),
-            // non-nervous non-companion NPCs escalate to ATTACK so sustained provocation actually starts a fight.
+            // Auto-escalation: if AI replies with hostile mood while trust is already low,
+            // guards/gangs/armed NPCs escalate faster (<= -15), while other non-nervous NPCs escalate at <= -30.
+            bool standGround = ShouldStandGroundAndFight(ctx);
+            int hostileThreshold = standGround ? -15 : -30;
             if (action == NpcCommandIntent.Greet &&
                 parsedMood == NpcMood.Hostile &&
                 ctx != null &&
                 !ctx.IsCompanion &&
-                ctx.Personality != NpcPersonalityTrait.Nervous &&
-                (ctx.TrustScore + trustDelta) <= -30)
+                (standGround || ctx.Personality != NpcPersonalityTrait.Nervous) &&
+                (ctx.TrustScore + trustDelta) <= hostileThreshold)
             {
                 action = NpcCommandIntent.Attack;
                 speech = ResolveSpeechForAction(action);
             }
             // Auto-escalation for robbery / intimidation: if AI replies with scared mood while returning NONE,
-            // escalate physically so threatened NPCs surrender (when armed), flee, or call police instead of standing idle.
+            // escalate physically; armed guards/gangs stand ground and attack instead of surrendering/fleeing.
             else if (action == NpcCommandIntent.Greet &&
                      parsedMood == NpcMood.Scared &&
                      ctx != null &&
                      !ctx.IsCompanion)
             {
-                if (ctx.PlayerHasWeapon)
+                if (standGround)
+                {
+                    action = NpcCommandIntent.Attack;
+                }
+                else if (ctx.PlayerHasWeapon)
                 {
                     action = NpcCommandIntent.HandsUp;
                     if (safeCash == 0 && cashRaw > 0)

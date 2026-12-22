@@ -13,22 +13,27 @@ namespace EvoV.Phone
         private readonly Func<long> _nowMsProvider;
         private readonly Action _onDirty;
         private readonly Action<PhoneToneId> _onPlayTone;
+        private readonly Func<bool> _hasPhoneProvider;
 
         public PhoneService(
             PhoneState state,
             Func<string> clockProvider = null,
             Func<long> nowMsProvider = null,
             Action onDirty = null,
-            Action<PhoneToneId> onPlayTone = null)
+            Action<PhoneToneId> onPlayTone = null,
+            Func<bool> hasPhoneProvider = null)
         {
             _state = state ?? throw new ArgumentNullException(nameof(state));
             _clockProvider = clockProvider ?? (() => "--:--");
             _nowMsProvider = nowMsProvider ?? (() => 0L);
             _onDirty = onDirty;
             _onPlayTone = onPlayTone;
+            _hasPhoneProvider = hasPhoneProvider ?? (() => true);
         }
 
         public PhoneState State => _state;
+
+        public bool HasPhone => _hasPhoneProvider();
 
         public System.Collections.Generic.IReadOnlyList<PhoneNpcContact> Contacts => _state.Contacts;
 
@@ -42,6 +47,8 @@ namespace EvoV.Phone
             string contactId = null,
             bool suppressNotification = false)
         {
+            bool hasPhone = _hasPhoneProvider();
+            bool effectiveSuppress = suppressNotification || !hasPhone;
             string timestamp = _clockProvider();
             long nowMs = _nowMsProvider();
             bool shouldPlaySound = _state.PushMessage(
@@ -54,11 +61,11 @@ namespace EvoV.Phone
                 waypointY,
                 waypointLabel,
                 contactId,
-                suppressNotification);
+                effectiveSuppress);
 
             _onDirty?.Invoke();
 
-            if (shouldPlaySound)
+            if (shouldPlaySound && hasPhone)
             {
                 _onPlayTone?.Invoke(_state.Settings.Tone);
             }

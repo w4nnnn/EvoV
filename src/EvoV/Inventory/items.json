@@ -446,6 +446,18 @@
       "IconName": "handcuffs"
     },
     {
+      "Name": "rope",
+      "Label": "Tali",
+      "Description": "Strong coiled rope for tying up targets.",
+      "WeightGrams": 250.0,
+      "Type": "item",
+      "Unique": false,
+      "Useable": false,
+      "MaxStack": 0,
+      "WeaponHash": 0,
+      "IconName": "rope"
+    },
+    {
       "Name": "id_card",
       "Label": "ID Card",
       "Description": "Official state identification card.",
