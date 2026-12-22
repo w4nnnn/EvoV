@@ -161,6 +161,12 @@ namespace EvoV.AI
                     continue;
                 }
 
+                if (!st.CanCallPolice)
+                {
+                    st.PendingPostSurrenderReport = false;
+                    continue;
+                }
+
                 st.PendingPostSurrenderReport = false;
                 st.WitnessIntimidateGraceUntilMs = nowMs + 1200;
                 _registry.RequestStateTransition(st.PedHandle, NpcBehaviorState.ReportingCrime, nowMs, 8000, forceOverride: true);
@@ -378,6 +384,12 @@ namespace EvoV.AI
                     continue;
                 }
 
+                if (!victimState.CanCallPolice)
+                {
+                    _registry.RequestStateTransition(obs.PedHandle, NpcBehaviorState.Fleeing, nowMs, 12000, forceOverride: true);
+                    continue;
+                }
+
                 victimState.WitnessIntimidateGraceUntilMs = nowMs + 1200;
                 _registry.RequestStateTransition(obs.PedHandle, NpcBehaviorState.ReportingCrime, nowMs, 8000, forceOverride: true);
                 _crimeEngine.RegisterDirectWitness(
@@ -525,6 +537,7 @@ namespace EvoV.AI
                 }
 
                 if (state.IsSilencedWitness ||
+                    !state.CanCallPolice ||
                     state.CurrentState == NpcBehaviorState.Surrendered ||
                     state.CurrentState == NpcBehaviorState.Restrained ||
                     state.CurrentState == NpcBehaviorState.Combat ||

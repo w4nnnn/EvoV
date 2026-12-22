@@ -337,6 +337,14 @@ namespace EvoV.AI
             sb.Append("Nilai mood: neutral, friendly, happy, annoyed, scared, hostile. ");
             sb.Append("Nilai trust_delta: -20 sampai 20 sesuai sikap pemain. ");
             sb.Append("Jika pemain menghina keras, memprovokasi, menantang gelut/berantem, atau Trust sudah <= -25 dan kamu marah, gunakan action ATTACK agar kamu langsung maju memukul (atau FLEE jika sifatmu penakut). ");
+            sb.Append("Jika pemain memalak, membegal, merampok, atau mengancammu lewat dialog: ");
+            sb.Append(ctx.PlayerHasWeapon
+                ? "karena pemain sedang memegang senjata, gunakan HANDS_UP (dan isi cash > 0 dari uang kantongmu jika punya) untuk warga biasa/penakut, atau ATTACK/CALL_BACKUP/CALL_POLICE jika kamu polisi, geng, atau pemberani. "
+                : "karena pemain tidak memegang senjata, gunakan FLEE jika kamu penakut, CALL_POLICE jika kamu warga biasa yang melapor sambil kabur, atau ATTACK jika kamu pemberani/geng/polisi. ");
+            if (!ctx.NpcHasPhone && ctx.Archetype != NpcArchetype.Police)
+            {
+                sb.Append("Kamu tidak membawa handphone saat ini, jadi kamu TIDAK BISA memilih action CALL_POLICE (gunakan FLEE jika ingin kabur). ");
+            }
             sb.Append("Jika action GIVE_ITEM, berikan HANYA barang yang ada di tasmu sendiri (id: water, snack, burger, coffee, bandage, painkillers, energy_drink, lockpick). ");
             if (!ctx.HasAnyActiveQuest)
             {
@@ -626,6 +634,37 @@ namespace EvoV.AI
                 (ctx.TrustScore + trustDelta) <= -30)
             {
                 action = NpcCommandIntent.Attack;
+                speech = ResolveSpeechForAction(action);
+            }
+            // Auto-escalation for robbery / intimidation: if AI replies with scared mood while returning NONE,
+            // escalate physically so threatened NPCs surrender (when armed), flee, or call police instead of standing idle.
+            else if (action == NpcCommandIntent.Greet &&
+                     parsedMood == NpcMood.Scared &&
+                     ctx != null &&
+                     !ctx.IsCompanion)
+            {
+                if (ctx.PlayerHasWeapon)
+                {
+                    action = NpcCommandIntent.HandsUp;
+                    if (safeCash == 0 && cashRaw > 0)
+                    {
+                        safeCash = Math.Min(MaxAiCashHandover, cashRaw);
+                    }
+                }
+                else if (ctx.Personality == NpcPersonalityTrait.Nervous)
+                {
+                    action = NpcCommandIntent.Flee;
+                }
+                else if ((ctx.Archetype == NpcArchetype.Police || trustDelta <= -10 || (ctx.TrustScore + trustDelta) <= -20) &&
+                         (ctx.NpcHasPhone || ctx.Archetype == NpcArchetype.Police))
+                {
+                    action = NpcCommandIntent.CallPolice;
+                }
+                else
+                {
+                    action = NpcCommandIntent.Flee;
+                }
+
                 speech = ResolveSpeechForAction(action);
             }
 
@@ -1105,6 +1144,11 @@ namespace EvoV.AI
             if (action == NpcCommandIntent.CallPolice && ctx.IsCompanion)
             {
                 return NpcCommandIntent.Greet;
+            }
+
+            if (action == NpcCommandIntent.CallPolice && !ctx.NpcHasPhone && ctx.Archetype != NpcArchetype.Police)
+            {
+                return NpcCommandIntent.Flee;
             }
 
             if (action == NpcCommandIntent.OfferQuest && (ctx.HasAnyActiveQuest || ctx.Archetype == NpcArchetype.Police))

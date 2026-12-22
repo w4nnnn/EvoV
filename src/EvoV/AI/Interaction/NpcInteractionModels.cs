@@ -73,7 +73,8 @@ namespace EvoV.AI
         AskForJob = 19,
         CompleteQuest = 20,
         CancelQuest = 21,
-        ProvokeFight = 22
+        ProvokeFight = 22,
+        Frisk = 23
     }
 
     public enum NpcQuestType
@@ -213,6 +214,7 @@ namespace EvoV.AI
         public string NpcMemorySummary { get; set; } = string.Empty;
         public bool IsSavedContact { get; set; }
         public bool ArrivedByPhoneMeetup { get; set; }
+        public bool NpcHasPhone { get; set; } = true;
         public bool HasActiveQuestWithThisNpc { get; set; }
         public bool HasAnyActiveQuest { get; set; }
         public string ActiveQuestSummary { get; set; } = string.Empty;
@@ -220,6 +222,7 @@ namespace EvoV.AI
         public bool IsWaiting { get; set; }
         public bool IsGuarding { get; set; }
         public bool IsDrivingToWaypoint { get; set; }
+        public bool IsSurrendered { get; set; }
         public bool IsRestrained { get; set; }
         public bool IsBeingCarried { get; set; }
         public bool IsDead { get; set; }

@@ -71,6 +71,7 @@ namespace EvoV.AI
         private readonly Func<bool> _isMenuOpen;
         private readonly Func<bool> _isCreatorOpen;
         private readonly Func<bool> _isCarrying;
+        private readonly bool _deferSurrenderedPromptToInteraction;
         private readonly EvoVLogger _logger;
 
         private readonly Dictionary<int, NpcLootRecord> _lootByHandle = new Dictionary<int, NpcLootRecord>(32);
@@ -115,7 +116,8 @@ namespace EvoV.AI
             Func<bool> isMenuOpen = null,
             Func<bool> isCreatorOpen = null,
             Func<bool> isCarrying = null,
-            EvoVLogger logger = null)
+            EvoVLogger logger = null,
+            bool deferSurrenderedPromptToInteraction = false)
         {
             _registry = registry ?? throw new ArgumentNullException(nameof(registry));
             _inventory = inventory ?? throw new ArgumentNullException(nameof(inventory));
@@ -124,6 +126,7 @@ namespace EvoV.AI
             _isMenuOpen = isMenuOpen;
             _isCreatorOpen = isCreatorOpen;
             _isCarrying = isCarrying;
+            _deferSurrenderedPromptToInteraction = deferSurrenderedPromptToInteraction;
             _logger = logger;
 
             _ui = new NpcLootUi(
@@ -147,6 +150,100 @@ namespace EvoV.AI
         public bool IsOpen => _openHandle != 0;
 
         public bool IsSearching => _searchProgress.IsActive;
+
+        /// <summary>
+        /// Starts a live surrender frisk directly from the NPC conversation menu.
+        /// Returns false if the target is not a valid live surrendered ped or its loot is already exhausted.
+        /// </summary>
+        public bool TryBeginSearchPed(Ped playerPed, Ped targetPed, long nowMs)
+        {
+            if (IsOpen || IsSearching || IsBlocked() ||
+                (_inventory != null && _inventory.IsOpen) ||
+                (_isCarrying != null && _isCarrying()))
+            {
+                return false;
+            }
+
+            if (playerPed == null || !playerPed.Exists() || playerPed.IsDead || playerPed.IsInVehicle() ||
+                targetPed == null || !targetPed.Exists() || targetPed.IsDead || targetPed.IsInjured ||
+                IsPedCarried(targetPed.Handle))
+            {
+                return false;
+            }
+
+            if (!_registry.TryGetState(targetPed.Handle, out NpcTrackedState state) ||
+                state.CurrentState != NpcBehaviorState.Surrendered ||
+                state.IsDeadOrInjured)
+            {
+                return false;
+            }
+
+            int modelHash = targetPed.Model.Hash;
+            if (IsRecordExhausted(targetPed.Handle, modelHash))
+            {
+                return false;
+            }
+
+            float dist = EvoVMath.Distance(
+                playerPed.Position.X, playerPed.Position.Y, playerPed.Position.Z,
+                targetPed.Position.X, targetPed.Position.Y, targetPed.Position.Z);
+
+            EnsureKneelAnimDictRequested();
+            var candidate = new LootCandidate(targetPed.Handle, modelHash, isDeadBody: false, dist);
+            BeginSearch(playerPed, candidate, nowMs);
+            return IsSearching;
+        }
+
+        /// <summary>
+        /// Ensures loot is materialized for the ped (reusing any existing loot record, including
+        /// after frisking) and returns whether the ped still carries a <c>phone</c> item.
+        /// </summary>
+        public bool EnsurePedLootAndCheckHasPhone(Ped ped)
+        {
+            if (ped == null || !ped.Exists())
+            {
+                return false;
+            }
+
+            NpcLootRecord record = EnsureLootRecord(ped, isDeadBody: ped.IsDead || ped.IsInjured);
+            if (record == null)
+            {
+                return true;
+            }
+
+            SyncLivePedPhoneState(record);
+            return _registry.TryGetState(ped.Handle, out NpcTrackedState state) ? state.HasPhone : HasPhoneItem(record.Items);
+        }
+
+        private void SyncLivePedPhoneState(NpcLootRecord record)
+        {
+            if (record == null || !_registry.TryGetState(record.Handle, out NpcTrackedState state))
+            {
+                return;
+            }
+
+            state.HasPhone = HasPhoneItem(record.Items);
+        }
+
+        private static bool HasPhoneItem(List<InventoryItem> items)
+        {
+            if (items == null)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < items.Count; i++)
+            {
+                InventoryItem item = items[i];
+                if (item != null && item.Amount > 0 &&
+                    string.Equals(item.DefName, "phone", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
 
         /// <summary>
         /// Esc keybind path: cancels an active body search or closes the loot window if open.
@@ -566,6 +663,11 @@ namespace EvoV.AI
                     }
                 }
 
+                if (_deferSurrenderedPromptToInteraction)
+                {
+                    continue;
+                }
+
                 if (!NpcLootEvaluator.IsLootCandidate(state, dist, nowMs))
                 {
                     continue;
@@ -731,6 +833,7 @@ namespace EvoV.AI
                 hash => TryGetMaxClipForWeapon(ped, hash));
 
             _lootByHandle[handle] = record;
+            SyncLivePedPhoneState(record);
 
             // Zero native ped money & extortion flag once materialized so cash is never duplicated.
             if (!reused && !cashAlreadyExtracted)
@@ -943,6 +1046,7 @@ namespace EvoV.AI
             long holdUntil = nowMs + SurrenderHoldWhileOpenMs;
             state.SurrenderLockedUntilMs = Math.Max(state.SurrenderLockedUntilMs, holdUntil);
             state.StateExpiresAtMs = Math.Max(state.StateExpiresAtMs, holdUntil);
+            state.BeingSearchedUntilMs = Math.Max(state.BeingSearchedUntilMs, holdUntil);
         }
 
         private bool SuppressCombatDuringGrace(long nowMs) =>
@@ -1046,6 +1150,8 @@ namespace EvoV.AI
                     SyncLivePedDisarmState(record, npcDef);
                 }
 
+                SyncLivePedPhoneState(record);
+
                 string takenText = npcDef.IsMoneyItem ? InventoryPalette.Cash(amount) : $"{amount}x {npcDef.Label}";
                 _ui.Notify(swapped ? $"Ditukar: {npcDef.Label}" : $"Diambil: {takenText}", _nowMs);
                 return true;
@@ -1092,6 +1198,8 @@ namespace EvoV.AI
                     _inventory.SyncCashMirror();
                 }
 
+                SyncLivePedPhoneState(record);
+
                 string sentText = playerDef.IsMoneyItem ? InventoryPalette.Cash(snapshot.Amount) : $"{snapshot.Amount}x {playerDef.Label}";
                 _ui.Notify(swapped ? $"Ditukar: {playerDef.Label}" : $"Ditaruh: {sentText}", _nowMs);
                 return true;
@@ -1128,6 +1236,7 @@ namespace EvoV.AI
             if (moved > 0)
             {
                 SyncLivePedDisarmState(record, takenWeaponDef: null);
+                SyncLivePedPhoneState(record);
                 _inventory.SyncCashMirror();
                 _inventory.SaveNow("loot-take-all");
             }

@@ -109,6 +109,8 @@ namespace EvoV.AI
         public bool HasBeenExtorted { get; set; }
         public bool IsSilencedWitness { get; set; }
         public bool PendingPostSurrenderReport { get; set; }
+        public bool HasPhone { get; set; } = true;
+        public bool CanCallPolice => IsCop || HasPhone;
         public long WitnessIntimidateGraceUntilMs { get; set; }
         public bool CashDroppedForExtortion { get; set; }
         public int PendingExtortionDropAmount { get; set; }
@@ -139,6 +141,12 @@ namespace EvoV.AI
         public int LastDamageBone { get; set; }
         public int LastHealthSeen { get; set; }
         public long SurrenderLockedUntilMs { get; set; }
+
+        /// <summary>Timestamp (ms) until which the player is actively frisking/looting this ped.</summary>
+        public long BeingSearchedUntilMs { get; set; }
+
+        /// <summary>True while the player is actively searching/looting this ped.</summary>
+        public bool IsBeingSearched(long nowMs) => BeingSearchedUntilMs > nowMs;
         public bool HealthScaled { get; set; }
         public int BaseMaxHealth { get; set; }
 
@@ -190,6 +198,40 @@ namespace EvoV.AI
         private readonly List<int> _pruneBuffer = new List<int>(16);
 
         public IReadOnlyDictionary<int, NpcTrackedState> States => _states;
+
+        public NpcTrackedState EnsureTracked(
+            int pedHandle,
+            float x,
+            float y,
+            float z,
+            bool isCop,
+            bool isGangOrSecurity,
+            long nowMs)
+        {
+            if (pedHandle == 0)
+            {
+                return null;
+            }
+
+            if (!_states.TryGetValue(pedHandle, out NpcTrackedState entry))
+            {
+                entry = new NpcTrackedState
+                {
+                    PedHandle = pedHandle,
+                    X = SanitizeCoord(x),
+                    Y = SanitizeCoord(y),
+                    Z = SanitizeCoord(z),
+                    IsCop = isCop,
+                    IsGangOrSecurity = isGangOrSecurity,
+                    SocioTier = NpcSocioTier.Mid,
+                    CurrentState = NpcBehaviorState.Idle,
+                    LastSeenMs = nowMs
+                };
+                _states[pedHandle] = entry;
+            }
+
+            return entry;
+        }
 
         public void BeginScanFrame(
             long nowMs,

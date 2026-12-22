@@ -580,5 +580,149 @@ namespace EvoV.Tests.AI
             Assert.Contains("ketemu", greet.ReplyText, System.StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("terburu-buru", greet.ReplyText, System.StringComparison.OrdinalIgnoreCase);
         }
+
+        [Fact]
+        public void RobberyByDialog_PromptAndScaredAutoEscalation_TriggerHandsUpFleeOrCallPolice()
+        {
+            var armedCtx = new NpcContextSnapshot
+            {
+                NpcName = "Andi",
+                Archetype = NpcArchetype.Civilian,
+                Personality = NpcPersonalityTrait.Chill,
+                PlayerHasWeapon = true,
+                TrustScore = 0
+            };
+
+            string armedPrompt = NpcAiChatEngine.BuildSystemPrompt(armedCtx);
+            Assert.Contains("memalak, membegal, merampok", armedPrompt);
+            Assert.Contains("HANDS_UP", armedPrompt);
+
+            // Armed robbery with scared mood + NONE auto-escalates to HandsUp and preserves cash
+            NpcInteractionOutcome armedEscalated = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Ampun bang, ini uang saya!\",\"action\":\"NONE\",\"cash\":120,\"trust_delta\":-15,\"mood\":\"scared\"}",
+                armedCtx);
+            Assert.Equal(NpcCommandIntent.HandsUp, armedEscalated.ResolvedAction);
+            Assert.Equal(120, armedEscalated.CashHandedOver);
+
+            // Unarmed robbery on nervous NPC auto-escalates to Flee
+            var nervousUnarmedCtx = new NpcContextSnapshot
+            {
+                NpcName = "Sinta",
+                Archetype = NpcArchetype.Civilian,
+                Personality = NpcPersonalityTrait.Nervous,
+                PlayerHasWeapon = false,
+                TrustScore = 0
+            };
+            NpcInteractionOutcome nervousFlee = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Jangan sakiti saya!\",\"action\":\"NONE\",\"trust_delta\":-15,\"mood\":\"scared\"}",
+                nervousUnarmedCtx);
+            Assert.Equal(NpcCommandIntent.Flee, nervousFlee.ResolvedAction);
+
+            // Unarmed robbery on non-nervous civilian with heavy negative trust auto-escalates to CallPolice
+            var civilianUnarmedCtx = new NpcContextSnapshot
+            {
+                NpcName = "Rudi",
+                Archetype = NpcArchetype.Civilian,
+                Personality = NpcPersonalityTrait.Chill,
+                PlayerHasWeapon = false,
+                TrustScore = 0
+            };
+            string unarmedPrompt = NpcAiChatEngine.BuildSystemPrompt(civilianUnarmedCtx);
+            Assert.Contains("CALL_POLICE", unarmedPrompt);
+
+            NpcInteractionOutcome callPolice = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Tolong! Ada perampok!\",\"action\":\"NONE\",\"trust_delta\":-15,\"mood\":\"scared\"}",
+                civilianUnarmedCtx);
+            Assert.Equal(NpcCommandIntent.CallPolice, callPolice.ResolvedAction);
+        }
+
+        [Fact]
+        public void PhonelessNpc_CannotCallPolice_DowngradesToFleeUnlessCop()
+        {
+            var phonelessCivilian = new NpcContextSnapshot
+            {
+                NpcName = "Dodi",
+                Archetype = NpcArchetype.Civilian,
+                Personality = NpcPersonalityTrait.Chill,
+                PlayerHasWeapon = false,
+                NpcHasPhone = false,
+                TrustScore = -25
+            };
+
+            string prompt = NpcAiChatEngine.BuildSystemPrompt(phonelessCivilian);
+            Assert.Contains("tidak membawa handphone", prompt);
+
+            // Explicit CALL_POLICE is downgraded to Flee when NPC has no phone
+            NpcInteractionOutcome explicitCall = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Saya telepon polisi!\",\"action\":\"CALL_POLICE\",\"trust_delta\":-15,\"mood\":\"scared\"}",
+                phonelessCivilian);
+            Assert.Equal(NpcCommandIntent.Flee, explicitCall.ResolvedAction);
+
+            // Scared auto-escalation also falls back to Flee instead of CallPolice
+            NpcInteractionOutcome scaredEscalate = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Tolong!\",\"action\":\"NONE\",\"trust_delta\":-15,\"mood\":\"scared\"}",
+                phonelessCivilian);
+            Assert.Equal(NpcCommandIntent.Flee, scaredEscalate.ResolvedAction);
+
+            // Police officers still have radio even if NpcHasPhone is false
+            var copCtx = new NpcContextSnapshot
+            {
+                NpcName = "Officer Miller",
+                Archetype = NpcArchetype.Police,
+                Personality = NpcPersonalityTrait.Chill,
+                NpcHasPhone = false,
+                TrustScore = -25
+            };
+            NpcInteractionOutcome copCall = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Dispatch, butuh bantuan!\",\"action\":\"CALL_POLICE\",\"trust_delta\":-15,\"mood\":\"hostile\"}",
+                copCtx);
+            Assert.Equal(NpcCommandIntent.CallPolice, copCall.ResolvedAction);
+        }
+
+        [Fact]
+        public void GetAvailableCommands_ShowsFriskOnlyWhenSurrendered()
+        {
+            var normalCtx = new NpcContextSnapshot
+            {
+                NpcName = "Budi",
+                Archetype = NpcArchetype.Civilian,
+                Mood = NpcMood.Neutral,
+                IsSurrendered = false
+            };
+            var normalCmds = NpcInteractionEngine.GetAvailableCommands(normalCtx);
+            Assert.DoesNotContain(normalCmds, c => c.Intent == NpcCommandIntent.Frisk);
+
+            var scaredOnlyCtx = new NpcContextSnapshot
+            {
+                NpcName = "Budi",
+                Archetype = NpcArchetype.Civilian,
+                Mood = NpcMood.Scared,
+                PlayerHasWeapon = true,
+                IsSurrendered = false
+            };
+            var scaredCmds = NpcInteractionEngine.GetAvailableCommands(scaredOnlyCtx);
+            Assert.DoesNotContain(scaredCmds, c => c.Intent == NpcCommandIntent.Frisk);
+
+            var surrenderedCtx = new NpcContextSnapshot
+            {
+                NpcName = "Budi",
+                Archetype = NpcArchetype.Civilian,
+                Mood = NpcMood.Scared,
+                IsSurrendered = true
+            };
+            var surrenderedCmds = NpcInteractionEngine.GetAvailableCommands(surrenderedCtx);
+            Assert.NotEmpty(surrenderedCmds);
+            Assert.Equal(NpcCommandIntent.Frisk, surrenderedCmds[0].Intent);
+            Assert.Equal("Geledah", surrenderedCmds[0].Label);
+            Assert.True(surrenderedCmds[0].IsHostile);
+
+            var deadSurrenderedCtx = new NpcContextSnapshot
+            {
+                NpcName = "Budi",
+                IsSurrendered = true,
+                IsDead = true
+            };
+            Assert.Empty(NpcInteractionEngine.GetAvailableCommands(deadSurrenderedCtx));
+        }
     }
 }

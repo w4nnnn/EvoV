@@ -193,7 +193,8 @@ namespace EvoV
                 isMenuOpen: () => _mainMenu != null && _mainMenu.IsOpen,
                 isCreatorOpen: () => _creatorMenu != null && _creatorMenu.IsOpen,
                 isCarrying: () => _npcCarryModule != null && _npcCarryModule.IsCarrying,
-                _logger);
+                logger: _logger,
+                deferSurrenderedPromptToInteraction: true);
             _scheduler.Register(_npcLootModule);
 
             _interiorModule = new InteriorModule(
@@ -351,7 +352,10 @@ namespace EvoV
                     !string.IsNullOrEmpty(_shopModule?.CurrentContextPrompt) ||
                     !string.IsNullOrEmpty(_fishingModule?.CurrentContextPrompt),
                 logger: _logger,
-                phoneService: _phoneModule?.Service);
+                phoneService: _phoneModule?.Service,
+                checkPedHasPhone: ped => _npcLootModule == null || _npcLootModule.EnsurePedLootAndCheckHasPhone(ped),
+                isLooting: () => _npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching),
+                tryBeginFrisk: (playerPed, targetPed, nowMs) => _npcLootModule != null && _npcLootModule.TryBeginSearchPed(playerPed, targetPed, nowMs));
             if (_phoneModule != null)
             {
                 _phoneModule.NpcContactCallHandler = _npcInteractionModule.TrySummonContact;

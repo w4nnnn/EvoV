@@ -38,6 +38,9 @@ namespace EvoV.AI
         private readonly PhoneService _phoneService;
         private readonly Func<bool> _isBlocked;
         private readonly Func<bool> _hasHigherPriorityPrompt;
+        private readonly Func<Ped, bool> _checkPedHasPhone;
+        private readonly Func<bool> _isLooting;
+        private readonly Func<Ped, Ped, long, bool> _tryBeginFrisk;
         private readonly EvoVLogger _logger;
         private readonly NpcInteractionUi _ui = new NpcInteractionUi();
         private readonly NpcAiChatClient _aiClient;
@@ -80,11 +83,25 @@ namespace EvoV.AI
         private long _lastQuestCheckMs;
 
         private readonly List<ApproachingContactRecord> _approachingContacts = new List<ApproachingContactRecord>(4);
+        private readonly List<PostRobberyReactionRecord> _postRobberyReactions = new List<PostRobberyReactionRecord>(4);
         private readonly Dictionary<string, List<NpcChatTurn>> _phoneChatHistoryByContactId = new Dictionary<string, List<NpcChatTurn>>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<int> _meetupPedHandles = new HashSet<int>();
         private long _lastApproachTickMs;
+        private long _lastPostRobberyTickMs;
         private long _nextAmbientSmsMs;
         private string _lastAmbientSmsContactId = string.Empty;
+
+        private sealed class PostRobberyReactionRecord
+        {
+            public Ped Ped;
+            public int PedHandle;
+            public string SpeakerName;
+            public bool IsCop;
+            public long FleeAtMs;
+            public long ReportPoliceAtMs;
+            public bool HasFled;
+            public bool WillReportPolice;
+        }
 
         private sealed class ApproachingContactRecord
         {
@@ -112,7 +129,10 @@ namespace EvoV.AI
             Func<bool> isBlocked,
             Func<bool> hasHigherPriorityPrompt,
             EvoVLogger logger,
-            PhoneService phoneService = null)
+            PhoneService phoneService = null,
+            Func<Ped, bool> checkPedHasPhone = null,
+            Func<bool> isLooting = null,
+            Func<Ped, Ped, long, bool> tryBeginFrisk = null)
         {
             _config = config;
             _npcRegistry = npcRegistry;
@@ -120,6 +140,9 @@ namespace EvoV.AI
             _phoneService = phoneService;
             _isBlocked = isBlocked ?? (() => false);
             _hasHigherPriorityPrompt = hasHigherPriorityPrompt ?? (() => false);
+            _checkPedHasPhone = checkPedHasPhone;
+            _isLooting = isLooting;
+            _tryBeginFrisk = tryBeginFrisk;
             _logger = logger;
             _aiClient = new NpcAiChatClient(logger);
         }
@@ -181,6 +204,7 @@ namespace EvoV.AI
             _ui.ClearToast();
             ReleaseAllCompanions();
             ClearApproachingContacts();
+            _postRobberyReactions.Clear();
             _phoneChatHistoryByContactId.Clear();
             _meetupPedHandles.Clear();
             _nextAmbientSmsMs = 0;
@@ -206,6 +230,7 @@ namespace EvoV.AI
             _ui.ClearToast();
             ReleaseAllCompanions();
             ClearApproachingContacts();
+            _postRobberyReactions.Clear();
             _phoneChatHistoryByContactId.Clear();
             _meetupPedHandles.Clear();
             _nextAmbientSmsMs = 0;
@@ -486,6 +511,12 @@ namespace EvoV.AI
                 UpdateApproachingContacts(player, nowMs);
             }
 
+            if (_postRobberyReactions.Count > 0 && nowMs - _lastPostRobberyTickMs >= 500)
+            {
+                _lastPostRobberyTickMs = nowMs;
+                UpdatePostRobberyReactions(player, nowMs);
+            }
+
             UpdateSpontaneousAmbientSms(player, nowMs);
 
             bool blocked = _isBlocked() || player.IsInVehicle() || player.IsRagdoll || player.IsSwimming;
@@ -710,14 +741,17 @@ namespace EvoV.AI
             _giveSelectedIndex = 0;
             ApplyInteractionSlowMo(true);
 
-            try
+            if (!snapshot.IsSurrendered)
             {
-                EvoVNatives.TaskStandStill(ped.Handle, 6000);
-                EvoVNatives.TaskTurnPedToFaceEntity(ped.Handle, player.Handle, 6000);
-            }
-            catch
-            {
-                // Ignore transient native failures
+                try
+                {
+                    EvoVNatives.TaskStandStill(ped.Handle, 6000);
+                    EvoVNatives.TaskTurnPedToFaceEntity(ped.Handle, player.Handle, 6000);
+                }
+                catch
+                {
+                    // Ignore transient native failures
+                }
             }
         }
 
@@ -789,6 +823,25 @@ namespace EvoV.AI
             }
 
             NpcCommandOption chosen = _activeCommands[index];
+            if (chosen.Intent == NpcCommandIntent.Frisk)
+            {
+                NpcContextSnapshot friskSnap = BuildContextSnapshot(target, player);
+                CloseMenu(suppressCombat: false);
+
+                bool started = _tryBeginFrisk != null && _tryBeginFrisk(player, target, _lastNowMs);
+                if (!started)
+                {
+                    _ui.ShowDialogue(
+                        NpcInteractionLabels.FormatSpeakerTitle(friskSnap),
+                        "Tidak ada barang lagi yang bisa digeledah.",
+                        _lastNowMs,
+                        "KOSONG",
+                        false);
+                }
+
+                return;
+            }
+
             if (chosen.Intent == NpcCommandIntent.FreeChat)
             {
                 _isTypingChat = true;
@@ -1212,7 +1265,40 @@ namespace EvoV.AI
             string speaker = NpcInteractionLabels.FormatSpeakerTitle(snapshot);
             _ui.ShowDialogue(speaker, outcome.ReplyText, _lastNowMs, extraTag, isHostileToast);
 
+            if (outcome.ResolvedAction == NpcCommandIntent.HandsUp ||
+                outcome.ResolvedAction == NpcCommandIntent.Flee ||
+                outcome.ResolvedAction == NpcCommandIntent.CallPolice ||
+                outcome.ResolvedAction == NpcCommandIntent.Attack ||
+                outcome.ResolvedAction == NpcCommandIntent.CallBackup)
+            {
+                if (IsOpen && _activePed != null && _activePed.Handle == target.Handle)
+                {
+                    CloseMenu(suppressCombat: false);
+                }
+            }
+
             ApplyPhysicalAction(target, player, snapshot, outcome.ResolvedAction);
+
+            bool shouldReportPolice = snapshot.Archetype != NpcArchetype.GangMember;
+            bool isCop = snapshot.Archetype == NpcArchetype.Police;
+            if (outcome.ResolvedAction == NpcCommandIntent.HandsUp)
+            {
+                SchedulePostRobberyReaction(target, speaker, isCop, alreadyFleeing: false, willReportPolice: shouldReportPolice);
+            }
+            else if (outcome.ResolvedAction == NpcCommandIntent.Flee &&
+                     shouldReportPolice &&
+                     (outcome.CashHandedOver > 0 || outcome.TrustDelta <= -8 || outcome.UpdatedMood == NpcMood.Scared))
+            {
+                bool hasPhone = CanPedReportPolice(target, isCop, materializeLoot: true);
+                if (hasPhone)
+                {
+                    SchedulePostRobberyReaction(target, speaker, isCop, alreadyFleeing: true, willReportPolice: true);
+                }
+                else
+                {
+                    _ui.ShowDialogue(speaker, "Korban kabur, tapi tidak punya HP untuk melapor polisi!", _lastNowMs, "TANPA HP", isHostile: false);
+                }
+            }
         }
 
         private void ApplyPhysicalAction(Ped target, Ped player, NpcContextSnapshot snapshot, NpcCommandIntent action)
@@ -1281,13 +1367,28 @@ namespace EvoV.AI
 
                     case NpcCommandIntent.CallPolice:
                         ReleaseCompanion(target.Handle, wanderAfter: false);
-                        int playerId = EvoVNatives.GetPlayerId();
-                        int curWanted = EvoVNatives.GetPlayerWantedLevel(playerId);
-                        int nextWanted = Math.Min(3, Math.Max(1, curWanted + 1));
-                        EvoVNatives.SetPlayerWantedLevel(playerId, nextWanted, false);
-                        EvoVNatives.SetPlayerWantedLevelNow(playerId);
+                        bool canCall = CanPedReportPolice(target, snapshot != null && snapshot.Archetype == NpcArchetype.Police, materializeLoot: true);
+                        if (canCall)
+                        {
+                            int playerId = EvoVNatives.GetPlayerId();
+                            int curWanted = EvoVNatives.GetPlayerWantedLevel(playerId);
+                            int nextWanted = Math.Min(3, Math.Max(1, curWanted + 1));
+                            EvoVNatives.SetPlayerWantedLevel(playerId, nextWanted, false);
+                            EvoVNatives.SetPlayerWantedLevelNow(playerId);
+                        }
+                        else
+                        {
+                            string noPhoneSpeaker = snapshot != null ? NpcInteractionLabels.FormatSpeakerTitle(snapshot) : "Warga";
+                            _ui.ShowDialogue(noPhoneSpeaker, "Korban tidak punya HP untuk melapor polisi!", _lastNowMs, "TANPA HP", isHostile: false);
+                        }
+
                         target.Task.ClearAll();
                         EvoVNatives.TaskSmartFleePed(target.Handle, player.Handle, 150f, -1);
+                        if (_npcRegistry != null)
+                        {
+                            _npcRegistry.RequestStateTransition(target.Handle, NpcBehaviorState.Fleeing, _lastNowMs, 15000, forceOverride: true);
+                            _npcRegistry.MarkTaskDispatched(target.Handle, _lastNowMs);
+                        }
                         break;
 
                     case NpcCommandIntent.CallBackup:
@@ -1302,14 +1403,21 @@ namespace EvoV.AI
 
                     case NpcCommandIntent.HandsUp:
                         ReleaseCompanion(target.Handle, wanderAfter: false);
+                        EnsurePedSurrenderedForFrisk(target, snapshot);
                         target.Task.ClearAll();
-                        EvoVNatives.TaskHandsUp(target.Handle, 9000, player.Handle, 9000);
+                        EvoVNatives.TaskHandsUp(target.Handle, 12000, player.Handle, 12000);
+                        _npcRegistry?.MarkTaskDispatched(target.Handle, _lastNowMs);
                         break;
 
                     case NpcCommandIntent.Flee:
                         ReleaseCompanion(target.Handle, wanderAfter: false);
                         target.Task.ClearAll();
                         EvoVNatives.TaskSmartFleePed(target.Handle, player.Handle, 150f, -1);
+                        if (_npcRegistry != null)
+                        {
+                            _npcRegistry.RequestStateTransition(target.Handle, NpcBehaviorState.Fleeing, _lastNowMs, 15000, forceOverride: true);
+                            _npcRegistry.MarkTaskDispatched(target.Handle, _lastNowMs);
+                        }
                         break;
 
                     case NpcCommandIntent.Attack:
@@ -1332,6 +1440,241 @@ namespace EvoV.AI
             catch (Exception ex)
             {
                 _logger?.Error(ModuleName, $"ApplyPhysicalAction({action}) failed for ped {target.Handle}.", ex);
+            }
+        }
+
+        private void EnsurePedSurrenderedForFrisk(Ped target, NpcContextSnapshot snapshot)
+        {
+            if (target == null || !target.Exists() || _npcRegistry == null)
+            {
+                return;
+            }
+
+            Vector3 pos = target.Position;
+            bool isCop = snapshot != null && snapshot.Archetype == NpcArchetype.Police;
+            bool isGangOrSec = snapshot != null &&
+                (snapshot.Archetype == NpcArchetype.GangMember || snapshot.Archetype == NpcArchetype.Security);
+            NpcTrackedState state = _npcRegistry.EnsureTracked(target.Handle, pos.X, pos.Y, pos.Z, isCop, isGangOrSec, _lastNowMs);
+            if (state != null)
+            {
+                state.SurrenderedAtMs = _lastNowMs;
+                state.SurrenderLockedUntilMs = 0;
+                state.ThreatPhase = ThreatPhase.Resolved;
+                state.ThreatSurrenderedAtMs = _lastNowMs;
+                state.ThreatSurrenderEscalated = false;
+                state.PendingPostSurrenderReport = false;
+                state.HandsUpTaskActiveUntilMs = _lastNowMs + 12000;
+                _npcRegistry.RequestStateTransition(target.Handle, NpcBehaviorState.Surrendered, _lastNowMs, 12000, forceOverride: true);
+            }
+
+            // Pre-materialize loot record so [E] Geledah and HasPhone state are immediately synchronized.
+            try
+            {
+                _checkPedHasPhone?.Invoke(target);
+            }
+            catch
+            {
+                // Best-effort loot pre-generation
+            }
+        }
+
+        private bool CanPedReportPolice(Ped target, bool isCop, bool materializeLoot)
+        {
+            if (isCop)
+            {
+                return true;
+            }
+
+            if (target == null || !target.Exists())
+            {
+                return false;
+            }
+
+            if (materializeLoot && _checkPedHasPhone != null)
+            {
+                try
+                {
+                    return _checkPedHasPhone(target);
+                }
+                catch
+                {
+                    // Fall through to registry check
+                }
+            }
+
+            if (_npcRegistry != null && _npcRegistry.TryGetState(target.Handle, out NpcTrackedState state))
+            {
+                return state.CanCallPolice;
+            }
+
+            return true;
+        }
+
+        private void SchedulePostRobberyReaction(Ped target, string speakerName, bool isCop, bool alreadyFleeing, bool willReportPolice)
+        {
+            if (target == null || !target.Exists() || target.IsDead)
+            {
+                return;
+            }
+
+            int handle = target.Handle;
+            for (int i = _postRobberyReactions.Count - 1; i >= 0; i--)
+            {
+                if (_postRobberyReactions[i].PedHandle == handle)
+                {
+                    _postRobberyReactions.RemoveAt(i);
+                }
+            }
+
+            long nowMs = _lastNowMs;
+            int reportDelayMs = _rng.Next(5000, 8001);
+            _postRobberyReactions.Add(new PostRobberyReactionRecord
+            {
+                Ped = target,
+                PedHandle = handle,
+                SpeakerName = string.IsNullOrWhiteSpace(speakerName) ? "Warga" : speakerName,
+                IsCop = isCop,
+                FleeAtMs = alreadyFleeing ? nowMs : nowMs + 8500,
+                HasFled = alreadyFleeing,
+                WillReportPolice = willReportPolice,
+                ReportPoliceAtMs = alreadyFleeing && willReportPolice ? nowMs + reportDelayMs : 0
+            });
+        }
+
+        private void UpdatePostRobberyReactions(Ped player, long nowMs)
+        {
+            bool playerLooting = _isLooting != null && _isLooting();
+
+            for (int i = _postRobberyReactions.Count - 1; i >= 0; i--)
+            {
+                PostRobberyReactionRecord rec = _postRobberyReactions[i];
+                if (rec == null || rec.Ped == null || !rec.Ped.Exists() || rec.Ped.IsDead)
+                {
+                    _postRobberyReactions.RemoveAt(i);
+                    continue;
+                }
+
+                NpcTrackedState tracked = null;
+                if (_npcRegistry != null && _npcRegistry.TryGetState(rec.PedHandle, out tracked))
+                {
+                    // If victim was restrained, carried, injured, or intimidated/silenced by threat system,
+                    // cancel post-robbery flee & police report cleanly.
+                    if (tracked.CurrentState == NpcBehaviorState.Restrained ||
+                        tracked.IsBeingCarried ||
+                        tracked.IsDeadOrInjured ||
+                        tracked.IsSilencedWitness)
+                    {
+                        _postRobberyReactions.RemoveAt(i);
+                        continue;
+                    }
+
+                    // Prevent duplicate police report from NpcBrainModule.Crime's post-surrender path.
+                    tracked.PendingPostSurrenderReport = false;
+                }
+
+                if (!rec.HasFled)
+                {
+                    bool beingSearched = playerLooting || (tracked != null && tracked.IsBeingSearched(nowMs));
+                    bool playerInteracting =
+                        beingSearched ||
+                        (IsOpen && _activePed != null && _activePed.Handle == rec.PedHandle) ||
+                        (_pendingAi != null && _pendingAi.TargetPed != null && _pendingAi.TargetPed.Handle == rec.PedHandle);
+                    if (playerInteracting)
+                    {
+                        // Keep victim surrendered and hands-up while player is choosing frisk in menu or looting.
+                        rec.FleeAtMs = Math.Max(rec.FleeAtMs, nowMs + 2500);
+                        if (tracked != null)
+                        {
+                            tracked.StateExpiresAtMs = Math.Max(tracked.StateExpiresAtMs, nowMs + 6000);
+                        }
+
+                        continue;
+                    }
+
+                    float dist = Vector3.Distance(player.Position, rec.Ped.Position);
+                    if (nowMs < rec.FleeAtMs && dist < 6.0f)
+                    {
+                        continue;
+                    }
+
+                    rec.HasFled = true;
+                    if (_npcRegistry != null)
+                    {
+                        _npcRegistry.RequestStateTransition(rec.PedHandle, NpcBehaviorState.Fleeing, nowMs, 15000, forceOverride: true);
+                    }
+
+                    try
+                    {
+                        rec.Ped.Task.ClearAll();
+                        EvoVNatives.TaskSmartFleePed(rec.Ped.Handle, player.Handle, 180f, -1);
+                        EvoVNatives.PlayPedAmbientSpeechNative(rec.Ped.Handle, "GENERIC_FRIGHTENED_HIGH", "SPEECH_PARAMS_FORCE_NORMAL");
+                    }
+                    catch
+                    {
+                        // Best-effort flee task
+                    }
+
+                    _npcRegistry?.MarkTaskDispatched(rec.PedHandle, nowMs);
+
+                    if (rec.WillReportPolice)
+                    {
+                        bool hasPhone = CanPedReportPolice(rec.Ped, rec.IsCop, materializeLoot: true);
+                        if (hasPhone)
+                        {
+                            rec.ReportPoliceAtMs = nowMs + _rng.Next(5000, 8001);
+                            _ui.ShowDialogue(rec.SpeakerName, "Korban kabur dan bersiap melapor ke polisi!", nowMs, "SAKSI KABUR", isHostile: true);
+                        }
+                        else
+                        {
+                            rec.WillReportPolice = false;
+                            _ui.ShowDialogue(rec.SpeakerName, "Korban kabur, tapi tidak punya HP untuk melapor polisi!", nowMs, "TANPA HP", isHostile: false);
+                            _postRobberyReactions.RemoveAt(i);
+                        }
+                    }
+                    else
+                    {
+                        _postRobberyReactions.RemoveAt(i);
+                    }
+
+                    continue;
+                }
+
+                if (!rec.WillReportPolice)
+                {
+                    _postRobberyReactions.RemoveAt(i);
+                    continue;
+                }
+
+                if (nowMs < rec.ReportPoliceAtMs)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    if (!rec.Ped.IsDead && !rec.Ped.IsRagdoll)
+                    {
+                        if (CanPedReportPolice(rec.Ped, rec.IsCop, materializeLoot: true))
+                        {
+                            int playerId = EvoVNatives.GetPlayerId();
+                            int curWanted = EvoVNatives.GetPlayerWantedLevel(playerId);
+                            int nextWanted = Math.Min(3, Math.Max(1, curWanted + 1));
+                            EvoVNatives.SetPlayerWantedLevel(playerId, nextWanted, false);
+                            EvoVNatives.SetPlayerWantedLevelNow(playerId);
+                            _ui.ShowDialogue("DISPATCH LSPD", rec.SpeakerName + " melaporkan perampokan ke polisi!", nowMs, "WANTED", isHostile: true);
+                        }
+                        else
+                        {
+                            _ui.ShowDialogue(rec.SpeakerName, "Korban gagal melapor — tidak punya HP!", nowMs, "TANPA HP", isHostile: false);
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger?.Error(ModuleName, $"UpdatePostRobberyReactions wanted escalation failed for ped {rec.PedHandle}.", ex);
+                }
+
+                _postRobberyReactions.RemoveAt(i);
             }
         }
 
@@ -1942,10 +2285,12 @@ namespace EvoV.AI
             }
 
             bool isCompanion = _companions.TryGetValue(ped.Handle, out NpcCompanionRecord compRec);
+            bool isSurrendered = false;
             bool isRestrained = false;
             bool isBeingCarried = false;
             if (_npcRegistry != null && _npcRegistry.States.TryGetValue(ped.Handle, out NpcTrackedState tracked))
             {
+                isSurrendered = tracked.CurrentState == NpcBehaviorState.Surrendered;
                 isRestrained = tracked.CurrentState == NpcBehaviorState.Restrained;
                 isBeingCarried = tracked.IsBeingCarried;
             }
@@ -2004,6 +2349,7 @@ namespace EvoV.AI
                 NpcMemorySummary = memorySummary,
                 IsSavedContact = isSavedContact,
                 ArrivedByPhoneMeetup = _meetupPedHandles.Contains(ped.Handle),
+                NpcHasPhone = CanPedReportPolice(ped, archetype == NpcArchetype.Police, materializeLoot: false),
                 HasActiveQuestWithThisNpc = _activeQuest != null && _activeQuest.GiverPedHandle == ped.Handle,
                 HasAnyActiveQuest = _activeQuest != null,
                 ActiveQuestSummary = _activeQuest != null && _activeQuest.GiverPedHandle == ped.Handle
@@ -2013,6 +2359,7 @@ namespace EvoV.AI
                 IsWaiting = isCompanion && compRec.Mode == NpcCompanionMode.Waiting,
                 IsGuarding = isCompanion && compRec.Mode == NpcCompanionMode.Guarding,
                 IsDrivingToWaypoint = isCompanion && compRec.Mode == NpcCompanionMode.DrivingToWaypoint,
+                IsSurrendered = isSurrendered,
                 IsRestrained = isRestrained,
                 IsBeingCarried = isBeingCarried,
                 IsDead = ped.IsDead,

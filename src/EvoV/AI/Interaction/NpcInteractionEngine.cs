@@ -641,6 +641,11 @@ namespace EvoV.AI
                 return list;
             }
 
+            if (ctx.IsSurrendered)
+            {
+                list.Add(new NpcCommandOption(NpcCommandIntent.Frisk, "Geledah", isHostile: true));
+            }
+
             if (ctx.AllowFreeChat)
             {
                 list.Add(new NpcCommandOption(NpcCommandIntent.FreeChat, "Chat Bebas"));

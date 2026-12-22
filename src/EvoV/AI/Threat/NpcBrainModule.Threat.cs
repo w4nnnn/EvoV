@@ -212,6 +212,7 @@ namespace EvoV.AI
                 if (state.ThreatPhase == ThreatPhase.Resolved &&
                     state.CurrentState == NpcBehaviorState.Surrendered &&
                     !state.ThreatSurrenderEscalated &&
+                    !state.IsBeingSearched(nowMs) &&
                     _aimThreatUntilMs.ContainsKey(handle) &&
                     state.ThreatSurrenderedAtMs > 0 &&
                     nowMs - state.ThreatSurrenderedAtMs >= SurrenderEscalateToFleeAfterMs)
@@ -270,7 +271,9 @@ namespace EvoV.AI
                 return;
             }
 
-            if (state.IsCop || state.IsBeingCarried || state.IsPlayerCompanion || state.CurrentState == NpcBehaviorState.Restrained)
+            if (state.IsCop || state.IsBeingCarried || state.IsPlayerCompanion ||
+                state.CurrentState == NpcBehaviorState.Restrained ||
+                state.CurrentState == NpcBehaviorState.Surrendered)
             {
                 return;
             }
