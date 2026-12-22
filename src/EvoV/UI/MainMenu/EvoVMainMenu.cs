@@ -38,6 +38,13 @@ namespace EvoV.UI
         private readonly Action _onCancelNewCharacter;
         private readonly Action _onRequestNewCharacter;
         private readonly Action<string> _deleteInventory;
+        private readonly Func<int, bool> _devAddCash;
+        private readonly Func<bool> _devResetCash;
+        private readonly Func<int, bool> _devAddBank;
+        private readonly Func<string, int, bool> _devGiveItem;
+        private readonly Func<string, string, int, bool> _devGiveWeapon;
+        private readonly Func<bool> _devRefillVitals;
+        private readonly Func<bool> _devClearInventory;
 
         private readonly MainMenuHubUi _hubUi;
         private bool _suppressMenuReopenOnDismiss;
@@ -60,7 +67,14 @@ namespace EvoV.UI
             Action onBeforeNewCharacter = null,
             Action onCancelNewCharacter = null,
             Action onRequestNewCharacter = null,
-            Action<string> deleteInventory = null)
+            Action<string> deleteInventory = null,
+            Func<int, bool> devAddCash = null,
+            Func<bool> devResetCash = null,
+            Func<int, bool> devAddBank = null,
+            Func<string, int, bool> devGiveItem = null,
+            Func<string, string, int, bool> devGiveWeapon = null,
+            Func<bool> devRefillVitals = null,
+            Func<bool> devClearInventory = null)
         {
             _pool = pool ?? throw new ArgumentNullException(nameof(pool));
             _config = config ?? throw new ArgumentNullException(nameof(config));
@@ -71,6 +85,13 @@ namespace EvoV.UI
             _storySnapshot = storySnapshot;
             _logger = logger;
             _deleteInventory = deleteInventory;
+            _devAddCash = devAddCash;
+            _devResetCash = devResetCash;
+            _devAddBank = devAddBank;
+            _devGiveItem = devGiveItem;
+            _devGiveWeapon = devGiveWeapon;
+            _devRefillVitals = devRefillVitals;
+            _devClearInventory = devClearInventory;
 
             _isSandboxActive = isSandboxActive;
             _getActiveProfile = getActiveProfile;
@@ -592,6 +613,74 @@ namespace EvoV.UI
             _config.LastActiveProfileId = keepProfileId;
 
             SaveConfigSafely();
+        }
+
+        bool IMainMenuHubHost.DevAddCash(int delta)
+        {
+            return _devAddCash != null && _devAddCash(delta);
+        }
+
+        bool IMainMenuHubHost.DevResetCash()
+        {
+            return _devResetCash != null && _devResetCash();
+        }
+
+        bool IMainMenuHubHost.DevAddBank(int delta)
+        {
+            return _devAddBank != null && _devAddBank(delta);
+        }
+
+        bool IMainMenuHubHost.DevGiveItem(string itemName, int amount)
+        {
+            return _devGiveItem != null && _devGiveItem(itemName, amount);
+        }
+
+        bool IMainMenuHubHost.DevGiveWeapon(string weaponName, string ammoName, int ammoAmount)
+        {
+            return _devGiveWeapon != null && _devGiveWeapon(weaponName, ammoName, ammoAmount);
+        }
+
+        bool IMainMenuHubHost.DevRefillVitals()
+        {
+            return _devRefillVitals != null && _devRefillVitals();
+        }
+
+        bool IMainMenuHubHost.DevClearInventory()
+        {
+            return _devClearInventory != null && _devClearInventory();
+        }
+
+        string IMainMenuHubHost.DevLogCoordinates()
+        {
+            try
+            {
+                Ped ped = Game.Player?.Character;
+                if (ped == null || !ped.Exists())
+                {
+                    return null;
+                }
+
+                Vector3 pos = ped.Position;
+                float heading = ped.Heading;
+                int interiorId = EvoV.GameBridge.EvoVNatives.GetInteriorAtCoords(pos.X, pos.Y, pos.Z);
+                string shortText = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "{0:0.00}, {1:0.00}, {2:0.00} (H:{3:0.0})",
+                    pos.X, pos.Y, pos.Z, heading);
+                string logText = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "[CoordPin] Pos=({0:0.0000}f, {1:0.0000}f, {2:0.0000}f) Heading={3:0.0}f InteriorId={4}",
+                    pos.X, pos.Y, pos.Z, heading, interiorId);
+
+                _logger?.Info(ComponentName, logText);
+                Notification.PostTicker("~g~Koordinat:~s~ " + shortText, false);
+                return shortText;
+            }
+            catch (Exception ex)
+            {
+                _logger?.Error(ComponentName, "Failed to log player coordinates.", ex);
+                return null;
+            }
         }
 
         private void SaveConfigSafely()

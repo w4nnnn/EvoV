@@ -159,11 +159,11 @@ namespace EvoV.Tests.Phone
             state.NavigateRight();
             Assert.Equal(1, state.HomeSelectedIndex);
 
-            // Up/Down on single row stays on the same column
+            // Up/Down on 4-app 3-column grid ([0,1,2] and [3]): moves to row 1 col 0 (Dynasty 8) and back
             state.NavigateDown();
-            Assert.Equal(1, state.HomeSelectedIndex);
+            Assert.Equal((int)PhoneAppId.Property, state.HomeSelectedIndex);
             state.NavigateUp();
-            Assert.Equal(1, state.HomeSelectedIndex);
+            Assert.Equal(0, state.HomeSelectedIndex);
 
             // Multi-row 3-column grid (e.g. 5 apps: [0,1,2] and [3,4])
             Assert.Equal(3, PhoneState.ComputeGridMove(0, count: 5, columns: 3, dRow: 1, dCol: 0));

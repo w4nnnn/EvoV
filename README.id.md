@@ -39,7 +39,9 @@ EvoV menambahkan **Mode Sandbox** terpisah di dalam GTA V Story Mode. Anda bisa 
 - **Sistem Memancing, Upgrade Alat & Black Market (`E` / `Space`):** Pasang joran pancing di perairan Air Tawar, Pesisir, atau Laut Dalam (lengkap dengan hotspot dinamis), pilih 5 jenis umpan, dan tarik 20 spesies ikan + 7 item misteri lewat minigame **Tension Ring**. Jual ikan legal atau upgrade Rod, Line, Hook, dan Bobber di Fish Market, atau kunjungi **Black Market / Penadah Ilegal** untuk jual ikan dilindungi, upgrade kontraband Lv.4–5 (Dirty Money), serta Chum Lure.
 - **Todong & Geledah NPC (`Klik Kanan` + `E`):** Arahkan senjata ke NPC dan mereka akan bereaksi secara dinamis — kaget, angkat tangan, kabur, atau melawan tergantung situasi. Dekati NPC yang **menyerah atau mati** lalu tekan `E` untuk menggeledah tubuhnya (progress bar) guna mengambil loot sesuai peran (warga, geng, atau polisi), transfer item dua arah, atau meminta uang.
 - **Luka & Gendong Tubuh NPC (`G`):** NPC yang tertembak bisa masuk kondisi terluka/pincang, dan Anda bisa menekan `G` untuk menggendong tubuh NPC yang menyerah, terluka, atau sudah mati.
-- **Pengaturan Dunia (`F7`):** Atur kepadatan pejalan kaki, kepadatan kendaraan, serta aktif/nonaktif polisi langsung dari menu pengaturan.
+- **Smartphone In-Game (`P`):** Buka EvoV Mobile untuk membaca **Pesan SMS** (termasuk waypoint GPS dan pengingat masa sewa), cek saldo & riwayat **Maze Bank**, mengakses **Dynasty 8 Real Estate**, serta mengatur wallpaper dan mode Silent/Airplane.
+- **Properti, Interior & Stash Bertingkat (`E`):** Jelajahi interior publik walk-in serta 22 properti/safehouse terkelola (apartemen Low/Medium/High-End, DLC Eclipse Penthouse Suites, Motel, Stilt Houses, Executive Offices, dan Diamond Casino Penthouse). Semua properti awalnya terkunci dengan blip tersembunyi hingga Anda **Cek Tempat (Survei)**, **Sewa** (timer hari in-game dengan SMS pengingat di 25% & 10% serta penalti hangus saat habis), atau **Beli** lewat Dynasty 8 — dilengkapi **Stash** persisten sesuai tier dan pemulihan interior otomatis saat masuk kembali.
+- **Pengaturan Dunia & Dev Tools (`F7`):** Atur kepadatan pejalan kaki, kepadatan kendaraan, aktif/nonaktif polisi, hingga tab Dev (cash/bank, spawn item, isi penuh vitals, dan pencatat koordinat) langsung dari menu pengaturan.
 
 ### Kontrol Dasar
 
@@ -49,10 +51,11 @@ EvoV menambahkan **Mode Sandbox** terpisah di dalam GTA V Story Mode. Anda bisa 
 | `Q` / `E` atau `LB` / `RB` | Putar kamera di Character Creator |
 | `Esc` | Tutup menu EvoV yang aktif / batalkan Character Creator |
 | `I` | Buka / tutup Tas (Inventory) |
+| `P` | Buka / tutup Smartphone (Pesan, Maze Bank, Dynasty 8, Pengaturan) |
 | `1`–`5` | Pakai cepat item di slot hotbar |
 | `Tab` | Intip strip hotbar (`1`–`5`) |
 | `Klik Kanan` (Aim) | Intimidasi NPC (kaget, menyerah, kabur, atau melawan) |
-| `E` | Geledah NPC menyerah atau mati (menu loot), palak uang, atau masuk/keluar pintu interior |
+| `E` | Geledah NPC menyerah atau mati (menu loot), palak uang, masuk/keluar pintu interior, atau buka Stash properti |
 | `G` | Angkat / turunkan tubuh NPC (menyerah, terluka, atau mati) |
 | `T` | Ikat / lepaskan NPC yang menyerah |
 

@@ -260,6 +260,8 @@ namespace EvoV
                     _npcCarryModule?.OnSandboxExit();
                     _npcBrainModule?.OnSandboxExit();
                     _npcLootModule?.OnSandboxExit();
+                    _propertyModule?.OnSandboxExit();
+                    _stashModule?.OnSandboxExit();
                     _interiorModule?.OnSandboxExit();
                     _shopModule?.OnSandboxExit();
                     _fishingModule?.OnSandboxExit();
@@ -278,6 +280,9 @@ namespace EvoV
                 {
                     _inventoryService?.OnSandboxEnter();
                     _interiorModule?.OnSandboxEnter();
+                    _stashModule?.OnSandboxEnter();
+                    _propertyModule?.OnSandboxEnter();
+                    _interiorModule?.RestoreInteriorOnSandboxEnter(profile);
                     _shopModule?.OnSandboxEnter();
                     _fishingModule?.OnSandboxEnter();
                     _phoneModule?.OnSandboxEnter();
@@ -292,6 +297,7 @@ namespace EvoV
                     EvoVNatives.ClearPlayerWantedLevel();
                     _isSandboxActive = true;
                     _scheduler.NotifySandboxEnter();
+                    _interiorModule?.RestoreInteriorOnSandboxEnter(profile);
                 }
 
                 if (isNewCharacter)

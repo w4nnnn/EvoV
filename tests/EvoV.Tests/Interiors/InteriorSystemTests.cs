@@ -28,6 +28,232 @@ namespace EvoV.Tests.Interiors
         }
 
         [Fact]
+        public void InteriorCatalog_ContainsCuratedLowEndApartmentsWithAtmospherePresetsAndStashes()
+        {
+            string[] expectedIds =
+            {
+                InteriorCatalog.LowEndApartmentId,
+                InteriorCatalog.LowEndZancudoAvenue140Id,
+                InteriorCatalog.LowEndGrapeseedAvenue1893Id,
+                InteriorCatalog.LowEndBlvdDelPerro1115Id
+            };
+
+            Assert.Equal(4, expectedIds.Length);
+
+            foreach (string id in expectedIds)
+            {
+                InteriorSpec spec = InteriorCatalog.FindById(id);
+                Assert.NotNull(spec);
+                Assert.True(spec.IsValid(), $"Low-end apartment '{id}' should be valid.");
+                Assert.Equal(InteriorEntryMode.Teleport, spec.EntryMode);
+                Assert.Equal(InteriorCategory.Safehouse, spec.Category);
+                Assert.True(spec.ShowBlip);
+                Assert.True(spec.HasStash, $"Low-end apartment '{id}' should have a stash.");
+                Assert.Equal(60, spec.StashMaxSlots);
+                Assert.Equal(200.0f, spec.StashMaxWeightKg, 1);
+
+                // Ensure enabled atmosphere sets never overlap with disabled sets
+                foreach (InteriorEntitySetOption enabled in spec.DefaultEntitySets)
+                {
+                    Assert.DoesNotContain(enabled.Name, spec.DisabledEntitySets);
+                }
+
+                InteriorSpec matchedDoor = InteriorCatalog.FindExteriorDoorInRange(
+                    spec.ExteriorEntryPosition.X,
+                    spec.ExteriorEntryPosition.Y,
+                    spec.ExteriorEntryPosition.Z);
+                Assert.Same(spec, matchedDoor);
+            }
+
+            // Verify deterministic atmosphere variations across Low-End addresses
+            InteriorSpec zancudo = InteriorCatalog.FindById(InteriorCatalog.LowEndZancudoAvenue140Id);
+            Assert.Contains(zancudo.DefaultEntitySets, e => e.Name == "Studio_Lo_Booze_A");
+            Assert.Contains(zancudo.DefaultEntitySets, e => e.Name == "Studio_Lo_Smoke_A");
+            Assert.Equal(5, zancudo.DisabledEntitySets.Count);
+
+            InteriorSpec delPerro = InteriorCatalog.FindById(InteriorCatalog.LowEndBlvdDelPerro1115Id);
+            Assert.Empty(delPerro.DefaultEntitySets);
+            Assert.Equal(9, delPerro.DisabledEntitySets.Count);
+
+            IReadOnlyList<InteriorSpec> safehouses = InteriorCatalog.GetByCategory(InteriorCategory.Safehouse);
+            Assert.Equal(22, safehouses.Count); // 4 Low + 4 Mid + 5 High + 3 DLC Suites + 1 Motel + 2 Stilt + 2 Offices + 1 Casino Penthouse
+
+            IReadOnlyList<InteriorSpec> teleports = InteriorCatalog.GetByEntryMode(InteriorEntryMode.Teleport);
+            Assert.Equal(22, teleports.Count);
+        }
+
+        [Fact]
+        public void InteriorCatalog_ContainsThreeDlcPenthouseSuitesWithMpMapAndThemeIpls()
+        {
+            var suites = new[]
+            {
+                (Id: InteriorCatalog.DlcPenthouseSuite1ModernId, RequiredIpl: "apa_v_mp_h_01_a"),
+                (Id: InteriorCatalog.DlcPenthouseSuite2MonochromeId, RequiredIpl: "apa_v_mp_h_05_b"),
+                (Id: InteriorCatalog.DlcPenthouseSuite3AquaId, RequiredIpl: "apa_v_mp_h_08_c")
+            };
+
+            foreach (var suite in suites)
+            {
+                InteriorSpec spec = InteriorCatalog.FindById(suite.Id);
+                Assert.NotNull(spec);
+                Assert.True(spec.IsValid());
+                Assert.Equal(InteriorEntryMode.Teleport, spec.EntryMode);
+                Assert.Equal(InteriorCategory.Safehouse, spec.Category);
+                Assert.True(spec.RequiresMpMap);
+                Assert.True(spec.HasExteriorCulling);
+                Assert.Contains(suite.RequiredIpl, spec.RequiredIpls);
+                Assert.Equal(7, spec.RemovedIpls.Count);
+                Assert.DoesNotContain(suite.RequiredIpl, spec.RemovedIpls);
+
+                InteriorSpec matchedDoor = InteriorCatalog.FindExteriorDoorInRange(
+                    spec.ExteriorEntryPosition.X,
+                    spec.ExteriorEntryPosition.Y,
+                    spec.ExteriorEntryPosition.Z);
+                Assert.Same(spec, matchedDoor);
+            }
+        }
+
+        [Fact]
+        public void InteriorCatalog_ContainsCuratedMediumEndApartmentsWithAtmospherePresets()
+        {
+            string[] expectedIds =
+            {
+                InteriorCatalog.MediumEndHangmanAve4Id,
+                InteriorCatalog.MediumEndProcopioDrive4401Id,
+                InteriorCatalog.MediumEndSustanciaRoad12Id,
+                InteriorCatalog.MediumEndDreamTowerApt15Id
+            };
+
+            Assert.Equal(4, expectedIds.Length);
+
+            foreach (string id in expectedIds)
+            {
+                InteriorSpec spec = InteriorCatalog.FindById(id);
+                Assert.NotNull(spec);
+                Assert.True(spec.IsValid(), $"Medium-end apartment '{id}' should be valid.");
+                Assert.Equal(InteriorEntryMode.Teleport, spec.EntryMode);
+                Assert.Equal(InteriorCategory.Safehouse, spec.Category);
+                Assert.True(spec.ShowBlip);
+                Assert.False(spec.HasExteriorCulling);
+                Assert.Equal(347.2686f, spec.InteriorPosition.X, 3);
+                Assert.Equal(-999.2955f, spec.InteriorPosition.Y, 3);
+                Assert.Equal(-99.19622f, spec.InteriorPosition.Z, 3);
+                Assert.Contains("Apart_Mid_Strip_A", spec.DisabledEntitySets);
+
+                foreach (InteriorEntitySetOption enabled in spec.DefaultEntitySets)
+                {
+                    Assert.DoesNotContain(enabled.Name, spec.DisabledEntitySets);
+                }
+
+                InteriorSpec matchedDoor = InteriorCatalog.FindExteriorDoorInRange(
+                    spec.ExteriorEntryPosition.X,
+                    spec.ExteriorEntryPosition.Y,
+                    spec.ExteriorEntryPosition.Z);
+                Assert.Same(spec, matchedDoor);
+            }
+
+            InteriorSpec sustancia = InteriorCatalog.FindById(InteriorCatalog.MediumEndSustanciaRoad12Id);
+            Assert.Contains(sustancia.DefaultEntitySets, e => e.Name == "Apart_Mid_Booze_A");
+            Assert.Contains(sustancia.DefaultEntitySets, e => e.Name == "Apart_Mid_Smoke_A");
+
+            InteriorSpec paleto = InteriorCatalog.FindById(InteriorCatalog.MediumEndProcopioDrive4401Id);
+            Assert.Empty(paleto.DefaultEntitySets);
+            Assert.Equal(9, paleto.DisabledEntitySets.Count);
+        }
+
+        [Fact]
+        public void InteriorCatalog_ContainsFiveCuratedHighEndFlagshipApartmentsWithCullingAndBlips()
+        {
+            string[] expectedIds =
+            {
+                InteriorCatalog.HighEndEclipseTowersApt31Id,
+                InteriorCatalog.HighEndWeazelPlazaApt101Id,
+                InteriorCatalog.HighEndTinselTowersApt29Id,
+                InteriorCatalog.HighEndIntegrityWayApt35Id,
+                InteriorCatalog.HighEndDelPerroHeightsApt20Id
+            };
+
+            Assert.Equal(5, expectedIds.Length);
+
+            foreach (string id in expectedIds)
+            {
+                InteriorSpec spec = InteriorCatalog.FindById(id);
+                Assert.NotNull(spec);
+                Assert.True(spec.IsValid(), $"High-end apartment '{id}' should be valid.");
+                Assert.Equal(InteriorEntryMode.Teleport, spec.EntryMode);
+                Assert.Equal(InteriorCategory.Safehouse, spec.Category);
+                Assert.True(spec.ShowBlip);
+                Assert.True(spec.HasExteriorCulling, $"High-end apartment '{id}' must enable exterior culling.");
+                Assert.True(spec.DisableOcclusionWhenInside);
+                Assert.NotEmpty(spec.ExteriorCullModelHashes);
+                Assert.Contains("Apart_Hi_Strip_A", spec.DisabledEntitySets);
+
+                InteriorSpec matchedDoor = InteriorCatalog.FindExteriorDoorInRange(
+                    spec.ExteriorEntryPosition.X,
+                    spec.ExteriorEntryPosition.Y,
+                    spec.ExteriorEntryPosition.Z);
+                Assert.Same(spec, matchedDoor);
+            }
+        }
+
+        [Fact]
+        public void InteriorCatalog_ContainsDistinctLayoutUniqueAndDlcProperties()
+        {
+            // 1. The Motor Motel (Harmony)
+            InteriorSpec motel = InteriorCatalog.FindById(InteriorCatalog.MotelHarmonyId);
+            Assert.NotNull(motel);
+            Assert.True(motel.IsValid());
+            Assert.False(motel.RequiresMpMap);
+            Assert.Contains("v_motel_mp", motel.RequiredIpls);
+            Assert.Same(motel, InteriorCatalog.FindExteriorDoorInRange(
+                motel.ExteriorEntryPosition.X, motel.ExteriorEntryPosition.Y, motel.ExteriorEntryPosition.Z));
+
+            // 2. Two Vinewood Hills Stilt Houses
+            foreach (string stiltId in new[] { InteriorCatalog.StiltHouseWildOats3655Id, InteriorCatalog.StiltHouseNorthConker2044Id })
+            {
+                InteriorSpec stilt = InteriorCatalog.FindById(stiltId);
+                Assert.NotNull(stilt);
+                Assert.True(stilt.IsValid());
+                Assert.False(stilt.RequiresMpMap);
+                Assert.Contains("Apart_Hi_Strip_A", stilt.DisabledEntitySets);
+                Assert.Same(stilt, InteriorCatalog.FindExteriorDoorInRange(
+                    stilt.ExteriorEntryPosition.X, stilt.ExteriorEntryPosition.Y, stilt.ExteriorEntryPosition.Z));
+            }
+
+            // 3. Two Executive Offices (fixed themes + conflicting IPLs removed)
+            var offices = new[]
+            {
+                (Id: InteriorCatalog.DlcOfficeArcadiusRichId, ActiveIpl: "ex_dt1_02_office_02b"),
+                (Id: InteriorCatalog.DlcOfficeLombankPolishedId, ActiveIpl: "ex_sm_13_office_03c")
+            };
+            foreach (var office in offices)
+            {
+                InteriorSpec spec = InteriorCatalog.FindById(office.Id);
+                Assert.NotNull(spec);
+                Assert.True(spec.IsValid());
+                Assert.True(spec.RequiresMpMap);
+                Assert.Contains(office.ActiveIpl, spec.RequiredIpls);
+                Assert.Equal(8, spec.RemovedIpls.Count);
+                Assert.DoesNotContain(office.ActiveIpl, spec.RemovedIpls);
+                Assert.Same(spec, InteriorCatalog.FindExteriorDoorInRange(
+                    spec.ExteriorEntryPosition.X, spec.ExteriorEntryPosition.Y, spec.ExteriorEntryPosition.Z));
+            }
+
+            // 4. Diamond Casino Master Penthouse
+            InteriorSpec casino = InteriorCatalog.FindById(InteriorCatalog.DlcDiamondCasinoPenthouseId);
+            Assert.NotNull(casino);
+            Assert.True(casino.IsValid());
+            Assert.True(casino.RequiresMpMap);
+            Assert.Contains("vw_casino_penthouse", casino.RequiredIpls);
+            Assert.Contains("hei_dlc_windows_casino", casino.RequiredIpls);
+            Assert.Contains(casino.DefaultEntitySets, e => e.Name == "Set_Pent_Tint_Shell" && e.TintIndex == 1);
+            Assert.Contains(casino.DefaultEntitySets, e => e.Name == "Set_Pent_Spa_Bar_Open");
+            Assert.Contains("Set_Pent_SPA_BLOCKER", casino.DisabledEntitySets);
+            Assert.Same(casino, InteriorCatalog.FindExteriorDoorInRange(
+                casino.ExteriorEntryPosition.X, casino.ExteriorEntryPosition.Y, casino.ExteriorEntryPosition.Z));
+        }
+
+        [Fact]
         public void InteriorCatalog_AllEntriesAreValidWithUniqueIds()
         {
             var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -390,6 +616,41 @@ namespace EvoV.Tests.Interiors
 
             Assert.False(sm.TryBeginEnter(walkInSpec, 1000));
             Assert.Equal(InteriorTransitionPhase.Idle, sm.Phase);
+        }
+
+        [Fact]
+        public void TransitionStateMachine_TryRestoreInside_EnablesImmediateExitFlow()
+        {
+            var sm = new InteriorTransitionStateMachine();
+            InteriorSpec penthouse = InteriorCatalog.FindById(InteriorCatalog.DlcPenthouseSuite1ModernId);
+            Assert.NotNull(penthouse);
+
+            Assert.True(sm.TryRestoreInside(penthouse));
+            Assert.True(sm.IsInsideInterior);
+            Assert.Equal(penthouse, sm.ActiveInterior);
+            Assert.Equal(InteriorTransitionPhase.Idle, sm.Phase);
+
+            // Exit transition must work right away after restoring inside state.
+            Assert.True(sm.TryBeginExit(1000));
+            Assert.Equal(InteriorTransitionDirection.Exiting, sm.Direction);
+
+            // WalkIn specs must be rejected.
+            var pt = new InteriorPoint3(10f, 20f, 30f);
+            var walkInSpec = new InteriorSpec("walkin_shop", "Walk-In Shop", InteriorEntryMode.WalkIn, pt, 0f, pt, pt, 0f, pt);
+            Assert.False(sm.TryRestoreInside(walkInSpec));
+        }
+
+        [Fact]
+        public void Catalog_FindTeleportInteriorContaining_DetectsInteriorAndIgnoresOutdoors()
+        {
+            // Point inside Eclipse Penthouse Suite 1 (Modern) near stash
+            InteriorSpec found = InteriorCatalog.FindTeleportInteriorContaining(-795.41f, 326.59f, 217.04f);
+            Assert.NotNull(found);
+            Assert.Equal(InteriorCatalog.DlcPenthouseSuite1ModernId, found.Id);
+
+            // Street-level point outside Eclipse Towers should NOT match the penthouse interior
+            InteriorSpec outdoors = InteriorCatalog.FindTeleportInteriorContaining(-768.20f, 312.88f, 85.70f);
+            Assert.Null(outdoors);
         }
     }
 }

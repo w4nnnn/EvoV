@@ -232,6 +232,13 @@ namespace EvoV.Core
         [DataMember]
         public float SpawnHeading { get; set; }
 
+        /// <summary>
+        /// Managed teleport interior ID if the character last saved while inside an interior,
+        /// or empty string when outdoors. Used to restore IPLs and exit prompts on rejoin.
+        /// </summary>
+        [DataMember]
+        public string ActiveInteriorId { get; set; } = string.Empty;
+
         [DataMember]
         public List<WeaponLoadoutEntry> Weapons { get; set; } = new List<WeaponLoadoutEntry>();
 
@@ -254,6 +261,7 @@ namespace EvoV.Core
             Hunger = 100f;
             Thirst = 100f;
             Energy = 100f;
+            ActiveInteriorId = string.Empty;
         }
 
         /// <summary>

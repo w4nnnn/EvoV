@@ -48,6 +48,18 @@ namespace EvoV.UI
         private static readonly TextureLoadBudget _textureLoadBudget =
             new TextureLoadBudget(TextureLoadBudget.DefaultMaxCreatesPerFrame);
 
+        private const int MaxTextWidthCacheEntries = 512;
+        private const int MaxFitTextCacheEntries = 512;
+        private const int MaxLineHeightCacheEntries = 64;
+
+        private static readonly Dictionary<TextWidthKey, float> _textWidthCache =
+            new Dictionary<TextWidthKey, float>(128);
+        private static readonly Dictionary<LineHeightKey, float> _lineHeightCache =
+            new Dictionary<LineHeightKey, float>(32);
+        private static readonly Dictionary<FitTextKey, string> _fitTextCache =
+            new Dictionary<FitTextKey, string>(128);
+        private static int _cachedAspectMilli = -1;
+
         private readonly ScaledRectangle _rect = new ScaledRectangle(PointF.Empty, SizeF.Empty);
         private readonly ScaledText _text = new ScaledText(PointF.Empty, string.Empty, 0.34f, Font.ChaletLondon);
         private const float VirtualCursorSpeed = 240f;
@@ -306,6 +318,13 @@ namespace EvoV.UI
                 return 0f;
             }
 
+            EnsureMetricsCacheAspectCurrent();
+            TextWidthKey key = new TextWidthKey(safe, (int)Math.Round(scale * 1000f), (int)font);
+            if (_textWidthCache.TryGetValue(key, out float cachedWidth))
+            {
+                return cachedWidth;
+            }
+
             if (!string.Equals(_text.Text, safe, StringComparison.Ordinal))
             {
                 _text.Text = safe;
@@ -319,14 +338,37 @@ namespace EvoV.UI
             _text.Font = font;
             _text.Scale = scale;
             _text.Alignment = Alignment.Left;
-            return _text.Width;
+            float width = _text.Width;
+
+            if (_textWidthCache.Count >= MaxTextWidthCacheEntries)
+            {
+                _textWidthCache.Clear();
+            }
+
+            _textWidthCache[key] = width;
+            return width;
         }
 
         public float GetLineHeight(float scale, Font font)
         {
+            EnsureMetricsCacheAspectCurrent();
+            LineHeightKey key = new LineHeightKey((int)Math.Round(scale * 1000f), (int)font);
+            if (_lineHeightCache.TryGetValue(key, out float cachedHeight))
+            {
+                return cachedHeight;
+            }
+
             _text.Font = font;
             _text.Scale = scale;
-            return _text.LineHeight;
+            float height = _text.LineHeight;
+
+            if (_lineHeightCache.Count >= MaxLineHeightCacheEntries)
+            {
+                _lineHeightCache.Clear();
+            }
+
+            _lineHeightCache[key] = height;
+            return height;
         }
 
         public string FitTextWithEllipsis(string content, float maxWidth, float scale, Font font)
@@ -337,34 +379,174 @@ namespace EvoV.UI
                 return string.Empty;
             }
 
+            EnsureMetricsCacheAspectCurrent();
+            FitTextKey fitKey = new FitTextKey(safe, (int)Math.Round(maxWidth * 10f), (int)Math.Round(scale * 1000f), (int)font);
+            if (_fitTextCache.TryGetValue(fitKey, out string cachedFit))
+            {
+                return cachedFit;
+            }
+
+            string result;
             if (MeasureTextWidth(safe, scale, font) <= maxWidth)
             {
-                return safe;
+                result = safe;
             }
-
-            const string ellipsis = "...";
-            if (MeasureTextWidth(ellipsis, scale, font) > maxWidth)
+            else
             {
-                return string.Empty;
-            }
-
-            int lo = 0;
-            int hi = safe.Length;
-            while (lo < hi)
-            {
-                int mid = (lo + hi + 1) / 2;
-                string candidate = safe.Substring(0, mid).TrimEnd() + ellipsis;
-                if (MeasureTextWidth(candidate, scale, font) <= maxWidth)
+                const string ellipsis = "...";
+                if (MeasureTextWidth(ellipsis, scale, font) > maxWidth)
                 {
-                    lo = mid;
+                    result = string.Empty;
                 }
                 else
                 {
-                    hi = mid - 1;
+                    int lo = 0;
+                    int hi = safe.Length;
+                    while (lo < hi)
+                    {
+                        int mid = (lo + hi + 1) / 2;
+                        string candidate = safe.Substring(0, mid).TrimEnd() + ellipsis;
+                        if (MeasureTextWidth(candidate, scale, font) <= maxWidth)
+                        {
+                            lo = mid;
+                        }
+                        else
+                        {
+                            hi = mid - 1;
+                        }
+                    }
+
+                    result = lo > 0 ? safe.Substring(0, lo).TrimEnd() + ellipsis : ellipsis;
                 }
             }
 
-            return lo > 0 ? safe.Substring(0, lo).TrimEnd() + ellipsis : ellipsis;
+            if (_fitTextCache.Count >= MaxFitTextCacheEntries)
+            {
+                _fitTextCache.Clear();
+            }
+
+            _fitTextCache[fitKey] = result;
+            return result;
+        }
+
+        private static void EnsureMetricsCacheAspectCurrent()
+        {
+            int aspectMilli = (int)Math.Round(Math.Max(1f, GameScreen.AspectRatio) * 1000f);
+            if (aspectMilli != _cachedAspectMilli)
+            {
+                _cachedAspectMilli = aspectMilli;
+                _textWidthCache.Clear();
+                _lineHeightCache.Clear();
+                _fitTextCache.Clear();
+            }
+        }
+
+        private readonly struct TextWidthKey : IEquatable<TextWidthKey>
+        {
+            private readonly string _text;
+            private readonly int _scaleMilli;
+            private readonly int _font;
+
+            public TextWidthKey(string text, int scaleMilli, int font)
+            {
+                _text = text;
+                _scaleMilli = scaleMilli;
+                _font = font;
+            }
+
+            public bool Equals(TextWidthKey other)
+            {
+                return _scaleMilli == other._scaleMilli
+                    && _font == other._font
+                    && string.Equals(_text, other._text, StringComparison.Ordinal);
+            }
+
+            public override bool Equals(object obj)
+            {
+                return obj is TextWidthKey other && Equals(other);
+            }
+
+            public override int GetHashCode()
+            {
+                unchecked
+                {
+                    int hash = StringComparer.Ordinal.GetHashCode(_text);
+                    hash = (hash * 397) ^ _scaleMilli;
+                    hash = (hash * 397) ^ _font;
+                    return hash;
+                }
+            }
+        }
+
+        private readonly struct LineHeightKey : IEquatable<LineHeightKey>
+        {
+            private readonly int _scaleMilli;
+            private readonly int _font;
+
+            public LineHeightKey(int scaleMilli, int font)
+            {
+                _scaleMilli = scaleMilli;
+                _font = font;
+            }
+
+            public bool Equals(LineHeightKey other)
+            {
+                return _scaleMilli == other._scaleMilli && _font == other._font;
+            }
+
+            public override bool Equals(object obj)
+            {
+                return obj is LineHeightKey other && Equals(other);
+            }
+
+            public override int GetHashCode()
+            {
+                unchecked
+                {
+                    return (_scaleMilli * 397) ^ _font;
+                }
+            }
+        }
+
+        private readonly struct FitTextKey : IEquatable<FitTextKey>
+        {
+            private readonly string _text;
+            private readonly int _maxWidthTenths;
+            private readonly int _scaleMilli;
+            private readonly int _font;
+
+            public FitTextKey(string text, int maxWidthTenths, int scaleMilli, int font)
+            {
+                _text = text;
+                _maxWidthTenths = maxWidthTenths;
+                _scaleMilli = scaleMilli;
+                _font = font;
+            }
+
+            public bool Equals(FitTextKey other)
+            {
+                return _maxWidthTenths == other._maxWidthTenths
+                    && _scaleMilli == other._scaleMilli
+                    && _font == other._font
+                    && string.Equals(_text, other._text, StringComparison.Ordinal);
+            }
+
+            public override bool Equals(object obj)
+            {
+                return obj is FitTextKey other && Equals(other);
+            }
+
+            public override int GetHashCode()
+            {
+                unchecked
+                {
+                    int hash = StringComparer.Ordinal.GetHashCode(_text);
+                    hash = (hash * 397) ^ _maxWidthTenths;
+                    hash = (hash * 397) ^ _scaleMilli;
+                    hash = (hash * 397) ^ _font;
+                    return hash;
+                }
+            }
         }
 
         public void DrawText(string content, float x, float y, float scale, Color color, Alignment alignment, Font font)

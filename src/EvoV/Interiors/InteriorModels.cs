@@ -106,6 +106,8 @@ namespace EvoV.Interiors
         public const float DefaultDoorUnlockRadiusMeters = 75.0f;
         public const int DefaultSafehouseBlipSprite = 40;
         public const int DefaultSafehouseBlipColor = 2;
+        public const int DefaultStashMaxSlots = 60;
+        public const float DefaultStashMaxWeightKg = 200.0f;
 
         public InteriorSpec(
             string id,
@@ -131,7 +133,18 @@ namespace EvoV.Interiors
             float walkInActivationRadiusMeters = DefaultWalkInActivationRadiusMeters,
             float doorUnlockRadiusMeters = DefaultDoorUnlockRadiusMeters,
             IReadOnlyList<int> unlockedDoorSystemHashes = null,
-            IReadOnlyList<InteriorDoorLockSpec> unlockedDoors = null)
+            IReadOnlyList<InteriorDoorLockSpec> unlockedDoors = null,
+            InteriorPoint3? stashPosition = null,
+            float stashInteractRadiusMeters = DefaultInteractRadiusMeters,
+            int stashMaxSlots = DefaultStashMaxSlots,
+            float stashMaxWeightKg = DefaultStashMaxWeightKg,
+            IReadOnlyList<int> exteriorCullModelHashes = null,
+            bool disableOcclusionWhenInside = false,
+            PropertyTier propertyTier = PropertyTier.None,
+            PropertyAccessMode propertyAccessMode = PropertyAccessMode.None,
+            int rentPrice = 0,
+            int rentDurationInGameDays = 0,
+            int buyPrice = 0)
         {
             Id = id ?? string.Empty;
             Name = name ?? string.Empty;
@@ -161,6 +174,18 @@ namespace EvoV.Interiors
                 : DefaultDoorUnlockRadiusMeters;
             UnlockedDoorSystemHashes = unlockedDoorSystemHashes ?? Array.Empty<int>();
             UnlockedDoors = unlockedDoors ?? Array.Empty<InteriorDoorLockSpec>();
+            HasStash = stashPosition.HasValue && stashPosition.Value.IsFinite();
+            StashPosition = stashPosition ?? default;
+            StashInteractRadiusMeters = stashInteractRadiusMeters > 0.25f ? stashInteractRadiusMeters : DefaultInteractRadiusMeters;
+            StashMaxSlots = stashMaxSlots > 0 ? stashMaxSlots : DefaultStashMaxSlots;
+            StashMaxWeightKg = stashMaxWeightKg > 1.0f ? stashMaxWeightKg : DefaultStashMaxWeightKg;
+            ExteriorCullModelHashes = exteriorCullModelHashes ?? Array.Empty<int>();
+            DisableOcclusionWhenInside = disableOcclusionWhenInside;
+            PropertyTier = propertyTier;
+            PropertyAccessMode = propertyAccessMode;
+            RentPrice = Math.Max(0, rentPrice);
+            RentDurationInGameDays = Math.Max(0, rentDurationInGameDays);
+            BuyPrice = Math.Max(0, buyPrice);
         }
 
         public string Id { get; }
@@ -178,6 +203,16 @@ namespace EvoV.Interiors
         public InteriorPoint3 InteriorPosition { get; }
 
         public InteriorPoint3 InteriorSpawnPosition { get; }
+
+        public bool HasStash { get; }
+
+        public InteriorPoint3 StashPosition { get; }
+
+        public float StashInteractRadiusMeters { get; }
+
+        public int StashMaxSlots { get; }
+
+        public float StashMaxWeightKg { get; }
 
         public float InteriorSpawnHeading { get; }
 
@@ -211,11 +246,40 @@ namespace EvoV.Interiors
 
         public IReadOnlyList<InteriorDoorLockSpec> UnlockedDoors { get; }
 
+        public IReadOnlyList<int> ExteriorCullModelHashes { get; }
+
+        public bool DisableOcclusionWhenInside { get; }
+
+        public PropertyTier PropertyTier { get; }
+
+        public PropertyAccessMode PropertyAccessMode { get; }
+
+        public int RentPrice { get; }
+
+        public int RentDurationInGameDays { get; }
+
+        public int BuyPrice { get; }
+
+        public bool IsManagedProperty =>
+            Category == InteriorCategory.Safehouse &&
+            EntryMode == InteriorEntryMode.Teleport &&
+            PropertyAccessMode != PropertyAccessMode.None;
+
+        public bool CanRent =>
+            PropertyAccessMode == PropertyAccessMode.RentOnly ||
+            PropertyAccessMode == PropertyAccessMode.RentOrBuy;
+
+        public bool CanBuy =>
+            PropertyAccessMode == PropertyAccessMode.BuyOnly ||
+            PropertyAccessMode == PropertyAccessMode.RentOrBuy;
+
         public bool HasIplRules => RequiredIpls.Count > 0 || RemovedIpls.Count > 0;
 
         public bool HasEntitySetRules => DefaultEntitySets.Count > 0 || DisabledEntitySets.Count > 0;
 
         public bool HasDoorUnlockRules => UnlockedDoorSystemHashes.Count > 0 || UnlockedDoors.Count > 0;
+
+        public bool HasExteriorCulling => ExteriorCullModelHashes.Count > 0 || DisableOcclusionWhenInside;
 
         public bool IsValid()
         {

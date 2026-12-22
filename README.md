@@ -39,7 +39,9 @@ EvoV adds an optional **Sandbox Mode** inside GTA V Story Mode. You can turn it 
 - **Fishing, Gear Upgrades & Black Market (`E` / `Space`):** Equip a fishing rod at Freshwater, Coastal, or Deep Sea waters (with dynamic hotspots), pick from 5 bait types, and reel in 20 fish species + 7 mystery loot items via the **Tension Ring** minigame. Sell legal fish or upgrade your Rod, Line, Hook, and Bobber at Fish Markets, or visit the **Illegal Fence / Black Market** for protected fish sales, Dirty-Money contraband upgrades (Lv.4–5), and Chum Lure.
 - **Rob & Search NPCs (`Aim` + `E`):** Aim a weapon at an NPC and they will react dynamically — panicking, putting their hands up, running away, or fighting back depending on the situation. Walk up to a **surrendered or dead** NPC and press `E` to run a timed body search for role-based loot (civilian, gang, or police gear), transfer items both ways, or demand cash.
 - **Wounds & Body Carry (`G`):** Injured NPCs can enter a wounded/limping state instead of instantly dying, and you can press `G` to pick up and carry a surrendered, wounded, or dead body over your shoulder.
-- **World Controls (`F7`):** Adjust pedestrian density, traffic density, and toggle police response directly from the in-game settings menu.
+- **In-Game Smartphone (`P`):** Open the EvoV Mobile HUD to read **SMS Messages** (including GPS waypoints and rental expiry alerts), check your **Maze Bank** balance and ledger, browse **Dynasty 8 Real Estate**, or adjust wallpapers and Silent/Airplane modes.
+- **Properties, Interiors & Tiered Stashes (`E`):** Explore walk-in public interiors and 22 managed safehouses/DLC properties (Low/Medium/High-End apartments, DLC Eclipse Penthouse Suites, Motel, Stilt Houses, Executive Offices, and Diamond Casino Penthouse). Properties stay locked with hidden map blips until you **Survey/View**, **Rent** (in-game day timer with 25%/10% SMS reminders and hardcore expiry), or **Buy** them via Dynasty 8 — complete with persistent tiered **Stashes** and automatic interior restore on rejoin.
+- **World Controls & Dev Tools (`F7`):** Adjust pedestrian density, traffic density, toggle police response, or use the Dev tab (cash/bank, item spawns, vitals refill, and coordinate logger) directly from the in-game settings menu.
 
 ### Controls
 
@@ -49,10 +51,11 @@ EvoV adds an optional **Sandbox Mode** inside GTA V Story Mode. You can turn it 
 | `Q` / `E` or `LB` / `RB` | Rotate camera in Character Creator |
 | `Esc` | Close active EvoV menu / cancel Character Creator |
 | `I` | Open / close Inventory bag |
+| `P` | Open / close Smartphone (Messages, Maze Bank, Dynasty 8, Settings) |
 | `1`–`5` | Quick-use items in hotbar slots |
 | `Tab` | Peek hotbar strip (`1`–`5`) |
 | `Right Click` (Aim) | Intimidate an NPC (startle, surrender, flee, or fight back) |
-| `E` | Search a surrendered or dead NPC (loot UI), demand cash, or enter/exit interior doors |
+| `E` | Search a surrendered or dead NPC (loot UI), demand cash, enter/exit interior doors, or open property Stash |
 | `G` | Pick up / drop a surrendered, wounded, or dead body |
 | `T` | Restrain / release a surrendered NPC |
 

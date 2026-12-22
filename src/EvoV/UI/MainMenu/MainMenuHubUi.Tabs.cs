@@ -16,7 +16,8 @@ namespace EvoV.UI
             "Umum & Tombol",
             "Dunia & AI",
             "Mekanik & Carry",
-            "Data & Diagnostik"
+            "Data & Diagnostik",
+            "Dev Inventory"
         };
 
         private static readonly string[] SettingsCategorySubtitles =
@@ -24,8 +25,18 @@ namespace EvoV.UI
             "Atur pintasan keyboard utama dan interval penyimpanan otomatis.",
             "Kendalikan kepadatan populasi, sistem buronan, dan perilaku ancaman NPC.",
             "Sesuaikan jarak angkut tubuh, durasi menyerah, dan batas cooldown rampok.",
-            "Kelola log diagnostik, snapshot sistem, dan pemulihan pengaturan default."
+            "Kelola log diagnostik, snapshot sistem, dan pemulihan pengaturan default.",
+            "Menu developer untuk menambah uang, makanan, medis, senjata, dan mengatur tas Sandbox."
         };
+
+        private static readonly string[] DevCashLabels = { "+$1K", "+$10K", "+$100K", "Reset $0" };
+        private static readonly string[] DevMoneyLabels = { "+$10K Kotor", "+$50K Bank", "+$250K Bank" };
+        private static readonly string[] DevFoodLabels = { "Burger x5", "Air x5", "Kopi x5", "Energy x5", "Snack x5" };
+        private static readonly string[] DevMedLabels = { "Perban x5", "Painkiller x5", "Medkit x3", "Armor x2" };
+        private static readonly string[] DevLightWeaponLabels = { "Pistol", "Micro SMG", "SMG", "Stun Gun" };
+        private static readonly string[] DevHeavyWeaponLabels = { "Shotgun", "Carbine", "Assault", "Sniper" };
+        private static readonly string[] DevMeleeGearLabels = { "Pisau", "Bat", "Linggis", "Senter", "Lockpick x3" };
+        private static readonly string[] DevUtilityLabels = { "HP", "Radio", "Repair x2", "Joran", "Umpan x10" };
 
         private static readonly string[] MenuKeyCandidates = { "F7", "F8", "F9", "F10", "F11" };
         private static readonly string[] InventoryKeyCandidates = { "I", "B", "K", "Tab", "O" };
@@ -179,6 +190,7 @@ namespace EvoV.UI
                     _activeCategory = (SettingsCategory)i;
                     _settingsScrollOffset = 0;
                     _pendingResetConfirm = false;
+                    _pendingClearInvConfirm = false;
                 }
             }
         }
@@ -253,6 +265,7 @@ namespace EvoV.UI
                 case SettingsCategory.WorldAi: return 6;
                 case SettingsCategory.Mechanics: return 6;
                 case SettingsCategory.DataDiagnostics: return 5;
+                case SettingsCategory.DevInventory: return 11;
                 default: return 0;
             }
         }
@@ -272,6 +285,9 @@ namespace EvoV.UI
                     break;
                 case SettingsCategory.DataDiagnostics:
                     DrawDataOption(idx, x, y, w, h);
+                    break;
+                case SettingsCategory.DevInventory:
+                    DrawDevInventoryOption(idx, x, y, w, h);
                     break;
             }
         }
@@ -472,6 +488,129 @@ namespace EvoV.UI
                         }
                     }
                     break;
+            }
+        }
+
+        private void DrawDevInventoryOption(int idx, float x, float y, float w, float h)
+        {
+            switch (idx)
+            {
+                case 0:
+                    int cashBtn = DrawSegmentedRow(x, y, w, h, "Uang Tunai (Cash)", "Tambah uang tunai langsung ke tas atau reset cash ke $0.", DevCashLabels, -1);
+                    if (cashBtn == 0) RunDevAction(() => _host.DevAddCash(1000), "+$1,000 CASH");
+                    else if (cashBtn == 1) RunDevAction(() => _host.DevAddCash(10000), "+$10,000 CASH");
+                    else if (cashBtn == 2) RunDevAction(() => _host.DevAddCash(100000), "+$100,000 CASH");
+                    else if (cashBtn == 3) RunDevAction(() => _host.DevResetCash(), "CASH DIRESET $0");
+                    break;
+                case 1:
+                    int moneyBtn = DrawSegmentedRow(x, y, w, h, "Uang Kotor & Saldo Bank", "Tambah uang kotor ke tas atau tambah saldo rekening Maze Bank.", DevMoneyLabels, -1);
+                    if (moneyBtn == 0) RunDevAction(() => _host.DevGiveItem("dirty_money", 10000), "+$10,000 KOTOR", "TAS PENUH");
+                    else if (moneyBtn == 1) RunDevAction(() => _host.DevAddBank(50000), "+$50,000 BANK");
+                    else if (moneyBtn == 2) RunDevAction(() => _host.DevAddBank(250000), "+$250,000 BANK");
+                    break;
+                case 2:
+                    int foodBtn = DrawSegmentedRow(x, y, w, h, "Makanan & Minuman", "Spawn paket konsumsi untuk mengisi lapar, haus, dan energi.", DevFoodLabels, -1);
+                    if (foodBtn == 0) RunDevAction(() => _host.DevGiveItem("burger", 5), "+5 BURGER", "TAS PENUH");
+                    else if (foodBtn == 1) RunDevAction(() => _host.DevGiveItem("water", 5), "+5 AIR MINERAL", "TAS PENUH");
+                    else if (foodBtn == 2) RunDevAction(() => _host.DevGiveItem("coffee", 5), "+5 KOPI", "TAS PENUH");
+                    else if (foodBtn == 3) RunDevAction(() => _host.DevGiveItem("energy_drink", 5), "+5 ENERGY DRINK", "TAS PENUH");
+                    else if (foodBtn == 4) RunDevAction(() => _host.DevGiveItem("snack", 5), "+5 SNACK", "TAS PENUH");
+                    break;
+                case 3:
+                    int medBtn = DrawSegmentedRow(x, y, w, h, "Medis & Body Armor", "Spawn perlengkapan penyembuhan dan pelindung tubuh.", DevMedLabels, -1);
+                    if (medBtn == 0) RunDevAction(() => _host.DevGiveItem("bandage", 5), "+5 PERBAN", "TAS PENUH");
+                    else if (medBtn == 1) RunDevAction(() => _host.DevGiveItem("painkillers", 5), "+5 PAINKILLER", "TAS PENUH");
+                    else if (medBtn == 2) RunDevAction(() => _host.DevGiveItem("medkit", 3), "+3 MEDKIT", "TAS PENUH");
+                    else if (medBtn == 3) RunDevAction(() => _host.DevGiveItem("armor", 2), "+2 BODY ARMOR", "TAS PENUH");
+                    break;
+                case 4:
+                    int lightWep = DrawSegmentedRow(x, y, w, h, "Senjata Ringan (+Peluru)", "Spawn pistol / SMG beserta amunisi yang sesuai ke tas.", DevLightWeaponLabels, -1);
+                    if (lightWep == 0) RunDevAction(() => _host.DevGiveWeapon("pistol", "ammo_pistol", 60), "+PISTOL & AMMO", "TAS PENUH");
+                    else if (lightWep == 1) RunDevAction(() => _host.DevGiveWeapon("microsmg", "ammo_smg", 90), "+MICRO SMG & AMMO", "TAS PENUH");
+                    else if (lightWep == 2) RunDevAction(() => _host.DevGiveWeapon("smg", "ammo_smg", 90), "+SMG & AMMO", "TAS PENUH");
+                    else if (lightWep == 3) RunDevAction(() => _host.DevGiveWeapon("stungun", null, 0), "+STUN GUN", "TAS PENUH");
+                    break;
+                case 5:
+                    int heavyWep = DrawSegmentedRow(x, y, w, h, "Senjata Berat (+Peluru)", "Spawn shotgun, rifle, atau sniper beserta amunisi ke tas.", DevHeavyWeaponLabels, -1);
+                    if (heavyWep == 0) RunDevAction(() => _host.DevGiveWeapon("pumpshotgun", "ammo_shotgun", 32), "+SHOTGUN & AMMO", "TAS PENUH");
+                    else if (heavyWep == 1) RunDevAction(() => _host.DevGiveWeapon("carbine", "ammo_rifle", 120), "+CARBINE & AMMO", "TAS PENUH");
+                    else if (heavyWep == 2) RunDevAction(() => _host.DevGiveWeapon("assaultrifle", "ammo_rifle", 120), "+ASSAULT & AMMO", "TAS PENUH");
+                    else if (heavyWep == 3) RunDevAction(() => _host.DevGiveWeapon("sniperrifle", "ammo_rifle", 40), "+SNIPER & AMMO", "TAS PENUH");
+                    break;
+                case 6:
+                    int meleeBtn = DrawSegmentedRow(x, y, w, h, "Senjata Melee & Alat", "Spawn senjata jarak dekat dan alat pembobol.", DevMeleeGearLabels, -1);
+                    if (meleeBtn == 0) RunDevAction(() => _host.DevGiveItem("knife", 1), "+PISAU", "TAS PENUH");
+                    else if (meleeBtn == 1) RunDevAction(() => _host.DevGiveItem("bat", 1), "+BASEBALL BAT", "TAS PENUH");
+                    else if (meleeBtn == 2) RunDevAction(() => _host.DevGiveItem("crowbar", 1), "+LINGGIS", "TAS PENUH");
+                    else if (meleeBtn == 3) RunDevAction(() => _host.DevGiveItem("flashlight", 1), "+SENTER", "TAS PENUH");
+                    else if (meleeBtn == 4) RunDevAction(() => _host.DevGiveItem("lockpick", 3), "+3 LOCKPICK", "TAS PENUH");
+                    break;
+                case 7:
+                    int utilBtn = DrawSegmentedRow(x, y, w, h, "Perlengkapan & Mancing", "Spawn gadget, repair kit, joran, dan umpan pancing.", DevUtilityLabels, -1);
+                    if (utilBtn == 0) RunDevAction(() => _host.DevGiveItem("phone", 1), "+PHONE", "TAS PENUH");
+                    else if (utilBtn == 1) RunDevAction(() => _host.DevGiveItem("radio", 1), "+RADIO", "TAS PENUH");
+                    else if (utilBtn == 2) RunDevAction(() => _host.DevGiveItem("repair_kit", 2), "+2 REPAIR KIT", "TAS PENUH");
+                    else if (utilBtn == 3) RunDevAction(() => _host.DevGiveItem("fishing_rod", 1), "+JORAN PANCING", "TAS PENUH");
+                    else if (utilBtn == 4) RunDevAction(() => _host.DevGiveItem("fishing_bait", 10), "+10 UMPAN", "TAS PENUH");
+                    break;
+                case 8:
+                    if (DrawActionOptionRow(x, y, w, h, "Isi Penuh HP, Armor & Vitals", "Pulihkan darah, armor, lapar, haus, dan energi karakter ke 100%.", "ISI PENUH", false))
+                    {
+                        RunDevAction(() => _host.DevRefillVitals(), "VITALS PENUH");
+                    }
+                    break;
+                case 9:
+                    string clearLabel = _pendingClearInvConfirm ? "KONFIRMASI?" : "KOSONGKAN TAS";
+                    if (DrawActionOptionRow(x, y, w, h, "Kosongkan Semua Isi Inventory", "Hapus seluruh barang dan uang tunai dari tas pemain (stash tetap aman).", clearLabel, true))
+                    {
+                        if (!_host.IsSandboxActive)
+                        {
+                            _pendingClearInvConfirm = false;
+                            ShowToast("MASUK SANDBOX DULU", InventoryPalette.Warning);
+                        }
+                        else if (!_pendingClearInvConfirm)
+                        {
+                            _pendingClearInvConfirm = true;
+                        }
+                        else
+                        {
+                            _pendingClearInvConfirm = false;
+                            RunDevAction(() => _host.DevClearInventory(), "TAS DIKOSONGKAN");
+                        }
+                    }
+                    break;
+                case 10:
+                    if (DrawActionOptionRow(x, y, w, h, "Catat Koordinat Pemain", "Tampilkan posisi X, Y, Z & Heading saat ini lalu simpan ke evov.log.", "CATAT KOORD", false))
+                    {
+                        string coords = _host.DevLogCoordinates();
+                        if (!string.IsNullOrEmpty(coords))
+                        {
+                            ShowToast(coords, InventoryPalette.Success);
+                        }
+                        else
+                        {
+                            ShowToast("GAGAL BACA POSISI", InventoryPalette.Warning);
+                        }
+                    }
+                    break;
+            }
+        }
+
+        private void RunDevAction(Func<bool> action, string successToast, string failToast = "GAGAL")
+        {
+            if (!_host.IsSandboxActive)
+            {
+                ShowToast("MASUK SANDBOX DULU", InventoryPalette.Warning);
+                return;
+            }
+
+            if (action != null && action())
+            {
+                ShowToast(successToast, InventoryPalette.Success);
+            }
+            else
+            {
+                ShowToast(failToast, InventoryPalette.Warning);
             }
         }
 

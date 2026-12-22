@@ -37,6 +37,7 @@
     <Compile Remove="..\..\src\EvoV\Inventory\UI\InventoryUi.cs" />
     <Compile Remove="..\..\src\EvoV\Inventory\UI\NpcLootUi.cs" />
     <Compile Remove="..\..\src\EvoV\Interiors\*Module.cs" />
+    <Compile Remove="..\..\src\EvoV\Interiors\*Ui.cs" />
     <Compile Remove="..\..\src\EvoV\Sandbox\*Module.cs" />
     <Compile Remove="..\..\src\EvoV\Survival\NativeStatStore.cs" />
     <Compile Remove="..\..\src\EvoV\Survival\*Module.cs" />

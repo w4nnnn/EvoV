@@ -3,6 +3,7 @@ using System.Windows.Forms;
 using EvoV.Core;
 using EvoV.Diagnostics;
 using EvoV.GameBridge;
+using EvoV.Interiors;
 using EvoV.Persistence;
 using EvoV.Survival;
 using GTA;
@@ -29,6 +30,7 @@ namespace EvoV.Phone
         private readonly SurvivalStateService _survivalState;
         private readonly PhoneStore _store;
         private readonly Func<bool> _isBlocked;
+        private readonly Func<PropertyModule> _propertyModuleProvider;
         private readonly EvoVLogger _logger;
 
         private readonly PhoneState _state;
@@ -53,12 +55,14 @@ namespace EvoV.Phone
             SurvivalStateService survivalState,
             PhoneStore store,
             Func<bool> isBlocked,
-            EvoVLogger logger = null)
+            EvoVLogger logger = null,
+            Func<PropertyModule> propertyModuleProvider = null)
         {
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _survivalState = survivalState ?? throw new ArgumentNullException(nameof(survivalState));
             _store = store ?? throw new ArgumentNullException(nameof(store));
             _isBlocked = isBlocked ?? (() => false);
+            _propertyModuleProvider = propertyModuleProvider;
             _logger = logger;
 
             _state = new PhoneState();
@@ -278,7 +282,8 @@ namespace EvoV.Phone
                 GetFormattedClock(),
                 PhoneLabels.FormatDayOfWeek(EvoVNatives.GetClockDayOfWeek()),
                 bankBalance,
-                cashBalance);
+                cashBalance,
+                _propertyModuleProvider?.Invoke()?.Service);
         }
 
         private void HandleActionResult(PhoneActionResult result)
@@ -306,11 +311,60 @@ namespace EvoV.Phone
                     Notification.PostTicker($"~g~EvoV Mobile: Waypoint ditandai ke {label}.", false);
                     break;
 
+                case PhoneActionKind.PropertyViewOrWaypoint:
+                    PropertyModule propView = _propertyModuleProvider?.Invoke();
+                    if (propView != null && propView.TryStartViewingOrWaypoint(result.PropertyId, out _))
+                    {
+                        PlayUiSound("WAYPOINT_SET", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                    }
+                    else
+                    {
+                        PlayUiSound("ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                    }
+                    break;
+
+                case PhoneActionKind.PropertyRentOrExtend:
+                    PropertyModule propRent = _propertyModuleProvider?.Invoke();
+                    if (propRent != null && propRent.TryRentOrExtend(result.PropertyId, out _))
+                    {
+                        PlayUiSound("PURCHASE", "HUD_LIQUOR_STORE_SOUNDSET");
+                        SyncObservedBalancesAfterExplicitTransaction();
+                    }
+                    else
+                    {
+                        PlayUiSound("ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                    }
+                    break;
+
+                case PhoneActionKind.PropertyBuy:
+                    PropertyModule propBuy = _propertyModuleProvider?.Invoke();
+                    if (propBuy != null && propBuy.TryBuy(result.PropertyId, out _))
+                    {
+                        PlayUiSound("PURCHASE", "HUD_LIQUOR_STORE_SOUNDSET");
+                        SyncObservedBalancesAfterExplicitTransaction();
+                    }
+                    else
+                    {
+                        PlayUiSound("ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                    }
+                    break;
+
                 case PhoneActionKind.Closed:
                     PlayUiSound("CANCEL", "HUD_FRONTEND_DEFAULT_SOUNDSET");
                     CleanupVisuals();
                     SaveIfDirty(force: false);
                     break;
+            }
+        }
+
+        private void SyncObservedBalancesAfterExplicitTransaction()
+        {
+            CharacterProfile profile = _survivalState.ActiveProfile;
+            if (profile != null)
+            {
+                _lastObservedCash = Math.Max(0, profile.Cash);
+                _lastObservedBank = Math.Max(0, profile.BankBalance);
+                _hasBalanceBaseline = true;
             }
         }
 

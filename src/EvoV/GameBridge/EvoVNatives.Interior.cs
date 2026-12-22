@@ -28,6 +28,8 @@ namespace EvoV.GameBridge
         private const ulong HashDeactivateInteriorEntitySet = 0x420BD37289EEE162UL;
         private const ulong HashIsInteriorEntitySetActive = 0x35F7DD45E8C0A16DUL;
         private const ulong HashSetInteriorEntitySetTintIndex = 0xC1F1920BAF281317UL;
+        private const ulong HashEnableExteriorCullModelThisFrame = 0xA97F257D0151A6ABUL;
+        private const ulong HashDisableOcclusionThisFrame = 0x3669F1B198DCAA4FUL;
 
         // Screen fade transitions
         private const ulong HashDoScreenFadeOut = 0x891B5B39AC6302AFUL;
@@ -125,6 +127,21 @@ namespace EvoV.GameBridge
             }
 
             Function.Call((Hash)HashDisableInterior, interior, toggle);
+        }
+
+        public static void EnableExteriorCullModelThisFrame(int modelHash)
+        {
+            if (modelHash == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashEnableExteriorCullModelThisFrame, modelHash);
+        }
+
+        public static void DisableOcclusionThisFrame()
+        {
+            Function.Call((Hash)HashDisableOcclusionThisFrame);
         }
 
         public static void CapInterior(int interior, bool toggle)

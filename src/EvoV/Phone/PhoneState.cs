@@ -1,22 +1,25 @@
 using System;
 using System.Collections.Generic;
 using EvoV.Core;
+using EvoV.Interiors;
 
 namespace EvoV.Phone
 {
     /// <summary>
-    /// Pure-C# state machine for the EvoV smartphone MVP (Home, Messages, Bank, Settings).
+    /// Pure-C# state machine for the EvoV smartphone MVP (Home, Messages, Bank, Settings, Dynasty 8).
     /// Completely decoupled from GTA natives and rendering for deterministic unit testing.
     /// </summary>
     public sealed class PhoneState
     {
         public const int MaxMessages = 50;
         public const int MaxTransactions = 30;
-        public const int HomeAppCount = 3;
+        public const int HomeAppCount = 4;
         public const int HomeGridColumns = 3;
         public const int SettingsRowCount = 4;
         public const int MessagesVisibleRows = 5;
         public const int BankVisibleRows = 6;
+        public const int PropertyVisibleRows = 5;
+        public const int PropertyDetailActionCount = 3;
         public const long SlideDurationMs = 200;
         public const long BannerDurationMs = 4200;
 
@@ -38,6 +41,10 @@ namespace EvoV.Phone
         private int _openMessageId = -1;
         private int _bankScrollOffset;
         private int _settingsSelectedIndex;
+        private int _propertySelectedIndex;
+        private int _propertyScrollOffset;
+        private string _openPropertyId = string.Empty;
+        private int _propertyDetailActionIndex;
         private PhoneIncomingBanner _activeBanner;
 
         public bool IsOpen => _isOpen;
@@ -61,6 +68,14 @@ namespace EvoV.Phone
         public int BankScrollOffset => _bankScrollOffset;
 
         public int SettingsSelectedIndex => _settingsSelectedIndex;
+
+        public int PropertySelectedIndex => _propertySelectedIndex;
+
+        public int PropertyScrollOffset => _propertyScrollOffset;
+
+        public string OpenPropertyId => _openPropertyId;
+
+        public int PropertyDetailActionIndex => _propertyDetailActionIndex;
 
         public bool HasReceivedWelcomeMessage => _hasReceivedWelcomeMessage;
 
@@ -205,6 +220,19 @@ namespace EvoV.Phone
                 case PhoneScreen.Settings:
                     _settingsSelectedIndex = (_settingsSelectedIndex + SettingsRowCount - 1) % SettingsRowCount;
                     break;
+
+                case PhoneScreen.PropertyList:
+                    IReadOnlyList<InteriorSpec> propsUp = InteriorCatalog.GetManagedProperties();
+                    if (propsUp.Count > 0)
+                    {
+                        _propertySelectedIndex = Math.Max(0, _propertySelectedIndex - 1);
+                        EnsurePropertyScrollInBounds(propsUp.Count);
+                    }
+                    break;
+
+                case PhoneScreen.PropertyDetail:
+                    _propertyDetailActionIndex = (_propertyDetailActionIndex + PropertyDetailActionCount - 1) % PropertyDetailActionCount;
+                    break;
             }
         }
 
@@ -236,6 +264,19 @@ namespace EvoV.Phone
 
                 case PhoneScreen.Settings:
                     _settingsSelectedIndex = (_settingsSelectedIndex + 1) % SettingsRowCount;
+                    break;
+
+                case PhoneScreen.PropertyList:
+                    IReadOnlyList<InteriorSpec> propsDown = InteriorCatalog.GetManagedProperties();
+                    if (propsDown.Count > 0)
+                    {
+                        _propertySelectedIndex = Math.Min(propsDown.Count - 1, _propertySelectedIndex + 1);
+                        EnsurePropertyScrollInBounds(propsDown.Count);
+                    }
+                    break;
+
+                case PhoneScreen.PropertyDetail:
+                    _propertyDetailActionIndex = (_propertyDetailActionIndex + 1) % PropertyDetailActionCount;
                     break;
             }
         }
@@ -333,6 +374,12 @@ namespace EvoV.Phone
                 case PhoneScreen.Settings:
                     return ToggleSelectedSetting();
 
+                case PhoneScreen.PropertyList:
+                    return OpenSelectedProperty();
+
+                case PhoneScreen.PropertyDetail:
+                    return ActivatePropertyDetailAction();
+
                 default:
                     return PhoneActionResult.None;
             }
@@ -352,9 +399,15 @@ namespace EvoV.Phone
                     _openMessageId = -1;
                     return new PhoneActionResult(PhoneActionKind.UiClick);
 
+                case PhoneScreen.PropertyDetail:
+                    _currentScreen = PhoneScreen.PropertyList;
+                    _openPropertyId = string.Empty;
+                    return new PhoneActionResult(PhoneActionKind.UiClick);
+
                 case PhoneScreen.MessagesInbox:
                 case PhoneScreen.Bank:
                 case PhoneScreen.Settings:
+                case PhoneScreen.PropertyList:
                     _currentScreen = PhoneScreen.Home;
                     return new PhoneActionResult(PhoneActionKind.UiClick);
 
@@ -617,9 +670,65 @@ namespace EvoV.Phone
                     _settingsSelectedIndex = 0;
                     return new PhoneActionResult(PhoneActionKind.UiClick);
 
+                case PhoneAppId.Property:
+                    _currentScreen = PhoneScreen.PropertyList;
+                    IReadOnlyList<InteriorSpec> managed = InteriorCatalog.GetManagedProperties();
+                    _propertySelectedIndex = EvoVMath.ClampInt(_propertySelectedIndex, 0, Math.Max(0, managed.Count - 1));
+                    EnsurePropertyScrollInBounds(managed.Count);
+                    return new PhoneActionResult(PhoneActionKind.UiClick);
+
                 default:
                     return PhoneActionResult.None;
             }
+        }
+
+        private PhoneActionResult OpenSelectedProperty()
+        {
+            IReadOnlyList<InteriorSpec> managed = InteriorCatalog.GetManagedProperties();
+            if (managed.Count == 0 || _propertySelectedIndex < 0 || _propertySelectedIndex >= managed.Count)
+            {
+                return PhoneActionResult.None;
+            }
+
+            _openPropertyId = managed[_propertySelectedIndex].Id;
+            _propertyDetailActionIndex = 0;
+            _currentScreen = PhoneScreen.PropertyDetail;
+            return new PhoneActionResult(PhoneActionKind.UiClick);
+        }
+
+        private PhoneActionResult ActivatePropertyDetailAction()
+        {
+            if (string.IsNullOrWhiteSpace(_openPropertyId))
+            {
+                return PhoneActionResult.None;
+            }
+
+            switch (_propertyDetailActionIndex)
+            {
+                case 0:
+                    return new PhoneActionResult(PhoneActionKind.PropertyViewOrWaypoint, propertyId: _openPropertyId);
+                case 1:
+                    return new PhoneActionResult(PhoneActionKind.PropertyRentOrExtend, propertyId: _openPropertyId);
+                case 2:
+                    return new PhoneActionResult(PhoneActionKind.PropertyBuy, propertyId: _openPropertyId);
+                default:
+                    return PhoneActionResult.None;
+            }
+        }
+
+        private void EnsurePropertyScrollInBounds(int totalCount)
+        {
+            if (_propertySelectedIndex < _propertyScrollOffset)
+            {
+                _propertyScrollOffset = _propertySelectedIndex;
+            }
+            else if (_propertySelectedIndex >= _propertyScrollOffset + PropertyVisibleRows)
+            {
+                _propertyScrollOffset = _propertySelectedIndex - PropertyVisibleRows + 1;
+            }
+
+            int maxScroll = Math.Max(0, totalCount - PropertyVisibleRows);
+            _propertyScrollOffset = EvoVMath.ClampInt(_propertyScrollOffset, 0, maxScroll);
         }
 
         private PhoneActionResult OpenSelectedMessage()

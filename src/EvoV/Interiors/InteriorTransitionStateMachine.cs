@@ -61,6 +61,24 @@ namespace EvoV.Interiors
         }
 
         /// <summary>
+        /// Immediately restores the state machine to an active interior (e.g., when rejoining
+        /// Sandbox after exiting or reloading while inside a teleport interior).
+        /// </summary>
+        public bool TryRestoreInside(InteriorSpec spec)
+        {
+            if (spec == null || !spec.IsValid() || spec.EntryMode != InteriorEntryMode.Teleport)
+            {
+                return false;
+            }
+
+            ActiveInterior = spec;
+            TargetInterior = null;
+            Direction = InteriorTransitionDirection.None;
+            Phase = InteriorTransitionPhase.Idle;
+            return true;
+        }
+
+        /// <summary>
         /// Attempts to start an enter transition. Returns false if busy, in cooldown, or spec is invalid.
         /// </summary>
         public bool TryBeginEnter(InteriorSpec spec, long nowMs)

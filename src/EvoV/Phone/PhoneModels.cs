@@ -8,7 +8,8 @@ namespace EvoV.Phone
     {
         Messages = 0,
         Bank = 1,
-        Settings = 2
+        Settings = 2,
+        Property = 3
     }
 
     public enum PhoneScreen
@@ -17,7 +18,9 @@ namespace EvoV.Phone
         MessagesInbox = 1,
         MessageDetail = 2,
         Bank = 3,
-        Settings = 4
+        Settings = 4,
+        PropertyList = 5,
+        PropertyDetail = 6
     }
 
     public enum PhoneWallpaperId
@@ -41,7 +44,10 @@ namespace EvoV.Phone
         UiClick = 1,
         PlayTonePreview = 2,
         SetWaypoint = 3,
-        Closed = 4
+        Closed = 4,
+        PropertyViewOrWaypoint = 5,
+        PropertyRentOrExtend = 6,
+        PropertyBuy = 7
     }
 
     public readonly struct PhoneActionResult
@@ -52,7 +58,8 @@ namespace EvoV.Phone
             PhoneToneId previewTone = PhoneToneId.SoftChime,
             float waypointX = 0f,
             float waypointY = 0f,
-            string waypointLabel = null)
+            string waypointLabel = null,
+            string propertyId = null)
         {
             Kind = kind;
             DataChanged = dataChanged;
@@ -60,6 +67,7 @@ namespace EvoV.Phone
             WaypointX = waypointX;
             WaypointY = waypointY;
             WaypointLabel = waypointLabel ?? string.Empty;
+            PropertyId = propertyId ?? string.Empty;
         }
 
         public PhoneActionKind Kind { get; }
@@ -73,6 +81,8 @@ namespace EvoV.Phone
         public float WaypointY { get; }
 
         public string WaypointLabel { get; }
+
+        public string PropertyId { get; }
 
         public static PhoneActionResult None => new PhoneActionResult(PhoneActionKind.None);
     }

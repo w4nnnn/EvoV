@@ -17,9 +17,14 @@ namespace EvoV.Interiors
         private const string ModuleName = "Interiors";
         private const int PlayerControlGroup = 0;
         private const int DoorStateUnlocked = 0;
+        private const long SafehousePedSweepIntervalMs = 500;
+        private const float SafehousePedSweepRadiusMeters = 40.0f;
 
         private readonly EvoVConfig _config;
         private readonly Func<bool> _isBlocked;
+        private readonly Func<string, PropertyAccessStatus> _getPropertyAccess;
+        private readonly Action<string> _onExitedInterior;
+        private readonly Action<string> _onActiveInteriorChanged;
         private readonly EvoVLogger _logger;
         private readonly IReadOnlyList<InteriorSpec> _catalog;
         private readonly InteriorTransitionStateMachine _stateMachine = new InteriorTransitionStateMachine();
@@ -31,15 +36,22 @@ namespace EvoV.Interiors
         private bool _mpMapActivated;
         private int _pinnedInteriorId;
         private bool _playerFrozenByTransition;
+        private long _lastSafehousePedSweepMs;
 
         public InteriorModule(
             EvoVConfig config,
             Func<bool> isBlocked = null,
             EvoVLogger logger = null,
-            IReadOnlyList<InteriorSpec> catalog = null)
+            IReadOnlyList<InteriorSpec> catalog = null,
+            Func<string, PropertyAccessStatus> getPropertyAccess = null,
+            Action<string> onExitedInterior = null,
+            Action<string> onActiveInteriorChanged = null)
         {
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _isBlocked = isBlocked;
+            _getPropertyAccess = getPropertyAccess;
+            _onExitedInterior = onExitedInterior;
+            _onActiveInteriorChanged = onActiveInteriorChanged;
             _logger = logger;
             _catalog = catalog ?? InteriorCatalog.All;
         }
@@ -62,6 +74,52 @@ namespace EvoV.Interiors
         /// Returns true when <paramref name="blipHandle"/> belongs to an exterior interior marker
         /// so <see cref="Sandbox.StoryIsolationModule"/> does not hide it.
         /// </summary>
+        /// <summary>
+        /// Rebuilds exterior interior blips to reflect property ownership, active rentals, and Viewing mode.
+        /// </summary>
+        public void RefreshBlips()
+        {
+            if (!_sandboxActive)
+            {
+                return;
+            }
+
+            bool shouldShowBlips = _config.EnableInteriors && _config.ShowInteriorBlips;
+            if (shouldShowBlips)
+            {
+                CreateBlips();
+            }
+            else
+            {
+                RemoveAllBlips();
+            }
+        }
+
+        /// <summary>
+        /// Evicts the player cleanly to the exterior if they are currently inside <paramref name="interiorId"/>.
+        /// </summary>
+        public bool ForceExitIfInside(string interiorId, long nowMs)
+        {
+            if (!_sandboxActive ||
+                string.IsNullOrWhiteSpace(interiorId) ||
+                !_stateMachine.IsInsideInterior ||
+                _stateMachine.IsTransitioning ||
+                _stateMachine.ActiveInterior == null ||
+                !string.Equals(_stateMachine.ActiveInterior.Id, interiorId, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            if (_stateMachine.TryBeginExit(nowMs))
+            {
+                BeginFadeOut();
+                _logger?.Info(ModuleName, $"Evicting player from expired rental interior '{interiorId}'.");
+                return true;
+            }
+
+            return false;
+        }
+
         public bool IsProtectedBlipHandle(int blipHandle)
         {
             return blipHandle != 0 && _blipHandles.Contains(blipHandle);
@@ -80,6 +138,125 @@ namespace EvoV.Interiors
             _logger?.Info(
                 ModuleName,
                 $"InteriorModule activated (Enabled={_config.EnableInteriors}, WalkInIpls={_walkInTracker.RequestedIpls.Count}, Blips={_blipHandles.Count}).");
+        }
+
+        /// <summary>
+        /// Restores interior streaming, state machine, and exit prompts if the character
+        /// last saved or crashed while inside a teleport interior. If property access has
+        /// since expired (or was only in Viewing mode), relocates the player safely outdoors.
+        /// Must be called after <see cref="PropertyModule.OnSandboxEnter"/> so ownership/rent
+        /// status is already loaded.
+        /// </summary>
+        public void RestoreInteriorOnSandboxEnter(CharacterProfile profile)
+        {
+            if (!_sandboxActive || !_config.EnableInteriors || profile == null)
+            {
+                return;
+            }
+
+            InteriorSpec spec = null;
+            if (!string.IsNullOrWhiteSpace(profile.ActiveInteriorId))
+            {
+                InteriorSpec savedSpec = InteriorCatalog.FindById(profile.ActiveInteriorId);
+                if (savedSpec != null && savedSpec.EntryMode == InteriorEntryMode.Teleport)
+                {
+                    spec = savedSpec;
+                }
+            }
+
+            // Safety net: detect if spawn coordinates fall inside a teleport interior
+            // even when ActiveInteriorId was empty (e.g., older save or abrupt crash).
+            if (spec == null)
+            {
+                spec = InteriorCatalog.FindTeleportInteriorContaining(
+                    profile.SpawnX,
+                    profile.SpawnY,
+                    profile.SpawnZ,
+                    catalog: _catalog);
+            }
+
+            if (spec == null)
+            {
+                profile.ActiveInteriorId = string.Empty;
+                return;
+            }
+
+            PropertyAccessStatus access = PropertyAccessStatus.Owned;
+            if (spec.IsManagedProperty && _getPropertyAccess != null)
+            {
+                access = _getPropertyAccess(spec.Id);
+            }
+
+            bool canStayInside = !spec.IsManagedProperty
+                || access == PropertyAccessStatus.Owned
+                || access == PropertyAccessStatus.Rented;
+
+            Ped playerPed = Game.Player?.Character;
+
+            if (!canStayInside)
+            {
+                profile.ActiveInteriorId = string.Empty;
+                profile.SpawnX = spec.ExteriorEntryPosition.X;
+                profile.SpawnY = spec.ExteriorEntryPosition.Y;
+                profile.SpawnZ = spec.ExteriorEntryPosition.Z;
+                profile.SpawnHeading = spec.ExteriorExitHeading;
+
+                if (playerPed != null && playerPed.Exists())
+                {
+                    EvoVNatives.RequestCollisionAtCoord(
+                        spec.ExteriorEntryPosition.X,
+                        spec.ExteriorEntryPosition.Y,
+                        spec.ExteriorEntryPosition.Z);
+                    EvoVNatives.ClearPedTasksImmediately(playerPed.Handle);
+                    EvoVNatives.SetEntityCoordsNoOffset(
+                        playerPed.Handle,
+                        spec.ExteriorEntryPosition.X,
+                        spec.ExteriorEntryPosition.Y,
+                        spec.ExteriorEntryPosition.Z);
+                    EvoVNatives.SetEntityHeading(playerPed.Handle, spec.ExteriorExitHeading);
+                }
+
+                GTA.UI.Notification.PostTicker("~y~Akses properti berakhir — dipindahkan ke pintu luar.", false);
+                _logger?.Info(ModuleName, $"Relocated player outside '{spec.Id}' on sandbox enter (access={access}).");
+                return;
+            }
+
+            if (spec.RequiresMpMap)
+            {
+                EnsureMpMapEnabled();
+            }
+
+            ApplyIplRules(spec, trackForRestore: false);
+
+            int interiorId = EvoVNatives.GetInteriorAtCoords(
+                spec.InteriorPosition.X,
+                spec.InteriorPosition.Y,
+                spec.InteriorPosition.Z);
+
+            if (EvoVNatives.IsValidInterior(interiorId))
+            {
+                UnpinCurrentInterior();
+                _pinnedInteriorId = interiorId;
+                EvoVNatives.PinInteriorInMemory(interiorId);
+                EnableInteriorIfNeeded(interiorId);
+                ApplyEntitySets(interiorId, spec);
+                EvoVNatives.RefreshInterior(interiorId);
+            }
+
+            ApplyExteriorCullingIfNeeded(spec);
+
+            if (playerPed != null && playerPed.Exists())
+            {
+                EvoVNatives.RequestCollisionAtCoord(profile.SpawnX, profile.SpawnY, profile.SpawnZ);
+                EvoVNatives.LoadScene(profile.SpawnX, profile.SpawnY, profile.SpawnZ);
+                EvoVNatives.ClearPedTasksImmediately(playerPed.Handle);
+                EvoVNatives.SetEntityCoordsNoOffset(playerPed.Handle, profile.SpawnX, profile.SpawnY, profile.SpawnZ);
+                EvoVNatives.SetEntityHeading(playerPed.Handle, profile.SpawnHeading);
+            }
+
+            _stateMachine.TryRestoreInside(spec);
+            profile.ActiveInteriorId = spec.Id;
+            _logger?.Info(ModuleName, $"Restored active interior '{spec.Id}' on sandbox enter (access={access}).");
         }
 
         public void OnSandboxExit()
@@ -148,7 +325,21 @@ namespace EvoV.Interiors
             {
                 CurrentContextPrompt = string.Empty;
                 UpdateActiveTransition(playerPed, nowMs);
+                if (_stateMachine.Direction == InteriorTransitionDirection.Entering &&
+                    (_stateMachine.Phase == InteriorTransitionPhase.LoadingTarget ||
+                     _stateMachine.Phase == InteriorTransitionPhase.FadingIn))
+                {
+                    ApplyExteriorCullingIfNeeded(_stateMachine.TargetInterior);
+                }
+
                 return;
+            }
+
+            if (_stateMachine.IsInsideInterior)
+            {
+                InteriorSpec active = _stateMachine.ActiveInterior;
+                ApplyExteriorCullingIfNeeded(active);
+                SweepStraySafehousePeds(playerPed, active, nowMs, force: false);
             }
 
             UpdateWalkInProximityEntitySets(playerPed, nowMs);
@@ -420,7 +611,20 @@ namespace EvoV.Interiors
                 return;
             }
 
-            CurrentContextPrompt = "Press E to enter " + nearby.Name;
+            PropertyAccessStatus access = PropertyAccessStatus.Owned;
+            if (nearby.IsManagedProperty && _getPropertyAccess != null)
+            {
+                access = _getPropertyAccess(nearby.Id);
+                if (access == PropertyAccessStatus.Locked)
+                {
+                    CurrentContextPrompt = nearby.Name + " (Terkunci - Buka Dynasty 8 di HP)";
+                    return;
+                }
+            }
+
+            CurrentContextPrompt = access == PropertyAccessStatus.Viewing
+                ? "Press E to enter " + nearby.Name + " [Survei]"
+                : "Press E to enter " + nearby.Name;
             EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
             if (!_stateMachine.IsInCooldown(nowMs) &&
                 EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context))
@@ -464,6 +668,7 @@ namespace EvoV.Interiors
                         break;
 
                     case InteriorTransitionAction.Completed:
+                        _onActiveInteriorChanged?.Invoke(_stateMachine.ActiveInterior?.Id ?? string.Empty);
                         _logger?.Debug(ModuleName, $"Interior transition completed (Inside={_stateMachine.IsInsideInterior}).");
                         break;
                 }
@@ -543,6 +748,33 @@ namespace EvoV.Interiors
                 spec.InteriorSpawnPosition.Y,
                 spec.InteriorSpawnPosition.Z);
             EvoVNatives.SetEntityHeading(playerPed.Handle, spec.InteriorSpawnHeading);
+            ApplyExteriorCullingIfNeeded(spec);
+        }
+
+        private static void ApplyExteriorCullingIfNeeded(InteriorSpec spec)
+        {
+            if (spec == null || !spec.HasExteriorCulling)
+            {
+                return;
+            }
+
+            IReadOnlyList<int> cullHashes = spec.ExteriorCullModelHashes;
+            if (cullHashes != null)
+            {
+                for (int i = 0; i < cullHashes.Count; i++)
+                {
+                    int hash = cullHashes[i];
+                    if (hash != 0)
+                    {
+                        EvoVNatives.EnableExteriorCullModelThisFrame(hash);
+                    }
+                }
+            }
+
+            if (spec.DisableOcclusionWhenInside)
+            {
+                EvoVNatives.DisableOcclusionThisFrame();
+            }
         }
 
         private void TeleportToExterior(Ped playerPed, InteriorSpec spec)
@@ -590,12 +822,87 @@ namespace EvoV.Interiors
         {
             SetPlayerFrozen(playerPed, false);
 
-            if (_stateMachine.Direction == InteriorTransitionDirection.Exiting)
+            if (_stateMachine.Direction == InteriorTransitionDirection.Entering)
             {
+                SweepStraySafehousePeds(playerPed, _stateMachine.TargetInterior, nowMs: 0, force: true);
+            }
+            else if (_stateMachine.Direction == InteriorTransitionDirection.Exiting)
+            {
+                string exitedId = _stateMachine.TargetInterior?.Id;
                 UnpinCurrentInterior();
+                if (!string.IsNullOrWhiteSpace(exitedId))
+                {
+                    _onExitedInterior?.Invoke(exitedId);
+                }
             }
 
             EvoVNatives.DoScreenFadeIn(InteriorTransitionStateMachine.DefaultFadeDurationMs);
+        }
+
+        /// <summary>
+        /// Clears ambient GTA V scenario peds (such as PROP_HUMAN_SEAT_CHAIR spawns on High-End apartment toilets/chairs)
+        /// that share the player's active safehouse interior handle.
+        /// </summary>
+        private void SweepStraySafehousePeds(Ped playerPed, InteriorSpec spec, long nowMs, bool force)
+        {
+            if (playerPed == null || !playerPed.Exists() || spec == null || spec.Category != InteriorCategory.Safehouse)
+            {
+                return;
+            }
+
+            if (!force && nowMs - _lastSafehousePedSweepMs < SafehousePedSweepIntervalMs)
+            {
+                return;
+            }
+
+            _lastSafehousePedSweepMs = nowMs;
+
+            int activeInteriorId = _pinnedInteriorId;
+            if (activeInteriorId <= 0)
+            {
+                activeInteriorId = EvoVNatives.GetInteriorFromEntity(playerPed.Handle);
+            }
+
+            if (activeInteriorId <= 0)
+            {
+                return;
+            }
+
+            Ped[] nearbyPeds = World.GetNearbyPeds(playerPed, SafehousePedSweepRadiusMeters);
+            if (nearbyPeds == null || nearbyPeds.Length == 0)
+            {
+                return;
+            }
+
+            int removedCount = 0;
+            for (int i = 0; i < nearbyPeds.Length; i++)
+            {
+                Ped ped = nearbyPeds[i];
+                if (ped == null || !ped.Exists() || ped.Handle == playerPed.Handle || ped.IsPlayer)
+                {
+                    continue;
+                }
+
+                if (EvoVNatives.GetInteriorFromEntity(ped.Handle) != activeInteriorId)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    ped.Delete();
+                    removedCount++;
+                }
+                catch
+                {
+                    // Ignore transient entity deletion errors.
+                }
+            }
+
+            if (removedCount > 0)
+            {
+                _logger?.Debug(ModuleName, $"Removed {removedCount} stray scenario ped(s) inside safehouse '{spec.Id}'.");
+            }
         }
 
         private void BeginFadeOut()
@@ -801,7 +1108,38 @@ namespace EvoV.Interiors
             for (int i = 0; i < _catalog.Count; i++)
             {
                 InteriorSpec spec = _catalog[i];
-                if (spec == null || !spec.IsValid() || !spec.ShowBlip)
+                if (spec == null || !spec.IsValid())
+                {
+                    continue;
+                }
+
+                int blipColor = spec.BlipColor;
+                bool shortRange = spec.BlipShortRange;
+                string blipName = spec.Name;
+
+                if (spec.IsManagedProperty)
+                {
+                    PropertyAccessStatus access = _getPropertyAccess != null
+                        ? _getPropertyAccess(spec.Id)
+                        : PropertyAccessStatus.Owned;
+
+                    if (access == PropertyAccessStatus.Locked)
+                    {
+                        continue;
+                    }
+
+                    if (access == PropertyAccessStatus.Viewing)
+                    {
+                        blipColor = 46; // Temporary gold/yellow survey blip
+                        shortRange = false;
+                        blipName = "[Survei] " + spec.Name;
+                    }
+                    else if (access == PropertyAccessStatus.Rented)
+                    {
+                        blipName = "[Sewa] " + spec.Name;
+                    }
+                }
+                else if (!spec.ShowBlip)
                 {
                     continue;
                 }
@@ -816,10 +1154,10 @@ namespace EvoV.Interiors
                 }
 
                 EvoVNatives.SetBlipSprite(blip, spec.BlipSprite);
-                EvoVNatives.SetBlipColour(blip, spec.BlipColor);
+                EvoVNatives.SetBlipColour(blip, blipColor);
                 EvoVNatives.SetBlipScale(blip, 0.85f);
-                EvoVNatives.SetBlipAsShortRange(blip, spec.BlipShortRange);
-                EvoVNatives.SetBlipName(blip, spec.Name);
+                EvoVNatives.SetBlipAsShortRange(blip, shortRange);
+                EvoVNatives.SetBlipName(blip, blipName);
                 _blipHandles.Add(blip);
             }
 

@@ -24,7 +24,8 @@ namespace EvoV.UI
         General = 0,
         WorldAi = 1,
         Mechanics = 2,
-        DataDiagnostics = 3
+        DataDiagnostics = 3,
+        DevInventory = 4
     }
 
     internal interface IMainMenuHubHost
@@ -86,6 +87,15 @@ namespace EvoV.UI
         void SetMaxLogFileSizeKb(int kb);
         bool SaveConfigNow();
         void ResetConfigToDefault();
+
+        bool DevAddCash(int delta);
+        bool DevResetCash();
+        bool DevAddBank(int delta);
+        bool DevGiveItem(string itemName, int amount);
+        bool DevGiveWeapon(string weaponName, string ammoName, int ammoAmount);
+        bool DevRefillVitals();
+        bool DevClearInventory();
+        string DevLogCoordinates();
     }
 
     /// <summary>
@@ -117,6 +127,7 @@ namespace EvoV.UI
         private string _selectedProfileId;
         private string _pendingDeleteProfileId;
         private bool _pendingResetConfirm;
+        private bool _pendingClearInvConfirm;
         private int _switchScrollRow;
         private int _settingsScrollOffset;
         private bool _draggingSwitchScroll;
@@ -155,6 +166,7 @@ namespace EvoV.UI
             _draggingSettingsScroll = false;
             _pendingDeleteProfileId = null;
             _pendingResetConfirm = false;
+            _pendingClearInvConfirm = false;
             _statusToast = string.Empty;
             _statusToastUntilMs = 0;
             _waitAcceptRelease = true;
@@ -168,6 +180,7 @@ namespace EvoV.UI
             _isOpen = false;
             _pendingDeleteProfileId = null;
             _pendingResetConfirm = false;
+            _pendingClearInvConfirm = false;
             _draggingSwitchScroll = false;
             _draggingSettingsScroll = false;
             _ui.ResetInputState();
@@ -184,6 +197,7 @@ namespace EvoV.UI
             {
                 _inSettingsView = false;
                 _pendingResetConfirm = false;
+                _pendingClearInvConfirm = false;
                 _settingsScrollOffset = 0;
                 return;
             }

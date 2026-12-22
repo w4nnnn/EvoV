@@ -52,6 +52,7 @@ namespace EvoV.Survival
             profile.SpawnY = targetHospital.Y;
             profile.SpawnZ = targetHospital.Z;
             profile.SpawnHeading = targetHospital.Heading;
+            profile.ActiveInteriorId = string.Empty;
 
             if (profile.Stats != null)
             {

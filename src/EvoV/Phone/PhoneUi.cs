@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
+using EvoV.Interiors;
 using EvoV.Inventory;
 using EvoV.UI;
 using GTA.UI;
@@ -39,7 +41,8 @@ namespace EvoV.Phone
             string clockText,
             string dayText,
             int bankBalance,
-            int cashBalance)
+            int cashBalance,
+            PropertyService propertyService = null)
         {
             if (state == null)
             {
@@ -74,7 +77,7 @@ namespace EvoV.Phone
             switch (state.CurrentScreen)
             {
                 case PhoneScreen.Home:
-                    DrawHomeScreen(contentX, contentY, contentW, contentH, state, clockText, dayText, bankBalance, cashBalance);
+                    DrawHomeScreen(contentX, contentY, contentW, contentH, state, clockText, dayText, bankBalance, cashBalance, propertyService);
                     break;
 
                 case PhoneScreen.MessagesInbox:
@@ -92,6 +95,14 @@ namespace EvoV.Phone
 
                 case PhoneScreen.Settings:
                     DrawSettingsScreen(contentX, contentY, contentW, contentH, state);
+                    break;
+
+                case PhoneScreen.PropertyList:
+                    DrawPropertyListScreen(contentX, contentY, contentW, contentH, state, propertyService);
+                    break;
+
+                case PhoneScreen.PropertyDetail:
+                    DrawPropertyDetailScreen(contentX, contentY, contentW, contentH, state, propertyService);
                     break;
             }
         }
@@ -129,7 +140,7 @@ namespace EvoV.Phone
 
             string statusFlags = state.Settings.AirplaneMode
                 ? "AIRPLANE"
-                : (state.Settings.SilentMode ? "SILENT • 4G" : "4G");
+                : (state.Settings.SilentMode ? "SILENT | 4G" : "4G");
             Color statusColor = state.Settings.AirplaneMode
                 ? InventoryPalette.Accent
                 : (state.Settings.SilentMode ? InventoryPalette.Warning : InventoryPalette.Success);
@@ -156,7 +167,8 @@ namespace EvoV.Phone
             string clockText,
             string dayText,
             int bankBalance,
-            int cashBalance)
+            int cashBalance,
+            PropertyService propertyService)
         {
             // Big clock & day header
             _canvas.DrawText(
@@ -168,7 +180,7 @@ namespace EvoV.Phone
                 Alignment.Center,
                 Font.ChaletLondon);
             _canvas.DrawText(
-                (dayText ?? "Los Santos") + "  •  EvoV Mobile",
+                (dayText ?? "Los Santos") + "  |  EvoV Mobile",
                 x + w * 0.5f,
                 y + 66f,
                 0.24f,
@@ -186,6 +198,9 @@ namespace EvoV.Phone
             float gridY = y + 108f;
 
             int unread = state.UnreadCount;
+            int activeProps = propertyService != null
+                ? propertyService.GetOwnedCount() + propertyService.GetRentedCount()
+                : 0;
 
             DrawHomeGridTile(
                 0,
@@ -232,6 +247,21 @@ namespace EvoV.Phone
                 null,
                 state.HomeSelectedIndex == (int)PhoneAppId.Settings);
 
+            DrawHomeGridTile(
+                3,
+                cols,
+                x + padX,
+                gridY,
+                tileSize,
+                colGap,
+                rowGap,
+                labelH,
+                "Dynasty 8",
+                "D8",
+                InventoryPalette.Warning,
+                activeProps > 0 ? activeProps.ToString(CultureInfo.InvariantCulture) : null,
+                state.HomeSelectedIndex == (int)PhoneAppId.Property);
+
             // Compact selected-app status strip above wallet bar
             float cardX = x + 14f;
             float cardW = w - 28f;
@@ -247,6 +277,12 @@ namespace EvoV.Phone
                 case PhoneAppId.Bank:
                     selectedTitle = "MAZE BANK";
                     selectedSummary = $"{state.Transactions.Count} riwayat transaksi tercatat";
+                    break;
+                case PhoneAppId.Property:
+                    selectedTitle = "DYNASTY 8";
+                    selectedSummary = propertyService != null && activeProps > 0
+                        ? $"{propertyService.GetOwnedCount()} milik  |  {propertyService.GetRentedCount()} sewa aktif"
+                        : "Survei, sewa & beli properti Los Santos";
                     break;
                 default:
                     selectedTitle = "SETTINGS";
@@ -534,7 +570,7 @@ namespace EvoV.Phone
                 string title = _canvas.FitTextWithEllipsis(tx.Title, cardW - 96f, 0.23f, Font.ChaletLondon);
                 _canvas.DrawText(title, x + pad + 8f, ry + 5f, 0.23f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
 
-                string meta = (tx.IsBankAccount ? "Bank" : "Cash") + " • " + tx.TimestampText;
+                string meta = (tx.IsBankAccount ? "Bank" : "Cash") + " | " + tx.TimestampText;
                 _canvas.DrawText(meta, x + pad + 8f, ry + 23f, 0.19f, InventoryPalette.TextMuted, Alignment.Left, Font.ChaletLondon);
 
                 bool positive = tx.Delta >= 0;
@@ -626,6 +662,254 @@ namespace EvoV.Phone
             _canvas.DrawText(valueText, x + w - 10f, y + 12f, 0.24f, valueColor, Alignment.Right, Font.ChaletLondon);
         }
 
+        private void DrawPropertyListScreen(float x, float y, float w, float h, PhoneState state, PropertyService propertyService)
+        {
+            IReadOnlyList<InteriorSpec> properties = InteriorCatalog.GetManagedProperties();
+            int owned = propertyService?.GetOwnedCount() ?? 0;
+            int rented = propertyService?.GetRentedCount() ?? 0;
+            DrawAppHeader(x, y, w, "DYNASTY 8", $"{owned}M / {rented}S");
+
+            float listY = y + 48f;
+            float pad = 10f;
+            float rowW = w - pad * 2f;
+            float rowH = 74f;
+            float gap = 8f;
+
+            if (properties.Count == 0)
+            {
+                _canvas.DrawText(
+                    "Belum ada properti tersedia.",
+                    x + w * 0.5f,
+                    listY + 120f,
+                    0.26f,
+                    InventoryPalette.TextMuted,
+                    Alignment.Center,
+                    Font.ChaletLondon);
+                return;
+            }
+
+            int start = state.PropertyScrollOffset;
+            int end = Math.Min(properties.Count, start + PhoneState.PropertyVisibleRows);
+            for (int i = start; i < end; i++)
+            {
+                int visualIndex = i - start;
+                float ry = listY + visualIndex * (rowH + gap);
+                InteriorSpec prop = properties[i];
+                bool selected = i == state.PropertySelectedIndex;
+
+                PropertyAccessStatus status = propertyService != null
+                    ? propertyService.GetAccessStatus(prop.Id)
+                    : PropertyAccessStatus.Locked;
+                PropertyRecord rec = propertyService?.GetRecord(prop.Id);
+
+                _canvas.DrawRect(x + pad, ry, rowW, rowH, selected ? InventoryPalette.SlotActive : InventoryPalette.Surface);
+                _canvas.DrawOutline(x + pad, ry, rowW, rowH, selected ? 2f : 1f, selected ? InventoryPalette.Accent : InventoryPalette.OutlineVariant);
+
+                string badgeText = status == PropertyAccessStatus.Locked
+                    ? PropertyLabels.AccessModeTag(prop.PropertyAccessMode)
+                    : PropertyLabels.StatusBadge(status);
+                Color badgeColor = GetPropertyStatusColor(status);
+
+                string name = _canvas.FitTextWithEllipsis(prop.Name, rowW - 82f, 0.23f, Font.ChaletLondon);
+                _canvas.DrawText(name, x + pad + 9f, ry + 7f, 0.23f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
+                _canvas.DrawText(badgeText, x + pad + rowW - 9f, ry + 8f, 0.20f, badgeColor, Alignment.Right, Font.ChaletLondon);
+
+                string tierLine = $"{PropertyLabels.TierName(prop.PropertyTier)}  |  Stash {prop.StashMaxSlots} / {prop.StashMaxWeightKg:0}kg";
+                _canvas.DrawText(
+                    _canvas.FitTextWithEllipsis(tierLine, rowW - 18f, 0.20f, Font.ChaletLondon),
+                    x + pad + 9f,
+                    ry + 29f,
+                    0.20f,
+                    InventoryPalette.TextMuted,
+                    Alignment.Left,
+                    Font.ChaletLondon);
+
+                string priceLine;
+                if (status == PropertyAccessStatus.Rented && rec != null)
+                {
+                    priceLine = "Sisa sewa: " + PropertyLabels.FormatRemainingTime(rec.RemainingRentMs);
+                }
+                else if (status == PropertyAccessStatus.Owned)
+                {
+                    priceLine = "Kepemilikan Permanen";
+                }
+                else
+                {
+                    priceLine = BuildPropertyPriceSummary(prop);
+                }
+
+                _canvas.DrawText(
+                    _canvas.FitTextWithEllipsis(priceLine, rowW - 18f, 0.21f, Font.ChaletLondon),
+                    x + pad + 9f,
+                    ry + 49f,
+                    0.21f,
+                    status == PropertyAccessStatus.Owned ? InventoryPalette.Success : InventoryPalette.TextSecondary,
+                    Alignment.Left,
+                    Font.ChaletLondon);
+            }
+        }
+
+        private void DrawPropertyDetailScreen(float x, float y, float w, float h, PhoneState state, PropertyService propertyService)
+        {
+            InteriorSpec prop = InteriorCatalog.FindById(state.OpenPropertyId);
+            DrawAppHeader(
+                x,
+                y,
+                w,
+                "DYNASTY 8",
+                prop != null ? PropertyLabels.TierName(prop.PropertyTier).ToUpperInvariant() : "DETAIL");
+
+            float pad = 12f;
+            float cardW = w - pad * 2f;
+            float cardY = y + 48f;
+
+            if (prop == null)
+            {
+                _canvas.DrawText("Properti tidak ditemukan.", x + w * 0.5f, cardY + 80f, 0.26f, InventoryPalette.TextMuted, Alignment.Center, Font.ChaletLondon);
+                return;
+            }
+
+            PropertyAccessStatus status = propertyService != null
+                ? propertyService.GetAccessStatus(prop.Id)
+                : PropertyAccessStatus.Locked;
+            PropertyRecord rec = propertyService?.GetRecord(prop.Id);
+
+            // Property info summary card
+            float infoH = 196f;
+            _canvas.DrawRect(x + pad, cardY, cardW, infoH, InventoryPalette.Surface);
+            _canvas.DrawOutline(x + pad, cardY, cardW, infoH, 1.5f, GetPropertyStatusColor(status));
+
+            _canvas.DrawWrappedText(
+                prop.Name,
+                x + pad + 10f,
+                cardY + 10f,
+                cardW - 20f,
+                0.26f,
+                InventoryPalette.Text,
+                Alignment.Left,
+                Font.ChaletLondon);
+
+            string statusText;
+            if (status == PropertyAccessStatus.Owned)
+            {
+                statusText = "Status: MILIK PERMANEN";
+            }
+            else if (status == PropertyAccessStatus.Rented && rec != null)
+            {
+                statusText = "Status: SEWA (" + PropertyLabels.FormatRemainingTime(rec.RemainingRentMs) + ")";
+            }
+            else if (status == PropertyAccessStatus.Viewing)
+            {
+                statusText = "Status: MODE SURVEI (Fitur nonaktif)";
+            }
+            else
+            {
+                statusText = "Status: TERKUNCI";
+            }
+
+            _canvas.DrawText(statusText, x + pad + 10f, cardY + 56f, 0.22f, GetPropertyStatusColor(status), Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawRect(x + pad + 10f, cardY + 80f, cardW - 20f, 1f, InventoryPalette.Divider);
+
+            _canvas.DrawText($"Kapasitas Stash: {prop.StashMaxSlots} slot / {prop.StashMaxWeightKg:0} kg", x + pad + 10f, cardY + 89f, 0.21f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawText($"Tipe Akses: {PropertyLabels.AccessModeTag(prop.PropertyAccessMode)}", x + pad + 10f, cardY + 112f, 0.21f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
+
+            string rentText = prop.CanRent
+                ? $"Sewa: {InventoryPalette.Cash(prop.RentPrice)} / {prop.RentDurationInGameDays} hari"
+                : "Sewa: Tidak tersedia";
+            string buyText = prop.CanBuy
+                ? $"Beli: {InventoryPalette.Cash(prop.BuyPrice)}"
+                : "Beli: Tidak tersedia (Sewa saja)";
+
+            _canvas.DrawText(rentText, x + pad + 10f, cardY + 138f, 0.21f, prop.CanRent ? InventoryPalette.Warning : InventoryPalette.TextMuted, Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawText(buyText, x + pad + 10f, cardY + 161f, 0.21f, prop.CanBuy ? InventoryPalette.Success : InventoryPalette.TextMuted, Alignment.Left, Font.ChaletLondon);
+
+            // 3 Action buttons
+            float btnY = cardY + infoH + 14f;
+            float btnH = 44f;
+            float btnGap = 10f;
+
+            string btn0Label = status == PropertyAccessStatus.Owned || status == PropertyAccessStatus.Rented
+                ? "TANDAI GPS LOKASI"
+                : (status == PropertyAccessStatus.Viewing ? "GPS SURVEI (AKTIF)" : "CEK TEMPAT (SURVEI)");
+            DrawPropertyActionButton(x + pad, btnY, cardW, btnH, btn0Label, enabled: true, selected: state.PropertyDetailActionIndex == 0, InventoryPalette.Warning);
+
+            bool canRentNow = prop.CanRent && status != PropertyAccessStatus.Owned;
+            string btn1Label = !canRentNow
+                ? (status == PropertyAccessStatus.Owned ? "SUDAH DIMILIKI" : "SEWA TIDAK TERSEDIA")
+                : (status == PropertyAccessStatus.Rented
+                    ? $"PERPANJANG ({InventoryPalette.Cash(prop.RentPrice)})"
+                    : $"SEWA ({InventoryPalette.Cash(prop.RentPrice)} / {prop.RentDurationInGameDays}h)");
+            DrawPropertyActionButton(x + pad, btnY + (btnH + btnGap), cardW, btnH, btn1Label, enabled: canRentNow, selected: state.PropertyDetailActionIndex == 1, InventoryPalette.Accent);
+
+            bool canBuyNow = prop.CanBuy && status != PropertyAccessStatus.Owned;
+            string btn2Label = status == PropertyAccessStatus.Owned
+                ? "SUDAH DIMILIKI"
+                : (canBuyNow ? $"BELI PERMANEN ({InventoryPalette.Cash(prop.BuyPrice)})" : "HANYA UNTUK SEWA");
+            DrawPropertyActionButton(x + pad, btnY + (btnH + btnGap) * 2f, cardW, btnH, btn2Label, enabled: canBuyNow, selected: state.PropertyDetailActionIndex == 2, InventoryPalette.Success);
+        }
+
+        private void DrawPropertyActionButton(
+            float x,
+            float y,
+            float w,
+            float h,
+            string label,
+            bool enabled,
+            bool selected,
+            Color accentColor)
+        {
+            Color bg = selected
+                ? (enabled ? accentColor : InventoryPalette.SurfaceElevated)
+                : InventoryPalette.Surface;
+            Color border = selected
+                ? (enabled ? InventoryPalette.Text : InventoryPalette.Outline)
+                : (enabled ? accentColor : InventoryPalette.Divider);
+            Color textColor = selected && enabled
+                ? InventoryPalette.OnAccent
+                : (enabled ? InventoryPalette.Text : InventoryPalette.TextMuted);
+
+            _canvas.DrawRect(x, y, w, h, bg);
+            _canvas.DrawOutline(x, y, w, h, selected ? 2f : 1f, border);
+
+            string fitted = _canvas.FitTextWithEllipsis(label, w - 16f, 0.22f, Font.ChaletLondon);
+            _canvas.DrawTextCenteredY(fitted, x + w * 0.5f, y, h, 0.22f, textColor, Alignment.Center, Font.ChaletLondon);
+        }
+
+        private static Color GetPropertyStatusColor(PropertyAccessStatus status)
+        {
+            switch (status)
+            {
+                case PropertyAccessStatus.Owned:
+                    return InventoryPalette.Success;
+                case PropertyAccessStatus.Rented:
+                    return InventoryPalette.Warning;
+                case PropertyAccessStatus.Viewing:
+                    return InventoryPalette.Accent;
+                default:
+                    return InventoryPalette.TextMuted;
+            }
+        }
+
+        private static string BuildPropertyPriceSummary(InteriorSpec prop)
+        {
+            if (prop.CanRent && prop.CanBuy)
+            {
+                return $"Sewa {InventoryPalette.Cash(prop.RentPrice)}/{prop.RentDurationInGameDays}h | Beli {InventoryPalette.Cash(prop.BuyPrice)}";
+            }
+
+            if (prop.CanRent)
+            {
+                return $"Sewa {InventoryPalette.Cash(prop.RentPrice)} / {prop.RentDurationInGameDays} hari";
+            }
+
+            if (prop.CanBuy)
+            {
+                return $"Beli {InventoryPalette.Cash(prop.BuyPrice)}";
+            }
+
+            return "-";
+        }
+
         private void DrawAppHeader(float x, float y, float w, string title, string rightTag)
         {
             const float headerH = 40f;
@@ -667,15 +951,15 @@ namespace EvoV.Phone
 
             if (settings.AirplaneMode)
             {
-                return "Airplane ON  •  " + PhoneLabels.WallpaperName(settings.Wallpaper);
+                return "Airplane ON  |  " + PhoneLabels.WallpaperName(settings.Wallpaper);
             }
 
             if (settings.SilentMode)
             {
-                return "Silent ON  •  " + PhoneLabels.WallpaperName(settings.Wallpaper);
+                return "Silent ON  |  " + PhoneLabels.WallpaperName(settings.Wallpaper);
             }
 
-            return "Normal  •  " + PhoneLabels.WallpaperName(settings.Wallpaper);
+            return "Normal  |  " + PhoneLabels.WallpaperName(settings.Wallpaper);
         }
 
         private static Color GetWallpaperColor(PhoneWallpaperId wallpaper)
