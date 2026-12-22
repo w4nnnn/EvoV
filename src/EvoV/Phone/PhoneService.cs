@@ -30,13 +30,17 @@ namespace EvoV.Phone
 
         public PhoneState State => _state;
 
+        public System.Collections.Generic.IReadOnlyList<PhoneNpcContact> Contacts => _state.Contacts;
+
         public void PushMessage(
             string sender,
             string body,
             bool hasWaypoint = false,
             float waypointX = 0f,
             float waypointY = 0f,
-            string waypointLabel = null)
+            string waypointLabel = null,
+            string contactId = null,
+            bool suppressNotification = false)
         {
             string timestamp = _clockProvider();
             long nowMs = _nowMsProvider();
@@ -48,7 +52,9 @@ namespace EvoV.Phone
                 hasWaypoint,
                 waypointX,
                 waypointY,
-                waypointLabel);
+                waypointLabel,
+                contactId,
+                suppressNotification);
 
             _onDirty?.Invoke();
 
@@ -67,6 +73,27 @@ namespace EvoV.Phone
 
             _state.RecordTransaction(title, delta, isBankAccount, _clockProvider());
             _onDirty?.Invoke();
+        }
+
+        public bool UpsertNpcContact(PhoneNpcContact contact)
+        {
+            if (contact == null || string.IsNullOrWhiteSpace(contact.Id))
+            {
+                return false;
+            }
+
+            bool saved = _state.UpsertContact(contact);
+            if (saved)
+            {
+                _onDirty?.Invoke();
+            }
+
+            return saved;
+        }
+
+        public PhoneNpcContact FindNpcContact(string contactId)
+        {
+            return _state.FindContact(contactId);
         }
     }
 }

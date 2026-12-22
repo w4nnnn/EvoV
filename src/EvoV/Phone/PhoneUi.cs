@@ -86,7 +86,7 @@ namespace EvoV.Phone
 
                 case PhoneScreen.MessageDetail:
                     PhoneMessage openMsg = state.GetOpenMessage();
-                    DrawMessageDetail(contentX, contentY, contentW, contentH, openMsg);
+                    DrawMessageDetail(contentX, contentY, contentW, contentH, state, openMsg);
                     break;
 
                 case PhoneScreen.Bank:
@@ -104,7 +104,335 @@ namespace EvoV.Phone
                 case PhoneScreen.PropertyDetail:
                     DrawPropertyDetailScreen(contentX, contentY, contentW, contentH, state, propertyService);
                     break;
+
+                case PhoneScreen.ContactsList:
+                    DrawContactsScreen(contentX, contentY, contentW, contentH, state);
+                    break;
+
+                case PhoneScreen.ActiveCall:
+                    DrawActiveCallScreen(contentX, contentY, contentW, contentH, state, nowMs);
+                    break;
+
+                case PhoneScreen.SmsCompose:
+                    DrawSmsComposeScreen(contentX, contentY, contentW, contentH, state, nowMs);
+                    break;
             }
+        }
+
+        private void DrawContactsScreen(float x, float y, float w, float h, PhoneState state)
+        {
+            const float headerH = 44f;
+            _canvas.DrawRect(x, y, w, headerH, InventoryPalette.Surface);
+            _canvas.DrawTextCenteredY("KONTAK NPC", x + 12f, y, headerH, 0.30f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawTextCenteredY(
+                state.Contacts.Count.ToString(CultureInfo.InvariantCulture) + " tersimpan",
+                x + w - 12f,
+                y,
+                headerH,
+                0.22f,
+                InventoryPalette.TextMuted,
+                Alignment.Right,
+                Font.ChaletLondon);
+            _canvas.DrawRect(x, y + headerH - 1f, w, 1f, InventoryPalette.Divider);
+
+            float listY = y + headerH + 8f;
+            float footerH = 28f;
+            float listH = h - headerH - footerH - 14f;
+
+            if (state.Contacts.Count == 0)
+            {
+                _canvas.DrawText(
+                    "Belum ada kontak NPC.",
+                    x + w * 0.5f,
+                    listY + listH * 0.38f,
+                    0.26f,
+                    InventoryPalette.TextSecondary,
+                    Alignment.Center,
+                    Font.ChaletLondon);
+                _canvas.DrawText(
+                    "Ajak akrab NPC [E] lalu pilih Simpan Kontak.",
+                    x + w * 0.5f,
+                    listY + listH * 0.48f,
+                    0.21f,
+                    InventoryPalette.TextMuted,
+                    Alignment.Center,
+                    Font.ChaletLondon);
+            }
+            else
+            {
+                const float rowH = 66f;
+                const float rowGap = 6f;
+                int start = state.ContactsScrollOffset;
+                int end = Math.Min(state.Contacts.Count, start + PhoneState.ContactsVisibleRows);
+                float curY = listY;
+
+                for (int i = start; i < end; i++)
+                {
+                    PhoneNpcContact c = state.Contacts[i];
+                    bool selected = i == state.ContactsSelectedIndex;
+                    float rowX = x + 8f;
+                    float rowW = w - 16f;
+
+                    _canvas.DrawRect(rowX, curY, rowW, rowH, selected ? InventoryPalette.SlotActive : InventoryPalette.Surface);
+                    _canvas.DrawOutline(rowX, curY, rowW, rowH, selected ? 1.5f : 1f, selected ? InventoryPalette.Accent : InventoryPalette.OutlineVariant);
+                    if (selected)
+                    {
+                        _canvas.DrawRect(rowX, curY, 3f, rowH, InventoryPalette.Accent);
+                    }
+
+                    string nameLine = _canvas.FitTextWithEllipsis(
+                        (c.Name ?? "Warga") + " - " + (c.Occupation ?? "Lokal"),
+                        rowW - 72f,
+                        0.25f,
+                        Font.ChaletLondon);
+                    _canvas.DrawText(nameLine, rowX + 10f, curY + 7f, 0.25f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
+
+                    string trustSign = c.TrustScore > 0 ? "+" : string.Empty;
+                    string trustStr = "T:" + trustSign + c.TrustScore.ToString(CultureInfo.InvariantCulture);
+                    _canvas.DrawText(
+                        trustStr,
+                        rowX + rowW - 8f,
+                        curY + 8f,
+                        0.21f,
+                        c.TrustScore >= 15 ? InventoryPalette.Success : InventoryPalette.TextMuted,
+                        Alignment.Right,
+                        Font.ChaletLondon);
+
+                    string subLine = !string.IsNullOrWhiteSpace(c.MemorySummary)
+                        ? _canvas.FitTextWithEllipsis(c.MemorySummary, rowW - 20f, 0.20f, Font.ChaletLondon)
+                        : _canvas.FitTextWithEllipsis("Telp: " + (c.PhoneNumber ?? "555-0000"), rowW - 20f, 0.20f, Font.ChaletLondon);
+                    _canvas.DrawText(subLine, rowX + 10f, curY + 34f, 0.20f, InventoryPalette.TextMuted, Alignment.Left, Font.ChaletLondon);
+
+                    curY += rowH + rowGap;
+                }
+            }
+
+            float footY = y + h - footerH;
+            _canvas.DrawRect(x, footY, w, footerH, InventoryPalette.Surface);
+            _canvas.DrawRect(x, footY, w, 1f, InventoryPalette.Divider);
+            _canvas.DrawTextCenteredY(
+                "ENTER Telp  |  M SMS  |  DEL Hapus",
+                x + w * 0.5f,
+                footY,
+                footerH,
+                0.19f,
+                InventoryPalette.TextMuted,
+                Alignment.Center,
+                Font.ChaletLondon);
+        }
+
+        private void DrawActiveCallScreen(float x, float y, float w, float h, PhoneState state, long nowMs)
+        {
+            PhoneNpcContact contact = state.FindContact(state.ActiveCallContactId);
+            string contactName = contact != null && !string.IsNullOrWhiteSpace(contact.Name) ? contact.Name : "Kontak NPC";
+            string occupation = contact != null && !string.IsNullOrWhiteSpace(contact.Occupation) ? contact.Occupation : "Warga";
+            string phoneNum = contact != null && !string.IsNullOrWhiteSpace(contact.PhoneNumber) ? contact.PhoneNumber : "555-0000";
+
+            const float headerH = 66f;
+            _canvas.DrawRect(x, y, w, headerH, InventoryPalette.Surface);
+            _canvas.DrawRect(x, y + headerH - 1f, w, 1f, InventoryPalette.Divider);
+
+            string fittedName = _canvas.FitTextWithEllipsis(contactName, w - 24f, 0.32f, Font.ChaletLondon);
+            _canvas.DrawText(fittedName, x + 12f, y + 10f, 0.32f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
+            string sub = _canvas.FitTextWithEllipsis(occupation + "  |  " + phoneNum, w - 24f, 0.19f, Font.ChaletLondon);
+            _canvas.DrawText(sub, x + 12f, y + 38f, 0.19f, InventoryPalette.TextMuted, Alignment.Left, Font.ChaletLondon);
+
+            // Status pill
+            float statusY = y + headerH + 10f;
+            float pad = 12f;
+            float cardW = w - pad * 2f;
+            const float statusH = 30f;
+
+            string statusText;
+            Color statusColor;
+            switch (state.ActiveCallPhase)
+            {
+                case PhoneCallPhase.Ringing:
+                    int dots = (int)((nowMs / 400L) % 4L);
+                    statusText = "MEMANGGIL" + new string('.', dots);
+                    statusColor = InventoryPalette.Warning;
+                    break;
+                case PhoneCallPhase.Connected:
+                    long sec = Math.Max(0L, (nowMs - state.ActiveCallConnectedMs) / 1000L);
+                    long mm = sec / 60L;
+                    long ss = sec % 60L;
+                    statusText = string.Format(CultureInfo.InvariantCulture, "TERSAMBUNG  {0:00}:{1:00}", mm, ss);
+                    statusColor = InventoryPalette.Success;
+                    break;
+                case PhoneCallPhase.Busy:
+                    statusText = "TIDAK DIANGKAT";
+                    statusColor = InventoryPalette.Accent;
+                    break;
+                default:
+                    statusText = "PANGGILAN BERAKHIR";
+                    statusColor = InventoryPalette.TextMuted;
+                    break;
+            }
+
+            _canvas.DrawRect(x + pad, statusY, cardW, statusH, InventoryPalette.SurfaceElevated);
+            _canvas.DrawOutline(x + pad, statusY, cardW, statusH, 1f, statusColor);
+            _canvas.DrawTextCenteredY(statusText, x + w * 0.5f, statusY, statusH, 0.23f, statusColor, Alignment.Center, Font.ChaletLondon);
+
+            // Transcript box
+            float boxY = statusY + statusH + 10f;
+            const float footerH = 26f;
+            float actionsH = state.ActiveCallPhase == PhoneCallPhase.Connected
+                ? (state.IsTypingInput ? 88f : 126f)
+                : 46f;
+            float boxH = Math.Max(110f, h - (boxY - y) - actionsH - footerH - 18f);
+
+            _canvas.DrawRect(x + pad, boxY, cardW, boxH, InventoryPalette.Surface);
+            _canvas.DrawOutline(x + pad, boxY, cardW, boxH, 1f, InventoryPalette.OutlineVariant);
+
+            float textY = boxY + 10f;
+            if (!string.IsNullOrWhiteSpace(state.ActiveCallLastPlayerLine))
+            {
+                string youLine = _canvas.FitTextWithEllipsis("Kamu: " + state.ActiveCallLastPlayerLine, cardW - 20f, 0.21f, Font.ChaletLondon);
+                _canvas.DrawText(youLine, x + pad + 10f, textY, 0.21f, InventoryPalette.TextMuted, Alignment.Left, Font.ChaletLondon);
+                textY += 24f;
+            }
+
+            string npcBody;
+            Color npcColor = InventoryPalette.Text;
+            if (state.ActiveCallWaitingAi)
+            {
+                int wDots = (int)((nowMs / 350L) % 4L);
+                npcBody = contactName + " sedang berbicara" + new string('.', wDots);
+                npcColor = InventoryPalette.TextSecondary;
+            }
+            else if (!string.IsNullOrWhiteSpace(state.ActiveCallLastNpcLine))
+            {
+                npcBody = state.ActiveCallLastNpcLine;
+            }
+            else if (state.ActiveCallPhase == PhoneCallPhase.Ringing)
+            {
+                npcBody = "Menunggu " + contactName + " mengangkat telepon...";
+                npcColor = InventoryPalette.TextSecondary;
+            }
+            else
+            {
+                npcBody = "Sambungan siap.";
+                npcColor = InventoryPalette.TextSecondary;
+            }
+
+            _canvas.DrawWrappedText(npcBody, x + pad + 10f, textY, cardW - 20f, 0.24f, npcColor, Alignment.Left, Font.ChaletLondon);
+
+            // Bottom action area
+            float actionY = boxY + boxH + 10f;
+            if (state.ActiveCallPhase == PhoneCallPhase.Connected)
+            {
+                if (state.IsTypingInput)
+                {
+                    _canvas.DrawText("KATAKAN DI TELEPON:", x + pad, actionY, 0.19f, InventoryPalette.Accent, Alignment.Left, Font.ChaletLondon);
+                    float inputY = actionY + 20f;
+                    float inputH = 56f;
+                    _canvas.DrawRect(x + pad, inputY, cardW, inputH, InventoryPalette.SlotActive);
+                    _canvas.DrawOutline(x + pad, inputY, cardW, inputH, 1.5f, InventoryPalette.Accent);
+
+                    bool blink = ((nowMs / 450L) % 2L) == 0L;
+                    string display = (state.InputBuffer ?? string.Empty) + (blink ? "_" : string.Empty);
+                    _canvas.DrawWrappedText(display, x + pad + 8f, inputY + 8f, cardW - 16f, 0.23f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
+                }
+                else
+                {
+                    string meetLabel = state.ActiveCallMeetRequested
+                        ? "Ajak Ketemu (Sedang OTW)"
+                        : "Ajak Ketemu di Sini";
+                    DrawCallActionButton(x + pad, actionY, cardW, 34f, meetLabel, state.ActiveCallActionIndex == 0, InventoryPalette.Success);
+                    DrawCallActionButton(x + pad, actionY + 40f, cardW, 34f, "Ketik Obrolan Telepon", state.ActiveCallActionIndex == 1, InventoryPalette.Accent);
+                    DrawCallActionButton(x + pad, actionY + 80f, cardW, 34f, "Tutup Telepon", state.ActiveCallActionIndex == 2, InventoryPalette.Warning);
+                }
+            }
+            else
+            {
+                DrawCallActionButton(x + pad, actionY, cardW, 36f, "Kembali ke Kontak", true, InventoryPalette.Accent);
+            }
+
+            float footY = y + h - footerH;
+            _canvas.DrawRect(x, footY, w, footerH, InventoryPalette.Surface);
+            _canvas.DrawRect(x, footY, w, 1f, InventoryPalette.Divider);
+            string footHint = state.IsTypingInput
+                ? "ENTER Kirim  |  ESC Batal"
+                : "ENTER Pilih  |  ESC Tutup Telp";
+            _canvas.DrawTextCenteredY(footHint, x + w * 0.5f, footY, footerH, 0.19f, InventoryPalette.TextMuted, Alignment.Center, Font.ChaletLondon);
+        }
+
+        private void DrawCallActionButton(float x, float y, float w, float h, string label, bool selected, Color accentColor)
+        {
+            _canvas.DrawRect(x, y, w, h, selected ? InventoryPalette.SlotActive : InventoryPalette.Surface);
+            _canvas.DrawOutline(x, y, w, h, selected ? 1.5f : 1f, selected ? accentColor : InventoryPalette.OutlineVariant);
+            if (selected)
+            {
+                _canvas.DrawRect(x, y, 4f, h, accentColor);
+            }
+
+            _canvas.DrawTextCenteredY(
+                label,
+                x + 12f,
+                y,
+                h,
+                0.23f,
+                selected ? InventoryPalette.Text : InventoryPalette.TextSecondary,
+                Alignment.Left,
+                Font.ChaletLondon);
+        }
+
+        private void DrawSmsComposeScreen(float x, float y, float w, float h, PhoneState state, long nowMs)
+        {
+            PhoneNpcContact contact = state.FindContact(state.SmsComposeContactId);
+            string targetName = contact != null && !string.IsNullOrWhiteSpace(contact.Name) ? contact.Name : "Kontak";
+            string targetNum = contact != null && !string.IsNullOrWhiteSpace(contact.PhoneNumber) ? contact.PhoneNumber : string.Empty;
+
+            DrawAppHeader(x, y, w, "KIRIM SMS", targetNum);
+
+            float pad = 12f;
+            float cardW = w - pad * 2f;
+            float curY = y + 52f;
+
+            _canvas.DrawText("KEPADA: " + _canvas.FitTextWithEllipsis(targetName, cardW - 64f, 0.23f, Font.ChaletLondon),
+                x + pad, curY, 0.23f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
+            curY += 26f;
+
+            PhoneMessage latest = state.GetLatestMessageForContact(state.SmsComposeContactId);
+            if (latest != null)
+            {
+                const float prevH = 92f;
+                _canvas.DrawRect(x + pad, curY, cardW, prevH, InventoryPalette.Surface);
+                _canvas.DrawOutline(x + pad, curY, cardW, prevH, 1f, InventoryPalette.Divider);
+                string prevHeader = _canvas.FitTextWithEllipsis(latest.Sender + " (" + latest.TimestampText + ")", cardW - 16f, 0.19f, Font.ChaletLondon);
+                _canvas.DrawText(prevHeader, x + pad + 8f, curY + 6f, 0.19f, InventoryPalette.TextMuted, Alignment.Left, Font.ChaletLondon);
+                string prevBody = _canvas.FitTextWithEllipsis(latest.Body, cardW - 16f, 0.21f, Font.ChaletLondon);
+                _canvas.DrawWrappedText(prevBody, x + pad + 8f, curY + 26f, cardW - 16f, 0.21f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
+                curY += prevH + 12f;
+            }
+
+            string lenText = (state.InputBuffer != null ? state.InputBuffer.Length : 0).ToString(CultureInfo.InvariantCulture)
+                + "/" + PhoneState.MaxInputLength.ToString(CultureInfo.InvariantCulture);
+            _canvas.DrawText("PESAN KAMU:", x + pad, curY, 0.20f, InventoryPalette.Accent, Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawText(lenText, x + pad + cardW, curY, 0.19f, InventoryPalette.TextMuted, Alignment.Right, Font.ChaletLondon);
+            curY += 22f;
+
+            const float footerH = 26f;
+            float inputH = Math.Max(90f, h - (curY - y) - footerH - 14f);
+            _canvas.DrawRect(x + pad, curY, cardW, inputH, InventoryPalette.SlotActive);
+            _canvas.DrawOutline(x + pad, curY, cardW, inputH, 1.5f, InventoryPalette.Accent);
+
+            bool blink = ((nowMs / 450L) % 2L) == 0L;
+            string display = (state.InputBuffer ?? string.Empty) + (blink ? "_" : string.Empty);
+            _canvas.DrawWrappedText(display, x + pad + 10f, curY + 10f, cardW - 20f, 0.24f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
+
+            float footY = y + h - footerH;
+            _canvas.DrawRect(x, footY, w, footerH, InventoryPalette.Surface);
+            _canvas.DrawRect(x, footY, w, 1f, InventoryPalette.Divider);
+            _canvas.DrawTextCenteredY(
+                "ENTER Kirim SMS  |  ESC Batal",
+                x + w * 0.5f,
+                footY,
+                footerH,
+                0.19f,
+                InventoryPalette.TextMuted,
+                Alignment.Center,
+                Font.ChaletLondon);
         }
 
         private void DrawPhoneShell(float x, float y, PhoneState state, string clockText)
@@ -262,10 +590,25 @@ namespace EvoV.Phone
                 activeProps > 0 ? activeProps.ToString(CultureInfo.InvariantCulture) : null,
                 state.HomeSelectedIndex == (int)PhoneAppId.Property);
 
-            // Compact selected-app status strip above wallet bar
+            DrawHomeGridTile(
+                4,
+                cols,
+                x + padX,
+                gridY,
+                tileSize,
+                colGap,
+                rowGap,
+                labelH,
+                "Kontak",
+                "NPC",
+                InventoryPalette.Matcha,
+                state.Contacts.Count > 0 ? state.Contacts.Count.ToString(CultureInfo.InvariantCulture) : null,
+                state.HomeSelectedIndex == (int)PhoneAppId.Contacts);
+
+            // Compact selected-app status strip at bottom of home screen
             float cardX = x + 14f;
             float cardW = w - 28f;
-            float infoY = y + h - 120f;
+            float infoY = y + h - 64f;
             string selectedTitle;
             string selectedSummary;
             switch ((PhoneAppId)state.HomeSelectedIndex)
@@ -283,6 +626,12 @@ namespace EvoV.Phone
                     selectedSummary = propertyService != null && activeProps > 0
                         ? $"{propertyService.GetOwnedCount()} milik  |  {propertyService.GetRentedCount()} sewa aktif"
                         : "Survei, sewa & beli properti Los Santos";
+                    break;
+                case PhoneAppId.Contacts:
+                    selectedTitle = "KONTAK NPC";
+                    selectedSummary = state.Contacts.Count > 0
+                        ? $"{state.Contacts.Count} kenalan tersimpan (Enter: panggil)"
+                        : "Ajak akrab NPC lalu simpan kontaknya";
                     break;
                 default:
                     selectedTitle = "SETTINGS";
@@ -306,27 +655,6 @@ namespace EvoV.Phone
                 cardX + 10f,
                 infoY + 24f,
                 0.22f,
-                InventoryPalette.TextSecondary,
-                Alignment.Left,
-                Font.ChaletLondon);
-
-            // Bottom quick-status wallet strip
-            float stripY = y + h - 62f;
-            _canvas.DrawRect(cardX, stripY, cardW, 48f, Color.FromArgb(195, 14, 18, 15));
-            _canvas.DrawOutline(cardX, stripY, cardW, 48f, 1f, InventoryPalette.Divider);
-            _canvas.DrawText(
-                "DOMPET CEPAT",
-                cardX + 10f,
-                stripY + 6f,
-                0.20f,
-                InventoryPalette.TextMuted,
-                Alignment.Left,
-                Font.ChaletLondon);
-            _canvas.DrawText(
-                $"Bank {InventoryPalette.Cash(bankBalance)}   |   Cash {InventoryPalette.Cash(cashBalance)}",
-                cardX + 10f,
-                stripY + 23f,
-                0.24f,
                 InventoryPalette.TextSecondary,
                 Alignment.Left,
                 Font.ChaletLondon);
@@ -358,7 +686,7 @@ namespace EvoV.Phone
             _canvas.DrawRect(tx, ty, tileSize, tileSize, bg);
             _canvas.DrawOutline(tx, ty, tileSize, tileSize, selected ? 2f : 1f, border);
 
-            // Inner accent frame for smartphone app-icon depth
+            // Inner colored icon badge
             float innerPad = 10f;
             float innerSize = tileSize - innerPad * 2f;
             _canvas.DrawRect(tx + innerPad, ty + innerPad, innerSize, innerSize, Color.FromArgb(225, 15, 21, 17));
@@ -405,7 +733,7 @@ namespace EvoV.Phone
 
         private void DrawMessagesInbox(float x, float y, float w, float h, PhoneState state)
         {
-            DrawAppHeader(x, y, w, "MESSAGES", state.UnreadCount > 0 ? $"{state.UnreadCount} baru" : $"{state.Messages.Count}/{PhoneState.MaxMessages}");
+            DrawAppHeader(x, y, w, "MESSAGES", string.Empty);
 
             float listY = y + 48f;
             float pad = 10f;
@@ -459,7 +787,7 @@ namespace EvoV.Phone
             }
         }
 
-        private void DrawMessageDetail(float x, float y, float w, float h, PhoneMessage msg)
+        private void DrawMessageDetail(float x, float y, float w, float h, PhoneState state, PhoneMessage msg)
         {
             DrawAppHeader(x, y, w, msg != null ? msg.Sender : "PESAN", msg != null ? msg.TimestampText : string.Empty);
 
@@ -473,7 +801,9 @@ namespace EvoV.Phone
                 return;
             }
 
-            float bodyBoxH = msg.HasWaypoint ? h - 132f : h - 72f;
+            bool canReply = state != null && state.FindContactForMessage(msg) != null;
+            float footerH = canReply ? 26f : 0f;
+            float bodyBoxH = msg.HasWaypoint ? h - 142f - footerH : h - 72f - footerH;
             _canvas.DrawRect(x + pad, cardY, cardW, bodyBoxH, InventoryPalette.Surface);
             _canvas.DrawOutline(x + pad, cardY, cardW, bodyBoxH, 1f, InventoryPalette.OutlineVariant);
             _canvas.DrawWrappedText(
@@ -488,20 +818,65 @@ namespace EvoV.Phone
 
             if (msg.HasWaypoint)
             {
-                float btnY = cardY + bodyBoxH + 12f;
-                float btnH = 44f;
-                _canvas.DrawRect(x + pad, btnY, cardW, btnH, InventoryPalette.Accent);
-                string wpLabel = string.IsNullOrWhiteSpace(msg.WaypointLabel)
-                    ? "ENTER: TANDAI WAYPOINT GPS"
-                    : "ENTER: GPS -> " + msg.WaypointLabel.ToUpperInvariant();
-                string fitted = _canvas.FitTextWithEllipsis(wpLabel, cardW - 16f, 0.24f, Font.ChaletLondon);
+                float btnY = cardY + bodyBoxH + 10f;
+                float btnH = 54f;
+                float cardX = x + pad;
+
+                // Two-row Hot Pink location attachment card
+                _canvas.DrawRect(cardX, btnY, cardW, btnH, InventoryPalette.Accent);
+
+                // Top row: category label on left + dark [ENTER] keycap pill on right
+                _canvas.DrawText(
+                    "LOKASI GPS",
+                    cardX + 12f,
+                    btnY + 7f,
+                    0.18f,
+                    InventoryPalette.OnAccent,
+                    Alignment.Left,
+                    Font.ChaletLondon);
+
+                const float pillW = 58f;
+                const float pillH = 18f;
+                float pillX = cardX + cardW - pillW - 10f;
+                float pillY = btnY + 6f;
+                _canvas.DrawRect(pillX, pillY, pillW, pillH, InventoryPalette.BgSolid);
                 _canvas.DrawTextCenteredY(
+                    "ENTER",
+                    pillX + pillW * 0.5f,
+                    pillY,
+                    pillH,
+                    0.16f,
+                    InventoryPalette.Accent,
+                    Alignment.Center,
+                    Font.ChaletLondon);
+
+                // Bottom row: full readable location name
+                string locationName = string.IsNullOrWhiteSpace(msg.WaypointLabel)
+                    ? "Tandai Waypoint GPS"
+                    : msg.WaypointLabel.Trim();
+                string fitted = _canvas.FitTextWithEllipsis(locationName, cardW - 24f, 0.24f, Font.ChaletLondon);
+                _canvas.DrawText(
                     fitted,
-                    x + pad + cardW * 0.5f,
-                    btnY,
-                    btnH,
+                    cardX + 12f,
+                    btnY + 27f,
                     0.24f,
                     InventoryPalette.OnAccent,
+                    Alignment.Left,
+                    Font.ChaletLondon);
+            }
+
+            if (canReply)
+            {
+                float footY = y + h - footerH;
+                _canvas.DrawRect(x, footY, w, footerH, InventoryPalette.Surface);
+                _canvas.DrawRect(x, footY, w, 1f, InventoryPalette.Divider);
+                _canvas.DrawTextCenteredY(
+                    msg.HasWaypoint ? "ENTER GPS  |  R Balas SMS  |  ESC" : "R Balas SMS  |  DEL Hapus  |  ESC",
+                    x + w * 0.5f,
+                    footY,
+                    footerH,
+                    0.19f,
+                    InventoryPalette.Accent,
                     Alignment.Center,
                     Font.ChaletLondon);
             }
@@ -509,35 +884,21 @@ namespace EvoV.Phone
 
         private void DrawBankScreen(float x, float y, float w, float h, PhoneState state, int bankBalance, int cashBalance)
         {
-            DrawAppHeader(x, y, w, "MAZE BANK", "READ-ONLY");
+            DrawAppHeader(x, y, w, "MAZE BANK", string.Empty);
 
             float pad = 12f;
             float cardW = w - pad * 2f;
             float summaryY = y + 48f;
-            float summaryH = 104f;
+            float summaryH = 68f;
 
             _canvas.DrawRect(x + pad, summaryY, cardW, summaryH, InventoryPalette.Surface);
             _canvas.DrawOutline(x + pad, summaryY, cardW, summaryH, 1.5f, InventoryPalette.Success);
 
-            _canvas.DrawText("SALDO REKENING BANK", x + pad + 12f, summaryY + 8f, 0.20f, InventoryPalette.TextMuted, Alignment.Left, Font.ChaletLondon);
-            _canvas.DrawText(InventoryPalette.Cash(bankBalance), x + pad + 12f, summaryY + 26f, 0.42f, InventoryPalette.Success, Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawText("SALDO REKENING BANK", x + pad + 12f, summaryY + 10f, 0.20f, InventoryPalette.TextMuted, Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawText(InventoryPalette.Cash(bankBalance), x + pad + 12f, summaryY + 28f, 0.42f, InventoryPalette.Success, Alignment.Left, Font.ChaletLondon);
 
-            _canvas.DrawRect(x + pad + 12f, summaryY + 62f, cardW - 24f, 1f, InventoryPalette.Divider);
-            _canvas.DrawText("Cash di Dompet:", x + pad + 12f, summaryY + 70f, 0.22f, InventoryPalette.TextMuted, Alignment.Left, Font.ChaletLondon);
-            _canvas.DrawText(InventoryPalette.Cash(cashBalance), x + pad + cardW - 12f, summaryY + 70f, 0.24f, InventoryPalette.Text, Alignment.Right, Font.ChaletLondon);
-
-            float noteY = summaryY + summaryH + 6f;
-            _canvas.DrawText(
-                "Setor & tarik tunai hanya melalui ATM / Bank",
-                x + w * 0.5f,
-                noteY,
-                0.20f,
-                InventoryPalette.TextMuted,
-                Alignment.Center,
-                Font.ChaletLondon);
-
-            float ledgerTitleY = noteY + 22f;
-            _canvas.DrawText("RIWAYAT TRANSAKSI", x + pad, ledgerTitleY, 0.21f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
+            float ledgerTitleY = summaryY + summaryH + 14f;
+            _canvas.DrawText("RIWAYAT TRANSAKSI BANK", x + pad, ledgerTitleY, 0.21f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
 
             float listY = ledgerTitleY + 22f;
             float rowH = 42f;
@@ -570,8 +931,7 @@ namespace EvoV.Phone
                 string title = _canvas.FitTextWithEllipsis(tx.Title, cardW - 96f, 0.23f, Font.ChaletLondon);
                 _canvas.DrawText(title, x + pad + 8f, ry + 5f, 0.23f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
 
-                string meta = (tx.IsBankAccount ? "Bank" : "Cash") + " | " + tx.TimestampText;
-                _canvas.DrawText(meta, x + pad + 8f, ry + 23f, 0.19f, InventoryPalette.TextMuted, Alignment.Left, Font.ChaletLondon);
+                _canvas.DrawText(tx.TimestampText, x + pad + 8f, ry + 23f, 0.19f, InventoryPalette.TextMuted, Alignment.Left, Font.ChaletLondon);
 
                 bool positive = tx.Delta >= 0;
                 string amountText = (positive ? "+" : "-") + InventoryPalette.Cash(Math.Abs(tx.Delta));
@@ -664,10 +1024,8 @@ namespace EvoV.Phone
 
         private void DrawPropertyListScreen(float x, float y, float w, float h, PhoneState state, PropertyService propertyService)
         {
-            IReadOnlyList<InteriorSpec> properties = InteriorCatalog.GetManagedProperties();
-            int owned = propertyService?.GetOwnedCount() ?? 0;
-            int rented = propertyService?.GetRentedCount() ?? 0;
-            DrawAppHeader(x, y, w, "DYNASTY 8", $"{owned}M / {rented}S");
+            IReadOnlyList<InteriorSpec> properties = state.GetOrderedProperties(propertyService);
+            DrawAppHeader(x, y, w, "DYNASTY 8", string.Empty);
 
             float listY = y + 48f;
             float pad = 10f;
@@ -714,9 +1072,9 @@ namespace EvoV.Phone
                 _canvas.DrawText(name, x + pad + 9f, ry + 7f, 0.23f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
                 _canvas.DrawText(badgeText, x + pad + rowW - 9f, ry + 8f, 0.20f, badgeColor, Alignment.Right, Font.ChaletLondon);
 
-                string tierLine = $"{PropertyLabels.TierName(prop.PropertyTier)}  |  Stash {prop.StashMaxSlots} / {prop.StashMaxWeightKg:0}kg";
+                string stashLine = $"Stash {prop.StashMaxSlots} slot | {prop.StashMaxWeightKg:0} kg";
                 _canvas.DrawText(
-                    _canvas.FitTextWithEllipsis(tierLine, rowW - 18f, 0.20f, Font.ChaletLondon),
+                    _canvas.FitTextWithEllipsis(stashLine, rowW - 18f, 0.20f, Font.ChaletLondon),
                     x + pad + 9f,
                     ry + 29f,
                     0.20f,
@@ -757,7 +1115,7 @@ namespace EvoV.Phone
                 y,
                 w,
                 "DYNASTY 8",
-                prop != null ? PropertyLabels.TierName(prop.PropertyTier).ToUpperInvariant() : "DETAIL");
+                string.Empty);
 
             float pad = 12f;
             float cardW = w - pad * 2f;
@@ -774,78 +1132,133 @@ namespace EvoV.Phone
                 : PropertyAccessStatus.Locked;
             PropertyRecord rec = propertyService?.GetRecord(prop.Id);
 
+            bool showStatusBadge = status != PropertyAccessStatus.Locked;
+            int specRowCount = 1 + (prop.CanRent ? 1 : 0) + (prop.CanBuy ? 1 : 0);
+            float titleBlockH = _canvas.MeasureTextWidth(prop.Name, 0.27f, Font.ChaletLondon) > (cardW - 24f) ? 46f : 26f;
+            float badgeBlockH = showStatusBadge ? 24f : 0f;
+            float dividerY = cardY + 14f + titleBlockH + badgeBlockH + 8f;
+            float infoH = (dividerY - cardY) + 12f + (specRowCount * 26f) + 8f;
+
             // Property info summary card
-            float infoH = 196f;
+            Color cardBorder = status == PropertyAccessStatus.Owned
+                ? InventoryPalette.Success
+                : (status == PropertyAccessStatus.Rented ? InventoryPalette.Accent : InventoryPalette.OutlineVariant);
             _canvas.DrawRect(x + pad, cardY, cardW, infoH, InventoryPalette.Surface);
-            _canvas.DrawOutline(x + pad, cardY, cardW, infoH, 1.5f, GetPropertyStatusColor(status));
+            _canvas.DrawOutline(x + pad, cardY, cardW, infoH, 1.5f, cardBorder);
 
             _canvas.DrawWrappedText(
                 prop.Name,
-                x + pad + 10f,
-                cardY + 10f,
-                cardW - 20f,
-                0.26f,
+                x + pad + 12f,
+                cardY + 12f,
+                cardW - 24f,
+                0.27f,
                 InventoryPalette.Text,
                 Alignment.Left,
                 Font.ChaletLondon);
 
-            string statusText;
-            if (status == PropertyAccessStatus.Owned)
+            if (showStatusBadge)
             {
-                statusText = "Status: MILIK PERMANEN";
+                string badgeText;
+                Color badgeColor;
+                if (status == PropertyAccessStatus.Owned)
+                {
+                    badgeText = "MILIK PERMANEN";
+                    badgeColor = InventoryPalette.Success;
+                }
+                else if (status == PropertyAccessStatus.Rented && rec != null)
+                {
+                    badgeText = "SEWA  |  " + PropertyLabels.FormatRemainingTime(rec.RemainingRentMs);
+                    badgeColor = InventoryPalette.Accent;
+                }
+                else
+                {
+                    badgeText = "MODE SURVEI";
+                    badgeColor = InventoryPalette.TextSecondary;
+                }
+
+                float badgeY = cardY + 12f + titleBlockH + 2f;
+                _canvas.DrawText(badgeText, x + pad + 12f, badgeY, 0.20f, badgeColor, Alignment.Left, Font.ChaletLondon);
             }
-            else if (status == PropertyAccessStatus.Rented && rec != null)
+
+            _canvas.DrawRect(x + pad + 12f, dividerY, cardW - 24f, 1f, InventoryPalette.Divider);
+
+            float rowY = dividerY + 11f;
+            DrawPropertySpecRow(
+                x + pad + 12f,
+                rowY,
+                cardW - 24f,
+                "Stash",
+                $"{prop.StashMaxSlots} slot | {prop.StashMaxWeightKg:0} kg",
+                InventoryPalette.Text);
+            rowY += 26f;
+
+            if (prop.CanRent)
             {
-                statusText = "Status: SEWA (" + PropertyLabels.FormatRemainingTime(rec.RemainingRentMs) + ")";
+                DrawPropertySpecRow(
+                    x + pad + 12f,
+                    rowY,
+                    cardW - 24f,
+                    "Sewa",
+                    $"{InventoryPalette.Cash(prop.RentPrice)} / {prop.RentDurationInGameDays} hari",
+                    InventoryPalette.TextSecondary);
+                rowY += 26f;
             }
-            else if (status == PropertyAccessStatus.Viewing)
+
+            if (prop.CanBuy)
             {
-                statusText = "Status: MODE SURVEI (Fitur nonaktif)";
+                DrawPropertySpecRow(
+                    x + pad + 12f,
+                    rowY,
+                    cardW - 24f,
+                    "Beli",
+                    InventoryPalette.Cash(prop.BuyPrice),
+                    InventoryPalette.Success);
             }
-            else
-            {
-                statusText = "Status: TERKUNCI";
-            }
 
-            _canvas.DrawText(statusText, x + pad + 10f, cardY + 56f, 0.22f, GetPropertyStatusColor(status), Alignment.Left, Font.ChaletLondon);
-            _canvas.DrawRect(x + pad + 10f, cardY + 80f, cardW - 20f, 1f, InventoryPalette.Divider);
+            // Dynamic action buttons (only actionable choices, unified Matcha Noir & Hot Pink theme)
+            IReadOnlyList<PhoneActionKind> actions = state.GetAvailablePropertyDetailActions(prop, status);
+            int selectedIdx = EvoVMath.ClampInt(state.PropertyDetailActionIndex, 0, Math.Max(0, actions.Count - 1));
 
-            _canvas.DrawText($"Kapasitas Stash: {prop.StashMaxSlots} slot / {prop.StashMaxWeightKg:0} kg", x + pad + 10f, cardY + 89f, 0.21f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
-            _canvas.DrawText($"Tipe Akses: {PropertyLabels.AccessModeTag(prop.PropertyAccessMode)}", x + pad + 10f, cardY + 112f, 0.21f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
-
-            string rentText = prop.CanRent
-                ? $"Sewa: {InventoryPalette.Cash(prop.RentPrice)} / {prop.RentDurationInGameDays} hari"
-                : "Sewa: Tidak tersedia";
-            string buyText = prop.CanBuy
-                ? $"Beli: {InventoryPalette.Cash(prop.BuyPrice)}"
-                : "Beli: Tidak tersedia (Sewa saja)";
-
-            _canvas.DrawText(rentText, x + pad + 10f, cardY + 138f, 0.21f, prop.CanRent ? InventoryPalette.Warning : InventoryPalette.TextMuted, Alignment.Left, Font.ChaletLondon);
-            _canvas.DrawText(buyText, x + pad + 10f, cardY + 161f, 0.21f, prop.CanBuy ? InventoryPalette.Success : InventoryPalette.TextMuted, Alignment.Left, Font.ChaletLondon);
-
-            // 3 Action buttons
             float btnY = cardY + infoH + 14f;
-            float btnH = 44f;
-            float btnGap = 10f;
+            const float btnH = 44f;
+            const float btnGap = 10f;
 
-            string btn0Label = status == PropertyAccessStatus.Owned || status == PropertyAccessStatus.Rented
-                ? "TANDAI GPS LOKASI"
-                : (status == PropertyAccessStatus.Viewing ? "GPS SURVEI (AKTIF)" : "CEK TEMPAT (SURVEI)");
-            DrawPropertyActionButton(x + pad, btnY, cardW, btnH, btn0Label, enabled: true, selected: state.PropertyDetailActionIndex == 0, InventoryPalette.Warning);
+            for (int i = 0; i < actions.Count; i++)
+            {
+                string label;
+                switch (actions[i])
+                {
+                    case PhoneActionKind.PropertyViewOrWaypoint:
+                        label = status == PropertyAccessStatus.Owned || status == PropertyAccessStatus.Rented
+                            ? "TANDAI GPS LOKASI"
+                            : (status == PropertyAccessStatus.Viewing ? "GPS SURVEI (AKTIF)" : "CEK TEMPAT (SURVEI)");
+                        break;
+                    case PhoneActionKind.PropertyRentOrExtend:
+                        label = status == PropertyAccessStatus.Rented
+                            ? $"PERPANJANG ({InventoryPalette.Cash(prop.RentPrice)})"
+                            : $"SEWA ({InventoryPalette.Cash(prop.RentPrice)} / {prop.RentDurationInGameDays}h)";
+                        break;
+                    case PhoneActionKind.PropertyBuy:
+                        label = $"BELI PERMANEN ({InventoryPalette.Cash(prop.BuyPrice)})";
+                        break;
+                    default:
+                        continue;
+                }
 
-            bool canRentNow = prop.CanRent && status != PropertyAccessStatus.Owned;
-            string btn1Label = !canRentNow
-                ? (status == PropertyAccessStatus.Owned ? "SUDAH DIMILIKI" : "SEWA TIDAK TERSEDIA")
-                : (status == PropertyAccessStatus.Rented
-                    ? $"PERPANJANG ({InventoryPalette.Cash(prop.RentPrice)})"
-                    : $"SEWA ({InventoryPalette.Cash(prop.RentPrice)} / {prop.RentDurationInGameDays}h)");
-            DrawPropertyActionButton(x + pad, btnY + (btnH + btnGap), cardW, btnH, btn1Label, enabled: canRentNow, selected: state.PropertyDetailActionIndex == 1, InventoryPalette.Accent);
+                DrawPropertyActionButton(
+                    x + pad,
+                    btnY + i * (btnH + btnGap),
+                    cardW,
+                    btnH,
+                    label,
+                    selected: i == selectedIdx);
+            }
+        }
 
-            bool canBuyNow = prop.CanBuy && status != PropertyAccessStatus.Owned;
-            string btn2Label = status == PropertyAccessStatus.Owned
-                ? "SUDAH DIMILIKI"
-                : (canBuyNow ? $"BELI PERMANEN ({InventoryPalette.Cash(prop.BuyPrice)})" : "HANYA UNTUK SEWA");
-            DrawPropertyActionButton(x + pad, btnY + (btnH + btnGap) * 2f, cardW, btnH, btn2Label, enabled: canBuyNow, selected: state.PropertyDetailActionIndex == 2, InventoryPalette.Success);
+        private void DrawPropertySpecRow(float x, float y, float w, string label, string value, Color valueColor)
+        {
+            _canvas.DrawText(label, x, y, 0.21f, InventoryPalette.TextMuted, Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawText(value, x + w, y, 0.22f, valueColor, Alignment.Right, Font.ChaletLondon);
         }
 
         private void DrawPropertyActionButton(
@@ -854,19 +1267,11 @@ namespace EvoV.Phone
             float w,
             float h,
             string label,
-            bool enabled,
-            bool selected,
-            Color accentColor)
+            bool selected)
         {
-            Color bg = selected
-                ? (enabled ? accentColor : InventoryPalette.SurfaceElevated)
-                : InventoryPalette.Surface;
-            Color border = selected
-                ? (enabled ? InventoryPalette.Text : InventoryPalette.Outline)
-                : (enabled ? accentColor : InventoryPalette.Divider);
-            Color textColor = selected && enabled
-                ? InventoryPalette.OnAccent
-                : (enabled ? InventoryPalette.Text : InventoryPalette.TextMuted);
+            Color bg = selected ? InventoryPalette.Accent : InventoryPalette.Surface;
+            Color border = selected ? InventoryPalette.Accent : InventoryPalette.OutlineVariant;
+            Color textColor = selected ? InventoryPalette.OnAccent : InventoryPalette.Text;
 
             _canvas.DrawRect(x, y, w, h, bg);
             _canvas.DrawOutline(x, y, w, h, selected ? 2f : 1f, border);

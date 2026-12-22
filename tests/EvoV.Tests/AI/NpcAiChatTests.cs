@@ -1,0 +1,584 @@
+using System.Collections.Generic;
+using EvoV.AI;
+using Xunit;
+
+namespace EvoV.Tests.AI
+{
+    public sealed class NpcAiChatTests
+    {
+        [Fact]
+        public void BuildSystemPrompt_IncludesWorldAndNpcContext()
+        {
+            var ctx = new NpcContextSnapshot
+            {
+                Archetype = NpcArchetype.Worker,
+                Personality = NpcPersonalityTrait.Friendly,
+                IsFemale = true,
+                ZoneCode = "MIRR",
+                HourOfDay = 22,
+                WeatherName = "Raining",
+                PlayerHasWeapon = true,
+                PlayerWeaponName = "Pistol",
+                PlayerHasNearbyVehicle = true,
+                PlayerVehicleName = "Sultan",
+                PlayerVehicleDamaged = true
+            };
+
+            string prompt = NpcAiChatEngine.BuildSystemPrompt(ctx);
+
+            Assert.Contains("Pekerja", prompt);
+            Assert.Contains("Ramah", prompt);
+            Assert.Contains("Mirror Park", prompt);
+            Assert.Contains("22:00", prompt);
+            Assert.Contains("Raining", prompt);
+            Assert.Contains("Pistol", prompt);
+            Assert.Contains("Sultan", prompt);
+            Assert.Contains("penyok", prompt);
+        }
+
+        [Fact]
+        public void ResolveRequestUrl_HandlesOllamaGeminiAndOpenAi()
+        {
+            Assert.Equal(
+                "http://127.0.0.1:11434/api/chat",
+                NpcAiChatEngine.ResolveRequestUrl("ollama", "", "llama3.2:3b", ""));
+
+            string geminiUrl = NpcAiChatEngine.ResolveRequestUrl("gemini", "http://127.0.0.1:11434/api/chat", "gemma-4-26b-a4b-it", "TESTKEY");
+            Assert.StartsWith("https://generativelanguage.googleapis.com/v1beta/models/gemma-4-26b-a4b-it:generateContent?key=TESTKEY", geminiUrl);
+
+            string geminiDefaultUrl = NpcAiChatEngine.ResolveRequestUrl("gemini", "", "", "TESTKEY");
+            Assert.StartsWith("https://generativelanguage.googleapis.com/v1beta/models/gemma-4-26b-a4b-it:generateContent?key=TESTKEY", geminiDefaultUrl);
+
+            string gemini31Url = NpcAiChatEngine.ResolveRequestUrl("gemini", "", "gemma-4-31b-it", "TESTKEY");
+            Assert.StartsWith("https://generativelanguage.googleapis.com/v1beta/models/gemma-4-31b-it:generateContent?key=TESTKEY", gemini31Url);
+
+            string gemini35LiteUrl = NpcAiChatEngine.ResolveRequestUrl("gemini", "", "gemini-3.5-flash-lite", "TESTKEY");
+            Assert.StartsWith("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=TESTKEY", gemini35LiteUrl);
+
+            Assert.Equal(
+                "https://api.openai.com/v1/chat/completions",
+                NpcAiChatEngine.ResolveRequestUrl("openai", "http://127.0.0.1:11434/api/chat", "gpt-4o-mini", "sk-123"));
+
+            Assert.Equal(
+                "https://coarena.ai/api/v1/chat/completions",
+                NpcAiChatEngine.ResolveRequestUrl("coarena", "", "deepseek-v4-1-flash-1017", "ca-123"));
+
+            Assert.Equal(
+                "https://coarena.ai/api/v1/chat/completions",
+                NpcAiChatEngine.ResolveRequestUrl("coarena", "https://coarena.ai/api/v1", "gpt-6-luna", "ca-123"));
+        }
+
+        [Fact]
+        public void ExtractProviderContent_ParsesOllamaOpenAiAndGeminiPayloads()
+        {
+            string ollamaJson = "{\"model\":\"llama3.2:3b\",\"message\":{\"role\":\"assistant\",\"content\":\"{\\\"reply\\\":\\\"Halo bro!\\\",\\\"action\\\":\\\"NONE\\\",\\\"cash\\\":0}\"}}";
+            string ollamaContent = NpcAiChatEngine.ExtractProviderContent("ollama", ollamaJson);
+            Assert.Equal("{\"reply\":\"Halo bro!\",\"action\":\"NONE\",\"cash\":0}", ollamaContent);
+
+            string openaiJson = "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"{\\\"reply\\\":\\\"Siap ikut!\\\",\\\"action\\\":\\\"FOLLOW\\\"}\"}}]}";
+            string openaiContent = NpcAiChatEngine.ExtractProviderContent("openai", openaiJson);
+            Assert.Equal("{\"reply\":\"Siap ikut!\",\"action\":\"FOLLOW\"}", openaiContent);
+
+            string geminiJson = "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"{\\\"reply\\\":\\\"Aman bos\\\",\\\"action\\\":\\\"WAIT\\\"}\"}]}}]}";
+            string geminiContent = NpcAiChatEngine.ExtractProviderContent("gemini", geminiJson);
+            Assert.Equal("{\"reply\":\"Aman bos\",\"action\":\"WAIT\"}", geminiContent);
+        }
+
+        [Fact]
+        public void ParseAiReply_HandlesFencedJsonAndActionTags()
+        {
+            var ctx = new NpcContextSnapshot
+            {
+                Archetype = NpcArchetype.Civilian,
+                Personality = NpcPersonalityTrait.Friendly,
+                ActiveCompanionCount = 0
+            };
+
+            string raw = "```json\n{\"reply\":\"Oke, ayo saya ikut di belakangmu!\",\"action\":\"FOLLOW\",\"cash\":0}\n```";
+            NpcInteractionOutcome outcome = NpcAiChatEngine.ParseAiReply(raw, ctx);
+
+            Assert.Equal("Oke, ayo saya ikut di belakangmu!", outcome.ReplyText);
+            Assert.Equal(NpcCommandIntent.Follow, outcome.ResolvedAction);
+            Assert.Equal(0, outcome.CashHandedOver);
+        }
+
+        [Fact]
+        public void ParseAiReply_EnforcesPoliceAndCompanionCapAndCashCapGuards()
+        {
+            var policeCtx = new NpcContextSnapshot
+            {
+                Archetype = NpcArchetype.Police,
+                ActiveCompanionCount = 0
+            };
+            NpcInteractionOutcome policeFollow = NpcAiChatEngine.ParseAiReply("{\"reply\":\"Oke\",\"action\":\"FOLLOW\"}", policeCtx);
+            Assert.Equal(NpcCommandIntent.Greet, policeFollow.ResolvedAction);
+
+            var armedRobCtx = new NpcContextSnapshot
+            {
+                Archetype = NpcArchetype.Civilian,
+                PlayerHasWeapon = true
+            };
+            NpcInteractionOutcome rob = NpcAiChatEngine.ParseAiReply("{\"reply\":\"Ambil uangku!\",\"action\":\"HANDS_UP\",\"cash\":9999}", armedRobCtx);
+            Assert.Equal(NpcCommandIntent.HandsUp, rob.ResolvedAction);
+            Assert.Equal(NpcAiChatEngine.MaxAiCashHandover, rob.CashHandedOver);
+        }
+
+        [Fact]
+        public void ParseAiReply_SanitizesUnicodeAndFallsBackToPlainText()
+        {
+            var ctx = new NpcContextSnapshot { Archetype = NpcArchetype.Civilian };
+            NpcInteractionOutcome outcome = NpcAiChatEngine.ParseAiReply("Halo \u2014 apa kabar\u2022 \u2605", ctx);
+
+            Assert.Equal("Halo - apa kabar-", outcome.ReplyText);
+            Assert.Equal(NpcCommandIntent.Greet, outcome.ResolvedAction);
+        }
+
+        [Fact]
+        public void EvaluateOfflineFreeChat_RecognizesIndonesianIntentsAndContext()
+        {
+            var ctx = new NpcContextSnapshot
+            {
+                Archetype = NpcArchetype.Civilian,
+                Personality = NpcPersonalityTrait.Friendly,
+                ZoneCode = "MIRR",
+                HourOfDay = 19,
+                WeatherName = "Clear",
+                IsCompanion = false,
+                PlayerHasWeapon = true
+            };
+
+            NpcInteractionOutcome follow = NpcAiChatEngine.EvaluateOfflineFreeChat(ctx, "Ayo ikut saya bro", 10);
+            Assert.Equal(NpcCommandIntent.Follow, follow.ResolvedAction);
+
+            NpcInteractionOutcome where = NpcAiChatEngine.EvaluateOfflineFreeChat(ctx, "Ini daerah dimana ya?", 10);
+            Assert.Contains("Mirror Park", where.ReplyText);
+
+            NpcInteractionOutcome time = NpcAiChatEngine.EvaluateOfflineFreeChat(ctx, "Jam berapa sekarang?", 10);
+            Assert.Contains("19:00", time.ReplyText);
+
+            NpcInteractionOutcome rob = NpcAiChatEngine.EvaluateOfflineFreeChat(ctx, "Angkat tangan, serahkan uangmu!", 20);
+            Assert.Equal(NpcCommandIntent.HandsUp, rob.ResolvedAction);
+            Assert.True(rob.CashHandedOver > 0);
+        }
+
+        [Fact]
+        public void BuildProviderRequestJson_IncludesHistoryTurns()
+        {
+            var history = new List<NpcChatTurn>
+            {
+                new NpcChatTurn(true, "Halo"),
+                new NpcChatTurn(false, "Halo juga!")
+            };
+
+            string json = NpcAiChatEngine.BuildProviderRequestJson("ollama", "llama3.2:3b", "System", history, "Apa kabar?");
+            Assert.Contains("\"role\":\"system\"", json);
+            Assert.Contains("\"content\":\"Halo\"", json);
+            Assert.Contains("\"content\":\"Halo juga!\"", json);
+            Assert.Contains("\"content\":\"Apa kabar?\"", json);
+
+            string qwenNoThink = NpcAiChatEngine.BuildProviderRequestJson("ollama", "qwen3:0.6b", "System", history, "Halo", enableThinking: false);
+            Assert.Contains("\"think\":false", qwenNoThink);
+
+            string qwenThink = NpcAiChatEngine.BuildProviderRequestJson("ollama", "qwen3:0.6b", "System", history, "Halo", enableThinking: true);
+            Assert.Contains("\"think\":true", qwenThink);
+        }
+
+        [Fact]
+        public void FormatProviderBadge_ReflectsConfigState()
+        {
+            Assert.Equal("OFFLINE", NpcAiChatEngine.FormatProviderBadge(false, "ollama", ""));
+            Assert.Equal("AI: OLLAMA", NpcAiChatEngine.FormatProviderBadge(true, "ollama", ""));
+            Assert.Equal("OFFLINE (NO KEY)", NpcAiChatEngine.FormatProviderBadge(true, "gemini", ""));
+            Assert.Equal("AI: GEMINI", NpcAiChatEngine.FormatProviderBadge(true, "gemini", "AIza123"));
+            Assert.Equal("OFFLINE (NO KEY)", NpcAiChatEngine.FormatProviderBadge(true, "coarena", ""));
+            Assert.Equal("AI: COARENA", NpcAiChatEngine.FormatProviderBadge(true, "coarena", "ca-123"));
+        }
+
+        [Fact]
+        public void ResolveIdentity_IsDeterministicAndContextAware()
+        {
+            NpcIdentityProfile first = NpcInteractionEngine.ResolveIdentity(42, 0x1234u, NpcArchetype.Worker, NpcPersonalityTrait.Friendly, false, "VINE");
+            NpcIdentityProfile second = NpcInteractionEngine.ResolveIdentity(42, 0x1234u, NpcArchetype.Worker, NpcPersonalityTrait.Friendly, false, "VINE");
+
+            Assert.Equal(first.Name, second.Name);
+            Assert.Equal(first.Occupation, second.Occupation);
+            Assert.Equal(first.SpeakingStyle, second.SpeakingStyle);
+            Assert.Equal(first.Quirk, second.Quirk);
+            Assert.False(string.IsNullOrWhiteSpace(first.Name));
+            Assert.Contains("elit", first.SpeakingStyle);
+        }
+
+        [Fact]
+        public void FormatInventorySummary_AggregatesDuplicatesAndCapsEntries()
+        {
+            var items = new List<KeyValuePair<string, int>>
+            {
+                new KeyValuePair<string, int>("Air Mineral", 2),
+                new KeyValuePair<string, int>("Burger", 1),
+                new KeyValuePair<string, int>("Air Mineral", 3),
+                new KeyValuePair<string, int>("Medkit", 1),
+                new KeyValuePair<string, int>("Pancing", 1)
+            };
+
+            string summary = NpcAiChatEngine.FormatInventorySummary(items, maxEntries: 3);
+
+            Assert.Contains("Air Mineral x5", summary);
+            Assert.Contains("Burger x1", summary);
+            Assert.Contains("Medkit x1", summary);
+            Assert.Contains("(+1 lainnya)", summary);
+        }
+
+        [Fact]
+        public void BuildSystemPrompt_IncludesIdentityWorldAwarenessMoodAndInventory()
+        {
+            var ctx = new NpcContextSnapshot
+            {
+                NpcName = "Raka",
+                NpcOccupation = "Mekanik Bengkel",
+                NpcSpeakingStyle = "santai ala jalanan",
+                NpcQuirk = "agak mata duitan",
+                Archetype = NpcArchetype.Worker,
+                Personality = NpcPersonalityTrait.Chill,
+                Mood = NpcMood.Friendly,
+                TrustScore = 25,
+                ZoneCode = "DAVIS",
+                StreetName = "Carson Ave",
+                HourOfDay = 23,
+                WeatherName = "Raining",
+                PlayerWantedLevel = 2,
+                PlayerHealthPercent = 45,
+                PlayerIsInjured = true,
+                PlayerHasWeapon = true,
+                PlayerIsAiming = true,
+                PlayerWeaponName = "Pistol",
+                RecentWorldIncident = "Pemain baru saja menembak senjata",
+                NpcPocketCash = 1250,
+                NpcInventorySummary = "Air Mineral x3, Medkit x1",
+                NpcMemorySummary = "Pemain pernah membantu memperbaiki mobil."
+            };
+
+            string prompt = NpcAiChatEngine.BuildSystemPrompt(ctx);
+
+            Assert.Contains("Raka", prompt);
+            Assert.Contains("Mekanik Bengkel", prompt);
+            Assert.Contains("Carson Ave", prompt);
+            Assert.Contains("Wanted Bintang 2", prompt);
+            Assert.Contains("HP 45%", prompt);
+            Assert.Contains("MENODONGKAN", prompt);
+            Assert.Contains("$1250", prompt);
+            Assert.Contains("Air Mineral x3, Medkit x1", prompt);
+            Assert.Contains("Pemain pernah membantu memperbaiki mobil.", prompt);
+            Assert.Contains("SAVE_CONTACT", prompt);
+            Assert.Contains("trust_delta", prompt);
+            Assert.Contains("\"mood\"", prompt);
+            Assert.Contains("\"memory\"", prompt);
+        }
+
+        [Fact]
+        public void ParseAiReply_ExtractsAndClampsTrustDeltaAndMood()
+        {
+            var ctx = new NpcContextSnapshot { Archetype = NpcArchetype.Civilian };
+
+            NpcInteractionOutcome friendly = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Makasih ya, kamu baik banget!\",\"action\":\"NONE\",\"cash\":0,\"trust_delta\":35,\"mood\":\"happy\"}",
+                ctx);
+            Assert.Equal(NpcAiChatEngine.MaxTrustDeltaPerTurn, friendly.TrustDelta);
+            Assert.Equal(NpcMood.Happy, friendly.UpdatedMood);
+
+            NpcInteractionOutcome hostile = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Jangan dekat-dekat!\",\"action\":\"NONE\",\"cash\":0,\"trust_delta\":-50,\"mood\":\"annoyed\"}",
+                ctx);
+            Assert.Equal(-NpcAiChatEngine.MaxTrustDeltaPerTurn, hostile.TrustDelta);
+            Assert.Equal(NpcMood.Annoyed, hostile.UpdatedMood);
+        }
+
+        [Fact]
+        public void ParseAiReply_SupportsPhase2WorldActionsAndGuards()
+        {
+            var stranger = new NpcContextSnapshot
+            {
+                Archetype = NpcArchetype.GangMember,
+                PlayerHasNearbyVehicle = true,
+                PlayerHasWaypoint = true,
+                ActiveCompanionCount = 0
+            };
+
+            NpcInteractionOutcome callPolice = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Saya lapor polisi!\",\"action\":\"CALL_POLICE\",\"mood\":\"scared\"}",
+                stranger);
+            Assert.Equal(NpcCommandIntent.CallPolice, callPolice.ResolvedAction);
+
+            // Loyal companion cannot call police on player
+            var companion = new NpcContextSnapshot
+            {
+                Archetype = NpcArchetype.Civilian,
+                IsCompanion = true,
+                PlayerHasNearbyVehicle = true,
+                PlayerHasWaypoint = true
+            };
+            NpcInteractionOutcome blockedPolice = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Tidak jadi\",\"action\":\"CALL_POLICE\"}",
+                companion);
+            Assert.Equal(NpcCommandIntent.Greet, blockedPolice.ResolvedAction);
+
+            NpcInteractionOutcome drive = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Siap antar ke waypoint!\",\"action\":\"DRIVE_TO_WAYPOINT\"}",
+                companion);
+            Assert.Equal(NpcCommandIntent.DriveToWaypoint, drive.ResolvedAction);
+
+            NpcInteractionOutcome guard = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Saya jaga area ini!\",\"action\":\"GUARD_AREA\"}",
+                companion);
+            Assert.Equal(NpcCommandIntent.GuardArea, guard.ResolvedAction);
+
+            NpcInteractionOutcome backup = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Woi teman-teman bantu!\",\"action\":\"CALL_BACKUP\"}",
+                stranger);
+            Assert.Equal(NpcCommandIntent.CallBackup, backup.ResolvedAction);
+
+            NpcInteractionOutcome gift = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Nih buat kamu minum dulu.\",\"action\":\"GIVE_ITEM\",\"item\":\"coffee\"}",
+                stranger);
+            Assert.Equal(NpcCommandIntent.GiveItem, gift.ResolvedAction);
+            Assert.Equal("coffee", gift.GiftItemDefName);
+            Assert.Equal(1, gift.GiftItemAmount);
+        }
+
+        [Fact]
+        public void BuildGiftEventPromptAndOfflineReaction_WorkForCashAndItem()
+        {
+            string cashPrompt = NpcAiChatEngine.BuildGiftEventPromptMessage("Cash", 50, isCash: true);
+            Assert.Contains("$50", cashPrompt);
+
+            string itemPrompt = NpcAiChatEngine.BuildGiftEventPromptMessage("Bottled Water", 1, isCash: false);
+            Assert.Contains("Bottled Water", itemPrompt);
+
+            var ctx = new NpcContextSnapshot { NpcName = "Raka" };
+            NpcInteractionOutcome offlineCash = NpcAiChatEngine.EvaluateOfflineGiftReaction(ctx, "Cash", 200, isCash: true);
+            Assert.True(offlineCash.TrustDelta > 0);
+            Assert.Equal(NpcMood.Happy, offlineCash.UpdatedMood);
+
+            NpcInteractionOutcome offlineItem = NpcAiChatEngine.EvaluateOfflineGiftReaction(ctx, "Burger", 1, isCash: false);
+            Assert.True(offlineItem.TrustDelta > 0);
+            Assert.Equal(NpcMood.Friendly, offlineItem.UpdatedMood);
+        }
+
+        [Fact]
+        public void NpcPocketInventory_GenerateSerializeAndDeserialize_AreDeterministicAndRoundTrip()
+        {
+            var pocket1 = NpcInteractionEngine.GenerateInitialNpcInventory(77, 0xABCDu, NpcArchetype.Worker);
+            var pocket2 = NpcInteractionEngine.GenerateInitialNpcInventory(77, 0xABCDu, NpcArchetype.Worker);
+
+            Assert.NotEmpty(pocket1);
+            Assert.Equal(pocket1.Count, pocket2.Count);
+
+            string serialized = NpcInteractionEngine.SerializePocketInventory(pocket1);
+            Assert.False(string.IsNullOrWhiteSpace(serialized));
+
+            var restored = NpcInteractionEngine.DeserializePocketInventory(serialized);
+            Assert.Equal(pocket1.Count, restored.Count);
+            foreach (var kv in pocket1)
+            {
+                Assert.True(restored.ContainsKey(kv.Key));
+                Assert.Equal(kv.Value, restored[kv.Key]);
+            }
+        }
+
+        [Fact]
+        public void ParseAiReply_AndMergeMemorySummary_HandleSaveContactAndMemoryNotes()
+        {
+            var ctx = new NpcContextSnapshot
+            {
+                NpcName = "Bima",
+                Archetype = NpcArchetype.Civilian,
+                TrustScore = 30,
+                IsSavedContact = false
+            };
+
+            NpcInteractionOutcome outcome = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Oke catat nomorku ya!\",\"action\":\"SAVE_CONTACT\",\"mood\":\"happy\",\"trust_delta\":5,\"memory\":\"Pemain ramah dan mentraktir kopi\"}",
+                ctx);
+
+            Assert.Equal(NpcCommandIntent.SaveContact, outcome.ResolvedAction);
+            Assert.Equal("Pemain ramah dan mentraktir kopi", outcome.MemoryNote);
+
+            string merged = NpcAiChatEngine.MergeMemorySummary("", outcome.MemoryNote);
+            Assert.Equal("Pemain ramah dan mentraktir kopi", merged);
+
+            string merged2 = NpcAiChatEngine.MergeMemorySummary(merged, "Pemain mengajak keliling Vinewood");
+            Assert.Contains("Pemain ramah dan mentraktir kopi", merged2);
+            Assert.Contains("Pemain mengajak keliling Vinewood", merged2);
+
+            // Duplicate note is not repeated
+            string mergedDup = NpcAiChatEngine.MergeMemorySummary(merged2, "Pemain ramah dan mentraktir kopi");
+            Assert.Equal(merged2, mergedDup);
+
+            // Command menu exposes SaveContact when friendly and not yet saved
+            var commands = NpcInteractionEngine.GetAvailableCommands(ctx);
+            Assert.Contains(commands, c => c.Intent == NpcCommandIntent.SaveContact);
+
+            ctx.IsSavedContact = true;
+            var commandsAfterSave = NpcInteractionEngine.GetAvailableCommands(ctx);
+            Assert.DoesNotContain(commandsAfterSave, c => c.Intent == NpcCommandIntent.SaveContact);
+        }
+
+        [Fact]
+        public void ParseAiReply_SupportsOfferQuestForDeliverEscortDonateAndGuards()
+        {
+            var ctx = new NpcContextSnapshot
+            {
+                NpcName = "Dika",
+                Archetype = NpcArchetype.Civilian,
+                ZoneCode = "DOWNT",
+                PlayerHasNearbyVehicle = true,
+                NpcInventorySummary = "Air Mineral x1",
+                HasAnyActiveQuest = false
+            };
+
+            // DeliverItem reward is clamped proportionally to item value (coffee base=55, max=100)
+            NpcInteractionOutcome deliver = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Tolong belikan kopi dong!\",\"action\":\"OFFER_QUEST\",\"quest_type\":\"DELIVER_ITEM\",\"quest_target\":\"coffee\",\"quest_reward\":180,\"quest_desc\":\"Bawakan 1x Kopi panas\"}",
+                ctx);
+            Assert.Equal(NpcCommandIntent.OfferQuest, deliver.ResolvedAction);
+            Assert.True(deliver.QuestOffer.HasValue && deliver.QuestOffer.Value.HasOffer);
+            Assert.Equal(NpcQuestType.DeliverItem, deliver.QuestOffer.Value.Type);
+            Assert.Equal("coffee", deliver.QuestOffer.Value.TargetId);
+            Assert.InRange(deliver.QuestOffer.Value.RewardCash, 40, 100);
+
+            // Asking for an item the NPC already carries swaps to another needed item
+            NpcInteractionOutcome noDupItem = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Minta air dong\",\"action\":\"OFFER_QUEST\",\"quest_type\":\"DELIVER_ITEM\",\"quest_target\":\"water\",\"quest_reward\":50}",
+                ctx);
+            Assert.True(noDupItem.QuestOffer.HasValue);
+            Assert.NotEqual("water", noDupItem.QuestOffer.Value.TargetId);
+
+            // Escort works when player has a nearby vehicle
+            NpcInteractionOutcome escort = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Antar saya ke dermaga Del Perro ya!\",\"action\":\"OFFER_QUEST\",\"quest_type\":\"ESCORT_TO_ZONE\",\"quest_target\":\"Del Perro\",\"quest_reward\":220,\"quest_desc\":\"Antar ke Del Perro Pier\"}",
+                ctx);
+            Assert.Equal(NpcCommandIntent.OfferQuest, escort.ResolvedAction);
+            Assert.True(escort.QuestOffer.HasValue);
+            Assert.Equal(NpcQuestType.EscortToZone, escort.QuestOffer.Value.Type);
+            Assert.Equal("del_perro", escort.QuestOffer.Value.TargetId);
+            Assert.Equal("Del Perro Pier", escort.QuestOffer.Value.TargetLabel);
+
+            // Escort falls back to DeliverItem when player is on foot with no vehicle nearby
+            ctx.PlayerHasNearbyVehicle = false;
+            NpcInteractionOutcome escortNoCar = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Antar saya ke Sandy Shores!\",\"action\":\"OFFER_QUEST\",\"quest_type\":\"ESCORT_TO_ZONE\",\"quest_target\":\"Sandy Shores\",\"quest_reward\":400}",
+                ctx);
+            Assert.True(escortNoCar.QuestOffer.HasValue);
+            Assert.Equal(NpcQuestType.DeliverItem, escortNoCar.QuestOffer.Value.Type);
+
+            // DonateCash never pays back a larger cash reward (RewardCash == 0, grants Trust/contact instead)
+            NpcInteractionOutcome donate = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Dompetku hilang, bisa bantu $200?\",\"action\":\"OFFER_QUEST\",\"quest_type\":\"DONATE_CASH\",\"quest_target\":\"200\",\"quest_reward\":350}",
+                ctx);
+            Assert.Equal(NpcCommandIntent.OfferQuest, donate.ResolvedAction);
+            Assert.True(donate.QuestOffer.HasValue);
+            Assert.Equal(NpcQuestType.DonateCash, donate.QuestOffer.Value.Type);
+            Assert.Equal(200, donate.QuestOffer.Value.TargetAmount);
+            Assert.Equal(0, donate.QuestOffer.Value.RewardCash);
+
+            // Guard: cannot offer another quest while one is already active
+            ctx.HasAnyActiveQuest = true;
+            NpcInteractionOutcome blocked = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Ada misi lagi\",\"action\":\"OFFER_QUEST\",\"quest_type\":\"DELIVER_ITEM\",\"quest_target\":\"water\"}",
+                ctx);
+            Assert.Equal(NpcCommandIntent.Greet, blocked.ResolvedAction);
+            Assert.False(blocked.QuestOffer.HasValue);
+        }
+
+        [Fact]
+        public void OfflineQuestGenerator_AndCommandMenu_HandleQuestLifecycle()
+        {
+            var injuredCtx = new NpcContextSnapshot
+            {
+                NpcName = "Sari",
+                Archetype = NpcArchetype.Civilian,
+                NpcHealthPercent = 50,
+                HasAnyActiveQuest = false
+            };
+
+            NpcQuestOffer injuredOffer = NpcInteractionEngine.GenerateOfflineQuestOffer(injuredCtx, 15);
+            Assert.Equal(NpcQuestType.DeliverItem, injuredOffer.Type);
+            Assert.Equal("bandage", injuredOffer.TargetId);
+
+            NpcInteractionOutcome chatQuest = NpcAiChatEngine.EvaluateOfflineFreeChat(injuredCtx, "Ada misi atau butuh bantuan?", 20);
+            Assert.Equal(NpcCommandIntent.OfferQuest, chatQuest.ResolvedAction);
+            Assert.True(chatQuest.QuestOffer.HasValue && chatQuest.QuestOffer.Value.HasOffer);
+
+            var commandsIdle = NpcInteractionEngine.GetAvailableCommands(injuredCtx);
+            Assert.Contains(commandsIdle, c => c.Intent == NpcCommandIntent.AskForJob);
+            Assert.DoesNotContain(commandsIdle, c => c.Intent == NpcCommandIntent.CancelQuest);
+
+            injuredCtx.HasAnyActiveQuest = true;
+            injuredCtx.HasActiveQuestWithThisNpc = true;
+            var commandsActive = NpcInteractionEngine.GetAvailableCommands(injuredCtx);
+            Assert.DoesNotContain(commandsActive, c => c.Intent == NpcCommandIntent.AskForJob);
+            Assert.Contains(commandsActive, c => c.Intent == NpcCommandIntent.CancelQuest);
+        }
+
+        [Fact]
+        public void FightProvocation_CommandOfflineAndHostileAutoEscalation_TriggerAttack()
+        {
+            var ctx = new NpcContextSnapshot
+            {
+                NpcName = "Budi",
+                Archetype = NpcArchetype.Civilian,
+                Personality = NpcPersonalityTrait.Chill,
+                TrustScore = -25
+            };
+
+            // Menu exposes ProvokeFight ("Ajak Gelut")
+            var commands = NpcInteractionEngine.GetAvailableCommands(ctx);
+            Assert.Contains(commands, c => c.Intent == NpcCommandIntent.ProvokeFight);
+
+            // Direct ProvokeFight evaluates to Attack + Hostile
+            NpcInteractionOutcome directFight = NpcInteractionEngine.EvaluateCommand(ctx, NpcCommandIntent.ProvokeFight, 50);
+            Assert.Equal(NpcCommandIntent.Attack, directFight.ResolvedAction);
+            Assert.Equal(NpcMood.Hostile, directFight.UpdatedMood);
+
+            // Offline chat provocation triggers Attack for non-nervous NPCs
+            NpcInteractionOutcome offlineFight = NpcAiChatEngine.EvaluateOfflineFreeChat(ctx, "Ayo gelut sini maju!", 50);
+            Assert.Equal(NpcCommandIntent.Attack, offlineFight.ResolvedAction);
+
+            // Hostile mood auto-escalates to Attack when trust drops <= -30
+            NpcInteractionOutcome escalated = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Cukup! Gua muak sama lu!\",\"action\":\"NONE\",\"trust_delta\":-10,\"mood\":\"hostile\"}",
+                ctx);
+            Assert.Equal(NpcCommandIntent.Attack, escalated.ResolvedAction);
+
+            // Nervous NPCs do not auto-escalate to Attack
+            ctx.Personality = NpcPersonalityTrait.Nervous;
+            NpcInteractionOutcome nervousNoEscalate = NpcAiChatEngine.ParseAiReply(
+                "{\"reply\":\"Jangan dekat-dekat!\",\"action\":\"NONE\",\"trust_delta\":-10,\"mood\":\"hostile\"}",
+                ctx);
+            Assert.Equal(NpcCommandIntent.Greet, nervousNoEscalate.ResolvedAction);
+        }
+
+        [Fact]
+        public void BuildSystemPrompt_AndOfflineGreet_PreservePhoneMeetupContext()
+        {
+            var ctx = new NpcContextSnapshot
+            {
+                NpcName = "Devin",
+                NpcOccupation = "Warga Lokal",
+                Personality = NpcPersonalityTrait.Nervous,
+                IsSavedContact = true,
+                ArrivedByPhoneMeetup = true,
+                TrustScore = 30,
+                ZoneDisplayName = "Downtown"
+            };
+
+            string prompt = NpcAiChatEngine.BuildSystemPrompt(ctx);
+            Assert.DoesNotContain("Orang asing di jalanan", prompt);
+            Assert.Contains("janjian lewat telepon/SMS", prompt);
+            Assert.Contains("JANGAN tiba-tiba bilang buru-buru mau pergi", prompt);
+
+            NpcInteractionOutcome greet = NpcInteractionEngine.EvaluateCommand(ctx, NpcCommandIntent.Greet, 50);
+            Assert.Contains("ketemu", greet.ReplyText, System.StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("terburu-buru", greet.ReplyText, System.StringComparison.OrdinalIgnoreCase);
+        }
+    }
+}

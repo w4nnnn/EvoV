@@ -33,6 +33,9 @@ namespace EvoV.GameBridge
         private const ulong HashPlayPedAmbientSpeechNative = 0x8E04FEDD28D42462UL;
         private const ulong HashTaskPlayAnim = 0xEA47FE3719165B94UL;
         private const ulong HashTaskStandStill = 0x919BE13EED931959UL;
+        private const ulong HashSetPedFleeAttributes = 0x70A2D1137C8ED7C9UL;
+        private const ulong HashSetPedCombatAbility = 0xC7622C0D36B2FDA8UL;
+        private const ulong HashSetPedAsEnemy = 0x02A0C9720B854BFAUL;
         private const ulong HashGetVehicleColours = 0xA19435F193E081ACUL;
         private const ulong HashGetVehicleNumberPlateText = 0x7CE1CCB9B293020EUL;
         private const ulong HashCreatePed = 0xD49F9B0955C367DEUL;
@@ -470,6 +473,30 @@ namespace EvoV.GameBridge
             if (pedHandle != 0)
             {
                 Function.Call((Hash)HashTaskStandStill, pedHandle, durationMs);
+            }
+        }
+
+        public static void SetPedFleeAttributes(int pedHandle, int attributeFlags, bool enable)
+        {
+            if (pedHandle != 0)
+            {
+                Function.Call((Hash)HashSetPedFleeAttributes, pedHandle, attributeFlags, enable);
+            }
+        }
+
+        public static void SetPedCombatAbility(int pedHandle, int abilityLevel)
+        {
+            if (pedHandle != 0)
+            {
+                Function.Call((Hash)HashSetPedCombatAbility, pedHandle, abilityLevel);
+            }
+        }
+
+        public static void SetPedAsEnemy(int pedHandle, bool isEnemy)
+        {
+            if (pedHandle != 0)
+            {
+                Function.Call((Hash)HashSetPedAsEnemy, pedHandle, isEnemy);
             }
         }
     }

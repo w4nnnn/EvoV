@@ -13,18 +13,24 @@ namespace EvoV.Phone
     {
         public const int MaxMessages = 50;
         public const int MaxTransactions = 30;
-        public const int HomeAppCount = 4;
+        public const int MaxContacts = 24;
+        public const int HomeAppCount = 5;
         public const int HomeGridColumns = 3;
         public const int SettingsRowCount = 4;
         public const int MessagesVisibleRows = 5;
         public const int BankVisibleRows = 6;
         public const int PropertyVisibleRows = 5;
+        public const int ContactsVisibleRows = 5;
         public const int PropertyDetailActionCount = 3;
+        public const int ActiveCallActionCount = 3;
+        public const int MaxInputLength = 120;
         public const long SlideDurationMs = 200;
         public const long BannerDurationMs = 4200;
+        public const long CallRingDurationMs = 2200;
 
         private readonly List<PhoneMessage> _messages = new List<PhoneMessage>();
         private readonly List<BankTransactionEntry> _transactions = new List<BankTransactionEntry>();
+        private readonly List<PhoneNpcContact> _contacts = new List<PhoneNpcContact>();
 
         private PhoneSettings _settings = new PhoneSettings();
         private int _nextMessageId = 1;
@@ -45,7 +51,26 @@ namespace EvoV.Phone
         private int _propertyScrollOffset;
         private string _openPropertyId = string.Empty;
         private int _propertyDetailActionIndex;
+        private int _contactsSelectedIndex;
+        private int _contactsScrollOffset;
         private PhoneIncomingBanner _activeBanner;
+
+        // Active phone call state
+        private string _activeCallContactId = string.Empty;
+        private PhoneCallPhase _activeCallPhase = PhoneCallPhase.Idle;
+        private long _activeCallStartedMs;
+        private long _activeCallConnectedMs;
+        private int _activeCallActionIndex;
+        private string _activeCallLastPlayerLine = string.Empty;
+        private string _activeCallLastNpcLine = string.Empty;
+        private bool _activeCallWaitingAi;
+        private bool _activeCallMeetRequested;
+
+        // Inline typing input state (used for SMS compose & phone call chat)
+        private bool _isTypingInput;
+        private string _inputBuffer = string.Empty;
+        private string _smsComposeContactId = string.Empty;
+        private PhoneScreen _smsComposeReturnScreen = PhoneScreen.ContactsList;
 
         public bool IsOpen => _isOpen;
 
@@ -56,6 +81,12 @@ namespace EvoV.Phone
         public IReadOnlyList<PhoneMessage> Messages => _messages;
 
         public IReadOnlyList<BankTransactionEntry> Transactions => _transactions;
+
+        public IReadOnlyList<PhoneNpcContact> Contacts => _contacts;
+
+        public int ContactsSelectedIndex => _contactsSelectedIndex;
+
+        public int ContactsScrollOffset => _contactsScrollOffset;
 
         public int HomeSelectedIndex => _homeSelectedIndex;
 
@@ -77,7 +108,109 @@ namespace EvoV.Phone
 
         public int PropertyDetailActionIndex => _propertyDetailActionIndex;
 
+        public string ActiveCallContactId => _activeCallContactId;
+
+        public PhoneCallPhase ActiveCallPhase => _activeCallPhase;
+
+        public long ActiveCallStartedMs => _activeCallStartedMs;
+
+        public long ActiveCallConnectedMs => _activeCallConnectedMs;
+
+        public int ActiveCallActionIndex => _activeCallActionIndex;
+
+        public string ActiveCallLastPlayerLine => _activeCallLastPlayerLine;
+
+        public string ActiveCallLastNpcLine => _activeCallLastNpcLine;
+
+        public bool ActiveCallWaitingAi => _activeCallWaitingAi;
+
+        public bool ActiveCallMeetRequested => _activeCallMeetRequested;
+
+        public bool IsTypingInput => _isTypingInput;
+
+        public string InputBuffer => _inputBuffer;
+
+        public string SmsComposeContactId => _smsComposeContactId;
+
         public bool HasReceivedWelcomeMessage => _hasReceivedWelcomeMessage;
+
+        public Func<string, PropertyAccessStatus> PropertyStatusResolver { get; set; }
+
+        public IReadOnlyList<InteriorSpec> GetOrderedProperties(PropertyService propertyService = null)
+        {
+            IReadOnlyList<InteriorSpec> raw = InteriorCatalog.GetManagedProperties();
+            if (raw.Count <= 1)
+            {
+                return raw;
+            }
+
+            Func<string, PropertyAccessStatus> resolver = propertyService != null
+                ? (Func<string, PropertyAccessStatus>)propertyService.GetAccessStatus
+                : PropertyStatusResolver;
+            if (resolver == null)
+            {
+                return raw;
+            }
+
+            var ordered = new List<InteriorSpec>(raw.Count);
+            for (int tier = 0; tier <= 3; tier++)
+            {
+                for (int i = 0; i < raw.Count; i++)
+                {
+                    InteriorSpec spec = raw[i];
+                    if (GetPropertySortRank(resolver(spec.Id)) == tier)
+                    {
+                        ordered.Add(spec);
+                    }
+                }
+            }
+
+            return ordered;
+        }
+
+        public IReadOnlyList<PhoneActionKind> GetAvailablePropertyDetailActions(InteriorSpec prop = null, PropertyAccessStatus? statusOverride = null)
+        {
+            InteriorSpec target = prop ?? InteriorCatalog.FindById(_openPropertyId);
+            var actions = new List<PhoneActionKind>(3)
+            {
+                PhoneActionKind.PropertyViewOrWaypoint
+            };
+
+            if (target == null)
+            {
+                return actions;
+            }
+
+            PropertyAccessStatus status = statusOverride
+                ?? (PropertyStatusResolver != null ? PropertyStatusResolver(target.Id) : PropertyAccessStatus.Locked);
+
+            if (target.CanRent && status != PropertyAccessStatus.Owned)
+            {
+                actions.Add(PhoneActionKind.PropertyRentOrExtend);
+            }
+
+            if (target.CanBuy && status != PropertyAccessStatus.Owned)
+            {
+                actions.Add(PhoneActionKind.PropertyBuy);
+            }
+
+            return actions;
+        }
+
+        private static int GetPropertySortRank(PropertyAccessStatus status)
+        {
+            switch (status)
+            {
+                case PropertyAccessStatus.Owned:
+                    return 0;
+                case PropertyAccessStatus.Rented:
+                    return 1;
+                case PropertyAccessStatus.Viewing:
+                    return 2;
+                default:
+                    return 3;
+            }
+        }
 
         public int UnreadCount
         {
@@ -122,6 +255,7 @@ namespace EvoV.Phone
             _transitionStartMs = nowMs;
             _currentScreen = PhoneScreen.Home;
             _openMessageId = -1;
+            ResetCallAndInputState();
         }
 
         public bool Toggle(long nowMs)
@@ -231,7 +365,23 @@ namespace EvoV.Phone
                     break;
 
                 case PhoneScreen.PropertyDetail:
-                    _propertyDetailActionIndex = (_propertyDetailActionIndex + PropertyDetailActionCount - 1) % PropertyDetailActionCount;
+                    int upCount = GetAvailablePropertyDetailActions().Count;
+                    _propertyDetailActionIndex = upCount > 0 ? (_propertyDetailActionIndex + upCount - 1) % upCount : 0;
+                    break;
+
+                case PhoneScreen.ContactsList:
+                    if (_contacts.Count > 0)
+                    {
+                        _contactsSelectedIndex = Math.Max(0, _contactsSelectedIndex - 1);
+                        EnsureContactsScrollInBounds();
+                    }
+                    break;
+
+                case PhoneScreen.ActiveCall:
+                    if (_activeCallPhase == PhoneCallPhase.Connected && !_isTypingInput)
+                    {
+                        _activeCallActionIndex = (_activeCallActionIndex + ActiveCallActionCount - 1) % ActiveCallActionCount;
+                    }
                     break;
             }
         }
@@ -276,7 +426,23 @@ namespace EvoV.Phone
                     break;
 
                 case PhoneScreen.PropertyDetail:
-                    _propertyDetailActionIndex = (_propertyDetailActionIndex + 1) % PropertyDetailActionCount;
+                    int downCount = GetAvailablePropertyDetailActions().Count;
+                    _propertyDetailActionIndex = downCount > 0 ? (_propertyDetailActionIndex + 1) % downCount : 0;
+                    break;
+
+                case PhoneScreen.ContactsList:
+                    if (_contacts.Count > 0)
+                    {
+                        _contactsSelectedIndex = Math.Min(_contacts.Count - 1, _contactsSelectedIndex + 1);
+                        EnsureContactsScrollInBounds();
+                    }
+                    break;
+
+                case PhoneScreen.ActiveCall:
+                    if (_activeCallPhase == PhoneCallPhase.Connected && !_isTypingInput)
+                    {
+                        _activeCallActionIndex = (_activeCallActionIndex + 1) % ActiveCallActionCount;
+                    }
                     break;
             }
         }
@@ -380,6 +546,33 @@ namespace EvoV.Phone
                 case PhoneScreen.PropertyDetail:
                     return ActivatePropertyDetailAction();
 
+                case PhoneScreen.ContactsList:
+                    if (_contactsSelectedIndex >= 0 && _contactsSelectedIndex < _contacts.Count)
+                    {
+                        PhoneNpcContact chosen = _contacts[_contactsSelectedIndex];
+                        return new PhoneActionResult(PhoneActionKind.CallNpcContact, contactId: chosen.Id);
+                    }
+                    return PhoneActionResult.None;
+
+                case PhoneScreen.ActiveCall:
+                    if (_activeCallPhase == PhoneCallPhase.Connected && !_isTypingInput)
+                    {
+                        switch (_activeCallActionIndex)
+                        {
+                            case 0:
+                                return new PhoneActionResult(PhoneActionKind.CallActionMeet, contactId: _activeCallContactId);
+                            case 1:
+                                BeginCallChatTyping();
+                                return new PhoneActionResult(PhoneActionKind.CallActionChat, contactId: _activeCallContactId);
+                            default:
+                                EndCallAndReturnToContacts();
+                                return new PhoneActionResult(PhoneActionKind.CallActionHangup, contactId: _activeCallContactId);
+                        }
+                    }
+
+                    EndCallAndReturnToContacts();
+                    return new PhoneActionResult(PhoneActionKind.CallActionHangup, contactId: _activeCallContactId);
+
                 default:
                     return PhoneActionResult.None;
             }
@@ -392,8 +585,25 @@ namespace EvoV.Phone
                 return PhoneActionResult.None;
             }
 
+            if (_isTypingInput)
+            {
+                CancelTyping();
+                return new PhoneActionResult(PhoneActionKind.UiClick);
+            }
+
             switch (_currentScreen)
             {
+                case PhoneScreen.ActiveCall:
+                    EndCallAndReturnToContacts();
+                    return new PhoneActionResult(PhoneActionKind.CallActionHangup, contactId: _activeCallContactId);
+
+                case PhoneScreen.SmsCompose:
+                    _currentScreen = _smsComposeReturnScreen;
+                    _smsComposeContactId = string.Empty;
+                    _inputBuffer = string.Empty;
+                    _isTypingInput = false;
+                    return new PhoneActionResult(PhoneActionKind.UiClick);
+
                 case PhoneScreen.MessageDetail:
                     _currentScreen = PhoneScreen.MessagesInbox;
                     _openMessageId = -1;
@@ -408,6 +618,7 @@ namespace EvoV.Phone
                 case PhoneScreen.Bank:
                 case PhoneScreen.Settings:
                 case PhoneScreen.PropertyList:
+                case PhoneScreen.ContactsList:
                     _currentScreen = PhoneScreen.Home;
                     return new PhoneActionResult(PhoneActionKind.UiClick);
 
@@ -422,6 +633,11 @@ namespace EvoV.Phone
             if (!_isOpen)
             {
                 return false;
+            }
+
+            if (_currentScreen == PhoneScreen.ContactsList)
+            {
+                return RemoveSelectedContact();
             }
 
             int removeIndex = -1;
@@ -480,7 +696,9 @@ namespace EvoV.Phone
             bool hasWaypoint = false,
             float waypointX = 0f,
             float waypointY = 0f,
-            string waypointLabel = null)
+            string waypointLabel = null,
+            string contactId = null,
+            bool suppressNotification = false)
         {
             string safeSender = string.IsNullOrWhiteSpace(sender) ? "Unknown" : sender.Trim();
             string safeBody = string.IsNullOrWhiteSpace(body) ? string.Empty : body.Trim();
@@ -492,11 +710,12 @@ namespace EvoV.Phone
                 Sender = safeSender,
                 Body = safeBody,
                 TimestampText = safeTime,
-                IsRead = false,
+                IsRead = suppressNotification,
                 HasWaypoint = hasWaypoint,
                 WaypointX = waypointX,
                 WaypointY = waypointY,
-                WaypointLabel = waypointLabel ?? string.Empty
+                WaypointLabel = waypointLabel ?? string.Empty,
+                ContactId = contactId ?? string.Empty
             };
 
             _messages.Insert(0, message);
@@ -509,6 +728,11 @@ namespace EvoV.Phone
             {
                 _messagesSelectedIndex = Math.Min(_messages.Count - 1, _messagesSelectedIndex + 1);
                 EnsureMessageScrollInBounds();
+            }
+
+            if (suppressNotification)
+            {
+                return false;
             }
 
             if (!_settings.AirplaneMode)
@@ -526,7 +750,7 @@ namespace EvoV.Phone
 
         public void RecordTransaction(string title, int delta, bool isBankAccount, string timestampText)
         {
-            if (delta == 0)
+            if (delta == 0 || !isBankAccount)
             {
                 return;
             }
@@ -534,9 +758,9 @@ namespace EvoV.Phone
             var entry = new BankTransactionEntry
             {
                 Id = _nextTransactionId++,
-                Title = string.IsNullOrWhiteSpace(title) ? (delta > 0 ? "Pemasukan" : "Pengeluaran") : title.Trim(),
+                Title = string.IsNullOrWhiteSpace(title) ? (delta > 0 ? "Setoran Bank" : "Debit Bank") : title.Trim(),
                 Delta = delta,
-                IsBankAccount = isBankAccount,
+                IsBankAccount = true,
                 TimestampText = string.IsNullOrWhiteSpace(timestampText) ? "--:--" : timestampText.Trim()
             };
 
@@ -580,6 +804,10 @@ namespace EvoV.Phone
             _openMessageId = -1;
             _bankScrollOffset = 0;
             _settingsSelectedIndex = 0;
+            _contacts.Clear();
+            _contactsSelectedIndex = 0;
+            _contactsScrollOffset = 0;
+            ResetCallAndInputState();
 
             if (data == null)
             {
@@ -592,6 +820,19 @@ namespace EvoV.Phone
 
             _settings = data.Settings != null ? data.Settings.Clone() : new PhoneSettings();
             _hasReceivedWelcomeMessage = data.HasReceivedWelcomeMessage;
+
+            if (data.Contacts != null)
+            {
+                int cCount = Math.Min(data.Contacts.Count, MaxContacts);
+                for (int i = 0; i < cCount; i++)
+                {
+                    PhoneNpcContact contact = data.Contacts[i];
+                    if (contact != null && !string.IsNullOrWhiteSpace(contact.Id))
+                    {
+                        _contacts.Add(contact);
+                    }
+                }
+            }
 
             int maxMsgId = 0;
             if (data.Messages != null)
@@ -620,7 +861,7 @@ namespace EvoV.Phone
                 for (int i = 0; i < count; i++)
                 {
                     BankTransactionEntry tx = data.Transactions[i];
-                    if (tx == null)
+                    if (tx == null || !tx.IsBankAccount)
                     {
                         continue;
                     }
@@ -644,10 +885,404 @@ namespace EvoV.Phone
                 Settings = _settings.Clone(),
                 Messages = new List<PhoneMessage>(_messages),
                 Transactions = new List<BankTransactionEntry>(_transactions),
+                Contacts = new List<PhoneNpcContact>(_contacts),
                 NextMessageId = _nextMessageId,
                 NextTransactionId = _nextTransactionId,
                 HasReceivedWelcomeMessage = _hasReceivedWelcomeMessage
             };
+        }
+
+        public bool UpsertContact(PhoneNpcContact contact)
+        {
+            if (contact == null || string.IsNullOrWhiteSpace(contact.Id))
+            {
+                return false;
+            }
+
+            for (int i = 0; i < _contacts.Count; i++)
+            {
+                if (string.Equals(_contacts[i].Id, contact.Id, StringComparison.OrdinalIgnoreCase))
+                {
+                    _contacts[i] = contact;
+                    return true;
+                }
+            }
+
+            if (_contacts.Count >= MaxContacts)
+            {
+                _contacts.RemoveAt(_contacts.Count - 1);
+            }
+
+            _contacts.Insert(0, contact);
+            return true;
+        }
+
+        public PhoneNpcContact FindContact(string contactId)
+        {
+            if (string.IsNullOrWhiteSpace(contactId))
+            {
+                return null;
+            }
+
+            for (int i = 0; i < _contacts.Count; i++)
+            {
+                if (string.Equals(_contacts[i].Id, contactId, StringComparison.OrdinalIgnoreCase))
+                {
+                    return _contacts[i];
+                }
+            }
+
+            return null;
+        }
+
+        public bool RemoveSelectedContact()
+        {
+            if (_currentScreen != PhoneScreen.ContactsList ||
+                _contactsSelectedIndex < 0 ||
+                _contactsSelectedIndex >= _contacts.Count)
+            {
+                return false;
+            }
+
+            _contacts.RemoveAt(_contactsSelectedIndex);
+            if (_contacts.Count == 0)
+            {
+                _contactsSelectedIndex = 0;
+                _contactsScrollOffset = 0;
+            }
+            else
+            {
+                _contactsSelectedIndex = Math.Min(_contactsSelectedIndex, _contacts.Count - 1);
+                EnsureContactsScrollInBounds();
+            }
+
+            return true;
+        }
+
+        public bool StartCall(string contactId, long nowMs)
+        {
+            PhoneNpcContact contact = FindContact(contactId);
+            if (contact == null)
+            {
+                return false;
+            }
+
+            _activeCallContactId = contact.Id;
+            _activeCallPhase = PhoneCallPhase.Ringing;
+            _activeCallStartedMs = nowMs;
+            _activeCallConnectedMs = 0;
+            _activeCallActionIndex = 0;
+            _activeCallLastPlayerLine = string.Empty;
+            _activeCallLastNpcLine = string.Empty;
+            _activeCallWaitingAi = false;
+            _activeCallMeetRequested = false;
+            _isTypingInput = false;
+            _inputBuffer = string.Empty;
+            _currentScreen = PhoneScreen.ActiveCall;
+            return true;
+        }
+
+        public void SetCallConnected(long nowMs, string greetingLine)
+        {
+            if (_activeCallPhase != PhoneCallPhase.Ringing)
+            {
+                return;
+            }
+
+            _activeCallPhase = PhoneCallPhase.Connected;
+            _activeCallConnectedMs = nowMs;
+            _activeCallActionIndex = 0;
+            _activeCallLastNpcLine = string.IsNullOrWhiteSpace(greetingLine)
+                ? "Halo, ada apa nih?"
+                : greetingLine.Trim();
+            _activeCallWaitingAi = false;
+        }
+
+        public void SetCallBusy(string reasonLine)
+        {
+            _activeCallPhase = PhoneCallPhase.Busy;
+            _activeCallLastNpcLine = string.IsNullOrWhiteSpace(reasonLine)
+                ? "Nomor yang kamu hubungi sedang sibuk."
+                : reasonLine.Trim();
+            _activeCallWaitingAi = false;
+            _isTypingInput = false;
+            _inputBuffer = string.Empty;
+        }
+
+        public void SetCallWaitingAi(bool waiting, string playerLine = null)
+        {
+            _activeCallWaitingAi = waiting;
+            if (!string.IsNullOrWhiteSpace(playerLine))
+            {
+                _activeCallLastPlayerLine = playerLine.Trim();
+            }
+        }
+
+        public void SetCallDialogue(string playerLine, string npcLine)
+        {
+            if (!string.IsNullOrWhiteSpace(playerLine))
+            {
+                _activeCallLastPlayerLine = playerLine.Trim();
+            }
+
+            if (!string.IsNullOrWhiteSpace(npcLine))
+            {
+                _activeCallLastNpcLine = npcLine.Trim();
+            }
+
+            _activeCallWaitingAi = false;
+        }
+
+        public void MarkCallMeetRequested(string npcLine = null)
+        {
+            _activeCallMeetRequested = true;
+            if (!string.IsNullOrWhiteSpace(npcLine))
+            {
+                _activeCallLastNpcLine = npcLine.Trim();
+            }
+        }
+
+        public void EndCallAndReturnToContacts()
+        {
+            ResetCallAndInputState();
+            _currentScreen = PhoneScreen.ContactsList;
+            _contactsSelectedIndex = EvoVMath.ClampInt(_contactsSelectedIndex, 0, Math.Max(0, _contacts.Count - 1));
+            EnsureContactsScrollInBounds();
+        }
+
+        public bool TryStartSmsFromCurrentScreen()
+        {
+            if (!_isOpen || _isTypingInput)
+            {
+                return false;
+            }
+
+            if (_currentScreen == PhoneScreen.ContactsList)
+            {
+                if (_contactsSelectedIndex >= 0 && _contactsSelectedIndex < _contacts.Count)
+                {
+                    StartSmsCompose(_contacts[_contactsSelectedIndex].Id, PhoneScreen.ContactsList);
+                    return true;
+                }
+
+                return false;
+            }
+
+            if (_currentScreen == PhoneScreen.MessageDetail)
+            {
+                PhoneMessage open = GetOpenMessage();
+                PhoneNpcContact contact = FindContactForMessage(open);
+                if (contact != null)
+                {
+                    StartSmsCompose(contact.Id, PhoneScreen.MessageDetail);
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        public bool StartSmsCompose(string contactId, PhoneScreen returnScreen)
+        {
+            PhoneNpcContact contact = FindContact(contactId);
+            if (contact == null)
+            {
+                return false;
+            }
+
+            _smsComposeContactId = contact.Id;
+            _smsComposeReturnScreen = returnScreen;
+            _inputBuffer = string.Empty;
+            _isTypingInput = true;
+            _currentScreen = PhoneScreen.SmsCompose;
+            return true;
+        }
+
+        public void BeginCallChatTyping()
+        {
+            if (_currentScreen == PhoneScreen.ActiveCall && _activeCallPhase == PhoneCallPhase.Connected)
+            {
+                _isTypingInput = true;
+                _inputBuffer = string.Empty;
+            }
+        }
+
+        public void CancelTyping()
+        {
+            _isTypingInput = false;
+            _inputBuffer = string.Empty;
+            if (_currentScreen == PhoneScreen.SmsCompose)
+            {
+                _currentScreen = _smsComposeReturnScreen;
+                _smsComposeContactId = string.Empty;
+            }
+        }
+
+        public void AppendInputChar(char ch)
+        {
+            if (!_isTypingInput || ch == '\0' || _inputBuffer.Length >= MaxInputLength)
+            {
+                return;
+            }
+
+            _inputBuffer += ch;
+        }
+
+        public void BackspaceInput()
+        {
+            if (!_isTypingInput || _inputBuffer.Length == 0)
+            {
+                return;
+            }
+
+            _inputBuffer = _inputBuffer.Substring(0, _inputBuffer.Length - 1);
+        }
+
+        public string CompleteTypingAndTakeText()
+        {
+            string text = (_inputBuffer ?? string.Empty).Trim();
+            _inputBuffer = string.Empty;
+            _isTypingInput = false;
+            if (_currentScreen == PhoneScreen.SmsCompose)
+            {
+                _currentScreen = _smsComposeReturnScreen;
+                _smsComposeContactId = string.Empty;
+            }
+
+            return text;
+        }
+
+        public PhoneNpcContact FindContactForMessage(PhoneMessage msg)
+        {
+            if (msg == null)
+            {
+                return null;
+            }
+
+            if (!string.IsNullOrWhiteSpace(msg.ContactId))
+            {
+                PhoneNpcContact byId = FindContact(msg.ContactId);
+                if (byId != null)
+                {
+                    return byId;
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(msg.Sender))
+            {
+                return null;
+            }
+
+            string sender = msg.Sender.Trim();
+            const string outgoingPrefix = "Kamu -> ";
+            if (sender.StartsWith(outgoingPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                sender = sender.Substring(outgoingPrefix.Length).Trim();
+            }
+
+            for (int i = 0; i < _contacts.Count; i++)
+            {
+                if (string.Equals(_contacts[i].Name, sender, StringComparison.OrdinalIgnoreCase))
+                {
+                    return _contacts[i];
+                }
+            }
+
+            return null;
+        }
+
+        public PhoneMessage GetLatestMessageForContact(string contactId)
+        {
+            PhoneNpcContact contact = FindContact(contactId);
+            if (contact == null)
+            {
+                return null;
+            }
+
+            for (int i = 0; i < _messages.Count; i++)
+            {
+                PhoneMessage msg = _messages[i];
+                if (string.Equals(msg.ContactId, contact.Id, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(msg.Sender, contact.Name, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(msg.Sender, "Kamu -> " + contact.Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return msg;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Deterministic pure-C# evaluator for whether an NPC answers an incoming phone call
+        /// based on relationship trust, mood, in-game hour, and a 0..99 roll.
+        /// </summary>
+        public static bool EvaluateCallAnswer(int trustScore, int mood, int hourOfDay, int roll0To99, out string busyReason)
+        {
+            int safeRoll = EvoVMath.ClampInt(roll0To99, 0, 99);
+            int safeHour = ((hourOfDay % 24) + 24) % 24;
+
+            if (trustScore <= -20)
+            {
+                busyReason = "Maaf, saya lagi tidak mau bicara sama kamu.";
+                return false;
+            }
+
+            // Mood 3 = Afraid, 4 = Hostile
+            if ((mood == 3 || mood == 4) && safeRoll < 80)
+            {
+                busyReason = "Lagi tidak sempat angkat telepon sekarang.";
+                return false;
+            }
+
+            // Late night (00:00 - 04:59) unless very high trust
+            if (safeHour >= 0 && safeHour < 5 && trustScore < 40 && safeRoll < 75)
+            {
+                busyReason = "Sudah larut malam, telepon lagi besok ya.";
+                return false;
+            }
+
+            // Low familiarity: occasional missed call
+            if (trustScore < 10 && safeRoll < 30)
+            {
+                busyReason = "Nomor yang kamu tuju sedang tidak bisa dihubungi.";
+                return false;
+            }
+
+            busyReason = string.Empty;
+            return true;
+        }
+
+        private void ResetCallAndInputState()
+        {
+            _activeCallContactId = string.Empty;
+            _activeCallPhase = PhoneCallPhase.Idle;
+            _activeCallStartedMs = 0;
+            _activeCallConnectedMs = 0;
+            _activeCallActionIndex = 0;
+            _activeCallLastPlayerLine = string.Empty;
+            _activeCallLastNpcLine = string.Empty;
+            _activeCallWaitingAi = false;
+            _activeCallMeetRequested = false;
+            _isTypingInput = false;
+            _inputBuffer = string.Empty;
+            _smsComposeContactId = string.Empty;
+            _smsComposeReturnScreen = PhoneScreen.ContactsList;
+        }
+
+        private void EnsureContactsScrollInBounds()
+        {
+            if (_contactsSelectedIndex < _contactsScrollOffset)
+            {
+                _contactsScrollOffset = _contactsSelectedIndex;
+            }
+            else if (_contactsSelectedIndex >= _contactsScrollOffset + ContactsVisibleRows)
+            {
+                _contactsScrollOffset = _contactsSelectedIndex - ContactsVisibleRows + 1;
+            }
+
+            int maxOffset = Math.Max(0, _contacts.Count - ContactsVisibleRows);
+            _contactsScrollOffset = EvoVMath.ClampInt(_contactsScrollOffset, 0, maxOffset);
         }
 
         private PhoneActionResult OpenSelectedHomeApp()
@@ -677,6 +1312,12 @@ namespace EvoV.Phone
                     EnsurePropertyScrollInBounds(managed.Count);
                     return new PhoneActionResult(PhoneActionKind.UiClick);
 
+                case PhoneAppId.Contacts:
+                    _currentScreen = PhoneScreen.ContactsList;
+                    _contactsSelectedIndex = EvoVMath.ClampInt(_contactsSelectedIndex, 0, Math.Max(0, _contacts.Count - 1));
+                    EnsureContactsScrollInBounds();
+                    return new PhoneActionResult(PhoneActionKind.UiClick);
+
                 default:
                     return PhoneActionResult.None;
             }
@@ -684,7 +1325,7 @@ namespace EvoV.Phone
 
         private PhoneActionResult OpenSelectedProperty()
         {
-            IReadOnlyList<InteriorSpec> managed = InteriorCatalog.GetManagedProperties();
+            IReadOnlyList<InteriorSpec> managed = GetOrderedProperties();
             if (managed.Count == 0 || _propertySelectedIndex < 0 || _propertySelectedIndex >= managed.Count)
             {
                 return PhoneActionResult.None;
@@ -703,17 +1344,15 @@ namespace EvoV.Phone
                 return PhoneActionResult.None;
             }
 
-            switch (_propertyDetailActionIndex)
+            IReadOnlyList<PhoneActionKind> actions = GetAvailablePropertyDetailActions();
+            if (actions.Count == 0)
             {
-                case 0:
-                    return new PhoneActionResult(PhoneActionKind.PropertyViewOrWaypoint, propertyId: _openPropertyId);
-                case 1:
-                    return new PhoneActionResult(PhoneActionKind.PropertyRentOrExtend, propertyId: _openPropertyId);
-                case 2:
-                    return new PhoneActionResult(PhoneActionKind.PropertyBuy, propertyId: _openPropertyId);
-                default:
-                    return PhoneActionResult.None;
+                return PhoneActionResult.None;
             }
+
+            int idx = EvoVMath.ClampInt(_propertyDetailActionIndex, 0, actions.Count - 1);
+            _propertyDetailActionIndex = idx;
+            return new PhoneActionResult(actions[idx], propertyId: _openPropertyId);
         }
 
         private void EnsurePropertyScrollInBounds(int totalCount)

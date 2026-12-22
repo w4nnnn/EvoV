@@ -70,6 +70,26 @@ namespace EvoV.UI
         private static readonly int[] LogSizeValues = { 512, 1024, 2048, 4096 };
         private static readonly string[] LogSizeLabels = { "512KB", "1MB", "2MB", "4MB" };
 
+        private static readonly string[] AiProviderValues = { "ollama", "gemini", "openai", "coarena" };
+        private static readonly string[] AiProviderLabels = { "Ollama", "Gemini", "OpenAI", "CoArena" };
+
+        private static readonly string[] OllamaModelValues = { "qwen3:0.6b", "llama3.2:3b", "qwen2.5:3b", "gemma2:2b", "mistral" };
+        private static readonly string[] OllamaModelLabels = { "Qwen3 0.6B", "Llama 3.2", "Qwen 2.5", "Gemma 2", "Mistral" };
+
+        private static readonly string[] GeminiModelValues = { "gemma-4-26b-a4b-it", "gemma-4-31b-it", "gemini-3.5-flash-lite" };
+        private static readonly string[] GeminiModelLabels = { "Gemma 4 26B", "Gemma 4 31B", "3.5 Flash Lite" };
+
+        private static readonly string[] AiApiKeyActionLabels = { "Tempel Key", "Hapus Key", "Muat Config" };
+
+        private static readonly string[] OpenAiModelValues = { "gpt-4o-mini", "gpt-4.1-mini", "gpt-4o" };
+        private static readonly string[] OpenAiModelLabels = { "4o-mini", "4.1-mini", "4o" };
+
+        private static readonly string[] CoArenaModelValues = { "deepseek-v4-1-flash-1017", "gpt-6-luna" };
+        private static readonly string[] CoArenaModelLabels = { "DeepSeek v4.1 Flash", "GPT-6 Luna" };
+
+        private static readonly int[] AiTimeoutValues = { 4000, 8000, 12000, 18000 };
+        private static readonly string[] AiTimeoutLabels = { "4d", "8d", "12d", "18d" };
+
         private void DrawSettingsView()
         {
             MainMenuLayout.SettingsBounds layout = MainMenuLayout.ComputeSettingsBounds(GameScreen.AspectRatio);
@@ -262,7 +282,7 @@ namespace EvoV.UI
             switch (cat)
             {
                 case SettingsCategory.General: return 5;
-                case SettingsCategory.WorldAi: return 6;
+                case SettingsCategory.WorldAi: return 12;
                 case SettingsCategory.Mechanics: return 6;
                 case SettingsCategory.DataDiagnostics: return 5;
                 case SettingsCategory.DevInventory: return 11;
@@ -385,6 +405,116 @@ namespace EvoV.UI
                         _host.SetNpcMaxHealthMultiplier(NpcHealthValues[nextHp]);
                     }
                     break;
+                case 6:
+                    if (DrawSettingToggleRow(x, y, w, h, "AI Text Chat NPC", "Aktifkan balasan AI langsung untuk opsi Chat Bebas NPC [E].", _host.EnableAiNpcChat))
+                    {
+                        _host.SetEnableAiNpcChat(!_host.EnableAiNpcChat);
+                    }
+                    break;
+                case 7:
+                    string normProv = EvoV.AI.NpcAiChatEngine.NormalizeProvider(_host.AiProvider);
+                    int provIdx = Array.IndexOf(AiProviderValues, normProv);
+                    int nextProv = DrawSegmentedRow(x, y, w, h, "Provider AI NPC", "Pilih Ollama (lokal), Gemini API, OpenAI, atau CoArena.", AiProviderLabels, provIdx);
+                    if (nextProv >= 0)
+                    {
+                        _host.SetAiProvider(AiProviderValues[nextProv]);
+                        ShowToast("PROVIDER DISIMPAN", InventoryPalette.Success);
+                    }
+                    break;
+                case 8:
+                    DrawAiModelRow(x, y, w, h);
+                    break;
+                case 9:
+                    if (DrawSettingToggleRow(x, y, w, h, "Mode Berpikir AI (Think)", "Izinkan penalaran internal model (Qwen3 / Gemini). Matikan agar respon lebih cepat.", _host.AiEnableThinking))
+                    {
+                        _host.SetAiEnableThinking(!_host.AiEnableThinking);
+                    }
+                    break;
+                case 10:
+                    int timeoutIdx = FindClosestIntIndex(_host.AiTimeoutMs, AiTimeoutValues);
+                    int nextTimeout = DrawSegmentedRow(x, y, w, h, "Timeout Respons AI", "Batas tunggu balasan AI sebelum otomatis fallback ke offline.", AiTimeoutLabels, timeoutIdx);
+                    if (nextTimeout >= 0)
+                    {
+                        _host.SetAiTimeoutMs(AiTimeoutValues[nextTimeout]);
+                    }
+                    break;
+                case 11:
+                    string keyDesc = $"API Key: {_host.MaskedAiApiKey} | Bisa tempel langsung dari clipboard atau edit AiApiKey di config.json.";
+                    int keyAct = DrawSegmentedRow(x, y, w, h, "API Key AI (config.json)", keyDesc, AiApiKeyActionLabels, -1);
+                    if (keyAct == 0)
+                    {
+                        if (_host.PasteAiApiKeyFromClipboard())
+                        {
+                            ShowToast("API KEY DISIMPAN", InventoryPalette.Success);
+                        }
+                        else
+                        {
+                            ShowToast("CLIPBOARD KOSONG", InventoryPalette.Warning);
+                        }
+                    }
+                    else if (keyAct == 1)
+                    {
+                        _host.ClearAiApiKey();
+                        ShowToast("API KEY DIHAPUS", InventoryPalette.Success);
+                    }
+                    else if (keyAct == 2)
+                    {
+                        if (_host.ReloadConfigFromDisk())
+                        {
+                            ShowToast("CONFIG DIMUAT", InventoryPalette.Success);
+                        }
+                        else
+                        {
+                            ShowToast("GAGAL MUAT", InventoryPalette.Warning);
+                        }
+                    }
+                    break;
+            }
+        }
+
+        private void DrawAiModelRow(float x, float y, float w, float h)
+        {
+            string normProv = EvoV.AI.NpcAiChatEngine.NormalizeProvider(_host.AiProvider);
+            string[] values;
+            string[] labels;
+            if (normProv == "gemini")
+            {
+                values = GeminiModelValues;
+                labels = GeminiModelLabels;
+            }
+            else if (normProv == "openai")
+            {
+                values = OpenAiModelValues;
+                labels = OpenAiModelLabels;
+            }
+            else if (normProv == "coarena")
+            {
+                values = CoArenaModelValues;
+                labels = CoArenaModelLabels;
+            }
+            else
+            {
+                values = OllamaModelValues;
+                labels = OllamaModelLabels;
+            }
+
+            int activeIdx = -1;
+            string currentModel = _host.AiModel ?? string.Empty;
+            for (int i = 0; i < values.Length; i++)
+            {
+                if (string.Equals(values[i], currentModel, StringComparison.OrdinalIgnoreCase))
+                {
+                    activeIdx = i;
+                    break;
+                }
+            }
+
+            string desc = $"Aktif: {(string.IsNullOrWhiteSpace(currentModel) ? values[0] : currentModel)} (atau custom di config.json).";
+            int picked = DrawSegmentedRow(x, y, w, h, "Model AI NPC", desc, labels, activeIdx);
+            if (picked >= 0)
+            {
+                _host.SetAiModel(values[picked]);
+                ShowToast("MODEL DISIMPAN", InventoryPalette.Success);
             }
         }
 

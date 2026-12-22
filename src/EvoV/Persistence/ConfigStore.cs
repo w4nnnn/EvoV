@@ -148,6 +148,31 @@ namespace EvoV.Persistence
             {
                 config.CarryDistanceMeters = 1.8f;
             }
+
+            if (string.IsNullOrWhiteSpace(config.AiProvider))
+            {
+                config.AiProvider = "ollama";
+            }
+
+            if (string.IsNullOrWhiteSpace(config.AiEndpointUrl))
+            {
+                config.AiEndpointUrl = "http://127.0.0.1:11434/api/chat";
+            }
+
+            if (string.IsNullOrWhiteSpace(config.AiModel))
+            {
+                config.AiModel = "llama3.2:3b";
+            }
+
+            if (config.AiApiKey == null)
+            {
+                config.AiApiKey = string.Empty;
+            }
+
+            if (config.AiTimeoutMs < 1500 || config.AiTimeoutMs > 25000)
+            {
+                config.AiTimeoutMs = 8000;
+            }
         }
     }
 }

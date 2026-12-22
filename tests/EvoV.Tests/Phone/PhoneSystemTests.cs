@@ -132,10 +132,14 @@ namespace EvoV.Tests.Phone
 
             for (int i = 0; i < PhoneState.MaxTransactions + 5; i++)
             {
-                state.RecordTransaction($"Tx {i}", i % 2 == 0 ? 100 : -50, isBankAccount: false, "12:00");
+                state.RecordTransaction($"Tx {i}", i % 2 == 0 ? 100 : -50, isBankAccount: true, "12:00");
             }
 
+            // Non-bank (cash) transactions are excluded from Maze Bank history.
+            state.RecordTransaction("Cash Ignored", 500, isBankAccount: false, "12:05");
+
             Assert.Equal(PhoneState.MaxTransactions, state.Transactions.Count);
+            Assert.All(state.Transactions, tx => Assert.True(tx.IsBankAccount));
 
             // Delete top message from inbox
             state.Open(5000);
@@ -159,8 +163,10 @@ namespace EvoV.Tests.Phone
             state.NavigateRight();
             Assert.Equal(1, state.HomeSelectedIndex);
 
-            // Up/Down on 4-app 3-column grid ([0,1,2] and [3]): moves to row 1 col 0 (Dynasty 8) and back
+            // Up/Down on 5-app 3-column grid ([0,1,2] and [3,4]): from col 1 (Bank) moves to row 1 col 1 (Contacts) and back
             state.NavigateDown();
+            Assert.Equal((int)PhoneAppId.Contacts, state.HomeSelectedIndex);
+            state.NavigateLeft();
             Assert.Equal((int)PhoneAppId.Property, state.HomeSelectedIndex);
             state.NavigateUp();
             Assert.Equal(0, state.HomeSelectedIndex);
@@ -193,7 +199,7 @@ namespace EvoV.Tests.Phone
                     onPlayTone: _ => toneCalls++);
 
                 service.PushMessage("Maze Bank", "Selamat datang di layanan mobile.", hasWaypoint: true, waypointX: 100f, waypointY: -200f, waypointLabel: "Maze ATM");
-                service.RecordTransaction("Penjualan Ikan", 450, isBankAccount: false);
+                service.RecordTransaction("Setor ATM Maze Bank", 450, isBankAccount: true);
 
                 Assert.Equal(2, dirtyCalls);
                 Assert.Equal(1, toneCalls);
@@ -210,7 +216,7 @@ namespace EvoV.Tests.Phone
                 Assert.Equal("Maze ATM", reloaded.Messages[0].WaypointLabel);
 
                 Assert.Single(reloaded.Transactions);
-                Assert.Equal("Penjualan Ikan", reloaded.Transactions[0].Title);
+                Assert.Equal("Setor ATM Maze Bank", reloaded.Transactions[0].Title);
                 Assert.Equal(450, reloaded.Transactions[0].Delta);
                 Assert.Equal("09:45", reloaded.Transactions[0].TimestampText);
             }
@@ -221,6 +227,246 @@ namespace EvoV.Tests.Phone
                     Directory.Delete(tempDir, recursive: true);
                 }
             }
+        }
+
+        [Fact]
+        public void PhoneState_GetOrderedProperties_PlacesOwnedAndRentedFirst()
+        {
+            var raw = EvoV.Interiors.InteriorCatalog.GetManagedProperties();
+            Assert.True(raw.Count >= 3);
+
+            string ownedId = raw[raw.Count - 1].Id;
+            string rentedId = raw[raw.Count - 2].Id;
+
+            var state = new PhoneState
+            {
+                PropertyStatusResolver = id =>
+                {
+                    if (id == ownedId)
+                    {
+                        return EvoV.Interiors.PropertyAccessStatus.Owned;
+                    }
+
+                    if (id == rentedId)
+                    {
+                        return EvoV.Interiors.PropertyAccessStatus.Rented;
+                    }
+
+                    return EvoV.Interiors.PropertyAccessStatus.Locked;
+                }
+            };
+
+            var ordered = state.GetOrderedProperties();
+            Assert.Equal(raw.Count, ordered.Count);
+            Assert.Equal(ownedId, ordered[0].Id);
+            Assert.Equal(rentedId, ordered[1].Id);
+
+            // Navigating to Dynasty 8 and activating index 0 opens the owned property at the top.
+            state.Open(1000);
+            state.NavigateDown(); // Dynasty 8
+            state.Activate();     // PropertyList
+            state.Activate();     // PropertyDetail on index 0
+            Assert.Equal(PhoneScreen.PropertyDetail, state.CurrentScreen);
+            Assert.Equal(ownedId, state.OpenPropertyId);
+
+            // Owned property only exposes the GPS waypoint action (no dead rent/buy buttons).
+            var ownedActions = state.GetAvailablePropertyDetailActions();
+            Assert.Single(ownedActions);
+            Assert.Equal(PhoneActionKind.PropertyViewOrWaypoint, ownedActions[0]);
+        }
+
+        [Fact]
+        public void PhoneState_ContactsApp_UpsertCallDeleteAndPersistRoundTrip()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "evov_phone_contacts_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var store = new PhoneStore(tempDir);
+                var state = new PhoneState();
+                var service = new PhoneService(state, () => "10:30", () => 1000L, null, null);
+
+                var contact = new PhoneNpcContact
+                {
+                    Id = "npc_01",
+                    Name = "Raka",
+                    Occupation = "Mekanik Bengkel",
+                    PhoneNumber = "555-0142",
+                    ModelHash = 0x123456u,
+                    TrustScore = 45,
+                    Mood = 1,
+                    MemorySummary = "Pemain memberi kopi",
+                    InventorySnapshot = "water:2,coffee:1"
+                };
+
+                service.UpsertNpcContact(contact);
+                Assert.Single(state.Contacts);
+                Assert.NotNull(service.FindNpcContact("npc_01"));
+
+                // Open Contacts app (row 1 col 1 -> index 4) and call the contact
+                state.Open(1000);
+                state.NavigateRight(); // Bank (col 1)
+                state.NavigateDown();  // Contacts (row 1 col 1)
+                Assert.Equal((int)PhoneAppId.Contacts, state.HomeSelectedIndex);
+
+                state.Activate();
+                Assert.Equal(PhoneScreen.ContactsList, state.CurrentScreen);
+
+                PhoneActionResult callResult = state.Activate();
+                Assert.Equal(PhoneActionKind.CallNpcContact, callResult.Kind);
+                Assert.Equal("npc_01", callResult.ContactId);
+
+                // Save and reload contacts round-trip
+                store.Save("slot_01", state.ExportSaveData());
+                var reloaded = new PhoneState();
+                reloaded.LoadSaveData(store.Load("slot_01"));
+
+                Assert.Single(reloaded.Contacts);
+                Assert.Equal("Raka", reloaded.Contacts[0].Name);
+                Assert.Equal("Pemain memberi kopi", reloaded.Contacts[0].MemorySummary);
+                Assert.Equal("water:2,coffee:1", reloaded.Contacts[0].InventorySnapshot);
+                Assert.Equal(45, reloaded.Contacts[0].TrustScore);
+
+                // Remove contact from ContactsList
+                reloaded.Open(2000);
+                reloaded.NavigateRight();
+                reloaded.NavigateDown();
+                reloaded.Activate();
+                Assert.True(reloaded.RemoveSelectedContact());
+                Assert.Empty(reloaded.Contacts);
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir))
+                {
+                    Directory.Delete(tempDir, recursive: true);
+                }
+            }
+        }
+
+        [Fact]
+        public void PhoneState_ActiveCallFlow_RingConnectActionsChatAndHangup()
+        {
+            var state = new PhoneState();
+            var contact = new PhoneNpcContact
+            {
+                Id = "npc_call_1",
+                Name = "Budi",
+                Occupation = "Sopir Taksi",
+                PhoneNumber = "555-0199",
+                TrustScore = 35
+            };
+            state.UpsertContact(contact);
+            state.Open(1000);
+
+            Assert.True(state.StartCall("npc_call_1", 1000));
+            Assert.Equal(PhoneScreen.ActiveCall, state.CurrentScreen);
+            Assert.Equal(PhoneCallPhase.Ringing, state.ActiveCallPhase);
+
+            state.SetCallConnected(3200, "Halo, Budi di sini!");
+            Assert.Equal(PhoneCallPhase.Connected, state.ActiveCallPhase);
+            Assert.Equal("Halo, Budi di sini!", state.ActiveCallLastNpcLine);
+            Assert.Equal(0, state.ActiveCallActionIndex);
+
+            // Action 0: Meet
+            PhoneActionResult meet = state.Activate();
+            Assert.Equal(PhoneActionKind.CallActionMeet, meet.Kind);
+            Assert.Equal("npc_call_1", meet.ContactId);
+            state.MarkCallMeetRequested("Oke saya jalan ke situ!");
+            Assert.True(state.ActiveCallMeetRequested);
+
+            // Action 1: Chat typing
+            state.NavigateDown();
+            Assert.Equal(1, state.ActiveCallActionIndex);
+            PhoneActionResult chat = state.Activate();
+            Assert.Equal(PhoneActionKind.CallActionChat, chat.Kind);
+            Assert.True(state.IsTypingInput);
+
+            state.AppendInputChar('H');
+            state.AppendInputChar('i');
+            state.AppendInputChar('!');
+            state.BackspaceInput();
+            Assert.Equal("Hi", state.InputBuffer);
+            Assert.Equal("Hi", state.CompleteTypingAndTakeText());
+            Assert.False(state.IsTypingInput);
+
+            // Action 2: Hangup returns to ContactsList
+            state.NavigateDown();
+            Assert.Equal(2, state.ActiveCallActionIndex);
+            PhoneActionResult hangup = state.Activate();
+            Assert.Equal(PhoneActionKind.CallActionHangup, hangup.Kind);
+            Assert.Equal(PhoneScreen.ContactsList, state.CurrentScreen);
+            Assert.Equal(PhoneCallPhase.Idle, state.ActiveCallPhase);
+        }
+
+        [Fact]
+        public void PhoneState_EvaluateCallAnswer_RespectsTrustMoodAndLateNight()
+        {
+            Assert.False(PhoneState.EvaluateCallAnswer(trustScore: -25, mood: 0, hourOfDay: 14, roll0To99: 99, out string lowTrustReason));
+            Assert.False(string.IsNullOrWhiteSpace(lowTrustReason));
+
+            Assert.False(PhoneState.EvaluateCallAnswer(trustScore: 15, mood: 0, hourOfDay: 2, roll0To99: 20, out string lateReason));
+            Assert.Contains("larut malam", lateReason, StringComparison.OrdinalIgnoreCase);
+
+            Assert.True(PhoneState.EvaluateCallAnswer(trustScore: 55, mood: 1, hourOfDay: 2, roll0To99: 20, out string okLate));
+            Assert.Equal(string.Empty, okLate);
+
+            Assert.True(PhoneState.EvaluateCallAnswer(trustScore: 25, mood: 0, hourOfDay: 15, roll0To99: 50, out string okDay));
+            Assert.Equal(string.Empty, okDay);
+        }
+
+        [Fact]
+        public void PhoneState_TwoWaySmsComposeAndReply_LinksContactIdAndSuppressesOutgoingNotification()
+        {
+            var state = new PhoneState();
+            state.UpsertContact(new PhoneNpcContact
+            {
+                Id = "npc_sms_1",
+                Name = "Sari",
+                Occupation = "Barista",
+                PhoneNumber = "555-0188",
+                TrustScore = 40
+            });
+
+            // Incoming SMS with ContactId
+            bool incomingSound = state.PushMessage("Sari", "Lagi di mana?", "11:00", 1000, contactId: "npc_sms_1");
+            Assert.True(incomingSound);
+            Assert.Equal(1, state.UnreadCount);
+
+            // Open Messages -> MessageDetail -> Press reply (TryStartSmsFromCurrentScreen)
+            state.Open(1500);
+            state.Activate(); // MessagesInbox
+            state.Activate(); // MessageDetail
+            Assert.Equal(PhoneScreen.MessageDetail, state.CurrentScreen);
+            Assert.True(state.TryStartSmsFromCurrentScreen());
+            Assert.Equal(PhoneScreen.SmsCompose, state.CurrentScreen);
+            Assert.True(state.IsTypingInput);
+            Assert.Equal("npc_sms_1", state.SmsComposeContactId);
+
+            state.AppendInputChar('O');
+            state.AppendInputChar('k');
+            string typed = state.CompleteTypingAndTakeText();
+            Assert.Equal("Ok", typed);
+            Assert.Equal(PhoneScreen.MessageDetail, state.CurrentScreen);
+
+            // Outgoing SMS suppresses notification & starts as read
+            bool outSound = state.PushMessage("Kamu -> Sari", typed, "11:01", 1600, contactId: "npc_sms_1", suppressNotification: true);
+            Assert.False(outSound);
+            Assert.Equal(0, state.UnreadCount);
+            Assert.Equal("npc_sms_1", state.Messages[0].ContactId);
+            Assert.NotNull(state.FindContactForMessage(state.Messages[0]));
+        }
+
+        [Fact]
+        public void NpcInteractionEngine_GenerateSpontaneousContactSms_ReturnsContextualNonEmptyMessage()
+        {
+            string rainMsg = EvoV.AI.NpcInteractionEngine.GenerateSpontaneousContactSms(
+                "Raka", "Mekanik", "Vinewood", "RAIN", 14, 45, "Bantu dorong mobil", 10);
+            Assert.Contains("Hujan", rainMsg, StringComparison.OrdinalIgnoreCase);
+
+            string nightMsg = EvoV.AI.NpcInteractionEngine.GenerateSpontaneousContactSms(
+                "Raka", "Mekanik", "Del Perro", "CLEAR", 23, 60, string.Empty, 50);
+            Assert.False(string.IsNullOrWhiteSpace(nightMsg));
         }
     }
 }

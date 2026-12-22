@@ -29,6 +29,7 @@
     <Compile Remove="..\..\src\EvoV\GameBridge\**\*.cs" />
     <Compile Remove="..\..\src\EvoV\AI\**\NpcBrainModule*.cs" />
     <Compile Remove="..\..\src\EvoV\AI\**\*Module.cs" />
+    <Compile Remove="..\..\src\EvoV\AI\**\*Ui.cs" />
     <Compile Remove="..\..\src\EvoV\Character\AppearanceService.cs" />
     <Compile Remove="..\..\src\EvoV\Inventory\InventoryService.cs" />
     <Compile Remove="..\..\src\EvoV\Inventory\UI\InventoryFeedbackHud.cs" />
@@ -57,6 +58,8 @@
     <Compile Remove="..\..\src\EvoV\Fishing\*Ui.cs" />
     <Compile Remove="..\..\src\EvoV\Phone\*Module.cs" />
     <Compile Remove="..\..\src\EvoV\Phone\*Ui.cs" />
+    <Compile Remove="..\..\src\EvoV\Banking\*Module.cs" />
+    <Compile Remove="..\..\src\EvoV\Banking\*Ui.cs" />
     <Compile Remove="..\..\src\EvoV\Minigames\*Ui.cs" />
     <Compile Remove="..\..\src\EvoV\Minigames\MinigameAudio.cs" />
     <Compile Remove="..\..\src\EvoV\Minigames\MinigamePedAnimator.cs" />

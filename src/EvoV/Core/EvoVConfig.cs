@@ -89,6 +89,27 @@ namespace EvoV.Core
         [DataMember]
         public string LastActiveProfileId { get; set; }
 
+        [DataMember]
+        public bool EnableAiNpcChat { get; set; }
+
+        [DataMember]
+        public string AiProvider { get; set; }
+
+        [DataMember]
+        public string AiEndpointUrl { get; set; }
+
+        [DataMember]
+        public string AiModel { get; set; }
+
+        [DataMember]
+        public string AiApiKey { get; set; }
+
+        [DataMember]
+        public int AiTimeoutMs { get; set; }
+
+        [DataMember]
+        public bool AiEnableThinking { get; set; }
+
         /// <summary>
         /// Creates a new configuration populated with EvoV Step 1 defaults tuned for GTX 1650 / i3-12100F hardware.
         /// </summary>
@@ -139,6 +160,13 @@ namespace EvoV.Core
             ShowDebugOverlay = false;
             MaxLogFileSizeKb = 1024;
             LastActiveProfileId = string.Empty;
+            EnableAiNpcChat = true;
+            AiProvider = "ollama";
+            AiEndpointUrl = "http://127.0.0.1:11434/api/chat";
+            AiModel = "llama3.2:3b";
+            AiApiKey = string.Empty;
+            AiTimeoutMs = 8000;
+            AiEnableThinking = false;
         }
     }
 }

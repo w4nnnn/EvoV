@@ -258,6 +258,7 @@ namespace EvoV
                     // Drop any carried body before the brain resets its registry, otherwise the
                     // attach would survive while the IsBeingCarried flag is wiped.
                     _npcCarryModule?.OnSandboxExit();
+                    _npcInteractionModule?.OnSandboxExit();
                     _npcBrainModule?.OnSandboxExit();
                     _npcLootModule?.OnSandboxExit();
                     _propertyModule?.OnSandboxExit();
@@ -265,6 +266,7 @@ namespace EvoV
                     _interiorModule?.OnSandboxExit();
                     _shopModule?.OnSandboxExit();
                     _fishingModule?.OnSandboxExit();
+                    _bankingModule?.OnSandboxExit();
                     _phoneModule?.OnSandboxExit();
                     _respawnManager?.OnSandboxExit();
                     _cashPickupModule?.OnSandboxExit();
@@ -273,6 +275,7 @@ namespace EvoV
                     _npcBrainModule?.OnSandboxEnter();
                     _npcCarryModule?.OnSandboxEnter();
                     _npcLootModule?.OnSandboxEnter();
+                    _npcInteractionModule?.OnSandboxEnter();
                 }
 
                 _survivalState.BindProfile(profile);
@@ -286,6 +289,7 @@ namespace EvoV
                     _shopModule?.OnSandboxEnter();
                     _fishingModule?.OnSandboxEnter();
                     _phoneModule?.OnSandboxEnter();
+                    _bankingModule?.OnSandboxEnter();
                     _respawnManager?.OnSandboxEnter();
                     _cashPickupModule?.OnSandboxEnter();
                 }

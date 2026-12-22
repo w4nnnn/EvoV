@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using EvoV.Core;
 using EvoV.Diagnostics;
@@ -25,6 +27,7 @@ namespace EvoV.Phone
         private const int RightHandBoneId = 28422;
         private const int UpperBodyLoopAnimFlag = 49;
         private const long BalancePollIntervalMs = 500;
+        private static readonly GTA.Control[] AllControls = (GTA.Control[])Enum.GetValues(typeof(GTA.Control));
 
         private readonly EvoVConfig _config;
         private readonly SurvivalStateService _survivalState;
@@ -41,7 +44,6 @@ namespace EvoV.Phone
         private long _lastNowMs;
         private long _lastBalancePollMs;
         private bool _hasBalanceBaseline;
-        private int _lastObservedCash;
         private int _lastObservedBank;
         private bool _isDirty;
 
@@ -49,6 +51,25 @@ namespace EvoV.Phone
         private bool _isAnimPlaying;
         private bool _animDictRequested;
         private int _phonePropModelHash;
+
+        private readonly Random _rng = new Random();
+        private int _activeRingSoundId = -1;
+        private PendingCallChat _pendingCallChat;
+        private readonly List<PendingSmsReply> _pendingSmsReplies = new List<PendingSmsReply>();
+
+        private sealed class PendingCallChat
+        {
+            public string ContactId;
+            public string PlayerLine;
+            public Task<PhoneNpcReply> Task;
+        }
+
+        private sealed class PendingSmsReply
+        {
+            public PhoneNpcContact Contact;
+            public long ReadyAfterMs;
+            public Task<PhoneNpcReply> Task;
+        }
 
         public PhoneModule(
             EvoVConfig config,
@@ -65,7 +86,10 @@ namespace EvoV.Phone
             _propertyModuleProvider = propertyModuleProvider;
             _logger = logger;
 
-            _state = new PhoneState();
+            _state = new PhoneState
+            {
+                PropertyStatusResolver = id => _propertyModuleProvider?.Invoke()?.Service?.GetAccessStatus(id) ?? PropertyAccessStatus.Locked
+            };
             _ui = new PhoneUi();
             _service = new PhoneService(
                 _state,
@@ -81,7 +105,15 @@ namespace EvoV.Phone
 
         public bool IsOpen => _state.IsOpen;
 
+        public bool IsTypingInput => _state.IsOpen && _state.IsTypingInput;
+
         public PhoneService Service => _service;
+
+        public Func<PhoneNpcContact, bool> NpcContactCallHandler { get; set; }
+
+        public Func<PhoneNpcContact, string, Task<PhoneNpcReply>> NpcContactPhoneChatHandler { get; set; }
+
+        public Func<PhoneNpcContact, string, Task<PhoneNpcReply>> NpcContactSmsHandler { get; set; }
 
         public void OnSandboxEnter()
         {
@@ -102,7 +134,6 @@ namespace EvoV.Phone
                     SaveIfDirty(force: true);
                 }
 
-                _lastObservedCash = Math.Max(0, profile.Cash);
                 _lastObservedBank = Math.Max(0, profile.BankBalance);
                 _hasBalanceBaseline = true;
             }
@@ -118,6 +149,8 @@ namespace EvoV.Phone
         {
             SaveIfDirty(force: false);
             _state.Close(_lastNowMs);
+            _pendingCallChat = null;
+            _pendingSmsReplies.Clear();
             CleanupVisuals();
             _loadedProfileId = null;
             _hasBalanceBaseline = false;
@@ -171,11 +204,34 @@ namespace EvoV.Phone
         /// <summary>
         /// Processes keyboard input while the smartphone overlay is open. Returns true if consumed.
         /// </summary>
-        public bool HandleKeyDown(Keys key)
+        public bool HandleKeyDown(Keys key, bool shift = false)
         {
             if (!_state.IsOpen)
             {
                 return false;
+            }
+
+            if (_state.IsTypingInput)
+            {
+                return HandleTypingKeyDown(key, shift);
+            }
+
+            if (key == Keys.M && _state.CurrentScreen == PhoneScreen.ContactsList)
+            {
+                if (_state.TryStartSmsFromCurrentScreen())
+                {
+                    PlayUiSound("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                    return true;
+                }
+            }
+
+            if (key == Keys.R && _state.CurrentScreen == PhoneScreen.MessageDetail)
+            {
+                if (_state.TryStartSmsFromCurrentScreen())
+                {
+                    PlayUiSound("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                    return true;
+                }
             }
 
             switch (key)
@@ -259,13 +315,28 @@ namespace EvoV.Phone
 
             if (_state.IsOpen)
             {
-                SuppressPhoneNavigationControls();
+                if (_state.IsTypingInput)
+                {
+                    for (int i = 0; i < AllControls.Length; i++)
+                    {
+                        EvoVNatives.DisableControlAction(0, (int)AllControls[i], true);
+                    }
+                }
+                else
+                {
+                    SuppressPhoneNavigationControls();
+                }
+
                 UpdatePedPhoneVisuals(ped);
+                UpdateActiveCall(nowMs);
             }
             else if (_isAnimPlaying || _phonePropHandle != 0)
             {
                 CleanupVisuals();
             }
+
+            PollPendingCallChat();
+            PollPendingSmsReplies(nowMs);
 
             if (Game.IsPaused || GTA.UI.Screen.IsFadedOut)
             {
@@ -349,7 +420,63 @@ namespace EvoV.Phone
                     }
                     break;
 
+                case PhoneActionKind.CallNpcContact:
+                    PhoneNpcContact contact = _state.FindContact(result.ContactId);
+                    if (contact != null)
+                    {
+                        _pendingCallChat = null;
+                        _state.StartCall(contact.Id, _lastNowMs);
+                        if (_state.Settings.AirplaneMode)
+                        {
+                            StopRingSound();
+                            _state.SetCallBusy("Mode Pesawat aktif. Matikan di Settings untuk menelepon.");
+                            PlayUiSound("ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                        }
+                        else
+                        {
+                            StartRingSound();
+                        }
+                    }
+                    else
+                    {
+                        PlayUiSound("ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                    }
+                    break;
+
+                case PhoneActionKind.CallActionMeet:
+                    PhoneNpcContact meetContact = _state.FindContact(result.ContactId);
+                    if (meetContact != null && !_state.ActiveCallMeetRequested)
+                    {
+                        if (NpcContactCallHandler != null && NpcContactCallHandler(meetContact))
+                        {
+                            PlayUiSound("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                            _state.MarkCallMeetRequested("Siap, tunggu sebentar ya. Saya jalan ke arah lokasimu sekarang!");
+                        }
+                        else
+                        {
+                            PlayUiSound("ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                            _state.SetCallDialogue(null, "Maaf, saya lagi susah ke sana sekarang.");
+                        }
+                    }
+                    else
+                    {
+                        PlayUiSound("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                    }
+                    break;
+
+                case PhoneActionKind.CallActionChat:
+                    PlayUiSound("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                    break;
+
+                case PhoneActionKind.CallActionHangup:
+                    StopRingSound();
+                    _pendingCallChat = null;
+                    PlayUiSound("Hang_Up", "Phone_SoundSet_Default");
+                    break;
+
                 case PhoneActionKind.Closed:
+                    StopRingSound();
+                    _pendingCallChat = null;
                     PlayUiSound("CANCEL", "HUD_FRONTEND_DEFAULT_SOUNDSET");
                     CleanupVisuals();
                     SaveIfDirty(force: false);
@@ -362,10 +489,25 @@ namespace EvoV.Phone
             CharacterProfile profile = _survivalState.ActiveProfile;
             if (profile != null)
             {
-                _lastObservedCash = Math.Max(0, profile.Cash);
                 _lastObservedBank = Math.Max(0, profile.BankBalance);
                 _hasBalanceBaseline = true;
             }
+        }
+
+        /// <summary>
+        /// Records a named bank transaction from another module (such as ATM or
+        /// money laundering) and syncs the balance observer baseline to prevent duplicate entries.
+        /// </summary>
+        public void RecordExternalTransaction(string title, int delta, bool isBankAccount)
+        {
+            if (delta == 0 || !isBankAccount)
+            {
+                return;
+            }
+
+            _service.RecordTransaction(title, delta, isBankAccount: true);
+            SyncObservedBalancesAfterExplicitTransaction();
+            SaveIfDirty(force: false);
         }
 
         private void PollBalanceTransactions()
@@ -376,22 +518,13 @@ namespace EvoV.Phone
                 return;
             }
 
-            int currentCash = Math.Max(0, profile.Cash);
             int currentBank = Math.Max(0, profile.BankBalance);
 
             if (!_hasBalanceBaseline)
             {
-                _lastObservedCash = currentCash;
                 _lastObservedBank = currentBank;
                 _hasBalanceBaseline = true;
                 return;
-            }
-
-            int cashDelta = currentCash - _lastObservedCash;
-            if (cashDelta != 0)
-            {
-                _lastObservedCash = currentCash;
-                _service.RecordTransaction(cashDelta > 0 ? "Kas Masuk" : "Pembelian / Keluar", cashDelta, isBankAccount: false);
             }
 
             int bankDelta = currentBank - _lastObservedBank;
@@ -501,6 +634,7 @@ namespace EvoV.Phone
 
         private void CleanupVisuals()
         {
+            StopRingSound();
             if (_phonePropHandle != 0)
             {
                 try
@@ -593,6 +727,336 @@ namespace EvoV.Phone
 
             _store.Save(_loadedProfileId, _state.ExportSaveData());
             _isDirty = false;
+        }
+
+        private bool HandleTypingKeyDown(Keys key, bool shift)
+        {
+            if (key == Keys.Escape)
+            {
+                _state.CancelTyping();
+                PlayUiSound("CANCEL", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                return true;
+            }
+
+            if (key == Keys.Back)
+            {
+                _state.BackspaceInput();
+                return true;
+            }
+
+            if (key == Keys.Enter)
+            {
+                PhoneScreen screenBefore = _state.CurrentScreen;
+                string smsTargetId = _state.SmsComposeContactId;
+                string callTargetId = _state.ActiveCallContactId;
+                string text = _state.CompleteTypingAndTakeText();
+
+                if (string.IsNullOrEmpty(text))
+                {
+                    PlayUiSound("CANCEL", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                    return true;
+                }
+
+                if (screenBefore == PhoneScreen.SmsCompose)
+                {
+                    SubmitOutgoingSms(smsTargetId, text);
+                }
+                else if (screenBefore == PhoneScreen.ActiveCall)
+                {
+                    SubmitCallChat(callTargetId, text);
+                }
+
+                return true;
+            }
+
+            char ch = MapKeyToAscii(key, shift);
+            if (ch != '\0')
+            {
+                _state.AppendInputChar(ch);
+            }
+
+            return true;
+        }
+
+        private void SubmitOutgoingSms(string contactId, string text)
+        {
+            PhoneNpcContact contact = _state.FindContact(contactId);
+            if (contact == null)
+            {
+                PlayUiSound("ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                return;
+            }
+
+            _service.PushMessage(
+                "Kamu -> " + contact.Name,
+                text,
+                contactId: contact.Id,
+                suppressNotification: true);
+            PlayUiSound("Menu_Accept", "Phone_SoundSet_Default");
+
+            if (_state.Settings.AirplaneMode)
+            {
+                Notification.PostTicker("~y~EvoV Mobile: Mode Pesawat aktif, SMS tidak terkirim.", false);
+                return;
+            }
+
+            if (NpcContactSmsHandler != null)
+            {
+                long delayMs = 2400L + _rng.Next(0, 1400);
+                _pendingSmsReplies.Add(new PendingSmsReply
+                {
+                    Contact = contact,
+                    ReadyAfterMs = _lastNowMs + delayMs,
+                    Task = NpcContactSmsHandler(contact, text)
+                });
+            }
+        }
+
+        private void SubmitCallChat(string contactId, string text)
+        {
+            PhoneNpcContact contact = _state.FindContact(contactId);
+            if (contact == null || _state.ActiveCallPhase != PhoneCallPhase.Connected)
+            {
+                return;
+            }
+
+            PlayUiSound("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+            _state.SetCallWaitingAi(true, text);
+
+            if (NpcContactPhoneChatHandler != null)
+            {
+                _pendingCallChat = new PendingCallChat
+                {
+                    ContactId = contact.Id,
+                    PlayerLine = text,
+                    Task = NpcContactPhoneChatHandler(contact, text)
+                };
+            }
+            else
+            {
+                _state.SetCallDialogue(text, "Iya, dengar jelas kok. Ada perlu apa nih?");
+            }
+        }
+
+        private void UpdateActiveCall(long nowMs)
+        {
+            if (_state.CurrentScreen != PhoneScreen.ActiveCall || _state.ActiveCallPhase != PhoneCallPhase.Ringing)
+            {
+                if (_activeRingSoundId >= 0)
+                {
+                    StopRingSound();
+                }
+
+                return;
+            }
+
+            if (nowMs - _state.ActiveCallStartedMs < PhoneState.CallRingDurationMs)
+            {
+                return;
+            }
+
+            StopRingSound();
+
+            PhoneNpcContact contact = _state.FindContact(_state.ActiveCallContactId);
+            if (contact == null)
+            {
+                _state.SetCallBusy("Kontak tidak ditemukan.");
+                PlayUiSound("Hang_Up", "Phone_SoundSet_Default");
+                return;
+            }
+
+            int hour = EvoVNatives.GetClockHours();
+            int roll = _rng.Next(0, 100);
+            if (PhoneState.EvaluateCallAnswer(contact.TrustScore, contact.Mood, hour, roll, out string busyReason))
+            {
+                _state.SetCallConnected(nowMs, BuildCallGreeting(contact, hour));
+                PlayUiSound("Menu_Accept", "Phone_SoundSet_Default");
+            }
+            else
+            {
+                _state.SetCallBusy(busyReason);
+                PlayUiSound("Hang_Up", "Phone_SoundSet_Default");
+            }
+        }
+
+        private void StartRingSound()
+        {
+            StopRingSound();
+            if (_state.Settings.SilentMode)
+            {
+                return;
+            }
+
+            try
+            {
+                int id = EvoVNatives.GetSoundId();
+                if (id >= 0)
+                {
+                    _activeRingSoundId = id;
+                    EvoVNatives.PlaySoundFrontend(id, "Dial_and_Remote_Ring", "Phone_SoundSet_Default", true);
+                }
+            }
+            catch
+            {
+                _activeRingSoundId = -1;
+            }
+        }
+
+        private void StopRingSound()
+        {
+            if (_activeRingSoundId < 0)
+            {
+                return;
+            }
+
+            int id = _activeRingSoundId;
+            _activeRingSoundId = -1;
+            try
+            {
+                EvoVNatives.StopSound(id);
+                EvoVNatives.ReleaseSoundId(id);
+            }
+            catch
+            {
+                // Ignore audio cleanup failures during script unload.
+            }
+        }
+
+        private void PollPendingCallChat()
+        {
+            if (_pendingCallChat == null || !_pendingCallChat.Task.IsCompleted)
+            {
+                return;
+            }
+
+            PendingCallChat done = _pendingCallChat;
+            _pendingCallChat = null;
+
+            PhoneNpcReply reply = new PhoneNpcReply("Sinyalnya agak putus-putus barusan, bisa ulangi?");
+            if (!done.Task.IsFaulted && !done.Task.IsCanceled)
+            {
+                reply = done.Task.Result;
+            }
+
+            if (_state.CurrentScreen == PhoneScreen.ActiveCall &&
+                string.Equals(_state.ActiveCallContactId, done.ContactId, StringComparison.OrdinalIgnoreCase))
+            {
+                string line = string.IsNullOrWhiteSpace(reply.ReplyText)
+                    ? "Iya, paham. Ada lagi?"
+                    : reply.ReplyText;
+                _state.SetCallDialogue(done.PlayerLine, line);
+                PlayUiSound("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+
+                if (reply.WantsToMeet && !_state.ActiveCallMeetRequested)
+                {
+                    PhoneNpcContact contact = _state.FindContact(done.ContactId);
+                    if (contact != null && NpcContactCallHandler != null && NpcContactCallHandler(contact))
+                    {
+                        _state.MarkCallMeetRequested();
+                    }
+                }
+            }
+        }
+
+        private void PollPendingSmsReplies(long nowMs)
+        {
+            if (_pendingSmsReplies.Count == 0)
+            {
+                return;
+            }
+
+            for (int i = _pendingSmsReplies.Count - 1; i >= 0; i--)
+            {
+                PendingSmsReply item = _pendingSmsReplies[i];
+                if (!item.Task.IsCompleted || nowMs < item.ReadyAfterMs)
+                {
+                    continue;
+                }
+
+                _pendingSmsReplies.RemoveAt(i);
+                PhoneNpcReply reply = new PhoneNpcReply("Oke, pesanmu sudah kubaca ya.");
+                if (!item.Task.IsFaulted && !item.Task.IsCanceled)
+                {
+                    reply = item.Task.Result;
+                }
+
+                string body = string.IsNullOrWhiteSpace(reply.ReplyText)
+                    ? "Oke, sip!"
+                    : reply.ReplyText;
+
+                _service.PushMessage(
+                    item.Contact.Name,
+                    body,
+                    contactId: item.Contact.Id);
+
+                if (reply.WantsToMeet && NpcContactCallHandler != null)
+                {
+                    NpcContactCallHandler(item.Contact);
+                }
+            }
+        }
+
+        private static string BuildCallGreeting(PhoneNpcContact contact, int hour)
+        {
+            string name = contact != null && !string.IsNullOrWhiteSpace(contact.Name) ? contact.Name : "Saya";
+            if (hour >= 0 && hour < 5)
+            {
+                return $"Halo? Ini {name}. Tumben telepon jam segini, ada yang mendesak?";
+            }
+
+            if (contact != null && contact.TrustScore >= 40)
+            {
+                return $"Halo bro! {name} di sini. Gimana kabarnya, mau ketemu atau ada info baru?";
+            }
+
+            return $"Halo, dengan {name} di sini. Ada yang bisa dibantu?";
+        }
+
+        private static char MapKeyToAscii(Keys key, bool shift)
+        {
+            if (key >= Keys.A && key <= Keys.Z)
+            {
+                char c = (char)('a' + (key - Keys.A));
+                return shift ? char.ToUpperInvariant(c) : c;
+            }
+
+            if (key >= Keys.D0 && key <= Keys.D9)
+            {
+                int digit = key - Keys.D0;
+                if (!shift)
+                {
+                    return (char)('0' + digit);
+                }
+
+                switch (digit)
+                {
+                    case 1: return '!';
+                    case 4: return '$';
+                    case 5: return '%';
+                    case 7: return '&';
+                    case 9: return '(';
+                    case 0: return ')';
+                    default: return '\0';
+                }
+            }
+
+            if (key >= Keys.NumPad0 && key <= Keys.NumPad9)
+            {
+                return (char)('0' + (key - Keys.NumPad0));
+            }
+
+            switch (key)
+            {
+                case Keys.Space: return ' ';
+                case Keys.Oemcomma: return ',';
+                case Keys.OemPeriod: return '.';
+                case Keys.OemQuestion: return shift ? '?' : '/';
+                case Keys.OemMinus: return shift ? '_' : '-';
+                case Keys.Oemplus: return shift ? '+' : '=';
+                case Keys.OemQuotes: return shift ? '"' : '\'';
+                case Keys.OemSemicolon: return shift ? ':' : ';';
+                default: return '\0';
+            }
         }
     }
 }

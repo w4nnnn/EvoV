@@ -116,6 +116,8 @@ namespace EvoV.Inventory
 
         public InventoryData Inventory => _inventory;
 
+        public ItemDefCatalog Catalog => _catalog;
+
         public bool IsOpen => _isOpen;
 
         public bool IsUsingItem => _activeAction.IsActive;
@@ -515,6 +517,48 @@ namespace EvoV.Inventory
                 SaveNow("move-slot");
             }
             return moved;
+        }
+
+        /// <summary>
+        /// Transfers <paramref name="amount"/> units from <paramref name="slot"/> to an NPC,
+        /// updating equipped weapon state, saving immediately, and showing a "DIBERIKAN" toast.
+        /// </summary>
+        public bool TransferSlotToNpc(int slot, int amount = 1)
+        {
+            InventoryItem item = _inventory.GetSlot(slot);
+            if (item == null || !_catalog.TryGet(item.DefName, out ItemDef def))
+            {
+                return false;
+            }
+
+            int giveAmount = Math.Max(1, Math.Min(item.Amount, amount));
+            if (_equipped.IsSlotEquipped(slot))
+            {
+                SyncEquippedAmmoToInventory();
+            }
+
+            int removed = _inventory.RemoveFromSlot(slot, giveAmount);
+            if (removed <= 0)
+            {
+                return false;
+            }
+
+            bool slotCleared = _inventory.GetSlot(slot) == null;
+            if (slotCleared && _equipped.OnSlotRemoved(slot, out _))
+            {
+                StripPedWeaponsAndClearProfile();
+            }
+
+            if (ItemDef.IsCashName(item.DefName))
+            {
+                SyncCashMirror();
+            }
+
+            SaveNow("give-npc");
+            string toastDetail = removed > 1 ? $"x{removed}" : string.Empty;
+            NotifyItemToast(def, ItemToastKind.Used, "DIBERIKAN", toastDetail);
+            _logger?.Info(ComponentName, $"Gave {removed}x {def.Label} from slot {slot} to NPC.");
+            return true;
         }
 
         public bool AddItem(string defName, int amount = 1)

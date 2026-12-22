@@ -155,6 +155,13 @@ namespace EvoV.AI
         public bool IsBeingCarried { get; set; }
 
         /// <summary>
+        /// True while this NPC is actively recruited as a player companion via NpcInteractionModule.
+        /// Companions are excluded from aim-threat fear, witness reporting, and flee dispatch so
+        /// fear state never accumulates and leaks when the companion is dismissed.
+        /// </summary>
+        public bool IsPlayerCompanion { get; set; }
+
+        /// <summary>
         /// True while the NPC must remain surrendered because the player is still aiming at it.
         /// </summary>
         public bool IsSurrenderLocked(long nowMs)
@@ -312,6 +319,52 @@ namespace EvoV.AI
             return _states.TryGetValue(pedHandle, out NpcTrackedState state) && state.IsBeingCarried;
         }
 
+        /// <summary>
+        /// Marks or clears the companion flag for a tracked NPC and wipes any latched
+        /// fear, threat, surrender, or witness state so fear never leaks before or after dismissal.
+        /// </summary>
+        public void SetPlayerCompanion(int pedHandle, bool isCompanion)
+        {
+            if (_states.TryGetValue(pedHandle, out NpcTrackedState state))
+            {
+                state.IsPlayerCompanion = isCompanion;
+                ClearFearAndThreatState(pedHandle);
+            }
+        }
+
+        public bool IsPlayerCompanion(int pedHandle)
+        {
+            return _states.TryGetValue(pedHandle, out NpcTrackedState state) && state.IsPlayerCompanion;
+        }
+
+        public void ClearFearAndThreatState(int pedHandle)
+        {
+            if (!_states.TryGetValue(pedHandle, out NpcTrackedState state))
+            {
+                return;
+            }
+
+            if (state.CurrentState == NpcBehaviorState.Fleeing ||
+                state.CurrentState == NpcBehaviorState.Surrendered ||
+                state.CurrentState == NpcBehaviorState.ReportingCrime)
+            {
+                state.CurrentState = NpcBehaviorState.Idle;
+            }
+
+            state.StateExpiresAtMs = 0;
+            state.TaskDispatched = false;
+            state.ThreatPhase = ThreatPhase.None;
+            state.ThreatStartledAtMs = 0;
+            state.ThreatPhaseResetAtMs = 0;
+            state.ThreatSurrenderEscalated = false;
+            state.ThreatSurrenderedAtMs = 0;
+            state.ThreatNoticeUntilMs = 0;
+            state.SurrenderLockedUntilMs = 0;
+            state.PendingPostSurrenderReport = false;
+            state.HandsUpTaskActiveUntilMs = 0;
+            state.HasBeenExtorted = false;
+        }
+
         public bool RequestStateTransition(
             int pedHandle,
             NpcBehaviorState desiredState,
@@ -320,6 +373,14 @@ namespace EvoV.AI
             bool forceOverride = false)
         {
             if (!_states.TryGetValue(pedHandle, out NpcTrackedState state))
+            {
+                return false;
+            }
+
+            if (state.IsPlayerCompanion &&
+                (desiredState == NpcBehaviorState.Fleeing ||
+                 desiredState == NpcBehaviorState.Surrendered ||
+                 desiredState == NpcBehaviorState.ReportingCrime))
             {
                 return false;
             }
@@ -415,6 +476,7 @@ namespace EvoV.AI
             if (_states.TryGetValue(pedHandle, out NpcTrackedState entry) &&
                 !entry.TaskDispatched &&
                 !entry.IsBeingCarried &&
+                !entry.IsPlayerCompanion &&
                 entry.CurrentState != NpcBehaviorState.Idle)
             {
                 state = entry.CurrentState;

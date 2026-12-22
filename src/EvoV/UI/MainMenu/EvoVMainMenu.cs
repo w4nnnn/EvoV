@@ -142,6 +142,39 @@ namespace EvoV.UI
 
         float IMainMenuHubHost.NpcMaxHealthMultiplier => _config.NpcMaxHealthMultiplier;
 
+        bool IMainMenuHubHost.EnableAiNpcChat => _config.EnableAiNpcChat;
+
+        string IMainMenuHubHost.AiProvider => _config.AiProvider;
+
+        string IMainMenuHubHost.AiModel => _config.AiModel;
+
+        string IMainMenuHubHost.AiEndpointUrl => _config.AiEndpointUrl;
+
+        bool IMainMenuHubHost.HasAiApiKey => !string.IsNullOrWhiteSpace(_config.AiApiKey);
+
+        string IMainMenuHubHost.MaskedAiApiKey
+        {
+            get
+            {
+                string key = _config.AiApiKey?.Trim() ?? string.Empty;
+                if (key.Length == 0)
+                {
+                    return "Kosong";
+                }
+
+                if (key.Length <= 8)
+                {
+                    return "****";
+                }
+
+                return key.Substring(0, 4) + "..." + key.Substring(key.Length - 4);
+            }
+        }
+
+        int IMainMenuHubHost.AiTimeoutMs => _config.AiTimeoutMs;
+
+        bool IMainMenuHubHost.AiEnableThinking => _config.AiEnableThinking;
+
         bool IMainMenuHubHost.EnableBodyCarry => _config.EnableBodyCarry;
 
         float IMainMenuHubHost.CarryDistanceMeters => _config.CarryDistanceMeters;
@@ -571,6 +604,178 @@ namespace EvoV.UI
             SaveConfigSafely();
         }
 
+        void IMainMenuHubHost.SetEnableAiNpcChat(bool enabled)
+        {
+            if (_config.EnableAiNpcChat == enabled)
+            {
+                return;
+            }
+
+            _config.EnableAiNpcChat = enabled;
+            SaveConfigSafely();
+        }
+
+        void IMainMenuHubHost.SetAiProvider(string provider)
+        {
+            string norm = EvoV.AI.NpcAiChatEngine.NormalizeProvider(provider);
+            if (string.Equals(_config.AiProvider, norm, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            _config.AiProvider = norm;
+            if (norm == "gemini")
+            {
+                _config.AiModel = "gemma-4-26b-a4b-it";
+            }
+            else if (norm == "coarena")
+            {
+                _config.AiModel = "deepseek-v4-1-flash-1017";
+                _config.AiEndpointUrl = "https://coarena.ai/api/v1/chat/completions";
+            }
+            else if (norm == "openai")
+            {
+                _config.AiModel = "gpt-4o-mini";
+                _config.AiEndpointUrl = "https://api.openai.com/v1/chat/completions";
+            }
+            else
+            {
+                _config.AiModel = "llama3.2:3b";
+                _config.AiEndpointUrl = "http://127.0.0.1:11434/api/chat";
+            }
+
+            SaveConfigSafely();
+        }
+
+        bool IMainMenuHubHost.PasteAiApiKeyFromClipboard()
+        {
+            string clip = ReadClipboardTextSafe();
+            if (string.IsNullOrWhiteSpace(clip))
+            {
+                return false;
+            }
+
+            string cleaned = clip.Trim().Replace("\r", string.Empty).Replace("\n", string.Empty);
+            if (cleaned.Length == 0 || cleaned.Length > 256)
+            {
+                return false;
+            }
+
+            _config.AiApiKey = cleaned;
+            SaveConfigSafely();
+            return true;
+        }
+
+        void IMainMenuHubHost.ClearAiApiKey()
+        {
+            if (string.IsNullOrEmpty(_config.AiApiKey))
+            {
+                return;
+            }
+
+            _config.AiApiKey = string.Empty;
+            SaveConfigSafely();
+        }
+
+        private static string ReadClipboardTextSafe()
+        {
+            string result = string.Empty;
+            try
+            {
+                if (System.Threading.Thread.CurrentThread.GetApartmentState() == System.Threading.ApartmentState.STA)
+                {
+                    return System.Windows.Forms.Clipboard.ContainsText()
+                        ? System.Windows.Forms.Clipboard.GetText()
+                        : string.Empty;
+                }
+
+                var thread = new System.Threading.Thread(() =>
+                {
+                    try
+                    {
+                        if (System.Windows.Forms.Clipboard.ContainsText())
+                        {
+                            result = System.Windows.Forms.Clipboard.GetText();
+                        }
+                    }
+                    catch
+                    {
+                        result = string.Empty;
+                    }
+                });
+                thread.SetApartmentState(System.Threading.ApartmentState.STA);
+                thread.IsBackground = true;
+                thread.Start();
+                thread.Join(500);
+            }
+            catch
+            {
+                result = string.Empty;
+            }
+
+            return result ?? string.Empty;
+        }
+
+        void IMainMenuHubHost.SetAiModel(string model)
+        {
+            if (string.IsNullOrWhiteSpace(model) || string.Equals(_config.AiModel, model.Trim(), StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _config.AiModel = model.Trim();
+            SaveConfigSafely();
+        }
+
+        void IMainMenuHubHost.SetAiTimeoutMs(int timeoutMs)
+        {
+            int clamped = Math.Max(1500, Math.Min(25000, timeoutMs));
+            if (_config.AiTimeoutMs == clamped)
+            {
+                return;
+            }
+
+            _config.AiTimeoutMs = clamped;
+            SaveConfigSafely();
+        }
+
+        void IMainMenuHubHost.SetAiEnableThinking(bool enabled)
+        {
+            if (_config.AiEnableThinking == enabled)
+            {
+                return;
+            }
+
+            _config.AiEnableThinking = enabled;
+            SaveConfigSafely();
+        }
+
+        bool IMainMenuHubHost.ReloadConfigFromDisk()
+        {
+            try
+            {
+                EvoVConfig fresh = _configStore.LoadOrCreate();
+                if (fresh == null)
+                {
+                    return false;
+                }
+
+                _config.EnableAiNpcChat = fresh.EnableAiNpcChat;
+                _config.AiProvider = fresh.AiProvider;
+                _config.AiEndpointUrl = fresh.AiEndpointUrl;
+                _config.AiModel = fresh.AiModel;
+                _config.AiApiKey = fresh.AiApiKey;
+                _config.AiTimeoutMs = fresh.AiTimeoutMs;
+                _config.AiEnableThinking = fresh.AiEnableThinking;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _logger?.Error(ComponentName, "Failed to reload AI config from disk.", ex);
+                return false;
+            }
+        }
+
         bool IMainMenuHubHost.SaveConfigNow()
         {
             try
@@ -610,6 +815,13 @@ namespace EvoV.UI
             _config.EnableDebugLog = def.EnableDebugLog;
             _config.ShowDebugOverlay = def.ShowDebugOverlay;
             _config.MaxLogFileSizeKb = def.MaxLogFileSizeKb;
+            _config.EnableAiNpcChat = def.EnableAiNpcChat;
+            _config.AiProvider = def.AiProvider;
+            _config.AiEndpointUrl = def.AiEndpointUrl;
+            _config.AiModel = def.AiModel;
+            _config.AiApiKey = def.AiApiKey;
+            _config.AiTimeoutMs = def.AiTimeoutMs;
+            _config.AiEnableThinking = def.AiEnableThinking;
             _config.LastActiveProfileId = keepProfileId;
 
             SaveConfigSafely();

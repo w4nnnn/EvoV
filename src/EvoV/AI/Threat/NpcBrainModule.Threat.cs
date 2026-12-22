@@ -76,6 +76,7 @@ namespace EvoV.AI
                         ped == null || !ped.Exists() || ped.IsDead ||
                         !_registry.TryGetState(handle, out NpcTrackedState state) ||
                         state.IsBeingCarried ||
+                        state.IsPlayerCompanion ||
                         state.CurrentState != NpcBehaviorState.Idle)
                     {
                         _aimThreatStaleBuffer.Add(handle);
@@ -238,6 +239,7 @@ namespace EvoV.AI
                 !_registry.TryGetState(handle, out NpcTrackedState state) ||
                 state.IsCop ||
                 state.IsBeingCarried ||
+                state.IsPlayerCompanion ||
                 state.CurrentState == NpcBehaviorState.Restrained)
             {
                 return false;
@@ -268,7 +270,7 @@ namespace EvoV.AI
                 return;
             }
 
-            if (state.IsCop || state.IsBeingCarried || state.CurrentState == NpcBehaviorState.Restrained)
+            if (state.IsCop || state.IsBeingCarried || state.IsPlayerCompanion || state.CurrentState == NpcBehaviorState.Restrained)
             {
                 return;
             }

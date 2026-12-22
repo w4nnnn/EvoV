@@ -487,5 +487,23 @@ namespace EvoV.GameBridge
             float clamped = multiplier < 0f ? 0f : (multiplier > 2f ? 2f : multiplier);
             Function.Call((Hash)HashSetPlayerHealthRechargeMultiplier, playerHandle, clamped);
         }
+
+        private const ulong HashGetClosestObjectOfType = 0xE143FA2249364369UL;
+
+        /// <summary>
+        /// Returns the handle of the closest world object matching <paramref name="modelHash"/>
+        /// within <paramref name="radius"/> meters of the given coordinates, or 0 if none found.
+        /// </summary>
+        public static int GetClosestObjectOfType(float x, float y, float z, float radius, uint modelHash)
+        {
+            if (modelHash == 0u || radius <= 0f)
+            {
+                return 0;
+            }
+
+            return Function.Call<int>(
+                (Hash)HashGetClosestObjectOfType,
+                x, y, z, radius, unchecked((int)modelHash), false, false, false);
+        }
     }
 }

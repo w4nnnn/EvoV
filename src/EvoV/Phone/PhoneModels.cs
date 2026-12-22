@@ -9,7 +9,8 @@ namespace EvoV.Phone
         Messages = 0,
         Bank = 1,
         Settings = 2,
-        Property = 3
+        Property = 3,
+        Contacts = 4
     }
 
     public enum PhoneScreen
@@ -20,7 +21,19 @@ namespace EvoV.Phone
         Bank = 3,
         Settings = 4,
         PropertyList = 5,
-        PropertyDetail = 6
+        PropertyDetail = 6,
+        ContactsList = 7,
+        ActiveCall = 8,
+        SmsCompose = 9
+    }
+
+    public enum PhoneCallPhase
+    {
+        Idle = 0,
+        Ringing = 1,
+        Connected = 2,
+        Busy = 3,
+        Ended = 4
     }
 
     public enum PhoneWallpaperId
@@ -47,7 +60,13 @@ namespace EvoV.Phone
         Closed = 4,
         PropertyViewOrWaypoint = 5,
         PropertyRentOrExtend = 6,
-        PropertyBuy = 7
+        PropertyBuy = 7,
+        CallNpcContact = 8,
+        StartSmsCompose = 9,
+        SendSms = 10,
+        CallActionMeet = 11,
+        CallActionChat = 12,
+        CallActionHangup = 13
     }
 
     public readonly struct PhoneActionResult
@@ -59,7 +78,8 @@ namespace EvoV.Phone
             float waypointX = 0f,
             float waypointY = 0f,
             string waypointLabel = null,
-            string propertyId = null)
+            string propertyId = null,
+            string contactId = null)
         {
             Kind = kind;
             DataChanged = dataChanged;
@@ -68,6 +88,7 @@ namespace EvoV.Phone
             WaypointY = waypointY;
             WaypointLabel = waypointLabel ?? string.Empty;
             PropertyId = propertyId ?? string.Empty;
+            ContactId = contactId ?? string.Empty;
         }
 
         public PhoneActionKind Kind { get; }
@@ -84,7 +105,22 @@ namespace EvoV.Phone
 
         public string PropertyId { get; }
 
+        public string ContactId { get; }
+
         public static PhoneActionResult None => new PhoneActionResult(PhoneActionKind.None);
+    }
+
+    public readonly struct PhoneNpcReply
+    {
+        public PhoneNpcReply(string replyText, bool wantsToMeet = false)
+        {
+            ReplyText = replyText ?? string.Empty;
+            WantsToMeet = wantsToMeet;
+        }
+
+        public string ReplyText { get; }
+
+        public bool WantsToMeet { get; }
     }
 
     [DataContract]
@@ -116,6 +152,9 @@ namespace EvoV.Phone
 
         [DataMember]
         public string WaypointLabel { get; set; } = string.Empty;
+
+        [DataMember]
+        public string ContactId { get; set; } = string.Empty;
     }
 
     [DataContract]
@@ -165,6 +204,49 @@ namespace EvoV.Phone
     }
 
     [DataContract]
+    public sealed class PhoneNpcContact
+    {
+        [DataMember]
+        public string Id { get; set; } = string.Empty;
+
+        [DataMember]
+        public string Name { get; set; } = string.Empty;
+
+        [DataMember]
+        public string Occupation { get; set; } = string.Empty;
+
+        [DataMember]
+        public string PhoneNumber { get; set; } = string.Empty;
+
+        [DataMember]
+        public uint ModelHash { get; set; }
+
+        [DataMember]
+        public int Archetype { get; set; }
+
+        [DataMember]
+        public int Personality { get; set; }
+
+        [DataMember]
+        public bool IsFemale { get; set; }
+
+        [DataMember]
+        public string ZoneCode { get; set; } = string.Empty;
+
+        [DataMember]
+        public int TrustScore { get; set; }
+
+        [DataMember]
+        public int Mood { get; set; }
+
+        [DataMember]
+        public string MemorySummary { get; set; } = string.Empty;
+
+        [DataMember]
+        public string InventorySnapshot { get; set; } = string.Empty;
+    }
+
+    [DataContract]
     public sealed class PhoneSaveData
     {
         [DataMember]
@@ -175,6 +257,9 @@ namespace EvoV.Phone
 
         [DataMember]
         public List<BankTransactionEntry> Transactions { get; set; } = new List<BankTransactionEntry>();
+
+        [DataMember]
+        public List<PhoneNpcContact> Contacts { get; set; } = new List<PhoneNpcContact>();
 
         [DataMember]
         public int NextMessageId { get; set; } = 1;
@@ -191,6 +276,7 @@ namespace EvoV.Phone
             Settings = new PhoneSettings();
             Messages = new List<PhoneMessage>();
             Transactions = new List<BankTransactionEntry>();
+            Contacts = new List<PhoneNpcContact>();
             NextMessageId = 1;
             NextTransactionId = 1;
         }

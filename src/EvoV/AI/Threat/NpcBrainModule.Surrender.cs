@@ -29,7 +29,7 @@ namespace EvoV.AI
                     NpcTrackedState state = pair.Value;
                     int handle = pair.Key;
 
-                    if (state.IsBeingCarried || state.CurrentState == NpcBehaviorState.Restrained)
+                    if (state.IsBeingCarried || state.IsPlayerCompanion || state.CurrentState == NpcBehaviorState.Restrained)
                     {
                         _surrenderKneelLastMs.Remove(handle);
                         _postSurrenderFleeAtMs.Remove(handle);
@@ -82,6 +82,7 @@ namespace EvoV.AI
                         int handle = pair.Key;
                         if (!_registry.TryGetState(handle, out NpcTrackedState state) ||
                             state.IsBeingCarried ||
+                            state.IsPlayerCompanion ||
                             state.IsDeadOrInjured ||
                             state.IsSurrenderLocked(nowMs) ||
                             state.CurrentState == NpcBehaviorState.Fleeing ||

@@ -55,6 +55,14 @@ namespace EvoV.UI
         float WoundedHealthFraction { get; }
         int WoundedSurrenderLockSeconds { get; }
         int MaxLogFileSizeKb { get; }
+        bool EnableAiNpcChat { get; }
+        string AiProvider { get; }
+        string AiModel { get; }
+        string AiEndpointUrl { get; }
+        bool HasAiApiKey { get; }
+        string MaskedAiApiKey { get; }
+        int AiTimeoutMs { get; }
+        bool AiEnableThinking { get; }
 
         IReadOnlyList<CharacterProfile> ListProfiles();
         void EnterSandbox();
@@ -85,6 +93,14 @@ namespace EvoV.UI
         void SetWoundedHealthFraction(float fraction);
         void SetWoundedSurrenderLockSeconds(int seconds);
         void SetMaxLogFileSizeKb(int kb);
+        void SetEnableAiNpcChat(bool enabled);
+        void SetAiProvider(string provider);
+        void SetAiModel(string model);
+        void SetAiTimeoutMs(int timeoutMs);
+        void SetAiEnableThinking(bool enabled);
+        bool PasteAiApiKeyFromClipboard();
+        void ClearAiApiKey();
+        bool ReloadConfigFromDisk();
         bool SaveConfigNow();
         void ResetConfigToDefault();
 

@@ -155,6 +155,7 @@ namespace EvoV.AI
                     st.CurrentState != NpcBehaviorState.Idle ||
                     st.IsDeadOrInjured ||
                     st.IsBeingCarried ||
+                    st.IsPlayerCompanion ||
                     st.IsSilencedWitness)
                 {
                     continue;
@@ -367,7 +368,8 @@ namespace EvoV.AI
                     hasNearbyAlliesOrCops: HasNearbyAlliesOrCops(victimState, 15f),
                     seed: (int)(nowMs / 250));
 
-                bool retaliate = reaction.Reaction == ExtortionReaction.Retaliate ||
+                bool retaliate = victimState.CurrentState == NpcBehaviorState.Combat ||
+                                 reaction.Reaction == ExtortionReaction.Retaliate ||
                                  obs.IsGangOrSecurity || obs.HasWeapon;
                 if (retaliate)
                 {
