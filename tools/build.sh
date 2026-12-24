@@ -93,6 +93,11 @@ if [[ -n "$TARGET_SCRIPTS_DIR" ]]; then
   mkdir -p "$TARGET_SCRIPTS_DIR/EvoV/minigames/assets"
   cp "$REPO_ROOT"/src/EvoV/Minigames/assets/*.png "$TARGET_SCRIPTS_DIR/EvoV/minigames/assets/"
   echo "[EvoV] Deployed minigame PNG assets to $TARGET_SCRIPTS_DIR/EvoV/minigames/assets/"
+
+  # Refresh phone app icon PNG sprites (EvoV/phone/icons/*.png).
+  mkdir -p "$TARGET_SCRIPTS_DIR/EvoV/phone/icons"
+  cp "$REPO_ROOT"/src/EvoV/Phone/icons/*.png "$TARGET_SCRIPTS_DIR/EvoV/phone/icons/"
+  echo "[EvoV] Deployed phone app icon PNGs to $TARGET_SCRIPTS_DIR/EvoV/phone/icons/"
 else
   echo "[EvoV] Skipping deploy (pass a scripts directory as second arg, or set GTA5_ENHANCED_SCRIPTS_DIR / GTA5_LEGACY_SCRIPTS_DIR)."
 fi

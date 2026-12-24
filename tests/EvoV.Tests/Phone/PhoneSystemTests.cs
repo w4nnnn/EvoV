@@ -433,13 +433,11 @@ namespace EvoV.Tests.Phone
             Assert.True(incomingSound);
             Assert.Equal(1, state.UnreadCount);
 
-            // Open Messages -> MessageDetail -> Press reply (TryStartSmsFromCurrentScreen)
+            // Open Messages -> MessageDetail immediately activates inline reply for contact threads
             state.Open(1500);
             state.Activate(); // MessagesInbox
             state.Activate(); // MessageDetail
             Assert.Equal(PhoneScreen.MessageDetail, state.CurrentScreen);
-            Assert.True(state.TryStartSmsFromCurrentScreen());
-            Assert.Equal(PhoneScreen.SmsCompose, state.CurrentScreen);
             Assert.True(state.IsTypingInput);
             Assert.Equal("npc_sms_1", state.SmsComposeContactId);
 
@@ -448,6 +446,8 @@ namespace EvoV.Tests.Phone
             string typed = state.CompleteTypingAndTakeText();
             Assert.Equal("Ok", typed);
             Assert.Equal(PhoneScreen.MessageDetail, state.CurrentScreen);
+            Assert.True(state.IsTypingInput);
+            Assert.Equal(string.Empty, state.InputBuffer);
 
             // Outgoing SMS suppresses notification & starts as read
             bool outSound = state.PushMessage("Kamu -> Sari", typed, "11:01", 1600, contactId: "npc_sms_1", suppressNotification: true);
@@ -455,6 +455,17 @@ namespace EvoV.Tests.Phone
             Assert.Equal(0, state.UnreadCount);
             Assert.Equal("npc_sms_1", state.Messages[0].ContactId);
             Assert.NotNull(state.FindContactForMessage(state.Messages[0]));
+
+            // ESC clears draft first, then returns to MessagesInbox
+            state.AppendInputChar('X');
+            state.CancelTyping();
+            Assert.Equal(PhoneScreen.MessageDetail, state.CurrentScreen);
+            Assert.Equal(string.Empty, state.InputBuffer);
+            Assert.True(state.IsTypingInput);
+
+            state.CancelTyping();
+            Assert.Equal(PhoneScreen.MessagesInbox, state.CurrentScreen);
+            Assert.False(state.IsTypingInput);
         }
 
         [Fact]

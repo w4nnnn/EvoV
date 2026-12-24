@@ -75,6 +75,7 @@
     <None Include="Inventory\items.json" CopyToOutputDirectory="PreserveNewest" Link="EvoV\inventory\items.json" />
     <None Include="Inventory\icons\**\*.png" CopyToOutputDirectory="PreserveNewest" Link="EvoV\inventory\icons\%(RecursiveDir)%(Filename)%(Extension)" />
     <None Include="Minigames\assets\**\*.png" CopyToOutputDirectory="PreserveNewest" Link="EvoV\minigames\assets\%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Include="Phone\icons\**\*.png" CopyToOutputDirectory="PreserveNewest" Link="EvoV\phone\icons\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!--

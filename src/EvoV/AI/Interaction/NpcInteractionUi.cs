@@ -80,7 +80,19 @@ namespace EvoV.AI
             IReadOnlyList<NpcGiveChoice> giveChoices = null,
             int giveSelectedIndex = 0,
             ActiveNpcQuest activeQuest = null,
-            float questDistanceMeters = -1f)
+            float questDistanceMeters = -1f,
+            bool isPickingTrade = false,
+            IReadOnlyList<NpcTradeChoice> tradeChoices = null,
+            int tradeSelectedIndex = 0,
+            bool isHagglingTrade = false,
+            NpcTradeChoice activeTradeChoice = default,
+            int activeTradePrice = 0,
+            int activeTradePatience = 0,
+            int haggleSelectedIndex = 0,
+            bool isConfirmingAiTrade = false,
+            NpcTradeProposal? pendingAiTrade = null,
+            NpcContextSnapshot aiTradeSnapshot = null,
+            int aiTradeConfirmSelectedIndex = 0)
         {
             float screenW = 1080f * Math.Max(1f, GameScreen.AspectRatio);
 
@@ -98,6 +110,34 @@ namespace EvoV.AI
             if (isPickingGive && snapshot != null && giveChoices != null && giveChoices.Count > 0)
             {
                 DrawGivePickerCard(screenW, snapshot, giveChoices, giveSelectedIndex);
+                return;
+            }
+
+            if (isPickingTrade && snapshot != null && tradeChoices != null && tradeChoices.Count > 0)
+            {
+                DrawTradePickerCard(screenW, snapshot, tradeChoices, tradeSelectedIndex);
+                return;
+            }
+
+            if (isHagglingTrade && snapshot != null)
+            {
+                DrawTradeHaggleCard(screenW, snapshot, activeTradeChoice, activeTradePrice, activeTradePatience, haggleSelectedIndex);
+                if (_toastExpireMs > nowMs && !string.IsNullOrEmpty(_toastText))
+                {
+                    DrawDialogueToastInternal(screenW, _toastSpeaker, "\"" + _toastText + "\"", _toastTag, _toastIsHostile);
+                }
+
+                return;
+            }
+
+            if (isConfirmingAiTrade && pendingAiTrade.HasValue && pendingAiTrade.Value.HasProposal)
+            {
+                DrawAiTradeConfirmCard(screenW, aiTradeSnapshot ?? snapshot, pendingAiTrade.Value, aiTradeConfirmSelectedIndex);
+                if (_toastExpireMs > nowMs && !string.IsNullOrEmpty(_toastText))
+                {
+                    DrawDialogueToastInternal(screenW, _toastSpeaker, "\"" + _toastText + "\"", _toastTag, _toastIsHostile);
+                }
+
                 return;
             }
 
@@ -305,6 +345,287 @@ namespace EvoV.AI
             _canvas.DrawTextCenteredY(
                 "ENTER Beri   |   ESC Kembali",
                 x + CardWidth * 0.5f,
+                rowY + 2f,
+                footerH,
+                0.22f,
+                InventoryPalette.TextMuted,
+                Alignment.Center,
+                Font.ChaletLondon);
+        }
+
+        private void DrawTradePickerCard(
+            float screenW,
+            NpcContextSnapshot snapshot,
+            IReadOnlyList<NpcTradeChoice> choices,
+            int selectedIndex)
+        {
+            const float tradeCardW = 370f;
+            int count = choices.Count;
+            float rowsHeight = count * RowHeight + Math.Max(0, count - 1) * RowGap;
+            float footerH = 22f;
+            float cardH = HeaderHeight + CardPad + rowsHeight + CardPad + footerH;
+            float x = screenW - tradeCardW - CardRightMargin;
+            float y = 1080f - cardH - CardBottomMargin;
+
+            _canvas.DrawRect(x, y, tradeCardW, cardH, InventoryPalette.Bg);
+            _canvas.DrawOutline(x, y, tradeCardW, cardH, 1.5f, InventoryPalette.OutlineVariant);
+            _canvas.DrawRect(x, y, tradeCardW, 2.5f, InventoryPalette.Accent);
+
+            string npcTitle = !string.IsNullOrWhiteSpace(snapshot.NpcName)
+                ? snapshot.NpcName.ToUpperInvariant()
+                : NpcInteractionLabels.ArchetypeName(snapshot.Archetype).ToUpperInvariant();
+            string header = _canvas.FitTextWithEllipsis("DAGANG - " + npcTitle, tradeCardW - CardPad * 2f - 80f, 0.32f, Font.ChaletLondon);
+            _canvas.DrawTextCenteredY(header, x + CardPad, y + 3f, HeaderHeight - 3f, 0.32f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
+
+            string cashPill = "$" + Math.Max(0, snapshot.NpcPocketCash).ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+            float pillW = _canvas.MeasureTextWidth(cashPill, 0.22f, Font.ChaletLondon) + 14f;
+            float pillH = 22f;
+            float pillX = x + tradeCardW - CardPad - pillW;
+            float pillY = y + (HeaderHeight - pillH) * 0.5f + 1f;
+            _canvas.DrawRect(pillX, pillY, pillW, pillH, InventoryPalette.Surface);
+            _canvas.DrawOutline(pillX, pillY, pillW, pillH, 1f, InventoryPalette.Matcha);
+            _canvas.DrawTextCenteredY(cashPill, pillX + pillW * 0.5f, pillY, pillH, 0.22f, InventoryPalette.Success, Alignment.Center, Font.ChaletLondon);
+
+            _canvas.DrawRect(x + CardPad, y + HeaderHeight, tradeCardW - CardPad * 2f, 1f, InventoryPalette.Divider);
+
+            float rowY = y + HeaderHeight + CardPad;
+            float rowW = tradeCardW - CardPad * 2f;
+            for (int i = 0; i < count; i++)
+            {
+                NpcTradeChoice ch = choices[i];
+                bool selected = i == selectedIndex;
+                bool isBuy = ch.Direction == NpcTradeDirection.PlayerBuysFromNpc;
+
+                Color rowBg = selected ? InventoryPalette.SlotActive : InventoryPalette.Surface;
+                Color borderCol = selected ? InventoryPalette.Accent : InventoryPalette.OutlineVariant;
+                Color labelCol = selected ? InventoryPalette.Text : InventoryPalette.TextSecondary;
+
+                _canvas.DrawRect(x + CardPad, rowY, rowW, RowHeight, rowBg);
+                _canvas.DrawOutline(x + CardPad, rowY, rowW, RowHeight, selected ? 1.5f : 1f, borderCol);
+                if (selected)
+                {
+                    _canvas.DrawRect(x + CardPad, rowY, 3.5f, RowHeight, InventoryPalette.Accent);
+                }
+
+                string keyText = (i + 1).ToString();
+                float keyBoxSize = 24f;
+                float keyX = x + CardPad + 10f;
+                float keyY = rowY + (RowHeight - keyBoxSize) * 0.5f;
+                _canvas.DrawRect(keyX, keyY, keyBoxSize, keyBoxSize, selected ? InventoryPalette.Accent : InventoryPalette.BgSolid);
+                _canvas.DrawTextCenteredY(keyText, keyX + keyBoxSize * 0.5f, keyY, keyBoxSize, 0.26f, selected ? InventoryPalette.OnAccent : InventoryPalette.TextMuted, Alignment.Center, Font.ChaletLondon);
+
+                string priceTag = (isBuy ? "BELI $" : "JUAL $") + ch.OpeningPrice.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+                Color tagCol = isBuy ? InventoryPalette.Accent : InventoryPalette.Success;
+                float tagW = _canvas.MeasureTextWidth(priceTag, 0.21f, Font.ChaletLondon) + 12f;
+                float tagH = 20f;
+                float tagX = x + CardPad + rowW - tagW - 8f;
+                float tagY = rowY + (RowHeight - tagH) * 0.5f;
+                _canvas.DrawRect(tagX, tagY, tagW, tagH, InventoryPalette.BgSolid);
+                _canvas.DrawOutline(tagX, tagY, tagW, tagH, 1f, InventoryPalette.OutlineVariant);
+                _canvas.DrawTextCenteredY(priceTag, tagX + tagW * 0.5f, tagY, tagH, 0.21f, tagCol, Alignment.Center, Font.ChaletLondon);
+
+                float labelX = keyX + keyBoxSize + 10f;
+                float maxLabelW = Math.Max(40f, tagX - labelX - 8f);
+                string itemText = ch.AvailableQty > 1 ? $"{ch.ItemLabel} (x{ch.AvailableQty})" : ch.ItemLabel;
+                string fittedLabel = _canvas.FitTextWithEllipsis(itemText, maxLabelW, 0.27f, Font.ChaletLondon);
+                _canvas.DrawTextCenteredY(fittedLabel, labelX, rowY, RowHeight, 0.27f, labelCol, Alignment.Left, Font.ChaletLondon);
+
+                rowY += RowHeight + RowGap;
+            }
+
+            _canvas.DrawTextCenteredY(
+                "ENTER Tawar   |   ESC Kembali",
+                x + tradeCardW * 0.5f,
+                rowY + 2f,
+                footerH,
+                0.22f,
+                InventoryPalette.TextMuted,
+                Alignment.Center,
+                Font.ChaletLondon);
+        }
+
+        private void DrawTradeHaggleCard(
+            float screenW,
+            NpcContextSnapshot snapshot,
+            NpcTradeChoice choice,
+            int currentPrice,
+            int patienceRemaining,
+            int selectedIndex)
+        {
+            const float tradeCardW = 370f;
+            bool isBuy = choice.Direction == NpcTradeDirection.PlayerBuysFromNpc;
+            int gentleOffer = isBuy
+                ? Math.Max(1, (int)Math.Round(currentPrice * 0.88))
+                : Math.Max(1, (int)Math.Round(currentPrice * 1.12));
+            int hardOffer = isBuy
+                ? Math.Max(1, (int)Math.Round(currentPrice * 0.72))
+                : Math.Max(1, (int)Math.Round(currentPrice * 1.28));
+
+            string[] options =
+            {
+                $"Setuju (${currentPrice.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)})",
+                $"Tawar Tipis (${gentleOffer.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)})",
+                $"Tawar Sadis (${hardOffer.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)})",
+                "Lanjut Tawar di Chat AI"
+            };
+
+            float subHeaderH = 26f;
+            float rowsHeight = options.Length * RowHeight + (options.Length - 1) * RowGap;
+            float footerH = 22f;
+            float cardH = HeaderHeight + subHeaderH + CardPad + rowsHeight + CardPad + footerH;
+            float x = screenW - tradeCardW - CardRightMargin;
+            float y = 1080f - cardH - CardBottomMargin;
+
+            _canvas.DrawRect(x, y, tradeCardW, cardH, InventoryPalette.Bg);
+            _canvas.DrawOutline(x, y, tradeCardW, cardH, 1.5f, InventoryPalette.OutlineVariant);
+            _canvas.DrawRect(x, y, tradeCardW, 2.5f, InventoryPalette.Accent);
+
+            string title = (isBuy ? "BELI: " : "JUAL: ") + choice.ItemLabel.ToUpperInvariant();
+            string patPill = $"SABAR {patienceRemaining}/{choice.MaxPatience}";
+            float pillW = _canvas.MeasureTextWidth(patPill, 0.22f, Font.ChaletLondon) + 14f;
+            float pillH = 22f;
+            float pillX = x + tradeCardW - CardPad - pillW;
+            float pillY = y + (HeaderHeight - pillH) * 0.5f + 1f;
+
+            string fittedTitle = _canvas.FitTextWithEllipsis(title, tradeCardW - CardPad * 2f - pillW - 10f, 0.30f, Font.ChaletLondon);
+            _canvas.DrawTextCenteredY(fittedTitle, x + CardPad, y + 3f, HeaderHeight - 3f, 0.30f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
+
+            Color patCol = patienceRemaining <= 1 ? InventoryPalette.Warning : InventoryPalette.Success;
+            _canvas.DrawRect(pillX, pillY, pillW, pillH, InventoryPalette.Surface);
+            _canvas.DrawOutline(pillX, pillY, pillW, pillH, 1f, patienceRemaining <= 1 ? InventoryPalette.Warning : InventoryPalette.Matcha);
+            _canvas.DrawTextCenteredY(patPill, pillX + pillW * 0.5f, pillY, pillH, 0.22f, patCol, Alignment.Center, Font.ChaletLondon);
+
+            _canvas.DrawRect(x + CardPad, y + HeaderHeight, tradeCardW - CardPad * 2f, 1f, InventoryPalette.Divider);
+
+            bool haggleTransfer = snapshot != null &&
+                ((isBuy && currentPrice > snapshot.PlayerCash) || (!isBuy && currentPrice > snapshot.NpcPocketCash));
+            string paySuffix = haggleTransfer ? " [TRANSFER]" : " [TUNAI]";
+            string subLine = $"Harga NPC saat ini: ${currentPrice.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)}{paySuffix}";
+            _canvas.DrawTextCenteredY(subLine, x + CardPad, y + HeaderHeight + 2f, subHeaderH, 0.24f, haggleTransfer ? InventoryPalette.Success : InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
+
+            float rowY = y + HeaderHeight + subHeaderH + CardPad;
+            float rowW = tradeCardW - CardPad * 2f;
+            for (int i = 0; i < options.Length; i++)
+            {
+                bool selected = i == selectedIndex;
+                bool isRisky = i == 2;
+                Color rowBg = selected ? InventoryPalette.SlotActive : InventoryPalette.Surface;
+                Color borderCol = selected
+                    ? (isRisky ? InventoryPalette.Warning : InventoryPalette.Accent)
+                    : InventoryPalette.OutlineVariant;
+                Color labelCol = selected ? InventoryPalette.Text : (isRisky ? InventoryPalette.Warning : InventoryPalette.TextSecondary);
+
+                _canvas.DrawRect(x + CardPad, rowY, rowW, RowHeight, rowBg);
+                _canvas.DrawOutline(x + CardPad, rowY, rowW, RowHeight, selected ? 1.5f : 1f, borderCol);
+                if (selected)
+                {
+                    _canvas.DrawRect(x + CardPad, rowY, 3.5f, RowHeight, isRisky ? InventoryPalette.Warning : InventoryPalette.Accent);
+                }
+
+                string keyText = (i + 1).ToString();
+                float keyBoxSize = 24f;
+                float keyX = x + CardPad + 10f;
+                float keyY = rowY + (RowHeight - keyBoxSize) * 0.5f;
+                _canvas.DrawRect(keyX, keyY, keyBoxSize, keyBoxSize, selected ? InventoryPalette.Accent : InventoryPalette.BgSolid);
+                _canvas.DrawTextCenteredY(keyText, keyX + keyBoxSize * 0.5f, keyY, keyBoxSize, 0.26f, selected ? InventoryPalette.OnAccent : InventoryPalette.TextMuted, Alignment.Center, Font.ChaletLondon);
+
+                string fittedOpt = _canvas.FitTextWithEllipsis(options[i], rowW - 56f, 0.28f, Font.ChaletLondon);
+                _canvas.DrawTextCenteredY(fittedOpt, keyX + keyBoxSize + 12f, rowY, RowHeight, 0.28f, labelCol, Alignment.Left, Font.ChaletLondon);
+
+                rowY += RowHeight + RowGap;
+            }
+
+            _canvas.DrawTextCenteredY(
+                "1-4 / ENTER Pilih   |   ESC Kembali",
+                x + tradeCardW * 0.5f,
+                rowY + 2f,
+                footerH,
+                0.22f,
+                InventoryPalette.TextMuted,
+                Alignment.Center,
+                Font.ChaletLondon);
+        }
+
+        private void DrawAiTradeConfirmCard(
+            float screenW,
+            NpcContextSnapshot snapshot,
+            NpcTradeProposal proposal,
+            int selectedIndex)
+        {
+            const float tradeCardW = 370f;
+            bool isBuy = proposal.Direction == NpcTradeDirection.PlayerBuysFromNpc;
+            string[] options =
+            {
+                $"Setuju & Transaksi (${proposal.Price.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)})",
+                "Tawar Lagi di Chat AI"
+            };
+
+            float subHeaderH = 26f;
+            float rowsHeight = options.Length * RowHeight + (options.Length - 1) * RowGap;
+            float footerH = 22f;
+            float cardH = HeaderHeight + subHeaderH + CardPad + rowsHeight + CardPad + footerH;
+            float x = screenW - tradeCardW - CardRightMargin;
+            float y = 1080f - cardH - CardBottomMargin;
+
+            _canvas.DrawRect(x, y, tradeCardW, cardH, InventoryPalette.Bg);
+            _canvas.DrawOutline(x, y, tradeCardW, cardH, 1.5f, InventoryPalette.OutlineVariant);
+            _canvas.DrawRect(x, y, tradeCardW, 2.5f, InventoryPalette.Accent);
+
+            string pill = proposal.Status == NpcTradeStatus.Accepted ? "DEAL AI" : "TAWARAN AI";
+            float pillW = _canvas.MeasureTextWidth(pill, 0.22f, Font.ChaletLondon) + 14f;
+            float pillH = 22f;
+            float pillX = x + tradeCardW - CardPad - pillW;
+            float pillY = y + (HeaderHeight - pillH) * 0.5f + 1f;
+
+            string title = (isBuy ? "BELI " : "JUAL ") + $"{proposal.Quantity}x {proposal.ItemLabel}".ToUpperInvariant();
+            string fittedTitle = _canvas.FitTextWithEllipsis(title, tradeCardW - CardPad * 2f - pillW - 10f, 0.29f, Font.ChaletLondon);
+            _canvas.DrawTextCenteredY(fittedTitle, x + CardPad, y + 3f, HeaderHeight - 3f, 0.29f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
+
+            _canvas.DrawRect(pillX, pillY, pillW, pillH, InventoryPalette.Surface);
+            _canvas.DrawOutline(pillX, pillY, pillW, pillH, 1f, InventoryPalette.Matcha);
+            _canvas.DrawTextCenteredY(pill, pillX + pillW * 0.5f, pillY, pillH, 0.22f, InventoryPalette.Success, Alignment.Center, Font.ChaletLondon);
+
+            _canvas.DrawRect(x + CardPad, y + HeaderHeight, tradeCardW - CardPad * 2f, 1f, InventoryPalette.Divider);
+
+            string npcName = snapshot != null && !string.IsNullOrWhiteSpace(snapshot.NpcName) ? snapshot.NpcName : "NPC";
+            bool aiTransfer = snapshot != null &&
+                ((isBuy && proposal.Price > snapshot.PlayerCash) || (!isBuy && proposal.Price > snapshot.NpcPocketCash));
+            string aiPaySuffix = aiTransfer ? " [TRANSFER]" : " [TUNAI]";
+            string subLine = $"{npcName} menawarkan ${(proposal.Price.ToString("N0", System.Globalization.CultureInfo.InvariantCulture))}{aiPaySuffix}";
+            _canvas.DrawTextCenteredY(subLine, x + CardPad, y + HeaderHeight + 2f, subHeaderH, 0.24f, aiTransfer ? InventoryPalette.Success : InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
+
+            float rowY = y + HeaderHeight + subHeaderH + CardPad;
+            float rowW = tradeCardW - CardPad * 2f;
+            for (int i = 0; i < options.Length; i++)
+            {
+                bool selected = i == selectedIndex;
+                Color rowBg = selected ? InventoryPalette.SlotActive : InventoryPalette.Surface;
+                Color borderCol = selected ? InventoryPalette.Accent : InventoryPalette.OutlineVariant;
+                Color labelCol = selected ? InventoryPalette.Text : InventoryPalette.TextSecondary;
+
+                _canvas.DrawRect(x + CardPad, rowY, rowW, RowHeight, rowBg);
+                _canvas.DrawOutline(x + CardPad, rowY, rowW, RowHeight, selected ? 1.5f : 1f, borderCol);
+                if (selected)
+                {
+                    _canvas.DrawRect(x + CardPad, rowY, 3.5f, RowHeight, InventoryPalette.Accent);
+                }
+
+                string keyText = (i + 1).ToString();
+                float keyBoxSize = 24f;
+                float keyX = x + CardPad + 10f;
+                float keyY = rowY + (RowHeight - keyBoxSize) * 0.5f;
+                _canvas.DrawRect(keyX, keyY, keyBoxSize, keyBoxSize, selected ? InventoryPalette.Accent : InventoryPalette.BgSolid);
+                _canvas.DrawTextCenteredY(keyText, keyX + keyBoxSize * 0.5f, keyY, keyBoxSize, 0.26f, selected ? InventoryPalette.OnAccent : InventoryPalette.TextMuted, Alignment.Center, Font.ChaletLondon);
+
+                string fittedOpt = _canvas.FitTextWithEllipsis(options[i], rowW - 56f, 0.28f, Font.ChaletLondon);
+                _canvas.DrawTextCenteredY(fittedOpt, keyX + keyBoxSize + 12f, rowY, RowHeight, 0.28f, labelCol, Alignment.Left, Font.ChaletLondon);
+
+                rowY += RowHeight + RowGap;
+            }
+
+            _canvas.DrawTextCenteredY(
+                "ENTER Setuju   |   ESC Batalkan",
+                x + tradeCardW * 0.5f,
                 rowY + 2f,
                 footerH,
                 0.22f,

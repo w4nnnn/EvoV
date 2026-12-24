@@ -141,6 +141,19 @@ namespace EvoV.UI
             _virtualCursorInitialized = false;
         }
 
+        /// <summary>
+        /// Clears process-wide static sprite and text-metric caches during script abort
+        /// so no stale SHVDN CustomSprite references linger across AppDomain teardown.
+        /// </summary>
+        public static void ClearStaticCaches()
+        {
+            _spriteCache.Clear();
+            _textWidthCache.Clear();
+            _lineHeightCache.Clear();
+            _fitTextCache.Clear();
+            _cachedAspectMilli = -1;
+        }
+
         public bool Hit(float x, float y, float w, float h)
         {
             return Cursor.X >= x && Cursor.X <= x + w && Cursor.Y >= y && Cursor.Y <= y + h;

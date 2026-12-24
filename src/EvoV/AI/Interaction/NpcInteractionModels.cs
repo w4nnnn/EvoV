@@ -76,7 +76,8 @@ namespace EvoV.AI
         ProvokeFight = 22,
         Frisk = 23,
         CoercedFollow = 24,
-        CreateDistraction = 25
+        CreateDistraction = 25,
+        Trade = 26
     }
 
     public enum NpcAssignedTaskStatus
@@ -237,7 +238,12 @@ namespace EvoV.AI
         public bool PlayerVehicleDamaged { get; set; }
         public bool PlayerHasWaypoint { get; set; }
         public int NpcPocketCash { get; set; }
+        public int NpcTransferSpent { get; set; }
         public string NpcInventorySummary { get; set; } = string.Empty;
+        public int PlayerCash { get; set; }
+        public int PlayerBankBalance { get; set; }
+        public bool PlayerHasPhone { get; set; }
+        public string PlayerInventorySummary { get; set; } = string.Empty;
         public string NpcMemorySummary { get; set; } = string.Empty;
         public bool IsSavedContact { get; set; }
         public bool ArrivedByPhoneMeetup { get; set; }
@@ -292,7 +298,8 @@ namespace EvoV.AI
             int giftItemAmount = 0,
             string memoryNote = null,
             NpcQuestOffer? questOffer = null,
-            NpcAssignedTaskInfo? assignedTask = null)
+            NpcAssignedTaskInfo? assignedTask = null,
+            NpcTradeProposal? tradeProposal = null)
         {
             ReplyText = replyText ?? string.Empty;
             SpeechName = speechName ?? string.Empty;
@@ -305,6 +312,7 @@ namespace EvoV.AI
             MemoryNote = memoryNote ?? string.Empty;
             QuestOffer = questOffer;
             AssignedTask = assignedTask;
+            TradeProposal = tradeProposal;
         }
 
         public string ReplyText { get; }
@@ -328,6 +336,8 @@ namespace EvoV.AI
         public NpcQuestOffer? QuestOffer { get; }
 
         public NpcAssignedTaskInfo? AssignedTask { get; }
+
+        public NpcTradeProposal? TradeProposal { get; }
     }
 
     /// <summary>

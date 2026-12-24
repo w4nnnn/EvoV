@@ -614,6 +614,7 @@ namespace EvoV.AI
                 }
 
                 list.Add(new NpcCommandOption(NpcCommandIntent.GiveOffer, "Beri Item / Uang"));
+                list.Add(new NpcCommandOption(NpcCommandIntent.Trade, "Tawar / Dagang"));
                 list.Add(ctx.IsWaiting
                     ? new NpcCommandOption(NpcCommandIntent.Follow, "Ikuti Saya")
                     : new NpcCommandOption(NpcCommandIntent.WaitHere, "Tunggu di Sini"));
@@ -652,6 +653,11 @@ namespace EvoV.AI
             }
 
             list.Add(new NpcCommandOption(NpcCommandIntent.GiveOffer, "Beri Item / Uang"));
+
+            if (!ctx.IsSurrendered)
+            {
+                list.Add(new NpcCommandOption(NpcCommandIntent.Trade, "Tawar / Dagang"));
+            }
 
             if (ctx.HasActiveQuestWithThisNpc)
             {

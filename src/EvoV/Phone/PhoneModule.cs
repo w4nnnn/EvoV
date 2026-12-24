@@ -79,7 +79,8 @@ namespace EvoV.Phone
             Func<bool> isBlocked,
             EvoVLogger logger = null,
             Func<PropertyModule> propertyModuleProvider = null,
-            Func<bool> hasPhoneProvider = null)
+            Func<bool> hasPhoneProvider = null,
+            string storageRoot = null)
         {
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _survivalState = survivalState ?? throw new ArgumentNullException(nameof(survivalState));
@@ -93,7 +94,7 @@ namespace EvoV.Phone
             {
                 PropertyStatusResolver = id => _propertyModuleProvider?.Invoke()?.Service?.GetAccessStatus(id) ?? PropertyAccessStatus.Locked
             };
-            _ui = new PhoneUi();
+            _ui = new PhoneUi(storageRoot);
             _service = new PhoneService(
                 _state,
                 clockProvider: GetFormattedClock,
@@ -234,15 +235,6 @@ namespace EvoV.Phone
             }
 
             if (key == Keys.M && _state.CurrentScreen == PhoneScreen.ContactsList)
-            {
-                if (_state.TryStartSmsFromCurrentScreen())
-                {
-                    PlayUiSound("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET");
-                    return true;
-                }
-            }
-
-            if (key == Keys.R && _state.CurrentScreen == PhoneScreen.MessageDetail)
             {
                 if (_state.TryStartSmsFromCurrentScreen())
                 {
@@ -566,6 +558,15 @@ namespace EvoV.Phone
             EvoVNatives.DisableControlAction(0, (int)GTA.Control.Attack, true);
             EvoVNatives.DisableControlAction(0, (int)GTA.Control.Attack2, true);
             EvoVNatives.DisableControlAction(0, (int)GTA.Control.Aim, true);
+            EvoVNatives.DisableControlAction(0, (int)GTA.Control.MeleeAttackLight, true);
+            EvoVNatives.DisableControlAction(0, (int)GTA.Control.MeleeAttackHeavy, true);
+            EvoVNatives.DisableControlAction(0, (int)GTA.Control.MeleeAttackAlternate, true);
+            EvoVNatives.DisableControlAction(0, (int)GTA.Control.MeleeAttack1, true);
+            EvoVNatives.DisableControlAction(0, (int)GTA.Control.MeleeAttack2, true);
+            EvoVNatives.DisableControlAction(0, (int)GTA.Control.Reload, true);
+            EvoVNatives.DisableControlAction(0, (int)GTA.Control.VehicleCinCam, true);
+            EvoVNatives.DisableControlAction(0, (int)GTA.Control.InteractionMenu, true);
+            EvoVNatives.DisableControlAction(0, (int)GTA.Control.Jump, true);
             EvoVNatives.DisableControlAction(0, (int)GTA.Control.WeaponWheelNext, true);
             EvoVNatives.DisableControlAction(0, (int)GTA.Control.WeaponWheelPrev, true);
             EvoVNatives.DisableControlAction(0, (int)GTA.Control.SelectNextWeapon, true);
@@ -762,6 +763,19 @@ namespace EvoV.Phone
                 return true;
             }
 
+            if (key == Keys.Delete && _state.CurrentScreen == PhoneScreen.MessageDetail && string.IsNullOrEmpty(_state.InputBuffer))
+            {
+                if (_state.DeleteSelectedOrOpenMessage())
+                {
+                    _state.CancelTyping();
+                    PlayUiSound("CANCEL", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                    MarkDirty();
+                    SaveIfDirty(force: false);
+                }
+
+                return true;
+            }
+
             if (key == Keys.Enter)
             {
                 PhoneScreen screenBefore = _state.CurrentScreen;
@@ -771,11 +785,23 @@ namespace EvoV.Phone
 
                 if (string.IsNullOrEmpty(text))
                 {
+                    if (screenBefore == PhoneScreen.MessageDetail)
+                    {
+                        PhoneMessage openMsg = _state.GetOpenMessage();
+                        if (openMsg != null && openMsg.HasWaypoint)
+                        {
+                            HandleActionResult(_state.Activate());
+                            return true;
+                        }
+
+                        return true;
+                    }
+
                     PlayUiSound("CANCEL", "HUD_FRONTEND_DEFAULT_SOUNDSET");
                     return true;
                 }
 
-                if (screenBefore == PhoneScreen.SmsCompose)
+                if (screenBefore == PhoneScreen.SmsCompose || screenBefore == PhoneScreen.MessageDetail)
                 {
                     SubmitOutgoingSms(smsTargetId, text);
                 }

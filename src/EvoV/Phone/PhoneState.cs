@@ -1130,6 +1130,21 @@ namespace EvoV.Phone
 
         public void CancelTyping()
         {
+            if (_currentScreen == PhoneScreen.MessageDetail)
+            {
+                if (!string.IsNullOrEmpty(_inputBuffer))
+                {
+                    _inputBuffer = string.Empty;
+                    return;
+                }
+
+                _isTypingInput = false;
+                _smsComposeContactId = string.Empty;
+                _currentScreen = PhoneScreen.MessagesInbox;
+                _openMessageId = -1;
+                return;
+            }
+
             _isTypingInput = false;
             _inputBuffer = string.Empty;
             if (_currentScreen == PhoneScreen.SmsCompose)
@@ -1163,6 +1178,12 @@ namespace EvoV.Phone
         {
             string text = (_inputBuffer ?? string.Empty).Trim();
             _inputBuffer = string.Empty;
+            if (_currentScreen == PhoneScreen.MessageDetail)
+            {
+                // Stay in inline reply mode inside the chat thread for smooth multi-message chat
+                return text;
+            }
+
             _isTypingInput = false;
             if (_currentScreen == PhoneScreen.SmsCompose)
             {
@@ -1403,6 +1424,21 @@ namespace EvoV.Phone
             selected.IsRead = true;
             _openMessageId = selected.Id;
             _currentScreen = PhoneScreen.MessageDetail;
+
+            PhoneNpcContact linkedContact = FindContactForMessage(selected);
+            if (linkedContact != null)
+            {
+                _smsComposeContactId = linkedContact.Id;
+                _inputBuffer = string.Empty;
+                _isTypingInput = true;
+            }
+            else
+            {
+                _smsComposeContactId = string.Empty;
+                _inputBuffer = string.Empty;
+                _isTypingInput = false;
+            }
+
             return new PhoneActionResult(PhoneActionKind.UiClick, dataChanged: changed);
         }
 

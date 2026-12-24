@@ -20,6 +20,11 @@ namespace EvoV.Interiors
         public const string MediumEndSustanciaRoad12Id = "medium_end_apartment_12_sustancia";
         public const string MediumEndDreamTowerApt15Id = "medium_end_apartment_dream_tower_15";
 
+        // Shared Multi-Unit Building IDs
+        public const string BuildingEclipseTowersId = "building_eclipse_towers";
+        public const string BuildingEclipseTowersName = "Eclipse Towers";
+        public static readonly InteriorPoint3 EclipseTowersSharedEntryPosition = new InteriorPoint3(-777.3174f, 312.8665f, 85.6982f);
+
         // Curated High-End Classic Apartment IDs (5 flagship units — 1 per iconic tower)
         public const string HighEndEclipseTowersApt31Id = "high_end_eclipse_towers_apt_31";
         public const string HighEndWeazelPlazaApt101Id = "high_end_weazel_plaza_apt_101";
@@ -216,10 +221,11 @@ namespace EvoV.Interiors
         // 5 curated High-End Classic Apartments (1 flagship unit per iconic tower, real building interiors + exterior culling)
         private static readonly InteriorSpec HighEndEclipseTowersApt31Spec = CreateHighEndApartment(
             HighEndEclipseTowersApt31Id, "Eclipse Towers, Apt 31",
-            new InteriorPoint3(-777.3174f, 312.8665f, 85.6982f), 180.0f,
+            EclipseTowersSharedEntryPosition, 180.0f,
             new InteriorPoint3(-797.5f, 335.31f, 207.29f),
             new InteriorPoint3(-774.1730f, 333.5828f, 207.6216f), 0.0f,
-            EclipseTowersCullHashes, showBlip: true);
+            EclipseTowersCullHashes, showBlip: true,
+            buildingId: BuildingEclipseTowersId, buildingName: BuildingEclipseTowersName);
 
         private static readonly InteriorSpec HighEndWeazelPlazaApt101Spec = CreateHighEndApartment(
             HighEndWeazelPlazaApt101Id, "Weazel Plaza, Apt 101",
@@ -250,10 +256,11 @@ namespace EvoV.Interiors
             DelPerroHeightsCullHashes, showBlip: true);
 
         // 3 DLC Eclipse Towers Penthouse Suites (context/bob74_ipl/dlc_executive/apartment1..3.lua; requiresMpMap: true)
+        // All 3 suites share the single Eclipse Towers main lobby entry point with Eclipse Towers, Apt 31.
         private static readonly InteriorSpec DlcPenthouseSuite1ModernSpec = CreateDlcPenthouseSuite(
             DlcPenthouseSuite1ModernId,
             "Eclipse Penthouse Suite 1 (Modern)",
-            new InteriorPoint3(-768.20f, 312.88f, 85.70f),
+            EclipseTowersSharedEntryPosition,
             180.0f,
             new InteriorPoint3(-787.7805f, 334.9232f, 215.8384f),
             new InteriorPoint3(-786.8663f, 315.7642f, 217.6385f),
@@ -265,12 +272,14 @@ namespace EvoV.Interiors
                 "apa_v_mp_h_05_a", "apa_v_mp_h_06_a", "apa_v_mp_h_07_a", "apa_v_mp_h_08_a"
             },
             showBlip: true,
-            stashPosition: new InteriorPoint3(-795.4100f, 326.5900f, 217.0400f));
+            stashPosition: new InteriorPoint3(-795.4100f, 326.5900f, 217.0400f),
+            buildingId: BuildingEclipseTowersId,
+            buildingName: BuildingEclipseTowersName);
 
         private static readonly InteriorSpec DlcPenthouseSuite2MonochromeSpec = CreateDlcPenthouseSuite(
             DlcPenthouseSuite2MonochromeId,
             "Eclipse Penthouse Suite 2 (Monochrome)",
-            new InteriorPoint3(-765.90f, 312.88f, 85.70f),
+            EclipseTowersSharedEntryPosition,
             180.0f,
             new InteriorPoint3(-773.2258f, 322.8252f, 194.8862f),
             new InteriorPoint3(-774.0675f, 342.0773f, 196.6864f),
@@ -281,13 +290,15 @@ namespace EvoV.Interiors
                 "apa_v_mp_h_01_b", "apa_v_mp_h_02_b", "apa_v_mp_h_03_b",
                 "apa_v_mp_h_04_b", "apa_v_mp_h_06_b", "apa_v_mp_h_07_b", "apa_v_mp_h_08_b"
             },
-            showBlip: false,
-            stashPosition: new InteriorPoint3(-765.5963f, 331.1584f, 196.0878f));
+            showBlip: true,
+            stashPosition: new InteriorPoint3(-765.5963f, 331.1584f, 196.0878f),
+            buildingId: BuildingEclipseTowersId,
+            buildingName: BuildingEclipseTowersName);
 
         private static readonly InteriorSpec DlcPenthouseSuite3AquaSpec = CreateDlcPenthouseSuite(
             DlcPenthouseSuite3AquaId,
             "Eclipse Penthouse Suite 3 (Aqua)",
-            new InteriorPoint3(-763.60f, 312.88f, 85.70f),
+            EclipseTowersSharedEntryPosition,
             180.0f,
             new InteriorPoint3(-787.7805f, 334.9232f, 186.1134f),
             new InteriorPoint3(-787.0155f, 315.7071f, 187.9135f),
@@ -298,8 +309,10 @@ namespace EvoV.Interiors
                 "apa_v_mp_h_01_c", "apa_v_mp_h_02_c", "apa_v_mp_h_03_c",
                 "apa_v_mp_h_04_c", "apa_v_mp_h_05_c", "apa_v_mp_h_06_c", "apa_v_mp_h_07_c"
             },
-            showBlip: false,
-            stashPosition: new InteriorPoint3(-795.4100f, 326.5900f, 187.3150f));
+            showBlip: true,
+            stashPosition: new InteriorPoint3(-795.4100f, 326.5900f, 187.3150f),
+            buildingId: BuildingEclipseTowersId,
+            buildingName: BuildingEclipseTowersName);
 
         // Distinct-layout unique & DLC properties (Motel, Stilt Houses, Executive Offices, Casino Penthouse)
         private static readonly InteriorSpec MotelHarmonySpec = new InteriorSpec(
@@ -880,6 +893,73 @@ namespace EvoV.Interiors
         }
 
         /// <summary>
+        /// Finds all teleport-entry interiors whose exterior door is within interaction radius
+        /// at the closest matching building (supporting multi-unit buildings that share a single entry point).
+        /// </summary>
+        public static IReadOnlyList<InteriorSpec> FindExteriorDoorsInRange(float x, float y, float z, IReadOnlyList<InteriorSpec> catalog = null)
+        {
+            if (EvoVMath.IsNonFinite(x) || EvoVMath.IsNonFinite(y) || EvoVMath.IsNonFinite(z))
+            {
+                return Array.Empty<InteriorSpec>();
+            }
+
+            IReadOnlyList<InteriorSpec> list = catalog ?? Specs;
+            InteriorSpec closest = null;
+            float bestDistSq = float.MaxValue;
+            var inRange = new List<InteriorSpec>();
+
+            for (int i = 0; i < list.Count; i++)
+            {
+                InteriorSpec spec = list[i];
+                if (spec == null || !spec.IsValid() || spec.EntryMode != InteriorEntryMode.Teleport)
+                {
+                    continue;
+                }
+
+                float radiusSq = spec.InteractRadiusMeters * spec.InteractRadiusMeters;
+                float distSq = EvoVMath.DistanceSq(
+                    x,
+                    y,
+                    z,
+                    spec.ExteriorEntryPosition.X,
+                    spec.ExteriorEntryPosition.Y,
+                    spec.ExteriorEntryPosition.Z);
+
+                if (distSq <= radiusSq)
+                {
+                    inRange.Add(spec);
+                    if (distSq < bestDistSq)
+                    {
+                        bestDistSq = distSq;
+                        closest = spec;
+                    }
+                }
+            }
+
+            if (closest == null)
+            {
+                return Array.Empty<InteriorSpec>();
+            }
+
+            if (inRange.Count == 1)
+            {
+                return inRange.AsReadOnly();
+            }
+
+            string targetBuildingKey = closest.EffectiveBuildingKey;
+            var sameBuilding = new List<InteriorSpec>(inRange.Count);
+            for (int i = 0; i < inRange.Count; i++)
+            {
+                if (string.Equals(inRange[i].EffectiveBuildingKey, targetBuildingKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    sameBuilding.Add(inRange[i]);
+                }
+            }
+
+            return sameBuilding.AsReadOnly();
+        }
+
+        /// <summary>
         /// Returns true when the given position is within the active interior's exit interaction radius.
         /// </summary>
         public static bool IsWithinExitRange(InteriorSpec activeInterior, float x, float y, float z)
@@ -1121,7 +1201,9 @@ namespace EvoV.Interiors
             InteriorPoint3 interiorSpawnAndExitPosition,
             float interiorSpawnHeading,
             IReadOnlyList<int> exteriorCullModelHashes,
-            bool showBlip)
+            bool showBlip,
+            string buildingId = null,
+            string buildingName = null)
         {
             float distFromExit = interiorPosition.DistanceTo(interiorSpawnAndExitPosition);
             InteriorPoint3 stashPos = distFromExit >= 2.5f
@@ -1162,7 +1244,9 @@ namespace EvoV.Interiors
                 propertyAccessMode: PropertyAccessMode.BuyOnly,
                 rentPrice: 0,
                 rentDurationInGameDays: 0,
-                buyPrice: 220000);
+                buyPrice: 220000,
+                buildingId: buildingId,
+                buildingName: buildingName);
         }
 
         private static InteriorSpec CreateDlcPenthouseSuite(
@@ -1176,7 +1260,9 @@ namespace EvoV.Interiors
             string activeIpl,
             string[] conflictingIpls,
             bool showBlip,
-            InteriorPoint3? stashPosition = null)
+            InteriorPoint3? stashPosition = null,
+            string buildingId = null,
+            string buildingName = null)
         {
             return new InteriorSpec(
                 id: id,
@@ -1195,7 +1281,7 @@ namespace EvoV.Interiors
                 blipSprite: InteriorSpec.DefaultSafehouseBlipSprite,
                 blipColor: 27,
                 blipShortRange: true,
-                interactRadiusMeters: 1.4f,
+                interactRadiusMeters: 1.5f,
                 removedIpls: Array.AsReadOnly(conflictingIpls),
                 category: InteriorCategory.Safehouse,
                 showBlip: showBlip,
@@ -1209,7 +1295,9 @@ namespace EvoV.Interiors
                 propertyAccessMode: PropertyAccessMode.BuyOnly,
                 rentPrice: 0,
                 rentDurationInGameDays: 0,
-                buyPrice: 450000);
+                buyPrice: 450000,
+                buildingId: buildingId,
+                buildingName: buildingName);
         }
 
         private static InteriorSpec CreatePublicWalkIn(

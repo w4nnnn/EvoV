@@ -99,18 +99,30 @@ namespace EvoV.Tests.Interiors
                 Assert.True(spec.IsValid());
                 Assert.Equal(InteriorEntryMode.Teleport, spec.EntryMode);
                 Assert.Equal(InteriorCategory.Safehouse, spec.Category);
+                Assert.Equal(InteriorCatalog.BuildingEclipseTowersId, spec.BuildingId);
+                Assert.Equal(InteriorCatalog.BuildingEclipseTowersName, spec.BuildingName);
                 Assert.True(spec.RequiresMpMap);
                 Assert.True(spec.HasExteriorCulling);
                 Assert.Contains(suite.RequiredIpl, spec.RequiredIpls);
                 Assert.Equal(7, spec.RemovedIpls.Count);
                 Assert.DoesNotContain(suite.RequiredIpl, spec.RemovedIpls);
 
-                InteriorSpec matchedDoor = InteriorCatalog.FindExteriorDoorInRange(
+                IReadOnlyList<InteriorSpec> matchedDoors = InteriorCatalog.FindExteriorDoorsInRange(
                     spec.ExteriorEntryPosition.X,
                     spec.ExteriorEntryPosition.Y,
                     spec.ExteriorEntryPosition.Z);
-                Assert.Same(spec, matchedDoor);
+                Assert.Contains(matchedDoors, d => ReferenceEquals(d, spec));
             }
+
+            IReadOnlyList<InteriorSpec> eclipseDoors = InteriorCatalog.FindExteriorDoorsInRange(
+                InteriorCatalog.EclipseTowersSharedEntryPosition.X,
+                InteriorCatalog.EclipseTowersSharedEntryPosition.Y,
+                InteriorCatalog.EclipseTowersSharedEntryPosition.Z);
+            Assert.Equal(4, eclipseDoors.Count);
+            Assert.Contains(eclipseDoors, d => d.Id == InteriorCatalog.HighEndEclipseTowersApt31Id);
+            Assert.Contains(eclipseDoors, d => d.Id == InteriorCatalog.DlcPenthouseSuite1ModernId);
+            Assert.Contains(eclipseDoors, d => d.Id == InteriorCatalog.DlcPenthouseSuite2MonochromeId);
+            Assert.Contains(eclipseDoors, d => d.Id == InteriorCatalog.DlcPenthouseSuite3AquaId);
         }
 
         [Fact]
@@ -651,6 +663,89 @@ namespace EvoV.Tests.Interiors
             // Street-level point outside Eclipse Towers should NOT match the penthouse interior
             InteriorSpec outdoors = InteriorCatalog.FindTeleportInteriorContaining(-768.20f, 312.88f, 85.70f);
             Assert.Null(outdoors);
+        }
+
+        [Fact]
+        public void BuildingEntryEvaluator_EvaluatesZeroOneAndMultipleAccessibleUnits()
+        {
+            IReadOnlyList<InteriorSpec> eclipseDoors = InteriorCatalog.FindExteriorDoorsInRange(
+                InteriorCatalog.EclipseTowersSharedEntryPosition.X,
+                InteriorCatalog.EclipseTowersSharedEntryPosition.Y,
+                InteriorCatalog.EclipseTowersSharedEntryPosition.Z);
+            Assert.Equal(4, eclipseDoors.Count);
+
+            // 0 accessible units -> Locked
+            BuildingEntryDecision lockedDecision = InteriorBuildingEntryEvaluator.EvaluateEntry(
+                eclipseDoors,
+                _ => PropertyAccessStatus.Locked);
+            Assert.Equal(BuildingEntryAction.Locked, lockedDecision.Action);
+            Assert.Equal(InteriorCatalog.BuildingEclipseTowersName, lockedDecision.BuildingDisplayName);
+            Assert.Empty(lockedDecision.AccessibleUnits);
+
+            // 1 accessible unit -> DirectEnter without opening selector
+            BuildingEntryDecision singleDecision = InteriorBuildingEntryEvaluator.EvaluateEntry(
+                eclipseDoors,
+                id => id == InteriorCatalog.DlcPenthouseSuite2MonochromeId
+                    ? PropertyAccessStatus.Owned
+                    : PropertyAccessStatus.Locked);
+            Assert.Equal(BuildingEntryAction.DirectEnter, singleDecision.Action);
+            Assert.NotNull(singleDecision.DirectTarget);
+            Assert.Equal(InteriorCatalog.DlcPenthouseSuite2MonochromeId, singleDecision.DirectTarget.Id);
+            Assert.Equal(PropertyAccessStatus.Owned, singleDecision.DirectTargetAccess);
+            Assert.Single(singleDecision.AccessibleUnits);
+
+            // 2+ accessible units (Owned + Rented + Viewing) -> OpenUnitSelector
+            BuildingEntryDecision multiDecision = InteriorBuildingEntryEvaluator.EvaluateEntry(
+                eclipseDoors,
+                id =>
+                {
+                    if (id == InteriorCatalog.HighEndEclipseTowersApt31Id) return PropertyAccessStatus.Owned;
+                    if (id == InteriorCatalog.DlcPenthouseSuite1ModernId) return PropertyAccessStatus.Rented;
+                    if (id == InteriorCatalog.DlcPenthouseSuite3AquaId) return PropertyAccessStatus.Viewing;
+                    return PropertyAccessStatus.Locked;
+                });
+            Assert.Equal(BuildingEntryAction.OpenUnitSelector, multiDecision.Action);
+            Assert.Equal(InteriorCatalog.BuildingEclipseTowersName, multiDecision.BuildingDisplayName);
+            Assert.Equal(3, multiDecision.AccessibleUnits.Count);
+            Assert.Equal("MILIK", multiDecision.AccessibleUnits[0].AccessBadge);
+            Assert.Equal("SEWA", multiDecision.AccessibleUnits[1].AccessBadge);
+            Assert.Equal("SURVEI", multiDecision.AccessibleUnits[2].AccessBadge);
+        }
+
+        [Fact]
+        public void BuildingEntryEvaluator_BuildExteriorBlips_ConsolidatesMultiUnitBuildingIntoSingleBlip()
+        {
+            IReadOnlyList<InteriorSpec> eclipseOnly = InteriorCatalog.FindExteriorDoorsInRange(
+                InteriorCatalog.EclipseTowersSharedEntryPosition.X,
+                InteriorCatalog.EclipseTowersSharedEntryPosition.Y,
+                InteriorCatalog.EclipseTowersSharedEntryPosition.Z);
+
+            // When 0 accessible -> 0 blips
+            IReadOnlyList<BuildingBlipSpec> none = InteriorBuildingEntryEvaluator.BuildExteriorBlips(
+                eclipseOnly,
+                _ => PropertyAccessStatus.Locked);
+            Assert.Empty(none);
+
+            // When 1 accessible (Viewing) -> 1 blip with [Survei] prefix and Viewing color
+            IReadOnlyList<BuildingBlipSpec> singleViewing = InteriorBuildingEntryEvaluator.BuildExteriorBlips(
+                eclipseOnly,
+                id => id == InteriorCatalog.DlcPenthouseSuite1ModernId
+                    ? PropertyAccessStatus.Viewing
+                    : PropertyAccessStatus.Locked);
+            Assert.Single(singleViewing);
+            Assert.StartsWith("[Survei] ", singleViewing[0].Label);
+            Assert.Equal(InteriorBuildingEntryEvaluator.ViewingBlipColor, singleViewing[0].Color);
+            Assert.False(singleViewing[0].ShortRange);
+
+            // When 2 accessible in same building -> 1 consolidated building blip with unit count
+            IReadOnlyList<BuildingBlipSpec> multiOwned = InteriorBuildingEntryEvaluator.BuildExteriorBlips(
+                eclipseOnly,
+                id => (id == InteriorCatalog.HighEndEclipseTowersApt31Id || id == InteriorCatalog.DlcPenthouseSuite2MonochromeId)
+                    ? PropertyAccessStatus.Owned
+                    : PropertyAccessStatus.Locked);
+            Assert.Single(multiOwned);
+            Assert.Contains(InteriorCatalog.BuildingEclipseTowersName, multiOwned[0].Label);
+            Assert.Contains("2 Unit", multiOwned[0].Label);
         }
     }
 }

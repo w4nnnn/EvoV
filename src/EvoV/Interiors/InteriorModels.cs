@@ -144,10 +144,14 @@ namespace EvoV.Interiors
             PropertyAccessMode propertyAccessMode = PropertyAccessMode.None,
             int rentPrice = 0,
             int rentDurationInGameDays = 0,
-            int buyPrice = 0)
+            int buyPrice = 0,
+            string buildingId = null,
+            string buildingName = null)
         {
             Id = id ?? string.Empty;
             Name = name ?? string.Empty;
+            BuildingId = buildingId ?? string.Empty;
+            BuildingName = buildingName ?? string.Empty;
             EntryMode = entryMode;
             ExteriorEntryPosition = exteriorEntryPosition;
             ExteriorExitHeading = exteriorExitHeading;
@@ -191,6 +195,14 @@ namespace EvoV.Interiors
         public string Id { get; }
 
         public string Name { get; }
+
+        public string BuildingId { get; }
+
+        public string BuildingName { get; }
+
+        public string EffectiveBuildingKey => !string.IsNullOrWhiteSpace(BuildingId) ? BuildingId : Id;
+
+        public string EffectiveBuildingDisplayName => !string.IsNullOrWhiteSpace(BuildingName) ? BuildingName : Name;
 
         public InteriorEntryMode EntryMode { get; }
 

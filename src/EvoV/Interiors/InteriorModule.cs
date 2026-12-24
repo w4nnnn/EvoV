@@ -5,6 +5,7 @@ using EvoV.Diagnostics;
 using EvoV.GameBridge;
 using GTA;
 using GTA.Math;
+using Keys = System.Windows.Forms.Keys;
 
 namespace EvoV.Interiors
 {
@@ -29,6 +30,7 @@ namespace EvoV.Interiors
         private readonly IReadOnlyList<InteriorSpec> _catalog;
         private readonly InteriorTransitionStateMachine _stateMachine = new InteriorTransitionStateMachine();
         private readonly WalkInInteriorTracker _walkInTracker = new WalkInInteriorTracker();
+        private readonly InteriorUnitPickerUi _unitPickerUi = new InteriorUnitPickerUi();
         private readonly HashSet<int> _blipHandles = new HashSet<int>();
 
         private bool _sandboxActive;
@@ -37,6 +39,10 @@ namespace EvoV.Interiors
         private int _pinnedInteriorId;
         private bool _playerFrozenByTransition;
         private long _lastSafehousePedSweepMs;
+        private long _lastNowMs;
+        private string _pickerBuildingName = string.Empty;
+        private IReadOnlyList<BuildingUnitChoice> _pickerChoices;
+        private int _pickerSelectedIndex;
 
         public InteriorModule(
             EvoVConfig config,
@@ -69,6 +75,90 @@ namespace EvoV.Interiors
         public InteriorSpec ActiveInterior => _stateMachine.ActiveInterior;
 
         public bool AreWalkInIplsApplied => _walkInTracker.IplsApplied;
+
+        public bool IsUnitPickerOpen => _pickerChoices != null && _pickerChoices.Count > 0;
+
+        public void CloseUnitPicker()
+        {
+            _pickerBuildingName = string.Empty;
+            _pickerChoices = null;
+            _pickerSelectedIndex = 0;
+        }
+
+        public bool HandleKeyDown(Keys key)
+        {
+            if (!IsUnitPickerOpen)
+            {
+                return false;
+            }
+
+            int count = _pickerChoices.Count;
+            if (key == Keys.Escape)
+            {
+                CloseUnitPicker();
+                return true;
+            }
+
+            if (key == Keys.Up || key == Keys.W)
+            {
+                _pickerSelectedIndex = (_pickerSelectedIndex - 1 + count) % count;
+                return true;
+            }
+
+            if (key == Keys.Down || key == Keys.S)
+            {
+                _pickerSelectedIndex = (_pickerSelectedIndex + 1) % count;
+                return true;
+            }
+
+            if (key == Keys.Enter)
+            {
+                TryEnterSelectedUnit();
+                return true;
+            }
+
+            int digit = -1;
+            if (key >= Keys.D1 && key <= Keys.D9)
+            {
+                digit = (int)(key - Keys.D1);
+            }
+            else if (key >= Keys.NumPad1 && key <= Keys.NumPad9)
+            {
+                digit = (int)(key - Keys.NumPad1);
+            }
+
+            if (digit >= 0 && digit < count)
+            {
+                _pickerSelectedIndex = digit;
+                TryEnterSelectedUnit();
+                return true;
+            }
+
+            return false;
+        }
+
+        private void TryEnterSelectedUnit()
+        {
+            if (!IsUnitPickerOpen || _pickerSelectedIndex < 0 || _pickerSelectedIndex >= _pickerChoices.Count)
+            {
+                CloseUnitPicker();
+                return;
+            }
+
+            BuildingUnitChoice chosen = _pickerChoices[_pickerSelectedIndex];
+            CloseUnitPicker();
+
+            if (chosen?.Spec == null || _stateMachine.IsTransitioning || _stateMachine.IsInsideInterior)
+            {
+                return;
+            }
+
+            if (_stateMachine.TryBeginEnter(chosen.Spec, _lastNowMs))
+            {
+                BeginFadeOut();
+                _logger?.Debug(ModuleName, $"Starting enter transition into '{chosen.Spec.Id}' from unit picker.");
+            }
+        }
 
         /// <summary>
         /// Returns true when <paramref name="blipHandle"/> belongs to an exterior interior marker
@@ -129,6 +219,7 @@ namespace EvoV.Interiors
         {
             _sandboxActive = true;
             CurrentContextPrompt = string.Empty;
+            CloseUnitPicker();
             if (_config.EnableInteriors)
             {
                 EnsureWalkInIplsApplied();
@@ -263,6 +354,7 @@ namespace EvoV.Interiors
         {
             _sandboxActive = false;
             CurrentContextPrompt = string.Empty;
+            CloseUnitPicker();
             RecoverAndReset(clearActiveInterior: true, reason: "sandbox-exit");
             RestoreWalkInIpls();
             RemoveAllBlips();
@@ -273,6 +365,7 @@ namespace EvoV.Interiors
         {
             _sandboxActive = false;
             CurrentContextPrompt = string.Empty;
+            CloseUnitPicker();
             RecoverAndReset(clearActiveInterior: true, reason: "dispose");
             RestoreWalkInIpls();
             RemoveAllBlips();
@@ -280,6 +373,8 @@ namespace EvoV.Interiors
 
         public void Update(long nowMs)
         {
+            _lastNowMs = nowMs;
+
             if (!_sandboxActive)
             {
                 return;
@@ -288,6 +383,7 @@ namespace EvoV.Interiors
             if (!_config.EnableInteriors)
             {
                 CurrentContextPrompt = string.Empty;
+                CloseUnitPicker();
                 if (_walkInTracker.IplsApplied)
                 {
                     RestoreWalkInIpls();
@@ -313,6 +409,7 @@ namespace EvoV.Interiors
             if (playerPed == null || !playerPed.Exists() || playerPed.IsDead || Game.Player.IsDead)
             {
                 CurrentContextPrompt = string.Empty;
+                CloseUnitPicker();
                 if (_stateMachine.IsTransitioning || _stateMachine.IsInsideInterior)
                 {
                     RecoverAndReset(clearActiveInterior: true, reason: "player-dead-or-invalid");
@@ -324,6 +421,7 @@ namespace EvoV.Interiors
             if (_stateMachine.IsTransitioning)
             {
                 CurrentContextPrompt = string.Empty;
+                CloseUnitPicker();
                 UpdateActiveTransition(playerPed, nowMs);
                 if (_stateMachine.Direction == InteriorTransitionDirection.Entering &&
                     (_stateMachine.Phase == InteriorTransitionPhase.LoadingTarget ||
@@ -337,6 +435,7 @@ namespace EvoV.Interiors
 
             if (_stateMachine.IsInsideInterior)
             {
+                CloseUnitPicker();
                 InteriorSpec active = _stateMachine.ActiveInterior;
                 ApplyExteriorCullingIfNeeded(active);
                 SweepStraySafehousePeds(playerPed, active, nowMs, force: false);
@@ -348,6 +447,13 @@ namespace EvoV.Interiors
             if (_isBlocked != null && _isBlocked())
             {
                 CurrentContextPrompt = string.Empty;
+                CloseUnitPicker();
+                return;
+            }
+
+            if (IsUnitPickerOpen)
+            {
+                UpdateUnitPicker(playerPed);
                 return;
             }
 
@@ -598,8 +704,15 @@ namespace EvoV.Interiors
                 return;
             }
 
-            InteriorSpec nearby = InteriorCatalog.FindExteriorDoorInRange(pos.X, pos.Y, pos.Z, _catalog);
-            if (nearby == null)
+            IReadOnlyList<InteriorSpec> doorsInRange = InteriorCatalog.FindExteriorDoorsInRange(pos.X, pos.Y, pos.Z, _catalog);
+            if (doorsInRange == null || doorsInRange.Count == 0)
+            {
+                CurrentContextPrompt = string.Empty;
+                return;
+            }
+
+            BuildingEntryDecision decision = InteriorBuildingEntryEvaluator.EvaluateEntry(doorsInRange, _getPropertyAccess);
+            if (decision.Action == BuildingEntryAction.None)
             {
                 CurrentContextPrompt = string.Empty;
                 return;
@@ -607,34 +720,92 @@ namespace EvoV.Interiors
 
             if (playerPed.IsInVehicle())
             {
-                CurrentContextPrompt = "Exit vehicle to enter " + nearby.Name;
+                string label = decision.Action == BuildingEntryAction.DirectEnter && decision.DirectTarget != null
+                    ? decision.DirectTarget.Name
+                    : decision.BuildingDisplayName;
+                CurrentContextPrompt = "Exit vehicle to enter " + label;
                 return;
             }
 
-            PropertyAccessStatus access = PropertyAccessStatus.Owned;
-            if (nearby.IsManagedProperty && _getPropertyAccess != null)
+            if (decision.Action == BuildingEntryAction.Locked)
             {
-                access = _getPropertyAccess(nearby.Id);
-                if (access == PropertyAccessStatus.Locked)
-                {
-                    CurrentContextPrompt = nearby.Name + " (Terkunci - Buka Dynasty 8 di HP)";
-                    return;
-                }
+                CurrentContextPrompt = decision.BuildingDisplayName + " (Terkunci - Buka Dynasty 8 di HP)";
+                return;
             }
 
-            CurrentContextPrompt = access == PropertyAccessStatus.Viewing
-                ? "Press E to enter " + nearby.Name + " [Survei]"
-                : "Press E to enter " + nearby.Name;
-            EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
-            if (!_stateMachine.IsInCooldown(nowMs) &&
-                EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context))
+            if (decision.Action == BuildingEntryAction.DirectEnter && decision.DirectTarget != null)
             {
-                if (_stateMachine.TryBeginEnter(nearby, nowMs))
+                InteriorSpec target = decision.DirectTarget;
+                CurrentContextPrompt = decision.DirectTargetAccess == PropertyAccessStatus.Viewing
+                    ? "Press E to enter " + target.Name + " [Survei]"
+                    : "Press E to enter " + target.Name;
+                EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
+                if (!_stateMachine.IsInCooldown(nowMs) &&
+                    EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context))
                 {
-                    BeginFadeOut();
-                    _logger?.Debug(ModuleName, $"Starting enter transition into '{nearby.Id}'.");
+                    if (_stateMachine.TryBeginEnter(target, nowMs))
+                    {
+                        BeginFadeOut();
+                        _logger?.Debug(ModuleName, $"Starting enter transition into '{target.Id}'.");
+                    }
+                }
+
+                return;
+            }
+
+            if (decision.Action == BuildingEntryAction.OpenUnitSelector && decision.AccessibleUnits.Count > 0)
+            {
+                CurrentContextPrompt = $"Press E to select unit at {decision.BuildingDisplayName} ({decision.AccessibleUnits.Count} unit)";
+                EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
+                if (!_stateMachine.IsInCooldown(nowMs) &&
+                    EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context))
+                {
+                    _pickerBuildingName = decision.BuildingDisplayName;
+                    _pickerChoices = decision.AccessibleUnits;
+                    _pickerSelectedIndex = 0;
+                    CurrentContextPrompt = string.Empty;
+                    _logger?.Debug(ModuleName, $"Opened unit picker for '{decision.BuildingDisplayName}' ({decision.AccessibleUnits.Count} accessible units).");
                 }
             }
+        }
+
+        private void UpdateUnitPicker(Ped playerPed)
+        {
+            if (!IsUnitPickerOpen)
+            {
+                return;
+            }
+
+            Vector3 pos = playerPed.Position;
+            if (playerPed.IsInVehicle())
+            {
+                CloseUnitPicker();
+                return;
+            }
+
+            IReadOnlyList<InteriorSpec> doorsInRange = InteriorCatalog.FindExteriorDoorsInRange(pos.X, pos.Y, pos.Z, _catalog);
+            if (doorsInRange == null || doorsInRange.Count == 0)
+            {
+                CloseUnitPicker();
+                return;
+            }
+
+            // Match NpcInteractionModule.UpdateOpenMenu control suppression while compact card is open
+            EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Phone, true);
+            EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.SelectWeapon, true);
+            EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.WeaponWheelNext, true);
+            EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.WeaponWheelPrev, true);
+            EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.FrontendPauseAlternate, true);
+            EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
+
+            if (EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context))
+            {
+                CloseUnitPicker();
+                return;
+            }
+
+            CurrentContextPrompt = string.Empty;
+            _unitPickerUi.Draw(_pickerBuildingName, _pickerChoices, _pickerSelectedIndex);
         }
 
         private void UpdateActiveTransition(Ped playerPed, long nowMs)
@@ -1042,6 +1213,8 @@ namespace EvoV.Interiors
 
         private void RecoverAndReset(bool clearActiveInterior, string reason)
         {
+            CloseUnitPicker();
+
             bool isFadedOut = false;
             bool isFadingOut = false;
             try
@@ -1105,59 +1278,24 @@ namespace EvoV.Interiors
         {
             RemoveAllBlips();
 
-            for (int i = 0; i < _catalog.Count; i++)
+            IReadOnlyList<BuildingBlipSpec> blips = InteriorBuildingEntryEvaluator.BuildExteriorBlips(_catalog, _getPropertyAccess);
+            for (int i = 0; i < blips.Count; i++)
             {
-                InteriorSpec spec = _catalog[i];
-                if (spec == null || !spec.IsValid())
-                {
-                    continue;
-                }
-
-                int blipColor = spec.BlipColor;
-                bool shortRange = spec.BlipShortRange;
-                string blipName = spec.Name;
-
-                if (spec.IsManagedProperty)
-                {
-                    PropertyAccessStatus access = _getPropertyAccess != null
-                        ? _getPropertyAccess(spec.Id)
-                        : PropertyAccessStatus.Owned;
-
-                    if (access == PropertyAccessStatus.Locked)
-                    {
-                        continue;
-                    }
-
-                    if (access == PropertyAccessStatus.Viewing)
-                    {
-                        blipColor = 46; // Temporary gold/yellow survey blip
-                        shortRange = false;
-                        blipName = "[Survei] " + spec.Name;
-                    }
-                    else if (access == PropertyAccessStatus.Rented)
-                    {
-                        blipName = "[Sewa] " + spec.Name;
-                    }
-                }
-                else if (!spec.ShowBlip)
-                {
-                    continue;
-                }
-
+                BuildingBlipSpec blipSpec = blips[i];
                 int blip = EvoVNatives.AddBlipForCoord(
-                    spec.ExteriorEntryPosition.X,
-                    spec.ExteriorEntryPosition.Y,
-                    spec.ExteriorEntryPosition.Z);
+                    blipSpec.Position.X,
+                    blipSpec.Position.Y,
+                    blipSpec.Position.Z);
                 if (blip == 0)
                 {
                     continue;
                 }
 
-                EvoVNatives.SetBlipSprite(blip, spec.BlipSprite);
-                EvoVNatives.SetBlipColour(blip, blipColor);
+                EvoVNatives.SetBlipSprite(blip, blipSpec.Sprite);
+                EvoVNatives.SetBlipColour(blip, blipSpec.Color);
                 EvoVNatives.SetBlipScale(blip, 0.85f);
-                EvoVNatives.SetBlipAsShortRange(blip, shortRange);
-                EvoVNatives.SetBlipName(blip, blipName);
+                EvoVNatives.SetBlipAsShortRange(blip, blipSpec.ShortRange);
+                EvoVNatives.SetBlipName(blip, blipSpec.Label);
                 _blipHandles.Add(blip);
             }
 

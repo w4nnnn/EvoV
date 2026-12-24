@@ -232,7 +232,7 @@ namespace EvoV
                     (_mainMenu != null && _mainMenu.IsOpen) ||
                     (_inventoryService != null && _inventoryService.IsOpen) ||
                     (_npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching)) ||
-                    (_interiorModule != null && _interiorModule.IsTransitioning) ||
+                    (_interiorModule != null && (_interiorModule.IsTransitioning || _interiorModule.IsUnitPickerOpen)) ||
                     (_shopModule != null && _shopModule.IsOpen) ||
                     (_fishingModule != null && _fishingModule.IsActive) ||
                     (_phoneModule != null && _phoneModule.IsOpen),
@@ -262,7 +262,7 @@ namespace EvoV
                     (_mainMenu != null && _mainMenu.IsOpen) ||
                     (_inventoryService != null && _inventoryService.IsOpen) ||
                     (_npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching)) ||
-                    (_interiorModule != null && _interiorModule.IsTransitioning) ||
+                    (_interiorModule != null && (_interiorModule.IsTransitioning || _interiorModule.IsUnitPickerOpen)) ||
                     (_stashModule != null && _stashModule.IsOpen),
                 onReportRobberyAlarm: (nowMs, storePos, lethal) =>
                     _npcBrainModule?.ReportStoreRobberyAlarm(nowMs, storePos, lethal),
@@ -281,7 +281,7 @@ namespace EvoV
                     (_mainMenu != null && _mainMenu.IsOpen) ||
                     (_inventoryService != null && _inventoryService.IsOpen) ||
                     (_npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching)) ||
-                    (_interiorModule != null && _interiorModule.IsTransitioning) ||
+                    (_interiorModule != null && (_interiorModule.IsTransitioning || _interiorModule.IsUnitPickerOpen)) ||
                     (_shopModule != null && _shopModule.IsOpen) ||
                     (_stashModule != null && _stashModule.IsOpen),
                 onReportIllegalSale: (nowMs, pos, lethal) =>
@@ -300,14 +300,15 @@ namespace EvoV
                     (_mainMenu != null && _mainMenu.IsOpen) ||
                     (_inventoryService != null && _inventoryService.IsOpen) ||
                     (_npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching)) ||
-                    (_interiorModule != null && _interiorModule.IsTransitioning) ||
+                    (_interiorModule != null && (_interiorModule.IsTransitioning || _interiorModule.IsUnitPickerOpen)) ||
                     (_shopModule != null && _shopModule.IsOpen) ||
                     (_fishingModule != null && _fishingModule.IsActive) ||
                     (_stashModule != null && _stashModule.IsOpen) ||
                     (_bankingModule != null && _bankingModule.IsOpen),
                 logger: _logger,
                 propertyModuleProvider: () => _propertyModule,
-                hasPhoneProvider: () => _inventoryService != null && _inventoryService.Inventory.GetTotalAmount("phone") > 0);
+                hasPhoneProvider: () => _inventoryService != null && _inventoryService.Inventory.GetTotalAmount("phone") > 0,
+                storageRoot: storageRoot);
             _scheduler.Register(_phoneModule);
 
             var bankingStore = new BankingStore(profilesDir, _logger);
@@ -321,7 +322,7 @@ namespace EvoV
                     (_mainMenu != null && _mainMenu.IsOpen) ||
                     (_inventoryService != null && _inventoryService.IsOpen) ||
                     (_npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching)) ||
-                    (_interiorModule != null && _interiorModule.IsTransitioning) ||
+                    (_interiorModule != null && (_interiorModule.IsTransitioning || _interiorModule.IsUnitPickerOpen)) ||
                     (_shopModule != null && _shopModule.IsOpen) ||
                     (_fishingModule != null && _fishingModule.IsActive) ||
                     (_stashModule != null && _stashModule.IsOpen) ||
@@ -339,7 +340,7 @@ namespace EvoV
                     (_inventoryService != null && _inventoryService.IsOpen) ||
                     (_npcCarryModule != null && _npcCarryModule.IsCarrying) ||
                     (_npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching)) ||
-                    (_interiorModule != null && _interiorModule.IsTransitioning) ||
+                    (_interiorModule != null && (_interiorModule.IsTransitioning || _interiorModule.IsUnitPickerOpen)) ||
                     (_shopModule != null && _shopModule.IsOpen) ||
                     (_fishingModule != null && _fishingModule.IsActive) ||
                     (_stashModule != null && _stashModule.IsOpen) ||
@@ -356,7 +357,31 @@ namespace EvoV
                 phoneService: _phoneModule?.Service,
                 checkPedHasPhone: ped => _npcLootModule == null || _npcLootModule.EnsurePedLootAndCheckHasPhone(ped),
                 isLooting: () => _npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching),
-                tryBeginFrisk: (playerPed, targetPed, nowMs) => _npcLootModule != null && _npcLootModule.TryBeginSearchPed(playerPed, targetPed, nowMs));
+                tryBeginFrisk: (playerPed, targetPed, nowMs) => _npcLootModule != null && _npcLootModule.TryBeginSearchPed(playerPed, targetPed, nowMs),
+                getPlayerBankBalance: () => _survivalState?.ActiveProfile != null ? Math.Max(0, _survivalState.ActiveProfile.BankBalance) : 0,
+                applyPlayerBankDelta: (delta, txTitle) =>
+                {
+                    CharacterProfile profile = _survivalState?.ActiveProfile;
+                    if (!_isSandboxActive || profile == null || delta == 0)
+                    {
+                        return false;
+                    }
+
+                    long next = (long)Math.Max(0, profile.BankBalance) + delta;
+                    if (next < 0L)
+                    {
+                        return false;
+                    }
+
+                    profile.BankBalance = (int)Math.Min(int.MaxValue, next);
+                    _survivalState.ForceAutoSave("npc-trade-bank");
+                    if (_phoneModule?.Service != null && !string.IsNullOrWhiteSpace(txTitle))
+                    {
+                        _phoneModule.Service.RecordTransaction(txTitle, delta, isBankAccount: true);
+                    }
+
+                    return true;
+                });
             if (_phoneModule != null)
             {
                 _phoneModule.NpcContactCallHandler = _npcInteractionModule.TrySummonContact;
@@ -639,6 +664,12 @@ namespace EvoV
                         handled = true;
                     }
 
+                    if (_interiorModule != null && _interiorModule.IsUnitPickerOpen)
+                    {
+                        _interiorModule.CloseUnitPicker();
+                        handled = true;
+                    }
+
                     if (_phoneModule != null && _phoneModule.IsOpen)
                     {
                         _phoneModule.HandleKeyDown(Keys.Escape);
@@ -684,7 +715,7 @@ namespace EvoV
 
                 if (inventoryKey != Keys.None && e.KeyCode == inventoryKey)
                 {
-                    if (_isSandboxActive && !_creatorMenu.IsOpen && !_mainMenu.IsOpen && (_shopModule == null || !_shopModule.IsOpen) && (_fishingModule == null || !_fishingModule.IsActive) && (_stashModule == null || !_stashModule.IsOpen) && (_bankingModule == null || !_bankingModule.IsOpen))
+                    if (_isSandboxActive && !_creatorMenu.IsOpen && !_mainMenu.IsOpen && (_shopModule == null || !_shopModule.IsOpen) && (_fishingModule == null || !_fishingModule.IsActive) && (_stashModule == null || !_stashModule.IsOpen) && (_bankingModule == null || !_bankingModule.IsOpen) && (_interiorModule == null || !_interiorModule.IsUnitPickerOpen))
                     {
                         _phoneModule?.CloseFromKeybind();
                         _inventoryService?.Toggle();
@@ -709,12 +740,20 @@ namespace EvoV
 
                 if (phoneKey != Keys.None && e.KeyCode == phoneKey)
                 {
-                    if (_isSandboxActive && (_bankingModule == null || !_bankingModule.IsOpen))
+                    if (_isSandboxActive && (_bankingModule == null || !_bankingModule.IsOpen) && (_interiorModule == null || !_interiorModule.IsUnitPickerOpen))
                     {
                         _phoneModule?.ToggleFromKeybind();
                     }
 
                     return;
+                }
+
+                if (_isSandboxActive && _interiorModule != null && _interiorModule.IsUnitPickerOpen)
+                {
+                    if (_interiorModule.HandleKeyDown(e.KeyCode))
+                    {
+                        return;
+                    }
                 }
 
                 if (_isSandboxActive && _npcInteractionModule != null && _npcInteractionModule.IsOpen)
@@ -733,7 +772,8 @@ namespace EvoV
                     && (_shopModule == null || !_shopModule.IsOpen)
                     && (_bankingModule == null || !_bankingModule.IsOpen)
                     && (_fishingModule == null || !_fishingModule.IsActive)
-                    && (_npcInteractionModule == null || !_npcInteractionModule.IsOpen))
+                    && (_npcInteractionModule == null || !_npcInteractionModule.IsOpen)
+                    && (_interiorModule == null || !_interiorModule.IsUnitPickerOpen))
                 {
                     if (e.KeyCode == Keys.Tab && (_npcLootModule == null || !_npcLootModule.IsOpen))
                     {
@@ -804,6 +844,9 @@ namespace EvoV
         {
             _isAborting = true;
             bool wasCreatorOpen = _creatorMenu != null && _creatorMenu.IsOpen;
+            Tick -= OnTick;
+            KeyDown -= OnKeyDown;
+            Aborted -= OnAborted;
             AppDomain.CurrentDomain.UnhandledException -= OnUnhandledException;
 
             try
@@ -824,22 +867,25 @@ namespace EvoV
                 _logger.Error(ComponentName, "Error closing CreatorCameraController during abort.", ex);
             }
 
-            try
+            if (!_isSandboxActive)
             {
-                _npcBrainModule?.OnSandboxExit();
-            }
-            catch (Exception ex)
-            {
-                _logger.Error(ComponentName, "Error cleaning up NpcBrainModule during abort.", ex);
-            }
+                try
+                {
+                    _npcBrainModule?.OnSandboxExit();
+                }
+                catch (Exception ex)
+                {
+                    _logger.Error(ComponentName, "Error cleaning up NpcBrainModule during abort.", ex);
+                }
 
-            try
-            {
-                _npcCarryModule?.OnSandboxExit();
-            }
-            catch (Exception ex)
-            {
-                _logger.Error(ComponentName, "Error cleaning up NpcCarryModule during abort.", ex);
+                try
+                {
+                    _npcCarryModule?.OnSandboxExit();
+                }
+                catch (Exception ex)
+                {
+                    _logger.Error(ComponentName, "Error cleaning up NpcCarryModule during abort.", ex);
+                }
             }
 
             try
@@ -898,6 +944,15 @@ namespace EvoV
 
             try
             {
+                _fishingModule?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ComponentName, "Error cleaning up FishingModule during abort.", ex);
+            }
+
+            try
+            {
                 _phoneModule?.Dispose();
             }
             catch (Exception ex)
@@ -940,6 +995,15 @@ namespace EvoV
             catch (Exception ex)
             {
                 _logger.Error(ComponentName, $"Error restoring world state during abort ({BuildDiagnosticContext()}).", ex);
+            }
+
+            try
+            {
+                EvoVUiCanvas.ClearStaticCaches();
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ComponentName, "Error clearing static UI caches during abort.", ex);
             }
 
             _logger.Info(ComponentName, "EvoV script aborted cleanly.");
@@ -1146,7 +1210,7 @@ namespace EvoV
                        (_fishingModule != null && _fishingModule.IsActive) ||
                        (_phoneModule != null && _phoneModule.IsOpen) ||
                        (_inventoryService != null && _inventoryService.IsUsingItem) ||
-                       (_interiorModule != null && _interiorModule.IsTransitioning);
+                       (_interiorModule != null && (_interiorModule.IsTransitioning || _interiorModule.IsUnitPickerOpen));
             }
             catch
             {

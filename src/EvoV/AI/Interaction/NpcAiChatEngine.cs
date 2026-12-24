@@ -326,13 +326,29 @@ namespace EvoV.AI
                   .Append("). ");
             }
             sb.Append("Uang di kantongmu sendiri: $").Append(Math.Max(0, ctx.NpcPocketCash).ToString(CultureInfo.InvariantCulture)).Append(". ");
+            int npcTransferLimit = NpcTradeEvaluator.GetRemainingNpcTransferLimit(ctx);
+            if (npcTransferLimit > 0 && ctx.PlayerHasPhone)
+            {
+                sb.Append("Kamu juga bisa transfer bank sampai $").Append(npcTransferLimit.ToString(CultureInfo.InvariantCulture)).Append(" jika harga melebihi uang sakumu. ");
+            }
             if (!string.IsNullOrWhiteSpace(ctx.NpcInventorySummary))
             {
-                sb.Append("Isi tas/kantong kamu sendiri (NPC): ").Append(ctx.NpcInventorySummary).Append(". ");
+                sb.Append("Isi tas/kantong kamu sendiri (NPC) yang bisa kamu jual ke pemain: ").Append(ctx.NpcInventorySummary).Append(". ");
             }
             else
             {
                 sb.Append("Tas/kantongmu sendiri sedang kosong. ");
+            }
+
+            sb.Append("Uang tunai pemain: $").Append(Math.Max(0, ctx.PlayerCash).ToString(CultureInfo.InvariantCulture));
+            if (ctx.PlayerHasPhone)
+            {
+                sb.Append(" (Saldo Bank: $").Append(Math.Max(0, ctx.PlayerBankBalance).ToString(CultureInfo.InvariantCulture)).Append(")");
+            }
+            sb.Append(". ");
+            if (!string.IsNullOrWhiteSpace(ctx.PlayerInventorySummary))
+            {
+                sb.Append("Barang di tas pemain yang bisa dijual: ").Append(ctx.PlayerInventorySummary).Append(". ");
             }
 
             if (ctx.HasActiveQuestWithThisNpc && !string.IsNullOrWhiteSpace(ctx.ActiveQuestSummary))
@@ -348,7 +364,7 @@ namespace EvoV.AI
             // 5. Output contract
             sb.Append("Jawab natural sesuai identitas & situasi (maksimal 2 kalimat bahasa Indonesia, ASCII biasa tanpa emoji). ");
             sb.Append("BALAS HANYA JSON VALID dengan format: ");
-            sb.Append("{\"reply\":\"teks dialog\",\"action\":\"NONE\",\"cash\":0,\"trust_delta\":0,\"mood\":\"neutral\",\"item\":\"\",\"memory\":\"\",\"quest_type\":\"\",\"quest_target\":\"\",\"quest_reward\":0,\"quest_desc\":\"\",\"task_status\":\"\",\"task_fee\":0,\"task_desc\":\"\"}. ");
+            sb.Append("{\"reply\":\"teks dialog\",\"action\":\"NONE\",\"cash\":0,\"trust_delta\":0,\"mood\":\"neutral\",\"item\":\"\",\"memory\":\"\",\"quest_type\":\"\",\"quest_target\":\"\",\"quest_reward\":0,\"quest_desc\":\"\",\"task_status\":\"\",\"task_fee\":0,\"task_desc\":\"\",\"trade_status\":\"\",\"trade_dir\":\"\",\"trade_item\":\"\",\"trade_qty\":1,\"trade_price\":0}. ");
             sb.Append("Nilai action: NONE, FOLLOW, COERCED_FOLLOW, WAIT, ENTER_VEHICLE, DRIVE_TO_WAYPOINT, GUARD_AREA, CREATE_DISTRACTION, HANDS_UP, FLEE, ATTACK, CALL_POLICE, CALL_BACKUP, GIVE_ITEM, SAVE_CONTACT, OFFER_QUEST, DISMISS. ");
             sb.Append("Nilai mood: neutral, friendly, happy, annoyed, scared, hostile. ");
             sb.Append("Nilai trust_delta: -20 sampai 20 sesuai sikap pemain. ");
@@ -366,6 +382,7 @@ namespace EvoV.AI
                 sb.Append("Kamu tidak membawa handphone saat ini, jadi kamu TIDAK BISA memilih action CALL_POLICE (gunakan FLEE jika ingin kabur). ");
             }
             sb.Append("Jika pemain memberimu tugas/quest bebas (mis. jaga lokasi/mobil, kawal, antar ke waypoint, alihkan perhatian/bikin ribut, ikut masuk mobil, dll.): kamu BOLEH tawar-menawar bayaran atau syarat dulu sesuai risiko, sifat, dan Trust dengan mengisi task_status:\"NEGOTIATING\", task_fee (nominal wajar 25-500), dan task_desc singkat. Jika sudah sepakat atau bayaran sudah diberikan (atau gratis karena Trust tinggi), isi task_status:\"ACCEPTED\", task_fee (nominal deal), task_desc, dan jalankan action yang cocok (FOLLOW, GUARD_AREA, DRIVE_TO_WAYPOINT, WAIT, ENTER_VEHICLE, CREATE_DISTRACTION, atau ATTACK jika sepakat bantu bertarung). Jika tugas selesai, isi task_status:\"COMPLETED\". ");
+            sb.Append("Jika pemain ingin JUAL atau BELI barang (tawar-menawar): kamu BOLEH menawar harga dulu dengan mengisi trade_status:\"OFFER\", atau sepakat dengan trade_status:\"ACCEPT\", atau menolak dengan trade_status:\"REJECT\". Kamu juga BOLEH menawarkan barang dari tas/kantongmu sendiri ke pemain (trade_dir:\"BUY\") atau membeli barang dari tas pemain (trade_dir:\"SELL\"). Isi trade_item (id item persis seperti water, snack, coffee, burger, energy_drink, bandage, painkillers, medkit, lockpick, rope, dll.), trade_qty (1-10), dan trade_price (harga total wajar; jika melebihi uang saku bisa via transfer bank bila sama-sama punya HP). ATURAN KETAT: Polisi & warga biasa MENOLAK senjata, amunisi, armor, dan barang ilegal; bahkan geng/kontak menolak transaksi senjata jika Trust < 40, amunisi jika Trust < 20, dan armor jika Trust < 15. ");
             sb.Append("Jika action GIVE_ITEM, berikan HANYA barang yang ada di tasmu sendiri (id: water, snack, burger, coffee, bandage, painkillers, energy_drink, lockpick). ");
             if (!ctx.HasAnyActiveQuest)
             {
@@ -634,6 +651,11 @@ namespace EvoV.AI
             string taskStatusRaw = ExtractJsonStringProperty(trimmed, "task_status");
             int taskFeeRaw = ExtractJsonIntProperty(trimmed, "task_fee");
             string taskDescRaw = ExtractJsonStringProperty(trimmed, "task_desc");
+            string tradeStatusRaw = ExtractJsonStringProperty(trimmed, "trade_status");
+            string tradeDirRaw = ExtractJsonStringProperty(trimmed, "trade_dir");
+            string tradeItemRaw = ExtractJsonStringProperty(trimmed, "trade_item");
+            int tradeQtyRaw = ExtractJsonIntProperty(trimmed, "trade_qty");
+            int tradePriceRaw = ExtractJsonIntProperty(trimmed, "trade_price");
 
             if (string.IsNullOrWhiteSpace(reply))
             {
@@ -725,9 +747,78 @@ namespace EvoV.AI
             }
 
             NpcAssignedTaskInfo? assignedTask = ParseAssignedTask(taskStatusRaw, taskFeeRaw, taskDescRaw);
+            NpcTradeProposal? tradeProposal = ParseTradeProposal(tradeStatusRaw, tradeDirRaw, tradeItemRaw, tradeQtyRaw, tradePriceRaw, ctx);
             string memoryNote = SanitizeAscii(memoryRaw, 140);
 
-            return new NpcInteractionOutcome(reply, speech, action, safeCash, trustDelta, parsedMood, giftItem, giftAmount, memoryNote, questOffer, assignedTask);
+            return new NpcInteractionOutcome(reply, speech, action, safeCash, trustDelta, parsedMood, giftItem, giftAmount, memoryNote, questOffer, assignedTask, tradeProposal);
+        }
+
+        public static NpcTradeProposal? ParseTradeProposal(
+            string rawStatus,
+            string rawDir,
+            string rawItem,
+            int rawQty,
+            int rawPrice,
+            NpcContextSnapshot ctx)
+        {
+            if (string.IsNullOrWhiteSpace(rawStatus))
+            {
+                return null;
+            }
+
+            NpcTradeStatus status;
+            switch (rawStatus.Trim().ToUpperInvariant())
+            {
+                case "OFFER":
+                case "COUNTER":
+                case "NEGOTIATING":
+                case "TAWAR":
+                    status = NpcTradeStatus.Offered;
+                    break;
+                case "ACCEPT":
+                case "ACCEPTED":
+                case "DEAL":
+                case "SETUJU":
+                    status = NpcTradeStatus.Accepted;
+                    break;
+                case "REJECT":
+                case "REJECTED":
+                case "DECLINE":
+                case "TOLAK":
+                    status = NpcTradeStatus.Rejected;
+                    break;
+                default:
+                    return null;
+            }
+
+            NpcTradeDirection dir;
+            switch ((rawDir ?? string.Empty).Trim().ToUpperInvariant())
+            {
+                case "BUY":
+                case "PLAYER_BUY":
+                case "BELI":
+                    dir = NpcTradeDirection.PlayerBuysFromNpc;
+                    break;
+                case "SELL":
+                case "PLAYER_SELL":
+                case "JUAL":
+                    dir = NpcTradeDirection.PlayerSellsToNpc;
+                    break;
+                default:
+                    return null;
+            }
+
+            string cleanItem = (rawItem ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(cleanItem))
+            {
+                return null;
+            }
+
+            int safeQty = rawQty > 0 ? Math.Min(NpcTradeEvaluator.MaxTradeQuantity, rawQty) : 1;
+            string label = NpcInteractionEngine.FormatQuestItemLabel(cleanItem);
+            var raw = new NpcTradeProposal(status, dir, cleanItem, label, safeQty, Math.Max(0, rawPrice));
+            NpcTradeProposal sanitized = NpcTradeEvaluator.SanitizeAiTradeProposal(raw, ctx);
+            return sanitized.HasProposal ? sanitized : (NpcTradeProposal?)null;
         }
 
         public static NpcAssignedTaskInfo? ParseAssignedTask(string rawStatus, int rawFee, string rawDesc)

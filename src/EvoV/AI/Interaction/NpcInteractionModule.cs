@@ -41,6 +41,8 @@ namespace EvoV.AI
         private readonly Func<Ped, bool> _checkPedHasPhone;
         private readonly Func<bool> _isLooting;
         private readonly Func<Ped, Ped, long, bool> _tryBeginFrisk;
+        private readonly Func<int> _getPlayerBankBalance;
+        private readonly Func<int, string, bool> _applyPlayerBankDelta;
         private readonly EvoVLogger _logger;
         private readonly NpcInteractionUi _ui = new NpcInteractionUi();
         private readonly NpcAiChatClient _aiClient;
@@ -158,7 +160,9 @@ namespace EvoV.AI
             PhoneService phoneService = null,
             Func<Ped, bool> checkPedHasPhone = null,
             Func<bool> isLooting = null,
-            Func<Ped, Ped, long, bool> tryBeginFrisk = null)
+            Func<Ped, Ped, long, bool> tryBeginFrisk = null,
+            Func<int> getPlayerBankBalance = null,
+            Func<int, string, bool> applyPlayerBankDelta = null)
         {
             _config = config;
             _npcRegistry = npcRegistry;
@@ -169,6 +173,8 @@ namespace EvoV.AI
             _checkPedHasPhone = checkPedHasPhone;
             _isLooting = isLooting;
             _tryBeginFrisk = tryBeginFrisk;
+            _getPlayerBankBalance = getPlayerBankBalance;
+            _applyPlayerBankDelta = applyPlayerBankDelta;
             _logger = logger;
             _aiClient = new NpcAiChatClient(logger);
         }
@@ -181,7 +187,13 @@ namespace EvoV.AI
 
         public bool IsPickingGive => _isPickingGive && _activePed != null && _activeSnapshot != null && _giveChoices.Count > 0;
 
-        public bool IsOpen => (_activePed != null && _activeSnapshot != null && _activeCommands.Count > 0) || IsTypingChat || IsPickingGive;
+        public bool IsOpen =>
+            (_activePed != null && _activeSnapshot != null && _activeCommands.Count > 0) ||
+            IsTypingChat ||
+            IsPickingGive ||
+            IsPickingTrade ||
+            IsHagglingTrade ||
+            IsConfirmingAiTrade;
 
         public string CurrentContextPrompt { get; private set; }
 
@@ -245,6 +257,7 @@ namespace EvoV.AI
             _contactIdByPedHandle.Clear();
             _customIdentityByPedHandle.Clear();
             _chatHistoryByPed.Clear();
+            ClearTradeRuntimeCaches();
             _pendingAi = null;
             CurrentContextPrompt = null;
             _candidatePed = null;
@@ -272,6 +285,7 @@ namespace EvoV.AI
             _contactIdByPedHandle.Clear();
             _customIdentityByPedHandle.Clear();
             _chatHistoryByPed.Clear();
+            ClearTradeRuntimeCaches();
             _pendingAi = null;
             CurrentContextPrompt = null;
             _candidatePed = null;
@@ -301,6 +315,21 @@ namespace EvoV.AI
             if (IsPickingGive)
             {
                 return HandleGivePickerKeyDown(key);
+            }
+
+            if (IsPickingTrade)
+            {
+                return HandleTradePickerKeyDown(key);
+            }
+
+            if (IsHagglingTrade)
+            {
+                return HandleTradeHaggleKeyDown(key);
+            }
+
+            if (IsConfirmingAiTrade)
+            {
+                return HandleAiTradeConfirmKeyDown(key);
             }
 
             if (!IsOpen)
@@ -345,6 +374,18 @@ namespace EvoV.AI
                 case Keys.D6:
                 case Keys.NumPad6:
                     return TryExecuteQuickSlot(5);
+
+                case Keys.D7:
+                case Keys.NumPad7:
+                    return TryExecuteQuickSlot(6);
+
+                case Keys.D8:
+                case Keys.NumPad8:
+                    return TryExecuteQuickSlot(7);
+
+                case Keys.D9:
+                case Keys.NumPad9:
+                    return TryExecuteQuickSlot(8);
 
                 case Keys.Escape:
                 case Keys.Back:
@@ -640,6 +681,7 @@ namespace EvoV.AI
             PruneStaleHandles(_contactIdByPedHandle, activeHandle, pendingHandle);
             PruneStaleHandles(_customIdentityByPedHandle, activeHandle, pendingHandle);
             PruneStaleHandles(_chatHistoryByPed, activeHandle, pendingHandle);
+            PruneTradeRuntimeCaches(activeHandle, pendingHandle);
         }
 
         private void PruneStaleHandles<TValue>(Dictionary<int, TValue> dict, int activeHandle, int pendingHandle)
@@ -738,7 +780,7 @@ namespace EvoV.AI
                 history = list;
             }
 
-            NpcContextSnapshot displaySnapshot = _activeSnapshot ?? _pendingAi?.Snapshot;
+            NpcContextSnapshot displaySnapshot = _activeSnapshot ?? _pendingAiTradeSnapshot ?? _pendingAi?.Snapshot;
             float questDist = -1f;
             if (_activeQuest != null && _activeQuest.Type == NpcQuestType.EscortToZone)
             {
@@ -751,7 +793,7 @@ namespace EvoV.AI
 
             _ui.Draw(
                 nowMs,
-                isMenuOpen: IsOpen && !IsTypingChat && !IsPickingGive,
+                isMenuOpen: IsOpen && !IsTypingChat && !IsPickingGive && !IsPickingTrade && !IsHagglingTrade && !IsConfirmingAiTrade,
                 isTypingChat: IsTypingChat,
                 isPickingGive: IsPickingGive,
                 isWaitingAi: _pendingAi != null,
@@ -764,7 +806,19 @@ namespace EvoV.AI
                 giveChoices: _giveChoices,
                 giveSelectedIndex: _giveSelectedIndex,
                 activeQuest: _activeQuest,
-                questDistanceMeters: questDist);
+                questDistanceMeters: questDist,
+                isPickingTrade: IsPickingTrade,
+                tradeChoices: _tradeChoices,
+                tradeSelectedIndex: _tradeSelectedIndex,
+                isHagglingTrade: IsHagglingTrade,
+                activeTradeChoice: _activeTradeChoice,
+                activeTradePrice: _activeTradeCurrentPrice,
+                activeTradePatience: _activeTradePatience,
+                haggleSelectedIndex: _haggleSelectedIndex,
+                isConfirmingAiTrade: IsConfirmingAiTrade,
+                pendingAiTrade: _pendingAiTrade,
+                aiTradeSnapshot: _pendingAiTradeSnapshot,
+                aiTradeConfirmSelectedIndex: _aiTradeConfirmSelectedIndex);
         }
 
         private void UpdateTypingMode(Ped player)
@@ -786,7 +840,9 @@ namespace EvoV.AI
 
         private void UpdateOpenMenu(Ped player)
         {
-            if (_activePed == null || !_activePed.Exists() || !IsPedInteractable(_activePed, player, MenuAutoCloseRangeMeters))
+            Ped trackedPed = IsConfirmingAiTrade ? _pendingAiTradePed : _activePed;
+            float maxRange = MenuAutoCloseRangeMeters + (IsConfirmingAiTrade ? 2.5f : 0f);
+            if (trackedPed == null || !trackedPed.Exists() || !IsPedInteractable(trackedPed, player, maxRange))
             {
                 CloseMenu(suppressCombat: false);
                 return;
@@ -826,6 +882,8 @@ namespace EvoV.AI
             _isPickingGive = false;
             _giveChoices = Array.Empty<NpcGiveChoice>();
             _giveSelectedIndex = 0;
+            ClearTradeUiState();
+            ClearPendingAiTrade();
             ApplyInteractionSlowMo(true);
 
             if (!snapshot.IsSurrendered)
@@ -853,6 +911,8 @@ namespace EvoV.AI
             _isPickingGive = false;
             _giveChoices = Array.Empty<NpcGiveChoice>();
             _giveSelectedIndex = 0;
+            ClearTradeUiState();
+            ClearPendingAiTrade();
             ApplyInteractionSlowMo(false);
 
             if (suppressCombat)
@@ -933,6 +993,12 @@ namespace EvoV.AI
             {
                 _isTypingChat = true;
                 _chatBuffer = string.Empty;
+                return;
+            }
+
+            if (chosen.Intent == NpcCommandIntent.Trade)
+            {
+                OpenTradePicker(target, _activeSnapshot);
                 return;
             }
 
@@ -1391,6 +1457,14 @@ namespace EvoV.AI
                     }
                 }
             }
+            else if (outcome.TradeProposal.HasValue && outcome.TradeProposal.Value.HasProposal)
+            {
+                string tradeTag = TryHandleIncomingAiTradeProposal(target, snapshot, outcome.TradeProposal.Value);
+                if (!string.IsNullOrEmpty(tradeTag))
+                {
+                    extraTag = tradeTag;
+                }
+            }
             else if (outcome.ResolvedAction == NpcCommandIntent.CoercedFollow)
             {
                 extraTag = "PAKSA IKUT";
@@ -1705,7 +1779,12 @@ namespace EvoV.AI
                 PlayerVehicleDamaged = vehicleDamaged,
                 PlayerHasWaypoint = World.WaypointBlip != null && World.WaypointBlip.Exists(),
                 NpcPocketCash = npcPocketCash,
+                NpcTransferSpent = GetNpcTransferSpent(ped.Handle),
                 NpcInventorySummary = npcInventorySummary,
+                PlayerCash = _inventoryService != null ? _inventoryService.GetCashTotal() : 0,
+                PlayerBankBalance = _getPlayerBankBalance != null ? Math.Max(0, _getPlayerBankBalance()) : 0,
+                PlayerHasPhone = PlayerHasPhoneItem(),
+                PlayerInventorySummary = BuildPlayerInventorySummaryForAi(),
                 NpcMemorySummary = memorySummary,
                 IsSavedContact = isSavedContact,
                 ArrivedByPhoneMeetup = _meetupPedHandles.Contains(ped.Handle),
