@@ -572,7 +572,8 @@ namespace EvoV.UI.Kit
             float h,
             float normalizedValue,
             UiVariant variant = UiVariant.Accent,
-            Color? fillColor = null)
+            Color? fillColor = null,
+            Color? trackColor = null)
         {
             if (canvas == null || w <= 0f || h <= 0f)
             {
@@ -581,8 +582,8 @@ namespace EvoV.UI.Kit
 
             float clamped = UiMotion.Clamp01(normalizedValue);
             Color fill = fillColor ?? UiStyleResolver.Resolve(variant).Background;
-            canvas.DrawRect(x, y, w, h, UiColors.BgSolid);
-            if (clamped > 0.005f)
+            canvas.DrawRect(x, y, w, h, trackColor ?? UiColors.BgSolid);
+            if (clamped > 0.001f)
             {
                 canvas.DrawRect(x, y, w * clamped, h, fill);
             }

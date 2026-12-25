@@ -5,6 +5,7 @@ using EvoV.AI;
 using EvoV.Core;
 using EvoV.Diagnostics;
 using EvoV.GameBridge;
+using EvoV.UI.Kit;
 using GTA;
 using GTA.UI;
 using LemonUI.Elements;
@@ -272,8 +273,13 @@ namespace EvoV.UI
 
         private void DrawStatusBar(HudBarRect rect, float normalized, Color fillColor, IconKind icon, float trackHeight)
         {
-            _canvas.DrawRect(rect.X, rect.Y, rect.W, rect.H, BarShellBg);
-            _canvas.DrawOutline(rect.X, rect.Y, rect.W, rect.H, 1f, BarShellBorder);
+            UiKit.Card(
+                _canvas,
+                rect.X,
+                rect.Y,
+                rect.W,
+                rect.H,
+                new UiCardProps(background: BarShellBg, borderColor: BarShellBorder, borderThickness: 1f));
 
             float iconCenterX = rect.X + 13f;
             float iconCenterY = rect.Y + rect.H * 0.5f;
@@ -284,11 +290,15 @@ namespace EvoV.UI
             float trackW = rect.W - 34f;
             float trackY = rect.Y + (rect.H - trackHeight) * 0.5f;
 
-            _canvas.DrawRect(trackX, trackY, trackW, trackHeight, BarTrackBg);
-            if (normalized > 0.001f)
-            {
-                _canvas.DrawRect(trackX, trackY, trackW * normalized, trackHeight, fillColor);
-            }
+            UiKit.ProgressBar(
+                _canvas,
+                trackX,
+                trackY,
+                trackW,
+                trackHeight,
+                normalized,
+                fillColor: fillColor,
+                trackColor: BarTrackBg);
         }
 
         private void DrawVectorIcon(IconKind kind, float cx, float cy, Color color)

@@ -3,6 +3,7 @@ using EvoV.Core;
 using System.Drawing;
 using System.Globalization;
 using EvoV.Inventory;
+using EvoV.UI.Kit;
 using GTA;
 using LemonUI.Tools;
 using Alignment = GTA.UI.Alignment;
@@ -97,9 +98,14 @@ namespace EvoV.UI
         {
             MainMenuLayout.SettingsBounds layout = MainMenuLayout.ComputeSettingsBounds(GameScreen.AspectRatio);
 
-            _ui.DrawRect(0f, 0f, layout.ScreenW, 1080f, InventoryPalette.Backdrop);
-            _ui.DrawRect(layout.Card.X, layout.Card.Y, layout.Card.W, layout.Card.H, InventoryPalette.Bg);
-            _ui.DrawOutline(layout.Card.X, layout.Card.Y, layout.Card.W, layout.Card.H, 1f, InventoryPalette.OutlineVariant);
+            UiKit.Backdrop(_ui, layout.ScreenW);
+            UiKit.Card(
+                _ui,
+                layout.Card.X,
+                layout.Card.Y,
+                layout.Card.W,
+                layout.Card.H,
+                new UiCardProps(background: UiColors.Bg, borderColor: UiColors.OutlineVariant, borderThickness: 1f));
 
             if (DrawSettingsHeader(layout.Header))
             {
@@ -119,10 +125,18 @@ namespace EvoV.UI
             float kembaliW = _ui.MeasureTextWidth("Kembali", 0.27f, Font.ChaletComprimeCologne);
             float backW = 14f + 10f + kembaliW + 14f;
             bool backHover = _ui.Hit(header.X, btnY, backW, btnH);
-            Color backFg = backHover ? InventoryPalette.Accent : InventoryPalette.Text;
-            _ui.DrawRect(header.X, btnY, backW, btnH, backHover ? InventoryPalette.SlotHover : InventoryPalette.Surface);
-            _ui.DrawOutline(header.X, btnY, backW, btnH, 1f, backHover ? InventoryPalette.Accent : InventoryPalette.OutlineVariant);
-            InventoryPalette.DrawChevronLeft(_ui, header.X + 8f, btnY + (btnH - 11f) * 0.5f, backFg);
+            Color backFg = backHover ? UiColors.Accent : UiColors.Text;
+            UiKit.Card(
+                _ui,
+                header.X,
+                btnY,
+                backW,
+                btnH,
+                new UiCardProps(
+                    background: backHover ? UiColors.SlotHover : UiColors.Surface,
+                    borderColor: backHover ? UiColors.Accent : UiColors.OutlineVariant,
+                    borderThickness: 1f));
+            UiKit.ChevronLeft(_ui, header.X + 8f, btnY + (btnH - 11f) * 0.5f, backFg);
             _ui.DrawTextCenteredY("Kembali", header.X + 22f, btnY, btnH, 0.27f, backFg, Alignment.Left, Font.ChaletComprimeCologne);
             if (backHover && _ui.LeftJustPressed)
             {
@@ -133,25 +147,22 @@ namespace EvoV.UI
             }
 
             float titleX = header.X + backW + 16f;
-            DrawGearGlyph(titleX, header.Y + (header.H - 12f) * 0.5f, InventoryPalette.Accent);
-            _ui.DrawTextCenteredY("PENGATURAN MOD", titleX + 18f, header.Y, header.H, 0.36f, InventoryPalette.Text, Alignment.Left, Font.ChaletComprimeCologne);
+            DrawGearGlyph(titleX, header.Y + (header.H - 12f) * 0.5f, UiColors.Accent);
+            _ui.DrawTextCenteredY("PENGATURAN MOD", titleX + 18f, header.Y, header.H, 0.36f, UiColors.Text, Alignment.Left, Font.ChaletComprimeCologne);
 
             // Right: Save CTA + optional saved status pill.
             const string saveLabel = "SIMPAN PENGATURAN";
             float saveW = _ui.MeasureTextWidth(saveLabel, 0.21f, Font.ChaletLondon) + 28f;
             float saveX = header.Right - saveW;
-            bool saveHover = _ui.Hit(saveX, btnY, saveW, btnH);
-            _ui.DrawRect(saveX, btnY, saveW, btnH, saveHover ? Color.FromArgb(255, 150, 244, 144) : InventoryPalette.Success);
-            _ui.DrawTextCenteredY(saveLabel, saveX + saveW * 0.5f, btnY, btnH, 0.21f, Color.FromArgb(255, 1, 58, 0), Alignment.Center, Font.ChaletLondon);
-            if (saveHover && _ui.LeftJustPressed)
+            if (DrawMenuButton(saveLabel, saveX, btnY, saveW, btnH, UiColors.Success, Color.FromArgb(255, 150, 244, 144), Color.FromArgb(255, 1, 58, 0), true))
             {
                 if (_host.SaveConfigNow())
                 {
-                    ShowToast("TERSIMPAN", InventoryPalette.Success);
+                    ShowToast("TERSIMPAN", UiColors.Success);
                 }
                 else
                 {
-                    ShowToast("GAGAL SIMPAN", InventoryPalette.Warning);
+                    ShowToast("GAGAL SIMPAN", UiColors.Warning);
                 }
             }
 

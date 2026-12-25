@@ -5,6 +5,7 @@ using System.Globalization;
 using EvoV.Core;
 using EvoV.GameBridge;
 using EvoV.Inventory;
+using EvoV.UI.Kit;
 using GTA;
 using LemonUI.Tools;
 using Alignment = GTA.UI.Alignment;
@@ -66,7 +67,7 @@ namespace EvoV.UI
         private bool _sandboxActive;
         private string _statusToast = string.Empty;
         private int _statusToastUntilMs;
-        private Color _statusToastColor = InventoryPalette.Success;
+        private Color _statusToastColor = UiColors.Success;
 
         public MainMenuHubUi(EvoVMainMenu host)
         {
@@ -285,9 +286,14 @@ namespace EvoV.UI
             MainMenuLayout.SwitchBounds layout = MainMenuLayout.ComputeSwitchBounds(GameScreen.AspectRatio);
 
             // Translucent dark-glass backdrop & card shell.
-            _ui.DrawRect(0f, 0f, layout.ScreenW, 1080f, InventoryPalette.Backdrop);
-            _ui.DrawRect(layout.Card.X, layout.Card.Y, layout.Card.W, layout.Card.H, InventoryPalette.Bg);
-            _ui.DrawOutline(layout.Card.X, layout.Card.Y, layout.Card.W, layout.Card.H, 1f, InventoryPalette.OutlineVariant);
+            UiKit.Backdrop(_ui, layout.ScreenW);
+            UiKit.Card(
+                _ui,
+                layout.Card.X,
+                layout.Card.Y,
+                layout.Card.W,
+                layout.Card.H,
+                new UiCardProps(background: UiColors.Bg, borderColor: UiColors.OutlineVariant, borderThickness: 1f));
 
             if (DrawSwitchHeader(layout.Header))
             {
@@ -312,10 +318,18 @@ namespace EvoV.UI
             float kembaliW = _ui.MeasureTextWidth("Kembali", 0.27f, Font.ChaletComprimeCologne);
             float backW = 14f + 10f + kembaliW + 14f;
             bool backHover = _ui.Hit(header.X, btnY, backW, btnH);
-            Color backFg = backHover ? InventoryPalette.Accent : InventoryPalette.Text;
-            _ui.DrawRect(header.X, btnY, backW, btnH, backHover ? InventoryPalette.SlotHover : InventoryPalette.Surface);
-            _ui.DrawOutline(header.X, btnY, backW, btnH, 1f, backHover ? InventoryPalette.Accent : InventoryPalette.OutlineVariant);
-            InventoryPalette.DrawChevronLeft(_ui, header.X + 8f, btnY + (btnH - 11f) * 0.5f, backFg);
+            Color backFg = backHover ? UiColors.Accent : UiColors.Text;
+            UiKit.Card(
+                _ui,
+                header.X,
+                btnY,
+                backW,
+                btnH,
+                new UiCardProps(
+                    background: backHover ? UiColors.SlotHover : UiColors.Surface,
+                    borderColor: backHover ? UiColors.Accent : UiColors.OutlineVariant,
+                    borderThickness: 1f));
+            UiKit.ChevronLeft(_ui, header.X + 8f, btnY + (btnH - 11f) * 0.5f, backFg);
             _ui.DrawTextCenteredY("Kembali", header.X + 22f, btnY, btnH, 0.27f, backFg, Alignment.Left, Font.ChaletComprimeCologne);
             if (backHover && _ui.LeftJustPressed)
             {
@@ -329,10 +343,18 @@ namespace EvoV.UI
             float settingsW = 24f + settingsTextW + 16f;
             float settingsX = header.Right - settingsW;
             bool settingsHover = _ui.Hit(settingsX, btnY, settingsW, btnH);
-            _ui.DrawRect(settingsX, btnY, settingsW, btnH, settingsHover ? InventoryPalette.SlotHover : InventoryPalette.Surface);
-            _ui.DrawOutline(settingsX, btnY, settingsW, btnH, 1f, settingsHover ? InventoryPalette.Success : Color.FromArgb(145, 124, 232, 117));
-            DrawGearGlyph(settingsX + 10f, btnY + (btnH - 12f) * 0.5f, InventoryPalette.Success);
-            _ui.DrawTextCenteredY(settingsLabel, settingsX + 28f, btnY, btnH, 0.21f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
+            UiKit.Card(
+                _ui,
+                settingsX,
+                btnY,
+                settingsW,
+                btnH,
+                new UiCardProps(
+                    background: settingsHover ? UiColors.SlotHover : UiColors.Surface,
+                    borderColor: settingsHover ? UiColors.Success : Color.FromArgb(145, 124, 232, 117),
+                    borderThickness: 1f));
+            DrawGearGlyph(settingsX + 10f, btnY + (btnH - 12f) * 0.5f, UiColors.Success);
+            _ui.DrawTextCenteredY(settingsLabel, settingsX + 28f, btnY, btnH, 0.21f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
             if (settingsHover && _ui.LeftJustPressed)
             {
                 _inSettingsView = true;
@@ -345,10 +367,7 @@ namespace EvoV.UI
             const string newLabel = "+ KARAKTER BARU";
             float newW = _ui.MeasureTextWidth(newLabel, 0.21f, Font.ChaletLondon) + 22f;
             float newX = settingsX - 10f - newW;
-            bool newHover = _ui.Hit(newX, btnY, newW, btnH);
-            _ui.DrawRect(newX, btnY, newW, btnH, newHover ? InventoryPalette.AccentHover : InventoryPalette.Accent);
-            _ui.DrawTextCenteredY(newLabel, newX + newW * 0.5f, btnY, btnH, 0.21f, InventoryPalette.OnAccent, Alignment.Center, Font.ChaletLondon);
-            if (newHover && _ui.LeftJustPressed)
+            if (UiKit.Button(_ui, newX, btnY, newW, btnH, newLabel, new UiButtonProps(variant: UiVariant.Accent, size: UiSize.Sm)))
             {
                 Close();
                 _host.StartNewCharacter();
@@ -361,8 +380,13 @@ namespace EvoV.UI
         private void DrawSwitchLeftGrid(MainMenuLayout.SwitchBounds layout)
         {
             InventoryUiLayout.RectF panel = layout.LeftPanel;
-            _ui.DrawRect(panel.X, panel.Y, panel.W, panel.H, InventoryPalette.Surface);
-            _ui.DrawOutline(panel.X, panel.Y, panel.W, panel.H, 1f, InventoryPalette.OutlineVariant);
+            UiKit.Card(
+                _ui,
+                panel.X,
+                panel.Y,
+                panel.W,
+                panel.H,
+                new UiCardProps(background: UiColors.Surface, borderColor: UiColors.OutlineVariant, borderThickness: 1f));
 
             float topX = layout.GridArea.X;
             float topW = layout.ScrollTrack.Right - topX;
@@ -372,7 +396,7 @@ namespace EvoV.UI
             string countLabel = _filteredProfiles.Count == 1
                 ? "1 KARAKTER CUSTOM"
                 : $"{_filteredProfiles.Count} KARAKTER CUSTOM";
-            _ui.DrawTextCenteredY(countLabel, topX, topY, topH, 0.20f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawTextCenteredY(countLabel, topX, topY, topH, 0.20f, UiColors.TextSecondary, Alignment.Left, Font.ChaletLondon);
 
             // Right side of panel header: Gender filter pills (Semua | Pria | Wanita).
             float fx = topX + topW;
@@ -385,13 +409,12 @@ namespace EvoV.UI
                 bool hover = _ui.Hit(fx, topY + 2f, pw, 26f);
 
                 Color bg = active
-                    ? InventoryPalette.SlotActive
-                    : (hover ? InventoryPalette.SlotHover : InventoryPalette.BgSolid);
-                Color border = active ? InventoryPalette.Accent : (hover ? InventoryPalette.Outline : InventoryPalette.OutlineVariant);
-                Color fg = active ? InventoryPalette.Accent : InventoryPalette.TextSecondary;
+                    ? UiColors.SlotActive
+                    : (hover ? UiColors.SlotHover : UiColors.BgSolid);
+                Color border = active ? UiColors.Accent : (hover ? UiColors.Outline : UiColors.OutlineVariant);
+                Color fg = active ? UiColors.Accent : UiColors.TextSecondary;
 
-                _ui.DrawRect(fx, topY + 2f, pw, 26f, bg);
-                _ui.DrawOutline(fx, topY + 2f, pw, 26f, 1f, border);
+                UiKit.Card(_ui, fx, topY + 2f, pw, 26f, new UiCardProps(background: bg, borderColor: border, borderThickness: 1f));
                 _ui.DrawTextCenteredY(label, fx + pw * 0.5f, topY + 2f, 26f, 0.19f, fg, Alignment.Center, Font.ChaletLondon);
 
                 if (hover && _ui.LeftJustPressed && !active)
@@ -405,15 +428,14 @@ namespace EvoV.UI
                 fx -= 6f;
             }
 
-            _ui.DrawRect(topX, topY + topH + 4f, topW, 1f, InventoryPalette.OutlineVariant);
+            UiKit.Divider(_ui, topX, topY + topH + 4f, topW, 1f, UiColors.OutlineVariant);
 
             InventoryUiLayout.RectF grid = layout.GridArea;
             if (_filteredProfiles.Count == 0)
             {
-                _ui.DrawRect(grid.X, grid.Y, grid.W, 140f, InventoryPalette.BgSolid);
-                _ui.DrawOutline(grid.X, grid.Y, grid.W, 140f, 1f, InventoryPalette.OutlineVariant);
-                _ui.DrawText("BELUM ADA KARAKTER", grid.X + grid.W * 0.5f, grid.Y + 34f, 0.34f, InventoryPalette.Text, Alignment.Center, Font.ChaletComprimeCologne);
-                _ui.DrawText("Klik '+ KARAKTER BARU' di pojok atas untuk membuat karakter.", grid.X + grid.W * 0.5f, grid.Y + 76f, 0.22f, InventoryPalette.TextSecondary, Alignment.Center, Font.ChaletLondon);
+                UiKit.Card(_ui, grid.X, grid.Y, grid.W, 140f, new UiCardProps(background: UiColors.BgSolid, borderColor: UiColors.OutlineVariant, borderThickness: 1f));
+                _ui.DrawText("BELUM ADA KARAKTER", grid.X + grid.W * 0.5f, grid.Y + 34f, 0.34f, UiColors.Text, Alignment.Center, Font.ChaletComprimeCologne);
+                _ui.DrawText("Klik '+ KARAKTER BARU' di pojok atas untuk membuat karakter.", grid.X + grid.W * 0.5f, grid.Y + 76f, 0.22f, UiColors.TextSecondary, Alignment.Center, Font.ChaletLondon);
                 return;
             }
 
@@ -463,20 +485,19 @@ namespace EvoV.UI
                 bool hover = _ui.Hit(tx, ty, tile, tile);
 
                 Color fill = selected
-                    ? InventoryPalette.SlotActive
-                    : (hover ? InventoryPalette.SlotHover : InventoryPalette.Slot);
+                    ? UiColors.SlotActive
+                    : (hover ? UiColors.SlotHover : UiColors.Slot);
                 Color border = selected
-                    ? InventoryPalette.Accent
-                    : (hover ? InventoryPalette.Outline : InventoryPalette.OutlineVariant);
+                    ? UiColors.Accent
+                    : (hover ? UiColors.Outline : UiColors.OutlineVariant);
 
-                _ui.DrawRect(tx, ty, tile, tile, fill);
-                _ui.DrawOutline(tx, ty, tile, tile, selected ? 2f : 1f, border);
+                UiKit.Card(_ui, tx, ty, tile, tile, new UiCardProps(background: fill, borderColor: border, borderThickness: selected ? 2f : 1f));
 
                 // Stylized bust emblem centered in upper portion of tile.
                 float bustAreaH = tile - 44f;
                 Color avatarTint = card.IsActiveInSandbox
-                    ? InventoryPalette.Success
-                    : (card.Profile.Gender == CharacterGender.Female ? InventoryPalette.Accent : InventoryPalette.TextSecondary);
+                    ? UiColors.Success
+                    : (card.Profile.Gender == CharacterGender.Female ? UiColors.Accent : UiColors.TextSecondary);
                 string initial = string.IsNullOrEmpty(card.Name) ? "?" : card.Name.Substring(0, 1).ToUpperInvariant();
                 DrawAvatarBust(tx + tile * 0.5f, ty + bustAreaH * 0.5f, Math.Min(48f, bustAreaH * 0.68f), avatarTint, initial);
 
@@ -485,26 +506,38 @@ namespace EvoV.UI
                 {
                     const float bw = 46f;
                     const float bh = 16f;
-                    _ui.DrawRect(tx + tile - bw - 5f, ty + 5f, bw, bh, InventoryPalette.Success);
-                    _ui.DrawTextCenteredY("AKTIF", tx + tile - bw * 0.5f - 5f, ty + 5f, bh, 0.16f, Color.FromArgb(255, 1, 58, 0), Alignment.Center, Font.ChaletLondon);
+                    UiKit.Badge(
+                        _ui,
+                        tx + tile - bw - 5f,
+                        ty + 5f,
+                        bw,
+                        bh,
+                        "AKTIF",
+                        new UiBadgeProps(background: UiColors.Success, textColor: Color.FromArgb(255, 1, 58, 0), textScale: 0.16f));
                 }
                 else if (card.IsLastPlayed)
                 {
                     const float bw = 56f;
                     const float bh = 16f;
-                    _ui.DrawRect(tx + tile - bw - 5f, ty + 5f, bw, bh, InventoryPalette.BadgeBg);
-                    _ui.DrawTextCenteredY("TERAKHIR", tx + tile - bw * 0.5f - 5f, ty + 5f, bh, 0.15f, InventoryPalette.TextSecondary, Alignment.Center, Font.ChaletLondon);
+                    UiKit.Badge(
+                        _ui,
+                        tx + tile - bw - 5f,
+                        ty + 5f,
+                        bw,
+                        bh,
+                        "TERAKHIR",
+                        new UiBadgeProps(background: UiColors.BadgeBg, textColor: UiColors.TextSecondary, textScale: 0.15f));
                 }
 
                 // Bottom caption bar (name + cash).
                 const float barH = 42f;
                 float barY = ty + tile - barH;
-                _ui.DrawRect(tx + 1f, barY, tile - 2f, barH - 1f, InventoryPalette.BadgeBg);
-                _ui.DrawRect(tx + 1f, barY, tile - 2f, 1f, InventoryPalette.OutlineVariant);
+                _ui.DrawRect(tx + 1f, barY, tile - 2f, barH - 1f, UiColors.BadgeBg);
+                UiKit.Divider(_ui, tx + 1f, barY, tile - 2f, 1f, UiColors.OutlineVariant);
 
                 string fittedName = _ui.FitTextWithEllipsis(card.Name, tile - 14f, 0.21f, Font.ChaletLondon);
-                _ui.DrawText(fittedName, tx + 7f, barY + 4f, 0.21f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
-                _ui.DrawText(card.CashText, tx + 7f, barY + 22f, 0.18f, InventoryPalette.Success, Alignment.Left, Font.ChaletLondon);
+                _ui.DrawText(fittedName, tx + 7f, barY + 4f, 0.21f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
+                _ui.DrawText(card.CashText, tx + 7f, barY + 22f, 0.18f, UiColors.Success, Alignment.Left, Font.ChaletLondon);
 
                 if (hover && _ui.LeftJustPressed)
                 {
@@ -524,8 +557,13 @@ namespace EvoV.UI
 
         private void DrawSwitchInspector(InventoryUiLayout.RectF insp)
         {
-            _ui.DrawRect(insp.X, insp.Y, insp.W, insp.H, InventoryPalette.Surface);
-            _ui.DrawOutline(insp.X, insp.Y, insp.W, insp.H, 1f, InventoryPalette.OutlineVariant);
+            UiKit.Card(
+                _ui,
+                insp.X,
+                insp.Y,
+                insp.W,
+                insp.H,
+                new UiCardProps(background: UiColors.Surface, borderColor: UiColors.OutlineVariant, borderThickness: 1f));
 
             const float pad = 18f;
             float innerX = insp.X + pad;
@@ -535,10 +573,10 @@ namespace EvoV.UI
             int selIdx = FindCardById(_filteredProfiles, _selectedProfileId);
             if (selIdx < 0)
             {
-                _ui.DrawText("PILIH KARAKTER", innerX, curY + 6f, 0.20f, InventoryPalette.Accent, Alignment.Left, Font.ChaletLondon);
-                _ui.DrawText("Tidak Ada Karakter", innerX, curY + 26f, 0.40f, InventoryPalette.Text, Alignment.Left, Font.ChaletComprimeCologne);
-                _ui.DrawRect(innerX, curY + 66f, innerW, 1f, InventoryPalette.OutlineVariant);
-                _ui.DrawWrappedText("Buat karakter custom baru lewat tombol '+ KARAKTER BARU' di bagian atas untuk mulai bermain di Sandbox.", innerX, curY + 84f, innerW, 0.23f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
+                _ui.DrawText("PILIH KARAKTER", innerX, curY + 6f, 0.20f, UiColors.Accent, Alignment.Left, Font.ChaletLondon);
+                _ui.DrawText("Tidak Ada Karakter", innerX, curY + 26f, 0.40f, UiColors.Text, Alignment.Left, Font.ChaletComprimeCologne);
+                UiKit.Divider(_ui, innerX, curY + 66f, innerW, 1f, UiColors.OutlineVariant);
+                _ui.DrawWrappedText("Buat karakter custom baru lewat tombol '+ KARAKTER BARU' di bagian atas untuk mulai bermain di Sandbox.", innerX, curY + 84f, innerW, 0.23f, UiColors.TextSecondary, Alignment.Left, Font.ChaletLondon);
                 return;
             }
 
@@ -546,46 +584,58 @@ namespace EvoV.UI
 
             // Showcase box (4:3 visual ratio feel).
             const float showcaseH = 208f;
-            _ui.DrawRect(innerX, curY, innerW, showcaseH, InventoryPalette.BgSolid);
-            _ui.DrawOutline(innerX, curY, innerW, showcaseH, 1f, card.IsActiveInSandbox ? InventoryPalette.Success : InventoryPalette.OutlineVariant);
+            UiKit.Card(
+                _ui,
+                innerX,
+                curY,
+                innerW,
+                showcaseH,
+                new UiCardProps(
+                    background: UiColors.BgSolid,
+                    borderColor: card.IsActiveInSandbox ? UiColors.Success : UiColors.OutlineVariant,
+                    borderThickness: 1f));
 
             Color bustColor = card.IsActiveInSandbox
-                ? InventoryPalette.Success
-                : (card.Profile.Gender == CharacterGender.Female ? InventoryPalette.Accent : InventoryPalette.TextSecondary);
+                ? UiColors.Success
+                : (card.Profile.Gender == CharacterGender.Female ? UiColors.Accent : UiColors.TextSecondary);
             string initial = string.IsNullOrEmpty(card.Name) ? "?" : card.Name.Substring(0, 1).ToUpperInvariant();
             DrawAvatarBust(innerX + innerW * 0.5f, curY + showcaseH * 0.46f, 84f, bustColor, initial);
 
             string genderText = card.Profile.Gender == CharacterGender.Female ? "WANITA" : "PRIA";
-            _ui.DrawText(genderText, innerX + innerW * 0.5f, curY + showcaseH - 28f, 0.19f, InventoryPalette.TextMuted, Alignment.Center, Font.ChaletLondon);
+            _ui.DrawText(genderText, innerX + innerW * 0.5f, curY + showcaseH - 28f, 0.19f, UiColors.TextMuted, Alignment.Center, Font.ChaletLondon);
 
             // Character Name.
             float infoY = curY + showcaseH + 14f;
             string fittedName = _ui.FitTextWithEllipsis(card.Name, innerW, 0.44f, Font.ChaletComprimeCologne);
-            _ui.DrawText(fittedName, innerX, infoY, 0.44f, InventoryPalette.Text, Alignment.Left, Font.ChaletComprimeCologne);
+            _ui.DrawText(fittedName, innerX, infoY, 0.44f, UiColors.Text, Alignment.Left, Font.ChaletComprimeCologne);
 
             // 2-Column metric cards (Status/HP left, Cash highlighted green right).
             float metricsY = infoY + 48f;
             const float metricH = 74f;
             float metricW = (innerW - 10f) * 0.5f;
 
-            _ui.DrawRect(innerX, metricsY, metricW, metricH, InventoryPalette.BgSolid);
-            _ui.DrawOutline(innerX, metricsY, metricW, metricH, 1f, InventoryPalette.OutlineVariant);
-            _ui.DrawText("KONDISI & RIWAYAT", innerX + 10f, metricsY + 10f, 0.17f, InventoryPalette.TextMuted, Alignment.Left, Font.ChaletLondon);
+            UiKit.Card(_ui, innerX, metricsY, metricW, metricH, new UiCardProps(background: UiColors.BgSolid, borderColor: UiColors.OutlineVariant, borderThickness: 1f));
+            _ui.DrawText("KONDISI & RIWAYAT", innerX + 10f, metricsY + 10f, 0.17f, UiColors.TextMuted, Alignment.Left, Font.ChaletLondon);
             string condLine = string.Format(
                 CultureInfo.InvariantCulture,
                 "HP {0} · AP {1}",
                 card.Profile.Health,
                 card.Profile.Armor);
-            _ui.DrawText(condLine, innerX + 10f, metricsY + 30f, 0.22f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawText(condLine, innerX + 10f, metricsY + 30f, 0.22f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
             int deaths = card.Profile.Stats != null ? card.Profile.Stats.Deaths : 0;
-            _ui.DrawText($"{deaths} Kematian", innerX + 10f, metricsY + 50f, 0.18f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawText($"{deaths} Kematian", innerX + 10f, metricsY + 50f, 0.18f, UiColors.TextSecondary, Alignment.Left, Font.ChaletLondon);
 
             float cashCardX = innerX + metricW + 10f;
-            _ui.DrawRect(cashCardX, metricsY, metricW, metricH, Color.FromArgb(30, 124, 232, 117));
-            _ui.DrawOutline(cashCardX, metricsY, metricW, metricH, 1f, Color.FromArgb(165, 124, 232, 117));
-            _ui.DrawText("UANG TUNAI", cashCardX + 10f, metricsY + 10f, 0.17f, InventoryPalette.Success, Alignment.Left, Font.ChaletLondon);
+            UiKit.Card(
+                _ui,
+                cashCardX,
+                metricsY,
+                metricW,
+                metricH,
+                new UiCardProps(background: Color.FromArgb(30, 124, 232, 117), borderColor: Color.FromArgb(165, 124, 232, 117), borderThickness: 1f));
+            _ui.DrawText("UANG TUNAI", cashCardX + 10f, metricsY + 10f, 0.17f, UiColors.Success, Alignment.Left, Font.ChaletLondon);
             string fittedCash = _ui.FitTextWithEllipsis(card.CashText, metricW - 20f, 0.34f, Font.ChaletComprimeCologne);
-            _ui.DrawText(fittedCash, cashCardX + 10f, metricsY + 32f, 0.34f, InventoryPalette.Success, Alignment.Left, Font.ChaletComprimeCologne);
+            _ui.DrawText(fittedCash, cashCardX + 10f, metricsY + 32f, 0.34f, UiColors.Success, Alignment.Left, Font.ChaletComprimeCologne);
 
             // Bottom action buttons anchored cleanly at inspector bottom.
             const float secH = 36f;
@@ -595,7 +645,7 @@ namespace EvoV.UI
 
             if (card.IsActiveInSandbox)
             {
-                if (DrawMenuButton("KELUAR SANDBOX", innerX, primY, innerW, primH, InventoryPalette.Destructive, InventoryPalette.DestructiveHover, InventoryPalette.OnDestructive, true))
+                if (DrawMenuButton("KELUAR SANDBOX", innerX, primY, innerW, primH, UiColors.Destructive, UiColors.DestructiveHover, UiColors.OnDestructive, true))
                 {
                     Close();
                     _host.ExitSandbox();
@@ -605,7 +655,7 @@ namespace EvoV.UI
             else
             {
                 string ctaLabel = _sandboxActive ? "SWITCH SEKARANG" : "MASUK SANDBOX";
-                if (DrawMenuButton(ctaLabel, innerX, primY, innerW, primH, InventoryPalette.Success, Color.FromArgb(255, 150, 244, 144), Color.FromArgb(255, 1, 58, 0), true))
+                if (DrawMenuButton(ctaLabel, innerX, primY, innerW, primH, UiColors.Success, Color.FromArgb(255, 150, 244, 144), Color.FromArgb(255, 1, 58, 0), true))
                 {
                     _pendingDeleteProfileId = null;
                     Close();
@@ -616,7 +666,7 @@ namespace EvoV.UI
 
             float secW = (innerW - 8f) * 0.5f;
             bool canEdit = card.IsActiveInSandbox;
-            if (DrawMenuButton("EDIT PENAMPILAN", innerX, secY, secW, secH, InventoryPalette.Slot, InventoryPalette.SlotHover, InventoryPalette.Text, canEdit))
+            if (DrawMenuButton("EDIT PENAMPILAN", innerX, secY, secW, secH, UiColors.Slot, UiColors.SlotHover, UiColors.Text, canEdit))
             {
                 Close();
                 _host.OpenEditAppearance();
@@ -629,11 +679,11 @@ namespace EvoV.UI
 
             if (card.IsActiveInSandbox)
             {
-                DrawMenuButton("SEDANG AKTIF", innerX + secW + 8f, secY, secW, secH, InventoryPalette.ActionDisabledBg, InventoryPalette.ActionDisabledBg, InventoryPalette.ActionDisabledFg, false);
+                DrawMenuButton("SEDANG AKTIF", innerX + secW + 8f, secY, secW, secH, UiColors.DisabledBg, UiColors.DisabledBg, UiColors.DisabledFg, false);
             }
             else if (isPendingDel)
             {
-                if (DrawMenuButton("KONFIRMASI?", innerX + secW + 8f, secY, secW, secH, InventoryPalette.Destructive, InventoryPalette.DestructiveHover, InventoryPalette.OnDestructive, true))
+                if (DrawMenuButton("KONFIRMASI?", innerX + secW + 8f, secY, secW, secH, UiColors.Destructive, UiColors.DestructiveHover, UiColors.OnDestructive, true))
                 {
                     _pendingDeleteProfileId = null;
                     if (_host.DeleteProfile(card.Profile))
@@ -642,7 +692,7 @@ namespace EvoV.UI
                     }
                 }
             }
-            else if (DrawMenuButton("HAPUS", innerX + secW + 8f, secY, secW, secH, InventoryPalette.Slot, InventoryPalette.DestructiveHover, InventoryPalette.TextSecondary, true))
+            else if (DrawMenuButton("HAPUS", innerX + secW + 8f, secY, secW, secH, UiColors.Slot, UiColors.DestructiveHover, UiColors.TextSecondary, true))
             {
                 _pendingDeleteProfileId = card.Profile.Id;
             }
@@ -651,14 +701,20 @@ namespace EvoV.UI
         private bool DrawMenuButton(string label, float x, float y, float w, float h, Color normal, Color hover, Color fg, bool enabled)
         {
             bool hovered = enabled && _ui.Hit(x, y, w, h);
-            Color bg = !enabled ? InventoryPalette.ActionDisabledBg : (hovered ? hover : normal);
-            Color textCol = !enabled ? InventoryPalette.ActionDisabledFg : fg;
+            Color bg = !enabled ? UiColors.DisabledBg : (hovered ? hover : normal);
+            Color textCol = !enabled ? UiColors.DisabledFg : fg;
+            bool drawBorder = !enabled || bg == UiColors.Slot || bg == UiColors.SlotHover;
 
-            _ui.DrawRect(x, y, w, h, bg);
-            if (!enabled || bg == InventoryPalette.Slot || bg == InventoryPalette.SlotHover)
-            {
-                _ui.DrawOutline(x, y, w, h, 1f, hovered ? InventoryPalette.Outline : InventoryPalette.OutlineVariant);
-            }
+            UiKit.Card(
+                _ui,
+                x,
+                y,
+                w,
+                h,
+                new UiCardProps(
+                    background: bg,
+                    borderColor: hovered ? UiColors.Outline : UiColors.OutlineVariant,
+                    borderThickness: drawBorder ? 1f : 0f));
 
             string fitted = _ui.FitTextWithEllipsis(label, w - 12f, 0.22f, Font.ChaletLondon);
             _ui.DrawTextCenteredY(fitted, x + w * 0.5f, y, h, 0.22f, textCol, Alignment.Center, Font.ChaletLondon);
@@ -668,11 +724,11 @@ namespace EvoV.UI
         private void DrawPinkScrollbar(InventoryUiLayout.RectF track, ref int scrollRow, int totalRows, int visibleRows, ref bool dragging)
         {
             int maxScroll = Math.Max(0, totalRows - visibleRows);
-            _ui.DrawRect(track.X, track.Y, track.W, track.H, InventoryPalette.SlotHover);
+            _ui.DrawRect(track.X, track.Y, track.W, track.H, UiColors.SlotHover);
 
             if (maxScroll <= 0)
             {
-                _ui.DrawRect(track.X, track.Y, track.W, track.H, InventoryPalette.SlotActive);
+                _ui.DrawRect(track.X, track.Y, track.W, track.H, UiColors.SlotActive);
                 dragging = false;
                 return;
             }
@@ -697,7 +753,7 @@ namespace EvoV.UI
                 (thumbY, thumbH) = InventoryUiLayout.ComputeScrollThumb(track.Y, track.H, scrollRow, totalRows, visibleRows);
             }
 
-            _ui.DrawRect(track.X, thumbY, track.W, thumbH, (dragging || trackHit) ? InventoryPalette.AccentHover : InventoryPalette.Accent);
+            _ui.DrawRect(track.X, thumbY, track.W, thumbH, (dragging || trackHit) ? UiColors.AccentHover : UiColors.Accent);
         }
 
         private void DrawAvatarBust(float cx, float cy, float size, Color tint, string initial)
