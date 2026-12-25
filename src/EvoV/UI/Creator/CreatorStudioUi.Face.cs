@@ -5,6 +5,7 @@ using System.Globalization;
 using EvoV.Character;
 using EvoV.Core;
 using EvoV.GameBridge;
+using EvoV.UI.Kit;
 using GTA;
 using LemonUI.Tools;
 using Alignment = GTA.UI.Alignment;
@@ -110,16 +111,16 @@ namespace EvoV.UI
 
         private void DrawFaceGridPad(FaceGridZone zone, float[] morphs, float x, float y, float w, float h)
         {
-            _ui.DrawRect(x, y, w, h, EvoVUiTheme.BgCard);
+            UiKit.Card(_ui, x, y, w, h, new UiCardProps(background: EvoVUiTheme.BgCard, borderThickness: 0f));
 
             float gridSize = 180f;
             float gridX = x + 14f;
             float gridY = y + (h - gridSize) * 0.5f;
 
-            _ui.DrawRect(gridX, gridY, gridSize, gridSize, EvoVUiTheme.BgInset);
+            UiKit.Card(_ui, gridX, gridY, gridSize, gridSize, new UiCardProps(background: EvoVUiTheme.BgInset, borderThickness: 0f));
             // Crosshair guides
             _ui.DrawRect(gridX + gridSize * 0.5f - 1f, gridY + 4f, 2f, gridSize - 8f, EvoVUiTheme.GridGuide);
-            _ui.DrawRect(gridX + 4f, gridY + gridSize * 0.5f - 1f, gridSize - 8f, 2f, EvoVUiTheme.GridGuide);
+            UiKit.Divider(_ui, gridX + 4f, gridY + gridSize * 0.5f - 1f, gridSize - 8f, 2f, EvoVUiTheme.GridGuide);
 
             // Axis hint labels
             _ui.DrawText(zone.YAxisLabel + " +", gridX + gridSize * 0.5f, gridY + 4f, 0.22f, EvoVUiTheme.TextMuted, Alignment.Center, Font.ChaletLondon);

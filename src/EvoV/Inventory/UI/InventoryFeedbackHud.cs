@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using EvoV.UI;
+using EvoV.UI.Kit;
 using LemonUI.Tools;
 using Alignment = GTA.UI.Alignment;
 using Font = GTA.UI.Font;
@@ -10,7 +11,7 @@ namespace EvoV.Inventory
 {
     /// <summary>
     /// Zero-GC bottom-center HUD renderer styled in Matcha Noir &amp; Hot Pink
-    /// (<see cref="InventoryPalette"/>, DESIGN.md Section 2.4 &amp; 7) for:
+    /// (<see cref="UiColors"/>, DESIGN.md Section 2.4 &amp; 7) for:
     /// 1) Instant item-use / equip / holster / drop toast cards,
     /// 2) Timed item-use and weapon reload progress bar with item icon,
     /// 3) Tab hotbar peek strip (slots 1..5).
@@ -109,28 +110,28 @@ namespace EvoV.Inventory
             float textY = panelY + 13f;
             float barY = panelY + 46f;
 
-            _ui.DrawRect(panelX, panelY, panelW, panelH, InventoryPalette.Bg);
-            _ui.DrawOutline(panelX, panelY, panelW, panelH, 1f, InventoryPalette.OutlineVariant);
+            UiKit.Card(_ui, panelX, panelY, panelW, panelH, new UiCardProps(
+                background: UiColors.Bg,
+                borderColor: UiColors.OutlineVariant,
+                borderThickness: 1f));
 
             // Left icon box
-            _ui.DrawRect(iconX, iconY, iconBoxSize, iconBoxSize, InventoryPalette.BgSolid);
-            _ui.DrawOutline(iconX, iconY, iconBoxSize, iconBoxSize, 1f, InventoryPalette.OutlineVariant);
+            UiKit.Card(_ui, iconX, iconY, iconBoxSize, iconBoxSize, new UiCardProps(
+                background: UiColors.BgSolid,
+                borderColor: UiColors.OutlineVariant,
+                borderThickness: 1f));
             if (def != null)
             {
                 string iconPath = InventorySlotPainter.GetIconPath(def, catalogPath);
-                InventorySlotPainter.DrawItemIcon(_ui, def, iconX + 4f, iconY + 4f, iconBoxSize - 8f, InventoryPalette.White, iconPath);
+                InventorySlotPainter.DrawItemIcon(_ui, def, iconX + 4f, iconY + 4f, iconBoxSize - 8f, Color.White, iconPath);
             }
 
             // Right label + progress bar
             string safeLabel = _ui.FitTextWithEllipsis(label ?? string.Empty, barW, 0.27f, Font.ChaletLondon);
-            _ui.DrawText(safeLabel, contentX, textY, 0.27f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawText(safeLabel, contentX, textY, 0.27f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
 
-            _ui.DrawRect(contentX, barY, barW, barH, InventoryPalette.BgSolid);
-            _ui.DrawOutline(contentX, barY, barW, barH, 1f, InventoryPalette.OutlineVariant);
-            if (clamped > 0.001f)
-            {
-                _ui.DrawRect(contentX, barY, barW * clamped, barH, InventoryPalette.Accent);
-            }
+            UiKit.ProgressBar(_ui, contentX, barY, barW, barH, clamped, fillColor: UiColors.Accent, trackColor: UiColors.BgSolid);
+            _ui.DrawOutline(contentX, barY, barW, barH, 1f, UiColors.OutlineVariant);
         }
 
         private void DrawHotbarStrip(
@@ -151,8 +152,10 @@ namespace EvoV.Inventory
             const float panelH = slotSize + pad * 2f;
             float panelX = (screenW - panelW) * 0.5f;
 
-            _ui.DrawRect(panelX, y, panelW, panelH, ScaleAlpha(InventoryPalette.Bg, alpha));
-            _ui.DrawOutline(panelX, y, panelW, panelH, 1f, ScaleAlpha(InventoryPalette.OutlineVariant, alpha));
+            UiKit.Card(_ui, panelX, y, panelW, panelH, new UiCardProps(
+                background: ScaleAlpha(UiColors.Bg, alpha),
+                borderColor: ScaleAlpha(UiColors.OutlineVariant, alpha),
+                borderThickness: 1f));
 
             for (int i = 0; i < hotbarSize; i++)
             {
@@ -166,27 +169,24 @@ namespace EvoV.Inventory
                 bool isEquipped = hasItem && invSlot == equippedWeaponSlot;
 
                 Color cellBg = hasItem
-                    ? (isEquipped ? InventoryPalette.SlotActive : InventoryPalette.Slot)
-                    : InventoryPalette.EmptySlot;
-                Color cellBorder = isEquipped ? InventoryPalette.Accent : InventoryPalette.OutlineVariant;
+                    ? (isEquipped ? UiColors.SlotActive : UiColors.Slot)
+                    : UiColors.EmptySlot;
+                Color cellBorder = isEquipped ? UiColors.Accent : UiColors.OutlineVariant;
 
-                _ui.DrawRect(sx, sy, slotSize, slotSize, ScaleAlpha(cellBg, alpha));
-                _ui.DrawOutline(sx, sy, slotSize, slotSize, isEquipped ? 1.5f : 1f, ScaleAlpha(cellBorder, alpha));
+                UiKit.Card(_ui, sx, sy, slotSize, slotSize, new UiCardProps(
+                    background: ScaleAlpha(cellBg, alpha),
+                    borderColor: ScaleAlpha(cellBorder, alpha),
+                    borderThickness: isEquipped ? 1.5f : 1f));
 
                 // Top-left hotkey badge (1..5)
                 const float keySize = 18f;
-                Color keyBg = isEquipped ? InventoryPalette.Accent : InventoryPalette.BgSolid;
-                Color keyFg = isEquipped ? InventoryPalette.OnAccent : InventoryPalette.TextSecondary;
-                _ui.DrawRect(sx + 3f, sy + 3f, keySize, keySize, ScaleAlpha(keyBg, alpha));
-                _ui.DrawTextCenteredY(
-                    (i + 1).ToString(),
-                    sx + 3f + keySize * 0.5f,
-                    sy + 3f,
-                    keySize,
-                    0.19f,
-                    ScaleAlpha(keyFg, alpha),
-                    Alignment.Center,
-                    Font.ChaletLondon);
+                Color keyBg = isEquipped ? UiColors.Accent : UiColors.BgSolid;
+                Color keyFg = isEquipped ? UiColors.OnAccent : UiColors.TextSecondary;
+                UiKit.Badge(_ui, sx + 3f, sy + 3f, keySize, keySize, (i + 1).ToString(), new UiBadgeProps(
+                    background: ScaleAlpha(keyBg, alpha),
+                    textColor: ScaleAlpha(keyFg, alpha),
+                    outlineThickness: 0f,
+                    textScale: 0.19f));
 
                 if (hasItem && def != null)
                 {
@@ -197,7 +197,7 @@ namespace EvoV.Inventory
                         sx + 13f,
                         sy + 11f,
                         slotSize - 26f,
-                        ScaleAlpha(InventoryPalette.White, alpha),
+                        ScaleAlpha(Color.White, alpha),
                         iconPath);
 
                     // Bottom-right quantity / ammo pill
@@ -210,16 +210,11 @@ namespace EvoV.Inventory
                         const float bh = 16f;
                         float bx = sx + slotSize - bw - 3f;
                         float by = sy + slotSize - bh - 3f;
-                        _ui.DrawRect(bx, by, bw, bh, ScaleAlpha(InventoryPalette.BadgeBg, alpha));
-                        _ui.DrawTextCenteredY(
-                            badgeText,
-                            bx + bw * 0.5f,
-                            by,
-                            bh,
-                            0.17f,
-                            ScaleAlpha(def.IsMoneyItem ? InventoryPalette.Success : InventoryPalette.Text, alpha),
-                            Alignment.Center,
-                            Font.ChaletLondon);
+                        UiKit.Badge(_ui, bx, by, bw, bh, badgeText, new UiBadgeProps(
+                            background: ScaleAlpha(UiColors.BadgeBg, alpha),
+                            textColor: ScaleAlpha(def.IsMoneyItem ? UiColors.Success : UiColors.Text, alpha),
+                            outlineThickness: 0f,
+                            textScale: 0.17f));
                     }
                 }
             }
@@ -274,12 +269,16 @@ namespace EvoV.Inventory
             float textX = iconX + iconSize + 10f;
             float textW = w - (textX - x) - pad;
 
-            _ui.DrawRect(x, y, w, h, ScaleAlpha(InventoryPalette.Bg, alpha));
-            _ui.DrawOutline(x, y, w, h, 1f, ScaleAlpha(InventoryPalette.OutlineVariant, alpha));
+            UiKit.Card(_ui, x, y, w, h, new UiCardProps(
+                background: ScaleAlpha(UiColors.Bg, alpha),
+                borderColor: ScaleAlpha(UiColors.OutlineVariant, alpha),
+                borderThickness: 1f));
 
             // Icon box
-            _ui.DrawRect(iconX, iconY, iconSize, iconSize, ScaleAlpha(InventoryPalette.BgSolid, alpha));
-            _ui.DrawOutline(iconX, iconY, iconSize, iconSize, 1f, ScaleAlpha(InventoryPalette.OutlineVariant, alpha));
+            UiKit.Card(_ui, iconX, iconY, iconSize, iconSize, new UiCardProps(
+                background: ScaleAlpha(UiColors.BgSolid, alpha),
+                borderColor: ScaleAlpha(UiColors.OutlineVariant, alpha),
+                borderThickness: 1f));
 
             _iconDefScratch.Name = entry.DefName;
             _iconDefScratch.Label = entry.Label;
@@ -292,7 +291,7 @@ namespace EvoV.Inventory
                 iconX + 4f,
                 iconY + 4f,
                 iconSize - 8f,
-                ScaleAlpha(InventoryPalette.White, alpha),
+                ScaleAlpha(Color.White, alpha),
                 iconPath);
 
             Color badgeColor = ResolveBadgeColor(entry.Kind);
@@ -306,11 +305,11 @@ namespace EvoV.Inventory
                 _ui.DrawText(fittedBadge, textX, y + 7f, 0.17f, ScaleAlpha(badgeColor, alpha), Alignment.Left, Font.ChaletLondon);
 
                 string fittedLabel = _ui.FitTextWithEllipsis(entry.Label, textW, 0.24f, Font.ChaletLondon);
-                _ui.DrawText(fittedLabel, textX, y + 23f, 0.24f, ScaleAlpha(InventoryPalette.Text, alpha), Alignment.Left, Font.ChaletLondon);
+                _ui.DrawText(fittedLabel, textX, y + 23f, 0.24f, ScaleAlpha(UiColors.Text, alpha), Alignment.Left, Font.ChaletLondon);
 
                 Color detailColor = entry.Kind == ItemToastKind.Used || entry.Kind == ItemToastKind.Received
-                    ? InventoryPalette.Success
-                    : InventoryPalette.TextSecondary;
+                    ? UiColors.Success
+                    : UiColors.TextSecondary;
                 string fittedDetail = _ui.FitTextWithEllipsis(entry.DetailText, textW, 0.18f, Font.ChaletLondon);
                 _ui.DrawText(fittedDetail, textX, y + 47f, 0.18f, ScaleAlpha(detailColor, alpha), Alignment.Left, Font.ChaletLondon);
             }
@@ -321,7 +320,7 @@ namespace EvoV.Inventory
                 _ui.DrawText(fittedBadge, textX, y + 8f, 0.18f, ScaleAlpha(badgeColor, alpha), Alignment.Left, Font.ChaletLondon);
 
                 string fittedLabel = _ui.FitTextWithEllipsis(entry.Label, textW, 0.25f, Font.ChaletLondon);
-                _ui.DrawText(fittedLabel, textX, y + 29f, 0.25f, ScaleAlpha(InventoryPalette.Text, alpha), Alignment.Left, Font.ChaletLondon);
+                _ui.DrawText(fittedLabel, textX, y + 29f, 0.25f, ScaleAlpha(UiColors.Text, alpha), Alignment.Left, Font.ChaletLondon);
             }
         }
 
@@ -331,14 +330,14 @@ namespace EvoV.Inventory
             {
                 case ItemToastKind.Used:
                 case ItemToastKind.Received:
-                    return InventoryPalette.Success;
+                    return UiColors.Success;
                 case ItemToastKind.Equipped:
-                    return InventoryPalette.Accent;
+                    return UiColors.Accent;
                 case ItemToastKind.Dropped:
                 case ItemToastKind.Cancelled:
-                    return InventoryPalette.Warning;
+                    return UiColors.Warning;
                 default:
-                    return InventoryPalette.TextSecondary;
+                    return UiColors.TextSecondary;
             }
         }
 

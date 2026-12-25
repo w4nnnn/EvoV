@@ -5,6 +5,7 @@ using System.Globalization;
 using EvoV.Character;
 using EvoV.Core;
 using EvoV.GameBridge;
+using EvoV.UI.Kit;
 using GTA;
 using LemonUI.Tools;
 using Alignment = GTA.UI.Alignment;
@@ -19,8 +20,11 @@ namespace EvoV.UI
             if (!_host.IsEditMode)
             {
                 bool nameHover = _ui.Hit(InnerX, y, InnerW, 74f);
-                _ui.DrawRect(InnerX, y, InnerW, 74f, nameHover ? EvoVUiTheme.BgCardHover : EvoVUiTheme.BgCard);
-                _ui.DrawRect(InnerX, y, 3f, 74f, EvoVUiTheme.AccentTeal);
+                UiKit.Card(_ui, InnerX, y, InnerW, 74f, new UiCardProps(
+                    background: nameHover ? EvoVUiTheme.BgCardHover : EvoVUiTheme.BgCard,
+                    borderThickness: 0f,
+                    leftAccentColor: EvoVUiTheme.AccentTeal,
+                    leftAccentWidth: 3f));
                 _ui.DrawText("CHARACTER NAME", InnerX + 14f, y + 10f, 0.25f, EvoVUiTheme.TextMuted, Alignment.Left, Font.ChaletLondon);
                 _ui.DrawText(_host.WorkingName, InnerX + 14f, y + 34f, 0.38f, EvoVUiTheme.TextPrimary, Alignment.Left, Font.ChaletLondon);
                 _ui.DrawText("Click to edit", InnerX + InnerW - 14f, y + 37f, 0.26f, EvoVUiTheme.AccentTeal, Alignment.Right, Font.ChaletLondon);
@@ -53,7 +57,9 @@ namespace EvoV.UI
 
             y += 88f;
 
-            _ui.DrawRect(InnerX, y, InnerW, 152f, Color.FromArgb(180, 18, 24, 34));
+            UiKit.Card(_ui, InnerX, y, InnerW, 152f, new UiCardProps(
+                background: Color.FromArgb(180, 18, 24, 34),
+                borderThickness: 0f));
             _ui.DrawText("STUDIO CONTROLS", InnerX + 14f, y + 12f, 0.26f, EvoVUiTheme.AccentTeal, Alignment.Left, Font.ChaletLondon);
             _ui.DrawText("• Drag outside panel to orbit 360°", InnerX + 14f, y + 40f, 0.27f, EvoVUiTheme.TextMuted, Alignment.Left, Font.ChaletLondon);
             _ui.DrawText("• Face tab: drag 2D Grid or fine sliders", InnerX + 14f, y + 66f, 0.27f, EvoVUiTheme.TextMuted, Alignment.Left, Font.ChaletLondon);

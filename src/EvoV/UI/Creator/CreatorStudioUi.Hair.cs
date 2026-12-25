@@ -5,6 +5,7 @@ using System.Globalization;
 using EvoV.Character;
 using EvoV.Core;
 using EvoV.GameBridge;
+using EvoV.UI.Kit;
 using GTA;
 using LemonUI.Tools;
 using Alignment = GTA.UI.Alignment;
@@ -31,7 +32,7 @@ namespace EvoV.UI
             y += 66f;
 
             // Hair Color Swatches Card
-            _ui.DrawRect(InnerX, y, InnerW, 92f, EvoVUiTheme.BgCard);
+            UiKit.Card(_ui, InnerX, y, InnerW, 92f, new UiCardProps(background: EvoVUiTheme.BgCard, borderThickness: 0f));
             _ui.DrawText($"Hair Color ({app.HairColor})", InnerX + 12f, y + 8f, 0.28f, EvoVUiTheme.TextPrimary, Alignment.Left, Font.ChaletLondon);
 
             int maxTints = Math.Max(1, _host.MaxHairTints);
@@ -150,7 +151,9 @@ namespace EvoV.UI
             }
             else
             {
-                _ui.DrawRect(InnerX, y, InnerW, 56f, Color.FromArgb(140, 18, 23, 32));
+                UiKit.Card(_ui, InnerX, y, InnerW, 56f, new UiCardProps(
+                    background: Color.FromArgb(140, 18, 23, 32),
+                    borderThickness: 0f));
                 _ui.DrawText("Overlay Tint", InnerX + 14f, y + 16f, 0.30f, EvoVUiTheme.TextDisabled, Alignment.Left, Font.ChaletLondon);
                 _ui.DrawText("Not supported for this layer", InnerX + InnerW - 14f, y + 17f, 0.25f, EvoVUiTheme.TextDisabled, Alignment.Right, Font.ChaletLondon);
             }

@@ -5,6 +5,7 @@ using System.Globalization;
 using EvoV.Character;
 using EvoV.Core;
 using EvoV.GameBridge;
+using EvoV.UI.Kit;
 using GTA;
 using LemonUI.Tools;
 using Alignment = GTA.UI.Alignment;
@@ -18,7 +19,9 @@ namespace EvoV.UI
         {
             delta = 0;
             bool rowHover = _ui.Hit(x, y, w, 82f);
-            _ui.DrawRect(x, y, w, 82f, rowHover ? EvoVUiTheme.BgCardHover : EvoVUiTheme.BgCard);
+            UiKit.Card(_ui, x, y, w, 82f, new UiCardProps(
+                background: rowHover ? EvoVUiTheme.BgCardHover : EvoVUiTheme.BgCard,
+                borderThickness: 0f));
             _ui.DrawText(title, x + 14f, y + 10f, 0.25f, EvoVUiTheme.TextMuted, Alignment.Left, Font.ChaletLondon);
 
             float btnW = 34f;
@@ -46,7 +49,9 @@ namespace EvoV.UI
         {
             delta = 0;
             bool rowHover = _ui.Hit(x, y, w, 58f);
-            _ui.DrawRect(x, y, w, 58f, rowHover ? EvoVUiTheme.BgCardHover : EvoVUiTheme.BgCard);
+            UiKit.Card(_ui, x, y, w, 58f, new UiCardProps(
+                background: rowHover ? EvoVUiTheme.BgCardHover : EvoVUiTheme.BgCard,
+                borderThickness: 0f));
             _ui.DrawText(label, x + 12f, y + 17f, 0.31f, EvoVUiTheme.TextPrimary, Alignment.Left, Font.ChaletLondon);
 
             float btnW = 34f;
@@ -79,7 +84,9 @@ namespace EvoV.UI
         private bool DrawMiniStepper(string label, string value, float x, float y, float w, out int delta)
         {
             delta = 0;
-            _ui.DrawRect(x, y, w, 68f, EvoVUiTheme.BgHeader);
+            UiKit.Card(_ui, x, y, w, 68f, new UiCardProps(
+                background: EvoVUiTheme.BgHeader,
+                borderThickness: 0f));
             _ui.DrawText(label, x + 10f, y + 6f, 0.24f, EvoVUiTheme.TextMuted, Alignment.Left, Font.ChaletLondon);
 
             float btnW = 30f;

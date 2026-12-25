@@ -5,6 +5,7 @@ using System.Globalization;
 using EvoV.Character;
 using EvoV.Core;
 using EvoV.GameBridge;
+using EvoV.UI.Kit;
 using GTA;
 using LemonUI.Tools;
 using Alignment = GTA.UI.Alignment;
@@ -54,7 +55,7 @@ namespace EvoV.UI
                 }
 
                 var slot = OutfitSlots[idx];
-                _ui.DrawRect(InnerX, y, InnerW - 10f, 124f, EvoVUiTheme.BgCard);
+                UiKit.Card(_ui, InnerX, y, InnerW - 10f, 124f, new UiCardProps(background: EvoVUiTheme.BgCard, borderThickness: 0f));
                 _ui.DrawText(slot.Label.ToUpperInvariant(), InnerX + 12f, y + 8f, 0.27f, EvoVUiTheme.AccentTeal, Alignment.Left, Font.ChaletLondon);
 
                 float halfW = (InnerW - 10f - 28f) * 0.5f;
