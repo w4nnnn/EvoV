@@ -5,6 +5,7 @@ using System.Globalization;
 using EvoV.Character;
 using EvoV.Core;
 using EvoV.GameBridge;
+using EvoV.UI.Kit;
 using GTA;
 using LemonUI.Tools;
 using Alignment = GTA.UI.Alignment;
@@ -21,8 +22,17 @@ namespace EvoV.UI
             string badge = _host.IsEditMode ? "EDIT APPEARANCE" : "NEW CHARACTER";
             float badgeW = 148f;
             float badgeX = PanelX + PanelW - Pad - badgeW;
-            _ui.DrawRect(badgeX, PanelY + 22f, badgeW, 28f, EvoVUiTheme.AccentTealDim);
-            _ui.DrawText(badge, badgeX + badgeW * 0.5f, PanelY + 24f, 0.25f, EvoVUiTheme.AccentTeal, Alignment.Center, Font.ChaletLondon);
+            UiKit.Badge(
+                _ui,
+                badgeX,
+                PanelY + 22f,
+                badgeW,
+                28f,
+                badge,
+                new UiBadgeProps(
+                    background: EvoVUiTheme.AccentTealDim,
+                    textColor: EvoVUiTheme.AccentTeal,
+                    textScale: 0.25f));
 
             // Compact header action pills: Male | Female | Randomize | Lepas Baju
             float pillY = PanelY + 76f;
@@ -72,7 +82,7 @@ namespace EvoV.UI
             float tabW = PanelW / TabLabels.Length;
 
             _ui.DrawRect(PanelX, tabY, PanelW, tabH, Color.FromArgb(240, 15, 20, 29));
-            _ui.DrawRect(PanelX, tabY + tabH - 1f, PanelW, 1f, EvoVUiTheme.BorderSubtle);
+            UiKit.Divider(_ui, PanelX, tabY + tabH - 1f, PanelW, 1f, EvoVUiTheme.BorderSubtle);
 
             for (int i = 0; i < TabLabels.Length; i++)
             {
@@ -123,8 +133,17 @@ namespace EvoV.UI
 
         private void DrawCameraBar(float x, float y, float w, float h)
         {
-            _ui.DrawRect(x, y, w, h, EvoVUiTheme.BgPanel);
-            _ui.DrawRect(x, y, w, 2f, EvoVUiTheme.AccentTeal);
+            UiKit.Card(
+                _ui,
+                x,
+                y,
+                w,
+                h,
+                new UiCardProps(
+                    background: EvoVUiTheme.BgPanel,
+                    borderThickness: 0f,
+                    topAccentColor: EvoVUiTheme.AccentTeal,
+                    topAccentHeight: 2f));
 
             float btnW = 104f;
             float gap = 8f;

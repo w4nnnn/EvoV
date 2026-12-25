@@ -5,6 +5,7 @@ using System.Globalization;
 using EvoV.Character;
 using EvoV.Core;
 using EvoV.GameBridge;
+using EvoV.UI.Kit;
 using GTA;
 using LemonUI.Tools;
 using Alignment = GTA.UI.Alignment;
@@ -226,11 +227,26 @@ namespace EvoV.UI
 
         private void DrawPanelShell()
         {
-            _ui.DrawRect(PanelX, PanelY, PanelW, PanelH, EvoVUiTheme.BgPanel);
-            _ui.DrawRect(PanelX, PanelY, PanelW, 132f, EvoVUiTheme.BgHeader);
-            _ui.DrawRect(PanelX, PanelY, PanelW, 4f, EvoVUiTheme.AccentTeal);
+            UiKit.Card(
+                _ui,
+                PanelX,
+                PanelY,
+                PanelW,
+                PanelH,
+                new UiCardProps(background: EvoVUiTheme.BgPanel, borderThickness: 0f));
+            UiKit.Card(
+                _ui,
+                PanelX,
+                PanelY,
+                PanelW,
+                132f,
+                new UiCardProps(
+                    background: EvoVUiTheme.BgHeader,
+                    borderThickness: 0f,
+                    topAccentColor: EvoVUiTheme.AccentTeal,
+                    topAccentHeight: 4f));
             _ui.DrawRect(PanelX, PanelY + PanelH - 86f, PanelW, 86f, EvoVUiTheme.BgHeader);
-            _ui.DrawRect(PanelX, PanelY + PanelH - 87f, PanelW, 1f, EvoVUiTheme.BorderSubtle);
+            UiKit.Divider(_ui, PanelX, PanelY + PanelH - 87f, PanelW, 1f, EvoVUiTheme.BorderSubtle);
         }
 
 
