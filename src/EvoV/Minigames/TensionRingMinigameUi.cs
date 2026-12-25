@@ -2,8 +2,8 @@ using System;
 using System.Drawing;
 using System.Globalization;
 using EvoV.GameBridge;
-using EvoV.Inventory;
 using EvoV.UI;
+using EvoV.UI.Kit;
 using GTA;
 using LemonUI.Tools;
 using Alignment = GTA.UI.Alignment;
@@ -198,7 +198,7 @@ namespace EvoV.Minigames
             // 4. Moving target zone arc.
             Color arcColor = isThrashing
                 ? Color.FromArgb((int)(190 + 65 * thrashPulse01), 255, 68, 122)
-                : (inZone ? InventoryPalette.Success : (_isIllegalAccent ? InventoryPalette.Accent : InventoryPalette.Matcha));
+                : (inZone ? UiColors.Success : (_isIllegalAccent ? UiColors.Accent : UiColors.Matcha));
             _ui.DrawTextureRotated(_cachedArcPath, cx, cy, RingDiameter, RingDiameter, _state.ZoneCenterDeg, arcColor, bypassThrottle: true);
 
             // 5. Player reel needle.
@@ -212,7 +212,7 @@ namespace EvoV.Minigames
             string timerStr = string.Format(CultureInfo.InvariantCulture, "{0:0.0}s", secsLeft);
             Color timerColor = isThrashing || secsLeft <= 5f || dangerFlash01 > 0.15f
                 ? Color.FromArgb(255, 255, 96, 116)
-                : (inZone ? InventoryPalette.Success : InventoryPalette.TextSecondary);
+                : (inZone ? UiColors.Success : UiColors.TextSecondary);
             float timerY = isThrashing ? (cy - 24f) : (cy - 16f);
             _ui.DrawTextCenteredY(timerStr, cx, timerY, 32f, 0.32f, timerColor, Alignment.Center, Font.ChaletLondon);
             if (isThrashing)
@@ -238,20 +238,29 @@ namespace EvoV.Minigames
                 progressBarY - 2f,
                 BarHeight + 4f,
                 0.20f,
-                inZone ? InventoryPalette.Success : InventoryPalette.TextSecondary,
+                inZone ? UiColors.Success : UiColors.TextSecondary,
                 Alignment.Right,
                 Font.ChaletLondon);
 
-            _ui.DrawRect(barX - 2f, progressBarY - 2f, BarWidth + 4f, BarHeight + 4f, InventoryPalette.BgSolid);
-            _ui.DrawOutline(barX - 2f, progressBarY - 2f, BarWidth + 4f, BarHeight + 4f, 1f, inZone ? InventoryPalette.Matcha : InventoryPalette.OutlineVariant);
-            _ui.DrawRect(barX, progressBarY, BarWidth, BarHeight, InventoryPalette.SurfaceElevated);
-
-            float progressFillW = BarWidth * progress;
-            if (progressFillW > 0.5f)
-            {
-                Color progressFill = inZone ? InventoryPalette.Success : InventoryPalette.Matcha;
-                _ui.DrawRect(barX, progressBarY, progressFillW, BarHeight, progressFill);
-            }
+            UiKit.Card(
+                _ui,
+                barX - 2f,
+                progressBarY - 2f,
+                BarWidth + 4f,
+                BarHeight + 4f,
+                new UiCardProps(
+                    background: UiColors.BgSolid,
+                    borderColor: inZone ? UiColors.Matcha : UiColors.OutlineVariant,
+                    borderThickness: 1f));
+            UiKit.ProgressBar(
+                _ui,
+                barX,
+                progressBarY,
+                BarWidth,
+                BarHeight,
+                progress,
+                fillColor: inZone ? UiColors.Success : UiColors.Matcha,
+                trackColor: UiColors.SurfaceElevated);
 
             // Bar 2: Line Tension (symmetrical center -> outward left & right).
             float tensionBarY = progressBarY + BarHeight + BarGap;
@@ -262,23 +271,25 @@ namespace EvoV.Minigames
                 tensionBarY - 2f,
                 BarHeight + 4f,
                 0.20f,
-                highTension ? Color.FromArgb(255, 255, 108, 114) : InventoryPalette.TextSecondary,
+                highTension ? Color.FromArgb(255, 255, 108, 114) : UiColors.TextSecondary,
                 Alignment.Right,
                 Font.ChaletLondon);
 
-            _ui.DrawRect(barX - 2f, tensionBarY - 2f, BarWidth + 4f, BarHeight + 4f, InventoryPalette.BgSolid);
-            _ui.DrawOutline(
+            UiKit.Card(
+                _ui,
                 barX - 2f,
                 tensionBarY - 2f,
                 BarWidth + 4f,
                 BarHeight + 4f,
-                1f,
-                highTension ? Color.FromArgb(255, 245, 74, 88) : InventoryPalette.OutlineVariant);
-            _ui.DrawRect(barX, tensionBarY, BarWidth, BarHeight, InventoryPalette.SurfaceElevated);
+                new UiCardProps(
+                    background: UiColors.BgSolid,
+                    borderColor: highTension ? Color.FromArgb(255, 245, 74, 88) : UiColors.OutlineVariant,
+                    borderThickness: 1f));
+            _ui.DrawRect(barX, tensionBarY, BarWidth, BarHeight, UiColors.SurfaceElevated);
 
             Color tensionFill = highTension
                 ? Color.FromArgb(255, 245, 74, 88)
-                : (tension >= 0.45f ? Color.FromArgb(255, 250, 198, 72) : InventoryPalette.Success);
+                : (tension >= 0.45f ? Color.FromArgb(255, 250, 198, 72) : UiColors.Success);
 
             float halfBarW = BarWidth * 0.5f;
             float halfTensionW = halfBarW * tension;

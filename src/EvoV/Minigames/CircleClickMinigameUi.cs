@@ -2,8 +2,8 @@ using System;
 using System.Drawing;
 using System.Globalization;
 using EvoV.GameBridge;
-using EvoV.Inventory;
 using EvoV.UI;
+using EvoV.UI.Kit;
 using GTA;
 using LemonUI.Tools;
 using Alignment = GTA.UI.Alignment;
@@ -181,12 +181,12 @@ namespace EvoV.Minigames
 
             // 4. Sweet-spot arc rotated to ZoneCenterDeg.
             Color arcColor = inSweetSpot
-                ? InventoryPalette.Success
-                : (_state.HasLockpick ? Color.FromArgb(240, 45, 212, 191) : InventoryPalette.Accent);
+                ? UiColors.Success
+                : (_state.HasLockpick ? Color.FromArgb(240, 45, 212, 191) : UiColors.Accent);
             _ui.DrawTextureRotated(arcPath, cx, cy, RingDiameter, RingDiameter, _state.ZoneCenterDeg, arcColor, bypassThrottle: true);
 
             // 5. Sweeping radial needle rotated to CursorAngleDeg.
-            Color needleColor = inSweetSpot ? InventoryPalette.White : Color.FromArgb(255, 245, 248, 245);
+            Color needleColor = inSweetSpot ? Color.White : Color.FromArgb(255, 245, 248, 245);
             _ui.DrawTextureRotated(needlePath, cx, cy, RingDiameter, RingDiameter, _state.CursorAngleDeg, needleColor, bypassThrottle: true);
 
             // Center title, mode badge & countdown readout with vivid high-contrast colors.
@@ -218,12 +218,12 @@ namespace EvoV.Minigames
             for (int i = 0; i < _state.RequiredHits; i++)
             {
                 bool done = i < _state.CompletedHits;
-                Color dotCol = done ? InventoryPalette.Success : Color.FromArgb(170, 68, 89, 73);
+                Color dotCol = done ? UiColors.Success : Color.FromArgb(170, 68, 89, 73);
                 _ui.DrawTextureRotated(dotPath, startDotX + i * (dotSize + dotGap), dotsY, dotSize, dotSize, 0f, dotCol, bypassThrottle: true);
             }
 
             // Header title above ring.
-            _ui.DrawText(_title, cx, cy - RingDiameter * 0.5f - 38f, 0.34f, InventoryPalette.Text, Alignment.Center, Font.ChaletComprimeCologne);
+            _ui.DrawText(_title, cx, cy - RingDiameter * 0.5f - 38f, 0.34f, UiColors.Text, Alignment.Center, Font.ChaletComprimeCologne);
 
             // Feedback or control prompt below dots.
             float hintY = dotsY + 22f;
@@ -234,7 +234,7 @@ namespace EvoV.Minigames
                     cx,
                     hintY,
                     0.30f,
-                    _feedbackIsError ? InventoryPalette.Warning : InventoryPalette.Success,
+                    _feedbackIsError ? UiColors.Warning : UiColors.Success,
                     Alignment.Center,
                     Font.ChaletLondon);
             }
@@ -245,7 +245,7 @@ namespace EvoV.Minigames
                     cx,
                     hintY,
                     0.26f,
-                    InventoryPalette.TextMuted,
+                    UiColors.TextMuted,
                     Alignment.Center,
                     Font.ChaletLondon);
             }

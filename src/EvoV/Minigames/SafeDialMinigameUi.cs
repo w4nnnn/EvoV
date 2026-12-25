@@ -2,8 +2,8 @@ using System;
 using System.Drawing;
 using System.Globalization;
 using EvoV.GameBridge;
-using EvoV.Inventory;
 using EvoV.UI;
+using EvoV.UI.Kit;
 using GTA;
 using LemonUI.Tools;
 using Alignment = GTA.UI.Alignment;
@@ -214,8 +214,8 @@ namespace EvoV.Minigames
             _ui.DrawTextureRotated(knobPath, cx, cy, DialDiameter, DialDiameter, dialDeg, knobTint, bypassThrottle: true);
 
             Color needleTint = inSweetSpot
-                ? InventoryPalette.Success
-                : (prox > 0.5f ? InventoryPalette.Accent : InventoryPalette.White);
+                ? UiColors.Success
+                : (prox > 0.5f ? UiColors.Accent : Color.White);
             _ui.DrawTextureRotated(needlePath, cx, cy, DialDiameter, DialDiameter, dialDeg, needleTint, bypassThrottle: true);
 
             // Center dial numeric readout with vivid high-contrast colors.
@@ -246,7 +246,7 @@ namespace EvoV.Minigames
             _ui.DrawText(timerStr, cx, cy + 32f, 0.32f, timerCol, Alignment.Center, Font.ChaletLondon);
 
             // Header title above dial.
-            _ui.DrawText(_title, baseCx, baseCy - DialDiameter * 0.5f - 62f, 0.36f, InventoryPalette.Text, Alignment.Center, Font.ChaletComprimeCologne);
+            _ui.DrawText(_title, baseCx, baseCy - DialDiameter * 0.5f - 62f, 0.36f, UiColors.Text, Alignment.Center, Font.ChaletComprimeCologne);
 
             // Direction / sweet-spot status badge directly above dial.
             string dirText = inSweetSpot
@@ -257,7 +257,7 @@ namespace EvoV.Minigames
                 baseCx,
                 baseCy - DialDiameter * 0.5f - 30f,
                 0.28f,
-                inSweetSpot ? InventoryPalette.Success : InventoryPalette.TextSecondary,
+                inSweetSpot ? UiColors.Success : UiColors.TextSecondary,
                 Alignment.Center,
                 Font.ChaletLondon);
 
@@ -274,8 +274,8 @@ namespace EvoV.Minigames
                 bool current = i == _state.CurrentPinIndex;
 
                 Color dotCol = unlocked
-                    ? InventoryPalette.Success
-                    : (current ? (inSweetSpot ? InventoryPalette.Success : InventoryPalette.Accent) : Color.FromArgb(165, 68, 89, 73));
+                    ? UiColors.Success
+                    : (current ? (inSweetSpot ? UiColors.Success : UiColors.Accent) : Color.FromArgb(165, 68, 89, 73));
                 float dotSize = current ? 18f : 14f;
                 _ui.DrawTextureRotated(dotPath, px, pinRowY, dotSize, dotSize, 0f, dotCol, bypassThrottle: true);
 
@@ -283,8 +283,8 @@ namespace EvoV.Minigames
                     ? _state.Targets[i].ToString("00", CultureInfo.InvariantCulture)
                     : $"P{i + 1}";
                 Color labelCol = unlocked
-                    ? InventoryPalette.Success
-                    : (current ? InventoryPalette.Text : InventoryPalette.TextMuted);
+                    ? UiColors.Success
+                    : (current ? UiColors.Text : UiColors.TextMuted);
                 _ui.DrawText(label, px, pinRowY + 14f, 0.25f, labelCol, Alignment.Center, Font.ChaletComprimeCologne);
             }
 
@@ -297,7 +297,7 @@ namespace EvoV.Minigames
                     baseCx,
                     footerY,
                     0.29f,
-                    _feedbackIsError ? InventoryPalette.Warning : InventoryPalette.Success,
+                    _feedbackIsError ? UiColors.Warning : UiColors.Success,
                     Alignment.Center,
                     Font.ChaletLondon);
             }
@@ -308,7 +308,7 @@ namespace EvoV.Minigames
                     baseCx,
                     footerY,
                     0.25f,
-                    InventoryPalette.TextMuted,
+                    UiColors.TextMuted,
                     Alignment.Center,
                     Font.ChaletLondon);
             }
