@@ -610,5 +610,148 @@ namespace EvoV.UI.Kit
             canvas.DrawText(label ?? string.Empty, x + 10f, y + 7f, 0.17f, labelColor ?? UiColors.TextMuted, Alignment.Left, Font.ChaletLondon);
             canvas.DrawText(value ?? string.Empty, x + 10f, y + 23f, UiType.Subhead, valueColor ?? UiColors.Text, Alignment.Left, Font.ChaletComprimeCologne);
         }
+
+        public static void Backdrop(EvoVUiCanvas canvas, float screenW)
+        {
+            if (canvas == null || screenW <= 0f)
+            {
+                return;
+            }
+
+            canvas.DrawRect(0f, 0f, screenW, 1080f, UiColors.Backdrop);
+        }
+
+        public static void ChevronLeft(EvoVUiCanvas canvas, float x, float y, Color color)
+        {
+            if (canvas == null)
+            {
+                return;
+            }
+
+            canvas.DrawRect(x + 5f, y + 0f, 2f, 2f, color);
+            canvas.DrawRect(x + 3f, y + 2f, 2f, 2f, color);
+            canvas.DrawRect(x + 1f, y + 4f, 2f, 3f, color);
+            canvas.DrawRect(x + 3f, y + 7f, 2f, 2f, color);
+            canvas.DrawRect(x + 5f, y + 9f, 2f, 2f, color);
+        }
+
+        public static bool BackButton(
+            EvoVUiCanvas canvas,
+            float x,
+            float y,
+            float h,
+            out float totalWidth,
+            bool allowClick = true,
+            string label = "Kembali")
+        {
+            totalWidth = 0f;
+            if (canvas == null || h <= 0f)
+            {
+                return false;
+            }
+
+            string safeLabel = string.IsNullOrWhiteSpace(label) ? "Kembali" : label;
+            float labelW = canvas.MeasureTextWidth(safeLabel, UiType.BodyActive, Font.ChaletComprimeCologne);
+            totalWidth = 14f + 10f + labelW + 14f;
+            bool hovered = canvas.Hit(x, y, totalWidth, h);
+            Color fg = hovered ? UiColors.Accent : UiColors.TextSecondary;
+
+            ChevronLeft(canvas, x + 4f, y + (h - 11f) * 0.5f, fg);
+            canvas.DrawTextCenteredY(safeLabel, x + 18f, y, h, UiType.BodyActive, fg, Alignment.Left, Font.ChaletComprimeCologne);
+            return allowClick && hovered && canvas.LeftJustPressed;
+        }
+
+        public static bool TabButton(
+            EvoVUiCanvas canvas,
+            float x,
+            float y,
+            float w,
+            float h,
+            string label,
+            bool active,
+            float textScale = UiType.Subhead)
+        {
+            if (canvas == null || w <= 0f || h <= 0f)
+            {
+                return false;
+            }
+
+            bool hovered = canvas.Hit(x, y, w, h);
+            Color bg = active
+                ? UiColors.Accent
+                : (hovered ? UiColors.SlotHover : UiColors.Surface);
+            Color fg = active ? UiColors.OnAccent : UiColors.Text;
+            Color border = active
+                ? UiColors.Accent
+                : (hovered ? UiColors.Outline : UiColors.OutlineVariant);
+
+            canvas.DrawRect(x, y, w, h, bg);
+            canvas.DrawOutline(x, y, w, h, 1f, border);
+            canvas.DrawTextCenteredY(
+                label ?? string.Empty,
+                x + w * 0.5f,
+                y,
+                h,
+                textScale,
+                fg,
+                Alignment.Center,
+                Font.ChaletLondon);
+            return hovered && canvas.LeftJustPressed;
+        }
+
+        public static void Toast(
+            EvoVUiCanvas canvas,
+            float centerX,
+            float y,
+            float maxWidth,
+            string text,
+            Color textColor,
+            Color? borderColor = null,
+            float textScale = UiType.BodyActive)
+        {
+            if (canvas == null || string.IsNullOrEmpty(text) || maxWidth <= 0f)
+            {
+                return;
+            }
+
+            const float toastH = 34f;
+            string fitted = canvas.FitTextWithEllipsis(text, Math.Max(40f, maxWidth - 36f), textScale, Font.ChaletLondon);
+            float textW = canvas.MeasureTextWidth(fitted, textScale, Font.ChaletLondon);
+            float pillW = Math.Min(maxWidth, Math.Max(220f, textW + 36f));
+            float pillX = centerX - pillW * 0.5f;
+
+            canvas.DrawRect(pillX, y, pillW, toastH, UiColors.BgSolid);
+            canvas.DrawOutline(pillX, y, pillW, toastH, 1f, borderColor ?? UiColors.OutlineVariant);
+            canvas.DrawTextCenteredY(
+                fitted,
+                pillX + pillW * 0.5f,
+                y,
+                toastH,
+                textScale,
+                textColor,
+                Alignment.Center,
+                Font.ChaletLondon);
+        }
+
+        public static void Scrollbar(
+            EvoVUiCanvas canvas,
+            float x,
+            float y,
+            float h,
+            int scrollRow,
+            int maxScroll,
+            int visibleRows,
+            int totalRows)
+        {
+            if (canvas == null || maxScroll <= 0 || h <= 0f || totalRows <= 0)
+            {
+                return;
+            }
+
+            canvas.DrawRect(x, y, 4f, h, UiColors.BgSolid);
+            float thumbH = Math.Max(36f, h * (visibleRows / (float)totalRows));
+            float thumbY = y + (h - thumbH) * (scrollRow / (float)maxScroll);
+            canvas.DrawRect(x, thumbY, 4f, thumbH, UiColors.Accent);
+        }
     }
 }
