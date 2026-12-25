@@ -5,6 +5,7 @@ using System.Globalization;
 using EvoV.Interiors;
 using EvoV.Inventory;
 using EvoV.UI;
+using EvoV.UI.Kit;
 using GTA.UI;
 using LemonUI.Tools;
 using Alignment = GTA.UI.Alignment;
@@ -23,14 +24,19 @@ namespace EvoV.Phone
             float summaryY = y + 48f;
             float summaryH = 68f;
 
-            _canvas.DrawRect(x + pad, summaryY, cardW, summaryH, InventoryPalette.Surface);
-            _canvas.DrawOutline(x + pad, summaryY, cardW, summaryH, 1.5f, InventoryPalette.Success);
+            UiKit.Card(
+                _canvas,
+                x + pad,
+                summaryY,
+                cardW,
+                summaryH,
+                new UiCardProps(background: UiColors.Surface, borderColor: UiColors.Success, borderThickness: 1.5f));
 
-            _canvas.DrawText("SALDO REKENING BANK", x + pad + 12f, summaryY + 10f, 0.20f, InventoryPalette.TextMuted, Alignment.Left, Font.ChaletLondon);
-            _canvas.DrawText(InventoryPalette.Cash(bankBalance), x + pad + 12f, summaryY + 28f, 0.42f, InventoryPalette.Success, Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawText("SALDO REKENING BANK", x + pad + 12f, summaryY + 10f, 0.20f, UiColors.TextMuted, Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawText(InventoryPalette.Cash(bankBalance), x + pad + 12f, summaryY + 28f, 0.42f, UiColors.Success, Alignment.Left, Font.ChaletLondon);
 
             float ledgerTitleY = summaryY + summaryH + 14f;
-            _canvas.DrawText("RIWAYAT TRANSAKSI BANK", x + pad, ledgerTitleY, 0.21f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawText("RIWAYAT TRANSAKSI BANK", x + pad, ledgerTitleY, 0.21f, UiColors.TextSecondary, Alignment.Left, Font.ChaletLondon);
 
             float listY = ledgerTitleY + 22f;
             float rowH = 42f;
@@ -43,7 +49,7 @@ namespace EvoV.Phone
                     x + w * 0.5f,
                     listY + 60f,
                     0.24f,
-                    InventoryPalette.TextMuted,
+                    UiColors.TextMuted,
                     Alignment.Center,
                     Font.ChaletLondon);
                 return;
@@ -57,13 +63,18 @@ namespace EvoV.Phone
                 float ry = listY + visualIndex * (rowH + gap);
                 BankTransactionEntry tx = state.Transactions[i];
 
-                _canvas.DrawRect(x + pad, ry, cardW, rowH, InventoryPalette.SurfaceElevated);
-                _canvas.DrawOutline(x + pad, ry, cardW, rowH, 1f, InventoryPalette.Divider);
+                UiKit.Card(
+                    _canvas,
+                    x + pad,
+                    ry,
+                    cardW,
+                    rowH,
+                    new UiCardProps(background: UiColors.SurfaceElevated, borderColor: UiColors.Divider, borderThickness: 1f));
 
                 string title = _canvas.FitTextWithEllipsis(tx.Title, cardW - 96f, 0.23f, Font.ChaletLondon);
-                _canvas.DrawText(title, x + pad + 8f, ry + 5f, 0.23f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
+                _canvas.DrawText(title, x + pad + 8f, ry + 5f, 0.23f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
 
-                _canvas.DrawText(tx.TimestampText, x + pad + 8f, ry + 23f, 0.19f, InventoryPalette.TextMuted, Alignment.Left, Font.ChaletLondon);
+                _canvas.DrawText(tx.TimestampText, x + pad + 8f, ry + 23f, 0.19f, UiColors.TextMuted, Alignment.Left, Font.ChaletLondon);
 
                 bool positive = tx.Delta >= 0;
                 string amountText = (positive ? "+" : "-") + InventoryPalette.Cash(Math.Abs(tx.Delta));
@@ -73,7 +84,7 @@ namespace EvoV.Phone
                     ry,
                     rowH,
                     0.24f,
-                    positive ? InventoryPalette.Success : InventoryPalette.Accent,
+                    positive ? UiColors.Success : UiColors.Accent,
                     Alignment.Right,
                     Font.ChaletLondon);
             }
@@ -97,7 +108,7 @@ namespace EvoV.Phone
                 "Mode Senyap",
                 "Matikan suara notifikasi SMS",
                 state.Settings.SilentMode ? "ON" : "OFF",
-                state.Settings.SilentMode ? InventoryPalette.Warning : InventoryPalette.TextMuted,
+                state.Settings.SilentMode ? UiColors.Warning : UiColors.TextMuted,
                 state.SettingsSelectedIndex == 0);
 
             DrawSettingRow(
@@ -108,7 +119,7 @@ namespace EvoV.Phone
                 "Mode Pesawat",
                 "Tahan banner & suara SMS masuk",
                 state.Settings.AirplaneMode ? "ON" : "OFF",
-                state.Settings.AirplaneMode ? InventoryPalette.Accent : InventoryPalette.TextMuted,
+                state.Settings.AirplaneMode ? UiColors.Accent : UiColors.TextMuted,
                 state.SettingsSelectedIndex == 1);
 
             DrawSettingRow(
@@ -119,7 +130,7 @@ namespace EvoV.Phone
                 "Wallpaper",
                 "Warna latar layar smartphone",
                 PhoneLabels.WallpaperName(state.Settings.Wallpaper),
-                InventoryPalette.Success,
+                UiColors.Success,
                 state.SettingsSelectedIndex == 2);
 
             DrawSettingRow(
@@ -130,7 +141,7 @@ namespace EvoV.Phone
                 "Nada Notifikasi",
                 "Preview langsung saat diubah",
                 PhoneLabels.ToneName(state.Settings.Tone),
-                InventoryPalette.TextSecondary,
+                UiColors.TextSecondary,
                 state.SettingsSelectedIndex == 3);
         }
 
@@ -145,11 +156,19 @@ namespace EvoV.Phone
             Color valueColor,
             bool selected)
         {
-            _canvas.DrawRect(x, y, w, h, selected ? InventoryPalette.SlotActive : InventoryPalette.Surface);
-            _canvas.DrawOutline(x, y, w, h, selected ? 2f : 1f, selected ? InventoryPalette.Accent : InventoryPalette.OutlineVariant);
+            UiKit.Card(
+                _canvas,
+                x,
+                y,
+                w,
+                h,
+                new UiCardProps(
+                    background: selected ? UiColors.SlotActive : UiColors.Surface,
+                    borderColor: selected ? UiColors.Accent : UiColors.OutlineVariant,
+                    borderThickness: selected ? 2f : 1f));
 
-            _canvas.DrawText(title, x + 10f, y + 10f, 0.26f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
-            _canvas.DrawText(subtitle, x + 10f, y + 35f, 0.20f, InventoryPalette.TextMuted, Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawText(title, x + 10f, y + 10f, 0.26f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawText(subtitle, x + 10f, y + 35f, 0.20f, UiColors.TextMuted, Alignment.Left, Font.ChaletLondon);
 
             _canvas.DrawText(valueText, x + w - 10f, y + 12f, 0.24f, valueColor, Alignment.Right, Font.ChaletLondon);
         }

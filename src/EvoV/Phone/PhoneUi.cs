@@ -4,8 +4,8 @@ using System.Drawing;
 using System.Globalization;
 using System.IO;
 using EvoV.Interiors;
-using EvoV.Inventory;
 using EvoV.UI;
+using EvoV.UI.Kit;
 using GTA.UI;
 using LemonUI.Tools;
 using Alignment = GTA.UI.Alignment;
@@ -90,9 +90,7 @@ namespace EvoV.Phone
             }
 
             // Smooth ease-out cubic slide-up / slide-down animation
-            float rawSlide = state.GetSlideProgress(nowMs);
-            float inv = 1f - rawSlide;
-            float easedSlide = 1f - inv * inv * inv;
+            float easedSlide = UiMotion.EaseOutCubic(state.GetSlideProgress(nowMs));
 
             float x = screenW - PhoneWidth - MarginRight;
             float targetY = 1080f - PhoneHeight - MarginBottom;
@@ -157,8 +155,13 @@ namespace EvoV.Phone
         {
             // Soft outer drop shadow + sleek double-rimmed obsidian bezel
             _canvas.DrawRect(x + 6f, y + 8f, PhoneWidth, PhoneHeight, Color.FromArgb(125, 0, 0, 0));
-            _canvas.DrawRect(x, y, PhoneWidth, PhoneHeight, BezelColor);
-            _canvas.DrawOutline(x, y, PhoneWidth, PhoneHeight, 2f, BezelOutline);
+            UiKit.Card(
+                _canvas,
+                x,
+                y,
+                PhoneWidth,
+                PhoneHeight,
+                new UiCardProps(background: BezelColor, borderColor: BezelOutline, borderThickness: 2f));
 
             float innerX = x + Bezel;
             float innerY = y + Bezel;
@@ -167,7 +170,7 @@ namespace EvoV.Phone
 
             // Procedural wallpaper background with subtle architectural grid & top theme accent
             DrawProceduralWallpaper(innerX, innerY, innerW, innerH, state.Settings.Wallpaper);
-            _canvas.DrawOutline(innerX, innerY, innerW, innerH, 1f, InventoryPalette.Divider);
+            _canvas.DrawOutline(innerX, innerY, innerW, innerH, 1f, UiColors.Divider);
 
             // Status bar + Dynamic Island pill
             _canvas.DrawRect(innerX, innerY, innerW, StatusBarHeight, StatusBarBg);
@@ -176,8 +179,13 @@ namespace EvoV.Phone
             const float islandH = 14f;
             float islandX = innerX + (innerW - islandW) * 0.5f;
             float islandY = innerY + (StatusBarHeight - islandH) * 0.5f;
-            _canvas.DrawRect(islandX, islandY, islandW, islandH, IslandColor);
-            _canvas.DrawOutline(islandX, islandY, islandW, islandH, 1f, Color.FromArgb(180, 44, 58, 48));
+            UiKit.Card(
+                _canvas,
+                islandX,
+                islandY,
+                islandW,
+                islandH,
+                new UiCardProps(background: IslandColor, borderColor: Color.FromArgb(180, 44, 58, 48), borderThickness: 1f));
             _canvas.DrawRect(islandX + islandW - 14f, islandY + 4f, 6f, 6f, CameraDotColor);
 
             _canvas.DrawTextCenteredY(
@@ -186,7 +194,7 @@ namespace EvoV.Phone
                 innerY,
                 StatusBarHeight,
                 0.23f,
-                InventoryPalette.Text,
+                UiColors.Text,
                 Alignment.Left,
                 Font.ChaletLondon);
 
@@ -194,8 +202,8 @@ namespace EvoV.Phone
                 ? "AIR"
                 : (state.Settings.SilentMode ? "MUTE" : "5G");
             Color statusColor = state.Settings.AirplaneMode
-                ? InventoryPalette.Accent
-                : (state.Settings.SilentMode ? InventoryPalette.Warning : InventoryPalette.Success);
+                ? UiColors.Accent
+                : (state.Settings.SilentMode ? UiColors.Warning : UiColors.Success);
 
             _canvas.DrawTextCenteredY(
                 statusFlags + " 100%",
@@ -207,7 +215,7 @@ namespace EvoV.Phone
                 Alignment.Right,
                 Font.ChaletLondon);
 
-            _canvas.DrawRect(innerX, innerY + StatusBarHeight - 1f, innerW, 1f, InventoryPalette.Divider);
+            UiKit.Divider(_canvas, innerX, innerY + StatusBarHeight - 1f, innerW, 1f, UiColors.Divider);
         }
 
         private void DrawProceduralWallpaper(float x, float y, float w, float h, PhoneWallpaperId wallpaper)
@@ -251,7 +259,7 @@ namespace EvoV.Phone
                 x + w * 0.5f,
                 y + 14f,
                 0.74f,
-                InventoryPalette.Text,
+                UiColors.Text,
                 Alignment.Center,
                 Font.ChaletLondon);
             _canvas.DrawText(
@@ -259,7 +267,7 @@ namespace EvoV.Phone
                 x + w * 0.5f,
                 y + 64f,
                 0.23f,
-                InventoryPalette.TextMuted,
+                UiColors.TextMuted,
                 Alignment.Center,
                 Font.ChaletLondon);
 
@@ -267,19 +275,21 @@ namespace EvoV.Phone
             float pillW = w - 32f;
             float pillX = x + 16f;
             float pillY = y + 88f;
-            _canvas.DrawRect(pillX, pillY, pillW, 26f, Color.FromArgb(200, 14, 19, 16));
-            _canvas.DrawOutline(pillX, pillY, pillW, 26f, 1f, InventoryPalette.Divider);
             string walletSummary = $"BANK {HudFormatter.FormatCash(bankBalance)}   |   CASH {HudFormatter.FormatCash(cashBalance)}";
             string fittedWallet = _canvas.FitTextWithEllipsis(walletSummary, pillW - 14f, 0.20f, Font.ChaletLondon);
-            _canvas.DrawTextCenteredY(
-                fittedWallet,
-                pillX + pillW * 0.5f,
+            UiKit.Badge(
+                _canvas,
+                pillX,
                 pillY,
+                pillW,
                 26f,
-                0.20f,
-                InventoryPalette.Success,
-                Alignment.Center,
-                Font.ChaletLondon);
+                fittedWallet,
+                new UiBadgeProps(
+                    background: Color.FromArgb(200, 14, 19, 16),
+                    textColor: UiColors.Success,
+                    borderColor: UiColors.Divider,
+                    outlineThickness: 1f,
+                    textScale: 0.20f));
 
             // 3-column smartphone app grid
             const int cols = PhoneState.HomeGridColumns;
@@ -297,13 +307,13 @@ namespace EvoV.Phone
 
             DrawHomeGridTile(
                 0, cols, x + padX, gridY, tileSize, colGap, rowGap, labelH,
-                "Messages", "SMS", _messagesIconPath, InventoryPalette.Accent,
+                "Messages", "SMS", _messagesIconPath, UiColors.Accent,
                 unread > 0 ? unread.ToString(CultureInfo.InvariantCulture) : null,
                 state.HomeSelectedIndex == (int)PhoneAppId.Messages);
 
             DrawHomeGridTile(
                 1, cols, x + padX, gridY, tileSize, colGap, rowGap, labelH,
-                "Maze Bank", "$", _bankIconPath, InventoryPalette.Success,
+                "Maze Bank", "$", _bankIconPath, UiColors.Success,
                 null,
                 state.HomeSelectedIndex == (int)PhoneAppId.Bank);
 
@@ -315,13 +325,13 @@ namespace EvoV.Phone
 
             DrawHomeGridTile(
                 3, cols, x + padX, gridY, tileSize, colGap, rowGap, labelH,
-                "Dynasty 8", "D8", _propertyIconPath, InventoryPalette.Warning,
+                "Dynasty 8", "D8", _propertyIconPath, UiColors.Warning,
                 activeProps > 0 ? activeProps.ToString(CultureInfo.InvariantCulture) : null,
                 state.HomeSelectedIndex == (int)PhoneAppId.Property);
 
             DrawHomeGridTile(
                 4, cols, x + padX, gridY, tileSize, colGap, rowGap, labelH,
-                "Kontak", "NPC", _contactsIconPath, InventoryPalette.Matcha,
+                "Kontak", "NPC", _contactsIconPath, UiColors.Matcha,
                 state.Contacts.Count > 0 ? state.Contacts.Count.ToString(CultureInfo.InvariantCulture) : null,
                 state.HomeSelectedIndex == (int)PhoneAppId.Contacts);
 
@@ -337,26 +347,26 @@ namespace EvoV.Phone
                 case PhoneAppId.Messages:
                     selectedTitle = "MESSAGES";
                     selectedSummary = unread > 0 ? $"{unread} pesan belum dibaca" : $"{state.Messages.Count} pesan tersimpan";
-                    cardAccent = InventoryPalette.Accent;
+                    cardAccent = UiColors.Accent;
                     break;
                 case PhoneAppId.Bank:
                     selectedTitle = "MAZE BANK";
                     selectedSummary = $"{state.Transactions.Count} riwayat transaksi tercatat";
-                    cardAccent = InventoryPalette.Success;
+                    cardAccent = UiColors.Success;
                     break;
                 case PhoneAppId.Property:
                     selectedTitle = "DYNASTY 8";
                     selectedSummary = propertyService != null && activeProps > 0
                         ? $"{propertyService.GetOwnedCount()} milik  |  {propertyService.GetRentedCount()} sewa aktif"
                         : "Survei, sewa & beli properti Los Santos";
-                    cardAccent = InventoryPalette.Warning;
+                    cardAccent = UiColors.Warning;
                     break;
                 case PhoneAppId.Contacts:
                     selectedTitle = "KONTAK NPC";
                     selectedSummary = state.Contacts.Count > 0
                         ? $"{state.Contacts.Count} kenalan tersimpan (Enter: panggil)"
                         : "Ajak akrab NPC lalu simpan kontaknya";
-                    cardAccent = InventoryPalette.Matcha;
+                    cardAccent = UiColors.Matcha;
                     break;
                 default:
                     selectedTitle = "SETTINGS";
@@ -365,9 +375,18 @@ namespace EvoV.Phone
                     break;
             }
 
-            _canvas.DrawRect(cardX, infoY, cardW, 48f, Color.FromArgb(228, 15, 20, 17));
-            _canvas.DrawOutline(cardX, infoY, cardW, 48f, 1f, InventoryPalette.OutlineVariant);
-            _canvas.DrawRect(cardX, infoY, 3f, 48f, cardAccent);
+            UiKit.Card(
+                _canvas,
+                cardX,
+                infoY,
+                cardW,
+                48f,
+                new UiCardProps(
+                    background: Color.FromArgb(228, 15, 20, 17),
+                    borderColor: UiColors.OutlineVariant,
+                    borderThickness: 1f,
+                    leftAccentColor: cardAccent,
+                    leftAccentWidth: 3f));
             _canvas.DrawText(
                 selectedTitle,
                 cardX + 12f,
@@ -382,7 +401,7 @@ namespace EvoV.Phone
                 cardX + 12f,
                 infoY + 24f,
                 0.22f,
-                InventoryPalette.TextSecondary,
+                UiColors.TextSecondary,
                 Alignment.Left,
                 Font.ChaletLondon);
 
@@ -392,7 +411,7 @@ namespace EvoV.Phone
                 x + w * 0.5f,
                 y + h - 20f,
                 0.18f,
-                InventoryPalette.TextMuted,
+                UiColors.TextMuted,
                 Alignment.Center,
                 Font.ChaletLondon);
         }
@@ -419,10 +438,15 @@ namespace EvoV.Phone
             float ty = gridY + row * (tileSize + labelH + rowGap);
 
             Color bg = selected ? Color.FromArgb(240, 26, 36, 30) : Color.FromArgb(215, 16, 22, 18);
-            Color border = selected ? iconAccent : InventoryPalette.OutlineVariant;
+            Color border = selected ? iconAccent : UiColors.OutlineVariant;
 
-            _canvas.DrawRect(tx, ty, tileSize, tileSize, bg);
-            _canvas.DrawOutline(tx, ty, tileSize, tileSize, selected ? 2f : 1f, border);
+            UiKit.Card(
+                _canvas,
+                tx,
+                ty,
+                tileSize,
+                tileSize,
+                new UiCardProps(background: bg, borderColor: border, borderThickness: selected ? 2f : 1f));
 
             // Top color accent strip inside app tile
             _canvas.DrawRect(tx + 2f, ty + 2f, tileSize - 4f, selected ? 4f : 2f, iconAccent);
@@ -432,7 +456,7 @@ namespace EvoV.Phone
                 // Render crisp PNG app sprite centered inside the tile
                 float spritePad = selected ? 10f : 12f;
                 float spriteSize = tileSize - spritePad * 2f;
-                Color tint = selected ? InventoryPalette.White : Color.FromArgb(230, 232, 236, 234);
+                Color tint = selected ? Color.White : Color.FromArgb(230, 232, 236, 234);
                 _canvas.DrawTexture(iconPath, tx + spritePad, ty + spritePad + 2f, spriteSize, spriteSize, tint, bypassThrottle: true);
             }
             else
@@ -448,27 +472,25 @@ namespace EvoV.Phone
                     ty + 2f,
                     tileSize,
                     0.33f,
-                    selected ? InventoryPalette.Text : iconAccent,
+                    selected ? UiColors.Text : iconAccent,
                     Alignment.Center,
                     Font.ChaletLondon);
             }
 
             if (!string.IsNullOrEmpty(badgeText))
             {
-                float badgeW = 24f;
-                float badgeH = 19f;
+                const float badgeW = 24f;
+                const float badgeH = 19f;
                 float bx = tx + tileSize - badgeW + 4f;
                 float by = ty - 5f;
-                _canvas.DrawRect(bx, by, badgeW, badgeH, InventoryPalette.Accent);
-                _canvas.DrawTextCenteredY(
-                    badgeText,
-                    bx + badgeW * 0.5f,
+                UiKit.Badge(
+                    _canvas,
+                    bx,
                     by,
+                    badgeW,
                     badgeH,
-                    0.20f,
-                    InventoryPalette.OnAccent,
-                    Alignment.Center,
-                    Font.ChaletLondon);
+                    badgeText,
+                    new UiBadgeProps(background: UiColors.Accent, textColor: UiColors.OnAccent, textScale: 0.20f));
             }
 
             string fittedLabel = _canvas.FitTextWithEllipsis(label, tileSize + 8f, 0.21f, Font.ChaletLondon);
@@ -477,7 +499,7 @@ namespace EvoV.Phone
                 tx + tileSize * 0.5f,
                 ty + tileSize + 5f,
                 0.21f,
-                selected ? InventoryPalette.Text : InventoryPalette.TextMuted,
+                selected ? UiColors.Text : UiColors.TextMuted,
                 Alignment.Center,
                 Font.ChaletLondon);
         }
@@ -486,13 +508,13 @@ namespace EvoV.Phone
         {
             const float headerH = 40f;
             _canvas.DrawRect(x, y, w, headerH, Color.FromArgb(232, 14, 19, 16));
-            _canvas.DrawRect(x, y + headerH - 1f, w, 1f, InventoryPalette.Divider);
+            UiKit.Divider(_canvas, x, y + headerH - 1f, w, 1f, UiColors.Divider);
 
             string fittedTitle = _canvas.FitTextWithEllipsis(title ?? string.Empty, w - 96f, 0.27f, Font.ChaletLondon);
-            _canvas.DrawTextCenteredY(fittedTitle, x + 12f, y, headerH, 0.27f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawTextCenteredY(fittedTitle, x + 12f, y, headerH, 0.27f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
             if (!string.IsNullOrEmpty(rightTag))
             {
-                _canvas.DrawTextCenteredY(rightTag, x + w - 12f, y, headerH, 0.20f, InventoryPalette.Accent, Alignment.Right, Font.ChaletLondon);
+                _canvas.DrawTextCenteredY(rightTag, x + w - 12f, y, headerH, 0.20f, UiColors.Accent, Alignment.Right, Font.ChaletLondon);
             }
         }
 
@@ -502,18 +524,27 @@ namespace EvoV.Phone
             float by = 1080f - BannerHeight - MarginBottom;
 
             _canvas.DrawRect(bx + 4f, by + 5f, BannerWidth, BannerHeight, Color.FromArgb(100, 0, 0, 0));
-            _canvas.DrawRect(bx, by, BannerWidth, BannerHeight, Color.FromArgb(238, 14, 19, 16));
-            _canvas.DrawOutline(bx, by, BannerWidth, BannerHeight, 1.5f, InventoryPalette.Accent);
-            _canvas.DrawRect(bx, by, 4f, BannerHeight, InventoryPalette.Accent);
+            UiKit.Card(
+                _canvas,
+                bx,
+                by,
+                BannerWidth,
+                BannerHeight,
+                new UiCardProps(
+                    background: Color.FromArgb(238, 14, 19, 16),
+                    borderColor: UiColors.Accent,
+                    borderThickness: 1.5f,
+                    leftAccentColor: UiColors.Accent,
+                    leftAccentWidth: 4f));
 
-            _canvas.DrawText("SMS BARU", bx + 14f, by + 7f, 0.19f, InventoryPalette.Accent, Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawText("SMS BARU", bx + 14f, by + 7f, 0.19f, UiColors.Accent, Alignment.Left, Font.ChaletLondon);
             string sender = _canvas.FitTextWithEllipsis(banner.Sender, BannerWidth - 110f, 0.24f, Font.ChaletLondon);
-            _canvas.DrawText(sender, bx + 84f, by + 6f, 0.24f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawText(sender, bx + 84f, by + 6f, 0.24f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
 
             string preview = _canvas.FitTextWithEllipsis(banner.Preview, BannerWidth - 26f, 0.23f, Font.ChaletLondon);
-            _canvas.DrawText(preview, bx + 14f, by + 32f, 0.23f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawText(preview, bx + 14f, by + 32f, 0.23f, UiColors.TextSecondary, Alignment.Left, Font.ChaletLondon);
 
-            _canvas.DrawText("Tekan [P] untuk membuka HP", bx + 14f, by + 54f, 0.18f, InventoryPalette.TextMuted, Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawText("Tekan [P] untuk membuka HP", bx + 14f, by + 54f, 0.18f, UiColors.TextMuted, Alignment.Left, Font.ChaletLondon);
         }
 
         private static string BuildSettingsSummary(PhoneSettings settings)
