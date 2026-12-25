@@ -129,11 +129,6 @@ namespace EvoV.Persistence
                 config.RobberyCooldownMinutes = 120;
             }
 
-            if (string.IsNullOrWhiteSpace(config.CarryBodyKey))
-            {
-                config.CarryBodyKey = "G";
-            }
-
             if (string.IsNullOrWhiteSpace(config.RestrainKey))
             {
                 config.RestrainKey = "T";

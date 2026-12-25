@@ -256,5 +256,63 @@ namespace EvoV.Tests.AI
                     playerIsRagdoll,
                     playerInWater));
         }
+
+        [Theory]
+        [InlineData(true, 1.3f, true, 1.4f, CarryVehicleTargetKind.None)]           // both > 1.2m
+        [InlineData(true, 0.8f, true, 1.1f, CarryVehicleTargetKind.Trunk)]          // trunk closer within 1.2m
+        [InlineData(true, 1.1f, true, 0.7f, CarryVehicleTargetKind.PassengerSeat)]  // passenger door closer within 1.2m
+        [InlineData(false, 0.5f, true, 1.0f, CarryVehicleTargetKind.PassengerSeat)] // no trunk, passenger valid
+        [InlineData(true, 1.2f, false, 0.4f, CarryVehicleTargetKind.Trunk)]         // boundary 1.2m trunk valid
+        [InlineData(true, 1.21f, false, 0.4f, CarryVehicleTargetKind.None)]         // just beyond 1.2m rejected
+        public void ResolveClosestVehicleTarget_Enforces1Point2MeterMutuallyExclusiveRule(
+            bool hasTrunk,
+            float trunkDist,
+            bool hasPassenger,
+            float passengerDist,
+            CarryVehicleTargetKind expected)
+        {
+            Assert.Equal(
+                expected,
+                NpcCarryEvaluator.ResolveClosestVehicleTarget(hasTrunk, trunkDist, hasPassenger, passengerDist));
+        }
+
+        [Fact]
+        public void BuildCarryMenuOptions_IsMutuallyExclusiveBetweenTrunkAndPassengerSeat()
+        {
+            CarryActionOption[] noneOpts = NpcCarryEvaluator.BuildCarryMenuOptions(CarryVehicleTargetKind.None, false, false);
+            Assert.Single(noneOpts);
+            Assert.Equal(CarryActionType.DropBody, noneOpts[0].Action);
+            Assert.Equal("Turunkan", noneOpts[0].Title);
+
+            CarryActionOption[] trunkOpts = NpcCarryEvaluator.BuildCarryMenuOptions(CarryVehicleTargetKind.Trunk, trunkIsOpen: false, trunkHasBody: false);
+            Assert.Equal(3, trunkOpts.Length);
+            Assert.Equal(CarryActionType.DropBody, trunkOpts[0].Action);
+            Assert.Equal(CarryActionType.PutInTrunk, trunkOpts[1].Action);
+            Assert.Equal("Ke Bagasi", trunkOpts[1].Title);
+            Assert.Equal(CarryActionType.ToggleTrunk, trunkOpts[2].Action);
+            Assert.Equal("Buka Bagasi", trunkOpts[2].Title);
+
+            CarryActionOption[] passengerOpts = NpcCarryEvaluator.BuildCarryMenuOptions(CarryVehicleTargetKind.PassengerSeat, trunkIsOpen: false, trunkHasBody: false);
+            Assert.Equal(2, passengerOpts.Length);
+            Assert.Equal(CarryActionType.DropBody, passengerOpts[0].Action);
+            Assert.Equal(CarryActionType.PutInPassengerSeat, passengerOpts[1].Action);
+            Assert.Equal("Ke Kursi", passengerOpts[1].Title);
+        }
+
+        [Fact]
+        public void BuildTrunkMenuOptions_IncludesTakeFromTrunkOnlyWhenOccupied()
+        {
+            CarryActionOption[] emptyClosed = NpcCarryEvaluator.BuildTrunkMenuOptions(trunkIsOpen: false, trunkHasBody: false);
+            Assert.Single(emptyClosed);
+            Assert.Equal(CarryActionType.ToggleTrunk, emptyClosed[0].Action);
+            Assert.Equal("Buka Bagasi", emptyClosed[0].Title);
+
+            CarryActionOption[] occupiedOpen = NpcCarryEvaluator.BuildTrunkMenuOptions(trunkIsOpen: true, trunkHasBody: true);
+            Assert.Equal(2, occupiedOpen.Length);
+            Assert.Equal(CarryActionType.TakeFromTrunk, occupiedOpen[0].Action);
+            Assert.Equal("Keluarkan", occupiedOpen[0].Title);
+            Assert.Equal(CarryActionType.ToggleTrunk, occupiedOpen[1].Action);
+            Assert.Equal("Tutup Bagasi", occupiedOpen[1].Title);
+        }
     }
 }

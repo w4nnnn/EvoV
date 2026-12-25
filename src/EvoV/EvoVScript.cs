@@ -74,8 +74,6 @@ namespace EvoV
         private Action _pendingPostMenuAction;
         private string _cachedToggleKeyRaw;
         private Keys _cachedToggleKey = Keys.F7;
-        private string _cachedCarryKeyRaw;
-        private Keys _cachedCarryKey = Keys.G;
         private string _cachedRestrainKeyRaw;
         private Keys _cachedRestrainKey = Keys.T;
         private string _cachedInventoryKeyRaw;
@@ -103,8 +101,6 @@ namespace EvoV
             _config = _configStore.LoadOrCreate();
             _cachedToggleKeyRaw = _config.ToggleMenuKey;
             _cachedToggleKey = ParseKey(_config.ToggleMenuKey, Keys.F7);
-            _cachedCarryKeyRaw = _config.CarryBodyKey;
-            _cachedCarryKey = ParseKey(_config.CarryBodyKey, Keys.G);
             _cachedRestrainKeyRaw = _config.RestrainKey;
             _cachedRestrainKey = ParseKey(_config.RestrainKey, Keys.T);
             _cachedInventoryKeyRaw = _config.InventoryToggleKey;
@@ -126,7 +122,7 @@ namespace EvoV
                 _survivalState,
                 _config,
                 _logger,
-                isBlocked: () => (_creatorMenu != null && _creatorMenu.IsOpen) || (_mainMenu != null && _mainMenu.IsOpen) || (_shopModule != null && _shopModule.IsOpen) || (_fishingModule != null && _fishingModule.IsActive) || (_stashModule != null && _stashModule.IsOpen),
+                isBlocked: () => (_creatorMenu != null && _creatorMenu.IsOpen) || (_mainMenu != null && _mainMenu.IsOpen) || (_shopModule != null && _shopModule.IsOpen) || (_fishingModule != null && _fishingModule.IsActive) || (_stashModule != null && _stashModule.IsOpen) || (_npcCarryModule != null && (_npcCarryModule.IsCarrying || _npcCarryModule.IsMenuOpen || _npcCarryModule.IsPostActionGraceActive)),
                 walletService: _walletService,
                 isExternalHudBlocked: () => (_npcLootModule != null && _npcLootModule.IsOpen) || (_shopModule != null && _shopModule.IsOpen) || (_fishingModule != null && _fishingModule.IsReeling) || (_stashModule != null && _stashModule.IsOpen),
                 isExternalProgressActive: () => _npcLootModule != null && _npcLootModule.IsSearching);
@@ -182,7 +178,17 @@ namespace EvoV
                 _npcBrainModule.Registry,
                 isMenuOpen: () => _mainMenu != null && _mainMenu.IsOpen,
                 isCreatorOpen: () => _creatorMenu != null && _creatorMenu.IsOpen,
-                _logger);
+                _logger,
+                isExternalUiBlocked: () =>
+                    (_inventoryService != null && _inventoryService.IsOpen) ||
+                    (_npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching)) ||
+                    (_interiorModule != null && (_interiorModule.IsTransitioning || _interiorModule.IsUnitPickerOpen)) ||
+                    (_shopModule != null && _shopModule.IsOpen) ||
+                    (_fishingModule != null && _fishingModule.IsActive) ||
+                    (_stashModule != null && _stashModule.IsOpen) ||
+                    (_phoneModule != null && _phoneModule.IsOpen) ||
+                    (_bankingModule != null && _bankingModule.IsOpen) ||
+                    (_npcInteractionModule != null && _npcInteractionModule.IsOpen));
             _scheduler.Register(_npcCarryModule);
 
             _npcLootModule = new NpcLootModule(
@@ -265,13 +271,32 @@ namespace EvoV
                     (_creatorMenu != null && _creatorMenu.IsOpen) ||
                     (_mainMenu != null && _mainMenu.IsOpen) ||
                     (_inventoryService != null && _inventoryService.IsOpen) ||
+                    (_npcCarryModule != null && (_npcCarryModule.IsCarrying || _npcCarryModule.IsMenuOpen)) ||
                     (_npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching)) ||
                     (_interiorModule != null && (_interiorModule.IsTransitioning || _interiorModule.IsUnitPickerOpen)) ||
                     (_stashModule != null && _stashModule.IsOpen),
                 onReportRobberyAlarm: (nowMs, storePos, lethal) =>
                     _npcBrainModule?.ReportStoreRobberyAlarm(nowMs, storePos, lethal),
                 logger: _logger,
-                storageRoot: storageRoot);
+                storageRoot: storageRoot,
+                onDepositBankWage: (amount, txTitle) =>
+                {
+                    CharacterProfile profile = _survivalState?.ActiveProfile;
+                    if (profile == null || amount <= 0)
+                    {
+                        return false;
+                    }
+
+                    long next = (long)Math.Max(0, profile.BankBalance) + amount;
+                    profile.BankBalance = (int)Math.Min(int.MaxValue, next);
+                    _survivalState.ForceAutoSave("cashier-shift-wage");
+                    if (_phoneModule?.Service != null && !string.IsNullOrWhiteSpace(txTitle))
+                    {
+                        _phoneModule.Service.RecordTransaction(txTitle, amount, isBankAccount: true);
+                    }
+
+                    return true;
+                });
             _scheduler.Register(_shopModule);
 
             var fishingStatsStore = new FishingStatsStore(profilesDir, _logger);
@@ -342,7 +367,7 @@ namespace EvoV
                     (_creatorMenu != null && _creatorMenu.IsOpen) ||
                     (_mainMenu != null && _mainMenu.IsOpen) ||
                     (_inventoryService != null && _inventoryService.IsOpen) ||
-                    (_npcCarryModule != null && _npcCarryModule.IsCarrying) ||
+                    (_npcCarryModule != null && (_npcCarryModule.IsCarrying || _npcCarryModule.IsMenuOpen || _npcCarryModule.IsPostActionGraceActive)) ||
                     (_npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching)) ||
                     (_interiorModule != null && (_interiorModule.IsTransitioning || _interiorModule.IsUnitPickerOpen)) ||
                     (_shopModule != null && _shopModule.IsOpen) ||
@@ -352,6 +377,7 @@ namespace EvoV
                     (_bankingModule != null && _bankingModule.IsOpen),
                 hasHigherPriorityPrompt: () =>
                     !string.IsNullOrEmpty(_npcBrainModule?.CurrentContextPrompt) ||
+                    (_npcCarryModule != null && _npcCarryModule.HasActivePrompt) ||
                     (_stashModule != null && _stashModule.HasActivePrompt) ||
                     (_interiorModule != null && _interiorModule.HasActivePrompt) ||
                     (_bankingModule != null && _bankingModule.HasActivePrompt) ||
@@ -415,7 +441,8 @@ namespace EvoV
                     _survivalState.ForceAutoSave("npc-intimate-rest");
                 },
                 tryToggleRestrain: () => _npcBrainModule?.ToggleRestrain(),
-                tryToggleCarry: () => _npcCarryModule?.ToggleCarry());
+                tryToggleCarry: () => _npcCarryModule?.ToggleCarry(),
+                isPedStoredInTrunk: handle => _npcCarryModule != null && _npcCarryModule.IsPedStoredInTrunk(handle));
             if (_phoneModule != null)
             {
                 _phoneModule.NpcContactCallHandler = _npcInteractionModule.TrySummonContact;
@@ -594,35 +621,22 @@ namespace EvoV
             try
             {
                 Keys toggleKey = GetToggleMenuKey();
-                Keys carryKey = GetCarryKey();
                 Keys restrainKey = GetRestrainKey();
                 Keys inventoryKey = GetInventoryKey();
                 Keys phoneKey = GetPhoneKey();
-                if (carryKey == toggleKey)
-                {
-                    // Never shadow the menu key; fall back to the documented default unless it is also toggleKey.
-                    carryKey = Keys.G != toggleKey ? Keys.G : Keys.None;
-                }
 
-                if (inventoryKey == toggleKey || inventoryKey == carryKey)
+                if (inventoryKey == toggleKey)
                 {
-                    // Never shadow menu or carry keys; fall back to the documented default unless it is also toggleKey.
+                    // Never shadow menu key; fall back to the documented default unless it is also toggleKey.
                     inventoryKey = Keys.I != toggleKey ? Keys.I : Keys.None;
                 }
 
-                if (inventoryKey != Keys.None && inventoryKey == carryKey)
-                {
-                    // The inventory fallback itself collides with the carry key: revert carry too,
-                    // otherwise one key silently shadows the other.
-                    carryKey = Keys.G != toggleKey ? Keys.G : Keys.None;
-                }
-
-                if (restrainKey == toggleKey || restrainKey == carryKey || restrainKey == inventoryKey)
+                if (restrainKey == toggleKey || restrainKey == inventoryKey)
                 {
                     restrainKey = Keys.T != toggleKey ? Keys.T : Keys.None;
                 }
 
-                if (phoneKey == toggleKey || phoneKey == carryKey || phoneKey == inventoryKey || phoneKey == restrainKey)
+                if (phoneKey == toggleKey || phoneKey == inventoryKey || phoneKey == restrainKey)
                 {
                     phoneKey = Keys.P != toggleKey ? Keys.P : Keys.None;
                 }
@@ -698,6 +712,12 @@ namespace EvoV
                         handled = true;
                     }
 
+                    if (_npcCarryModule != null && _npcCarryModule.IsMenuOpen)
+                    {
+                        _npcCarryModule.CloseMenuFromKeybind();
+                        handled = true;
+                    }
+
                     if (_interiorModule != null && _interiorModule.IsUnitPickerOpen)
                     {
                         _interiorModule.CloseUnitPicker();
@@ -749,7 +769,17 @@ namespace EvoV
 
                 if (inventoryKey != Keys.None && e.KeyCode == inventoryKey)
                 {
-                    if (_isSandboxActive && !_creatorMenu.IsOpen && !_mainMenu.IsOpen && (_shopModule == null || !_shopModule.IsOpen) && (_fishingModule == null || !_fishingModule.IsActive) && (_stashModule == null || !_stashModule.IsOpen) && (_bankingModule == null || !_bankingModule.IsOpen) && (_interiorModule == null || !_interiorModule.IsUnitPickerOpen))
+                    if (_isSandboxActive
+                        && !_creatorMenu.IsOpen
+                        && !_mainMenu.IsOpen
+                        && (_shopModule == null || !_shopModule.IsOpen)
+                        && (_fishingModule == null || !_fishingModule.IsActive)
+                        && (_stashModule == null || !_stashModule.IsOpen)
+                        && (_bankingModule == null || !_bankingModule.IsOpen)
+                        && (_interiorModule == null || !_interiorModule.IsUnitPickerOpen)
+                        && (_npcInteractionModule == null || !_npcInteractionModule.IsOpen)
+                        && (_npcLootModule == null || (!_npcLootModule.IsOpen && !_npcLootModule.IsSearching))
+                        && (_npcCarryModule == null || (!_npcCarryModule.IsCarrying && !_npcCarryModule.IsMenuOpen)))
                     {
                         _phoneModule?.CloseFromKeybind();
                         _inventoryService?.Toggle();
@@ -807,6 +837,7 @@ namespace EvoV
                     && (_bankingModule == null || !_bankingModule.IsOpen)
                     && (_fishingModule == null || !_fishingModule.IsActive)
                     && (_npcInteractionModule == null || !_npcInteractionModule.IsOpen)
+                    && (_npcCarryModule == null || (!_npcCarryModule.IsCarrying && !_npcCarryModule.IsMenuOpen && !_npcCarryModule.IsPostActionGraceActive))
                     && (_interiorModule == null || !_interiorModule.IsUnitPickerOpen))
                 {
                     if (_npcInteractionModule != null && _npcInteractionModule.TryHandleVehicleTriggerKey(e.KeyCode))
@@ -845,27 +876,21 @@ namespace EvoV
                     }
                 }
 
-                if (carryKey != Keys.None && e.KeyCode == carryKey)
-                {
-                    if (!_isSandboxActive)
-                    {
-                        _npcCarryModule?.ForceDrop();
-                    }
-                    else if (_npcLootModule == null || (!_npcLootModule.IsOpen && !_npcLootModule.IsSearching))
-                    {
-                        _npcCarryModule?.ToggleCarry();
-                    }
-
-                    return;
-                }
-
                 if (restrainKey != Keys.None && e.KeyCode == restrainKey)
                 {
                     if (_isSandboxActive
                         && !_creatorMenu.IsOpen
                         && !_mainMenu.IsOpen
                         && (_inventoryService == null || !_inventoryService.IsOpen)
-                        && (_npcLootModule == null || !_npcLootModule.IsOpen))
+                        && (_npcLootModule == null || (!_npcLootModule.IsOpen && !_npcLootModule.IsSearching))
+                        && (_shopModule == null || !_shopModule.IsOpen)
+                        && (_stashModule == null || !_stashModule.IsOpen)
+                        && (_bankingModule == null || !_bankingModule.IsOpen)
+                        && (_phoneModule == null || !_phoneModule.IsOpen)
+                        && (_fishingModule == null || !_fishingModule.IsActive)
+                        && (_interiorModule == null || !_interiorModule.IsUnitPickerOpen)
+                        && (_npcInteractionModule == null || !_npcInteractionModule.IsOpen)
+                        && (_npcCarryModule == null || (!_npcCarryModule.IsCarrying && !_npcCarryModule.IsMenuOpen)))
                     {
                         _npcBrainModule?.ToggleRestrain();
                     }

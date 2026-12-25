@@ -20,6 +20,12 @@ namespace EvoV.GameBridge
         private const ulong HashSetDriveTaskMaxCruiseSpeed = 0x404A5AA9B9F0B746UL;
         private const ulong HashSetDriveTaskDrivingStyle = 0xDACE1BE37D88AF67UL;
         private const ulong HashSetVehicleOnGroundProperly = 0x49733E92263139D1UL;
+        private const ulong HashGetEntityBoneIndexByName = 0xFB71170B7E76ACBAUL;
+        private const ulong HashGetWorldPositionOfEntityBone = 0x44A8FCB8ED227738UL;
+        private const ulong HashSetVehicleDoorOpen = 0x7C65DAC73C35C862UL;
+        private const ulong HashSetVehicleDoorShut = 0x93D9BD300D7789E5UL;
+        private const ulong HashGetVehicleDoorAngleRatio = 0xFE3F9C29F7B32BD5UL;
+        private const ulong HashGetVehicleDoorLockStatus = 0x25BC98A59C2EA962UL;
 
         public static int CreateVehicle(uint modelHash, float x, float y, float z, float heading, bool isNetwork, bool netMissionEntity)
         {
@@ -151,6 +157,66 @@ namespace EvoV.GameBridge
             }
 
             return Function.Call<bool>((Hash)HashSetVehicleOnGroundProperly, vehicleHandle, 5.0f);
+        }
+
+        public static int GetEntityBoneIndexByName(int entityHandle, string boneName)
+        {
+            if (entityHandle == 0 || string.IsNullOrEmpty(boneName))
+            {
+                return -1;
+            }
+
+            return Function.Call<int>((Hash)HashGetEntityBoneIndexByName, entityHandle, boneName);
+        }
+
+        public static Vector3 GetWorldPositionOfEntityBone(int entityHandle, int boneIndex)
+        {
+            if (entityHandle == 0 || boneIndex < 0)
+            {
+                return Vector3.Zero;
+            }
+
+            return Function.Call<Vector3>((Hash)HashGetWorldPositionOfEntityBone, entityHandle, boneIndex);
+        }
+
+        public static void SetVehicleDoorOpen(int vehicleHandle, int doorIndex, bool loose, bool openInstantly)
+        {
+            if (vehicleHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashSetVehicleDoorOpen, vehicleHandle, doorIndex, loose, openInstantly);
+        }
+
+        public static void SetVehicleDoorShut(int vehicleHandle, int doorIndex, bool closeInstantly)
+        {
+            if (vehicleHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashSetVehicleDoorShut, vehicleHandle, doorIndex, closeInstantly);
+        }
+
+        public static float GetVehicleDoorAngleRatio(int vehicleHandle, int doorIndex)
+        {
+            if (vehicleHandle == 0)
+            {
+                return 0f;
+            }
+
+            return Function.Call<float>((Hash)HashGetVehicleDoorAngleRatio, vehicleHandle, doorIndex);
+        }
+
+        public static int GetVehicleDoorLockStatus(int vehicleHandle)
+        {
+            if (vehicleHandle == 0)
+            {
+                return 0;
+            }
+
+            return Function.Call<int>((Hash)HashGetVehicleDoorLockStatus, vehicleHandle);
         }
     }
 }

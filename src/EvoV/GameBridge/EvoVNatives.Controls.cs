@@ -8,6 +8,8 @@ namespace EvoV.GameBridge
     {
         // Sandbox isolation, player switch, death/arrest restart, and script suppression
         private const ulong HashDisableControlAction = 0xFE99B66D079CF6BCUL;
+        private const ulong HashDisableAllControlActions = 0x5F4B6931816E599BUL;
+        private const ulong HashIsUsingKeyboardAndMouse = 0xA571D46727E2B718UL;
         private const ulong HashIsDisabledControlJustPressed = 0x91AEF906BCA88877UL;
         private const ulong HashIsDisabledControlPressed = 0xE2587F8CBBD87B1DUL;
         private const ulong HashIsPlayerSwitchInProgress = 0xD9D2CFFF49FAB35FUL;
@@ -31,6 +33,16 @@ namespace EvoV.GameBridge
         public static void DisableControlAction(int padIndex, int control, bool disableRelatedActions = true)
         {
             Function.Call((Hash)HashDisableControlAction, padIndex, control, disableRelatedActions);
+        }
+
+        public static void DisableAllControlActions(int padIndex)
+        {
+            Function.Call((Hash)HashDisableAllControlActions, padIndex);
+        }
+
+        public static bool IsUsingKeyboardAndMouse(int padIndex = 0)
+        {
+            return Function.Call<bool>((Hash)HashIsUsingKeyboardAndMouse, padIndex);
         }
 
         public static bool IsDisabledControlJustPressed(int padIndex, int control)

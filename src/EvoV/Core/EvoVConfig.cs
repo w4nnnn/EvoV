@@ -60,9 +60,6 @@ namespace EvoV.Core
         public bool ShowInteriorBlips { get; set; }
 
         [DataMember]
-        public string CarryBodyKey { get; set; }
-
-        [DataMember]
         public string RestrainKey { get; set; }
 
         [DataMember]
@@ -150,7 +147,6 @@ namespace EvoV.Core
             EnableBodyCarry = true;
             EnableInteriors = true;
             ShowInteriorBlips = true;
-            CarryBodyKey = "G";
             RestrainKey = "T";
             InventoryToggleKey = "I";
             EnablePhone = true;

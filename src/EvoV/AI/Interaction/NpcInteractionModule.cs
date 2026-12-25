@@ -52,6 +52,7 @@ namespace EvoV.AI
         private readonly Action _onIntimateRestCompleted;
         private readonly Action _tryToggleRestrain;
         private readonly Action _tryToggleCarry;
+        private readonly Func<int, bool> _isPedStoredInTrunk;
         private readonly EvoVLogger _logger;
         private readonly NpcInteractionUi _ui = new NpcInteractionUi();
         private readonly NpcAiChatClient _aiClient;
@@ -180,7 +181,8 @@ namespace EvoV.AI
             Func<bool> isInsidePlayerSafehouse = null,
             Action onIntimateRestCompleted = null,
             Action tryToggleRestrain = null,
-            Action tryToggleCarry = null)
+            Action tryToggleCarry = null,
+            Func<int, bool> isPedStoredInTrunk = null)
         {
             _config = config;
             _npcRegistry = npcRegistry;
@@ -197,6 +199,7 @@ namespace EvoV.AI
             _onIntimateRestCompleted = onIntimateRestCompleted;
             _tryToggleRestrain = tryToggleRestrain;
             _tryToggleCarry = tryToggleCarry;
+            _isPedStoredInTrunk = isPedStoredInTrunk;
             _logger = logger;
             _aiClient = new NpcAiChatClient(logger);
         }
@@ -699,6 +702,7 @@ namespace EvoV.AI
                     CloseMenu(suppressCombat: false);
                 }
 
+                _candidatePed = null;
                 CurrentContextPrompt = null;
                 DrawOverlay(nowMs);
                 return;
@@ -748,6 +752,8 @@ namespace EvoV.AI
             int activeHandle = _activePed != null && _activePed.Exists() ? _activePed.Handle : 0;
             int pendingHandle = _pendingAi?.TargetPed != null && _pendingAi.TargetPed.Exists() ? _pendingAi.TargetPed.Handle : 0;
 
+            PruneStaleHandles(_assignedTasksByPedHandle, activeHandle, pendingHandle);
+            PruneStaleHandleSet(_meetupPedHandles, activeHandle, pendingHandle);
             PruneStaleHandles(_trustByPedHandle, activeHandle, pendingHandle);
             PruneStaleHandles(_moodByPedHandle, activeHandle, pendingHandle);
             PruneStaleHandles(_npcInventoryByPedHandle, activeHandle, pendingHandle);
@@ -757,6 +763,35 @@ namespace EvoV.AI
             PruneStaleHandles(_chatHistoryByPed, activeHandle, pendingHandle);
             PruneTradeRuntimeCaches(activeHandle, pendingHandle);
             PruneRelationshipRuntimeCaches(activeHandle, pendingHandle);
+        }
+
+        private void PruneStaleHandleSet(HashSet<int> set, int activeHandle, int pendingHandle)
+        {
+            if (set.Count == 0)
+            {
+                return;
+            }
+
+            _pruneBuffer.Clear();
+            foreach (int handle in set)
+            {
+                if (handle == activeHandle ||
+                    handle == pendingHandle ||
+                    _companions.ContainsKey(handle))
+                {
+                    continue;
+                }
+
+                if (!EvoVNatives.DoesEntityExist(handle))
+                {
+                    _pruneBuffer.Add(handle);
+                }
+            }
+
+            for (int i = 0; i < _pruneBuffer.Count; i++)
+            {
+                set.Remove(_pruneBuffer[i]);
+            }
         }
 
         private void PruneStaleHandles<TValue>(Dictionary<int, TValue> dict, int activeHandle, int pendingHandle)
@@ -771,8 +806,7 @@ namespace EvoV.AI
             {
                 if (handle == activeHandle ||
                     handle == pendingHandle ||
-                    _companions.ContainsKey(handle) ||
-                    _assignedTasksByPedHandle.ContainsKey(handle))
+                    _companions.ContainsKey(handle))
                 {
                     continue;
                 }
@@ -885,7 +919,7 @@ namespace EvoV.AI
             Ped curPlayer = Game.Player?.Character;
             bool curInVeh = curPlayer != null && curPlayer.Exists() && curPlayer.IsInVehicle();
 
-            if (!IsOpen && _pendingAi == null && !_hasHigherPriorityPrompt() &&
+            if (!IsOpen && _pendingAi == null && !_isBlocked() && !_hasHigherPriorityPrompt() &&
                 _candidatePed != null && _candidatePed.Exists() && (!curInVeh || !_candidatePed.IsDead) &&
                 TryProjectPedAnchor(_candidatePed, out promptAnchorX, out promptAnchorY))
             {
@@ -954,7 +988,7 @@ namespace EvoV.AI
                 }
                 else
                 {
-                    promptSubtitle = _candidateRoleLabel;
+                    promptSubtitle = string.Empty;
                     promptTone = candMood == NpcMood.Hostile ? WorldPromptTone.Warning : WorldPromptTone.Primary;
                 }
             }
@@ -1101,6 +1135,14 @@ namespace EvoV.AI
             _giveSelectedIndex = 0;
             ClearTradeUiState();
             ClearPendingAiTrade();
+
+            // 1 option -> execute immediately without opening the menu; 2+ -> open 3D menu
+            if (_activeMenuEntries.Count == 1 && !_activeMenuEntries[0].IsSubmenu && !_activeMenuEntries[0].IsBack)
+            {
+                ExecuteSelectedCommand(_activeMenuEntries[0].Option);
+                return;
+            }
+
             ApplyInteractionSlowMo(true);
 
             if (!snapshot.IsDead && !snapshot.IsRestrained && !snapshot.IsSurrendered && !ped.IsInVehicle())
@@ -1966,6 +2008,11 @@ namespace EvoV.AI
         private bool IsPedInteractable(Ped ped, Ped player, float maxRange, bool allowInSameVehicle = false)
         {
             if (ped == null || !ped.Exists() || ped.Handle == player.Handle)
+            {
+                return false;
+            }
+
+            if (_isPedStoredInTrunk != null && _isPedStoredInTrunk(ped.Handle))
             {
                 return false;
             }

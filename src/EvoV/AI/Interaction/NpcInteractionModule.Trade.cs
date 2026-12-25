@@ -802,17 +802,29 @@ namespace EvoV.AI
             }
             else if (direction == NpcTradeDirection.PlayerSellsToNpc)
             {
-                int slotToUse = FindPlayerSellSlot(itemDefName, safeQty, preferredPlayerSlot);
-                if (slotToUse < 0)
+                List<KeyValuePair<int, int>> sellPlan = PlanPlayerSellSlots(itemDefName, safeQty, preferredPlayerSlot);
+                if (sellPlan == null)
                 {
                     _ui.ShowDialogue(speaker, $"Kamu tidak punya {safeQty}x {itemLabel} yang siap dijual.", _lastNowMs, "TIDAK ADA ITEM", false);
                     return false;
                 }
 
-                if (!_inventoryService.TransferSlotToNpc(slotToUse, safeQty))
+                int transferredQty = 0;
+                for (int i = 0; i < sellPlan.Count; i++)
                 {
-                    _ui.ShowDialogue(speaker, "Gagal menyerahkan barang ke NPC.", _lastNowMs, "GAGAL", false);
-                    return false;
+                    KeyValuePair<int, int> step = sellPlan[i];
+                    if (!_inventoryService.TransferSlotToNpc(step.Key, step.Value))
+                    {
+                        if (transferredQty > 0)
+                        {
+                            _inventoryService.AddItem(itemDefName, transferredQty);
+                        }
+
+                        _ui.ShowDialogue(speaker, "Gagal menyerahkan barang ke NPC.", _lastNowMs, "GAGAL", false);
+                        return false;
+                    }
+
+                    transferredQty += step.Value;
                 }
 
                 bool paidOk;
@@ -872,14 +884,17 @@ namespace EvoV.AI
             return false;
         }
 
-        private int FindPlayerSellSlot(string itemDefName, int minAmount, int preferredSlot)
+        private List<KeyValuePair<int, int>> PlanPlayerSellSlots(string itemDefName, int totalQty, int preferredSlot)
         {
-            if (_inventoryService == null || _inventoryService.Inventory == null)
+            if (_inventoryService == null || _inventoryService.Inventory == null || totalQty <= 0)
             {
-                return -1;
+                return null;
             }
 
             InventoryData inv = _inventoryService.Inventory;
+            var plan = new List<KeyValuePair<int, int>>(4);
+            int remaining = totalQty;
+
             if (preferredSlot >= 0)
             {
                 for (int i = 0; i < inv.Items.Count; i++)
@@ -887,28 +902,39 @@ namespace EvoV.AI
                     InventoryItem pref = inv.Items[i];
                     if (pref != null &&
                         pref.Slot == preferredSlot &&
-                        pref.Amount >= minAmount &&
+                        pref.Amount > 0 &&
                         string.Equals(pref.DefName, itemDefName, StringComparison.OrdinalIgnoreCase) &&
                         !_inventoryService.IsSlotEquipped(preferredSlot))
                     {
-                        return preferredSlot;
+                        int take = Math.Min(pref.Amount, remaining);
+                        plan.Add(new KeyValuePair<int, int>(preferredSlot, take));
+                        remaining -= take;
+                        break;
                     }
                 }
             }
 
-            for (int i = 0; i < inv.Items.Count; i++)
+            if (remaining > 0)
             {
-                InventoryItem st = inv.Items[i];
-                if (st != null &&
-                    st.Amount >= minAmount &&
-                    string.Equals(st.DefName, itemDefName, StringComparison.OrdinalIgnoreCase) &&
-                    !_inventoryService.IsSlotEquipped(st.Slot))
+                for (int i = 0; i < inv.Items.Count && remaining > 0; i++)
                 {
-                    return st.Slot;
+                    InventoryItem st = inv.Items[i];
+                    if (st == null ||
+                        st.Amount <= 0 ||
+                        st.Slot == preferredSlot ||
+                        !string.Equals(st.DefName, itemDefName, StringComparison.OrdinalIgnoreCase) ||
+                        _inventoryService.IsSlotEquipped(st.Slot))
+                    {
+                        continue;
+                    }
+
+                    int take = Math.Min(st.Amount, remaining);
+                    plan.Add(new KeyValuePair<int, int>(st.Slot, take));
+                    remaining -= take;
                 }
             }
 
-            return -1;
+            return remaining == 0 ? plan : null;
         }
     }
 }

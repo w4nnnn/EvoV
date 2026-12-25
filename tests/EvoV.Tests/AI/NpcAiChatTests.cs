@@ -890,5 +890,45 @@ namespace EvoV.Tests.AI
                 guardCtx);
             Assert.Equal(NpcCommandIntent.Flee, lowHpFlee.ResolvedAction);
         }
+
+        [Fact]
+        public void ExtractProviderContent_Gemini_SkipsThoughtParts()
+        {
+            string rawGemini =
+                "{\"candidates\":[{\"content\":{\"parts\":[" +
+                "{\"text\":\"Internal reasoning about the player\",\"thought\":true}," +
+                "{\"text\":\"{\\\"reply\\\":\\\"Halo bro!\\\",\\\"action\\\":\\\"NONE\\\"}\"}" +
+                "]}}]}";
+
+            string extracted = NpcAiChatEngine.ExtractProviderContent("gemini", rawGemini);
+            Assert.Equal("{\"reply\":\"Halo bro!\",\"action\":\"NONE\"}", extracted);
+
+            // Also works when "thought": true appears before "text"
+            string rawGeminiReversed =
+                "{\"candidates\":[{\"content\":{\"parts\":[" +
+                "{\"thought\":true,\"text\":\"Thinking first\"}," +
+                "{\"text\":\"{\\\"reply\\\":\\\"Siap!\\\"}\"}" +
+                "]}}]}";
+
+            string extractedReversed = NpcAiChatEngine.ExtractProviderContent("gemini", rawGeminiReversed);
+            Assert.Equal("{\"reply\":\"Siap!\"}", extractedReversed);
+        }
+
+        [Fact]
+        public void ParseAiReply_IgnoresQuotedJsonKeysInsideReplyString()
+        {
+            var ctx = new NpcContextSnapshot
+            {
+                NpcName = "Dika",
+                Archetype = NpcArchetype.Civilian,
+                PlayerHasWeapon = true
+            };
+
+            string payload = "{\"reply\":\"Dia tadi bilang \\\"cash\\\": 500 tapi bohong!\",\"action\":\"HANDS_UP\",\"cash\":0}";
+            NpcInteractionOutcome outcome = NpcAiChatEngine.ParseAiReply(payload, ctx);
+
+            Assert.Equal(NpcCommandIntent.HandsUp, outcome.ResolvedAction);
+            Assert.Equal(0, outcome.CashHandedOver);
+        }
     }
 }

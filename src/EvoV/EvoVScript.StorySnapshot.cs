@@ -185,11 +185,6 @@ namespace EvoV
             return GetCachedKey(_config?.ToggleMenuKey, Keys.F7, ref _cachedToggleKeyRaw, ref _cachedToggleKey);
         }
 
-        private Keys GetCarryKey()
-        {
-            return GetCachedKey(_config?.CarryBodyKey, Keys.G, ref _cachedCarryKeyRaw, ref _cachedCarryKey);
-        }
-
         private Keys GetRestrainKey()
         {
             return GetCachedKey(_config?.RestrainKey, Keys.T, ref _cachedRestrainKeyRaw, ref _cachedRestrainKey);

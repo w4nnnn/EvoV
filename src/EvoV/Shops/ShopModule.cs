@@ -65,6 +65,8 @@ namespace EvoV.Shops
         private readonly SafeDialMinigameUi _safeDialUi;
         private readonly CircleClickMinigameUi _registerMinigameUi;
         private readonly MinigamePedAnimator _pedAnimator;
+        private readonly ShopShiftController _shiftController;
+        private readonly ShopRegisterMenuUi _registerMenuUi = new ShopRegisterMenuUi();
         private readonly EvoVUiCanvas _robberyHud = new EvoVUiCanvas();
         private readonly Random _rng = new Random();
 
@@ -102,7 +104,8 @@ namespace EvoV.Shops
             Action<long, Vector3, bool> onReportRobberyAlarm = null,
             EvoVLogger logger = null,
             IReadOnlyList<ShopLocation> locations = null,
-            string storageRoot = null)
+            string storageRoot = null,
+            Func<int, string, bool> onDepositBankWage = null)
         {
             _inventory = inventory ?? throw new ArgumentNullException(nameof(inventory));
             _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
@@ -116,6 +119,7 @@ namespace EvoV.Shops
             _safeDialUi = new SafeDialMinigameUi(storageRoot);
             _registerMinigameUi = new CircleClickMinigameUi(storageRoot);
             _pedAnimator = new MinigamePedAnimator(_logger);
+            _shiftController = new ShopShiftController(_inventory, _catalog, onDepositBankWage, _logger);
 
             _ui = new ShopUi(
                 _inventory,
@@ -135,7 +139,9 @@ namespace EvoV.Shops
             _robberyStore?.Delete(profileId);
         }
 
-        public bool IsOpen => _isShopUiOpen || _safeDialUi.IsActive || _registerMinigameUi.IsActive;
+        public bool IsOpen => _isShopUiOpen || _safeDialUi.IsActive || _registerMinigameUi.IsActive || _shiftController.IsCheckoutUiOpen || _registerMenuUi.IsOpen;
+
+        public bool IsShiftActive => _shiftController.IsShiftActive;
 
         public bool IsRobberyActive => _activeRobbery != null;
 
@@ -151,6 +157,7 @@ namespace EvoV.Shops
         public void OnSandboxEnter()
         {
             CloseAllUi();
+            _shiftController.EndShift("sandbox-enter", payWages: false);
             _activeRobbery = null;
             _robberyRegisterPayoutBlocked = false;
             CurrentContextPrompt = string.Empty;
@@ -168,6 +175,7 @@ namespace EvoV.Shops
         public void OnSandboxExit()
         {
             CloseAllUi();
+            _shiftController.EndShift("sandbox-exit", payWages: true);
             _pedAnimator.Stop(Game.Player?.Character);
             _activeRobbery = null;
             _robberyRegisterPayoutBlocked = false;
@@ -181,6 +189,7 @@ namespace EvoV.Shops
         public void Dispose()
         {
             CloseAllUi();
+            _shiftController.Dispose();
             _pedAnimator.Dispose();
             _activeRobbery = null;
             CurrentContextPrompt = string.Empty;
@@ -216,6 +225,7 @@ namespace EvoV.Shops
             {
                 CurrentContextPrompt = string.Empty;
                 CloseAllUi();
+                _shiftController.EndShift("player-dead", payWages: true);
                 _pedAnimator.Stop(playerPed);
                 _activeRobbery = null;
                 return;
@@ -285,6 +295,36 @@ namespace EvoV.Shops
                 return;
             }
 
+            // Handle active unified [E] Cash Register Action Menu (Opsi A).
+            if (_registerMenuUi.IsOpen)
+            {
+                CurrentContextPrompt = string.Empty;
+                ShopLocation menuStore = _registerMenuUi.ActiveStore;
+                if ((_isBlocked != null && _isBlocked())
+                    || playerPed.IsInVehicle()
+                    || menuStore == null
+                    || menuStore.DistanceSquaredTo(playerPos.X, playerPos.Y, playerPos.Z) > (4.0f * 4.0f))
+                {
+                    _registerMenuUi.Close();
+                    return;
+                }
+
+                Vector3 anchor = ResolveCounterPromptAnchor(menuStore, nowMs, out _, out _);
+                _registerMenuUi.UpdateAndDraw(anchor, nowMs, out ShopRegisterAction chosen, out _);
+                if (chosen == ShopRegisterAction.OpenShop)
+                {
+                    OpenShopUi(menuStore);
+                }
+                else if (chosen == ShopRegisterAction.StartCashierShift)
+                {
+                    bool alreadyBehind = ShopShiftSession.IsBehindCounter(menuStore, playerPos.X, playerPos.Y, playerPos.Z);
+                    DismissClerkForShift(menuStore);
+                    _shiftController.StartShift(menuStore, playerPed, nowMs, positionBehindCounter: !alreadyBehind);
+                }
+
+                return;
+            }
+
             if (EvoVUiCanvas.SuppressCombatDuringGrace(ref _combatSuppressUntilMs, nowMs))
             {
                 CurrentContextPrompt = string.Empty;
@@ -294,6 +334,19 @@ namespace EvoV.Shops
             if (_isBlocked != null && _isBlocked())
             {
                 CurrentContextPrompt = string.Empty;
+                return;
+            }
+
+            // Handle active Tahap 1 Cashier Shift.
+            if (_shiftController.IsShiftActive)
+            {
+                CurrentContextPrompt = string.Empty;
+                ShopLocation shiftStore = FindLocationById(_shiftController.ActiveStoreId);
+                Vector3 shiftAnchor = shiftStore != null
+                    ? ResolveCounterPromptAnchor(shiftStore, nowMs, out _, out _)
+                    : playerPos;
+                _shiftController.Update(nowMs, playerPed, playerPos, shiftAnchor, out bool shiftHasPrompt);
+                HasActivePrompt = shiftHasPrompt;
                 return;
             }
 
@@ -351,21 +404,26 @@ namespace EvoV.Shops
 
             Vector3 counterPos = ResolveCounterPromptAnchor(nearby, nowMs, out bool hasTillProp, out Vector3 tillWorldPos);
             bool isHospital = nearby.Brand == ShopBrand.HospitalPharmacy;
-            if (hasTillProp)
+            bool canHostShift = ShopShiftSession.CanStoreHostCashierShift(nearby);
+            bool behindCounter = canHostShift && ShopShiftSession.IsBehindCounter(nearby, playerPos.X, playerPos.Y, playerPos.Z);
+            if (!behindCounter)
             {
-                float dx = playerPos.X - tillWorldPos.X;
-                float dy = playerPos.Y - tillWorldPos.Y;
-                float dz = Math.Abs(playerPos.Z - tillWorldPos.Z);
-                if (dx * dx + dy * dy > CashRegisterInteractRadiusMeters * CashRegisterInteractRadiusMeters ||
-                    dz > CashRegisterMaxVerticalDeltaMeters)
+                if (hasTillProp)
+                {
+                    float dx = playerPos.X - tillWorldPos.X;
+                    float dy = playerPos.Y - tillWorldPos.Y;
+                    float dz = Math.Abs(playerPos.Z - tillWorldPos.Z);
+                    if (dx * dx + dy * dy > CashRegisterInteractRadiusMeters * CashRegisterInteractRadiusMeters ||
+                        dz > CashRegisterMaxVerticalDeltaMeters)
+                    {
+                        return;
+                    }
+                }
+                else if (nearby.DistanceSquaredTo(playerPos.X, playerPos.Y, playerPos.Z) >
+                         HospitalCounterInteractRadiusMeters * HospitalCounterInteractRadiusMeters)
                 {
                     return;
                 }
-            }
-            else if (nearby.DistanceSquaredTo(playerPos.X, playerPos.Y, playerPos.Z) >
-                     HospitalCounterInteractRadiusMeters * HospitalCounterInteractRadiusMeters)
-            {
-                return;
             }
             if (playerPed.IsInVehicle())
             {
@@ -389,13 +447,20 @@ namespace EvoV.Shops
             WorldPromptUi.TryDrawAtWorldPos(
                 counterPos,
                 "E",
-                isHospital ? "Apotek" : "Belanja",
-                nearby.Name,
+                isHospital ? "Apotek" : (canHostShift ? "Kasir" : "Belanja"),
+                string.Empty,
                 WorldPromptTone.Primary);
             EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
             if (EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context))
             {
-                OpenShopUi(nearby);
+                if (canHostShift)
+                {
+                    _registerMenuUi.Open(nearby, nowMs);
+                }
+                else
+                {
+                    OpenShopUi(nearby);
+                }
             }
         }
 
@@ -960,6 +1025,137 @@ namespace EvoV.Shops
             CloseShopUi();
             CloseSafeDialUi();
             CloseRegisterMinigameUi();
+            _registerMenuUi.Close();
+            _shiftController.CloseCheckoutUi();
+        }
+
+        private ShopLocation FindLocationById(string storeId)
+        {
+            if (string.IsNullOrWhiteSpace(storeId))
+            {
+                return null;
+            }
+
+            for (int i = 0; i < _locations.Count; i++)
+            {
+                if (_locations[i] != null && string.Equals(_locations[i].Id, storeId, StringComparison.Ordinal))
+                {
+                    return _locations[i];
+                }
+            }
+
+            return null;
+        }
+
+        private void DismissClerkForShift(ShopLocation loc)
+        {
+            if (loc == null)
+            {
+                return;
+            }
+
+            if (_clerkHandles.TryGetValue(loc.Id, out int handle))
+            {
+                Ped ped = Entity.FromHandle(handle) as Ped;
+                CleanupClerkPed(handle, ped);
+                _clerkHandles.Remove(loc.Id);
+            }
+
+            // Also remove any vanilla GTA V ambient clerk ped behind the counter.
+            DeduplicateAmbientClerks(loc, keepHandle: 0, radiusMeters: 2.8f);
+        }
+
+        private bool TryAdoptExistingClerk(ShopLocation loc, uint expectedModelHash)
+        {
+            Ped[] nearby = World.GetNearbyPeds(new Vector3(loc.ClerkX, loc.ClerkY, loc.ClerkZ), 2.6f);
+            if (nearby == null || nearby.Length == 0)
+            {
+                return false;
+            }
+
+            Ped adopted = null;
+            for (int i = 0; i < nearby.Length; i++)
+            {
+                Ped p = nearby[i];
+                if (p == null || !p.Exists() || p.IsPlayer || !p.IsHuman)
+                {
+                    continue;
+                }
+
+                bool matchesModel = expectedModelHash != 0u && unchecked((uint)p.Model.Hash) == expectedModelHash;
+                bool rightBehindCounter = loc.ClerkDistanceSquaredTo(p.Position.X, p.Position.Y, p.Position.Z) <= (1.75f * 1.75f);
+                if (!matchesModel && !rightBehindCounter)
+                {
+                    continue;
+                }
+
+                if (adopted == null && !p.IsDead)
+                {
+                    adopted = p;
+                }
+                else
+                {
+                    CleanupClerkPed(p.Handle, p);
+                }
+            }
+
+            if (adopted == null)
+            {
+                return false;
+            }
+
+            int pedHandle = adopted.Handle;
+            EvoVNatives.SetEntityAsMissionEntity(pedHandle, true, true);
+            EvoVNatives.SetEntityHeading(pedHandle, loc.ClerkHeading);
+            EvoVNatives.SetBlockingOfNonTemporaryEvents(pedHandle, true);
+            EvoVNatives.SetPedDropsWeaponsWhenDead(pedHandle, false);
+            if (!loc.CanBeRobbed)
+            {
+                adopted.IsInvincible = true;
+                EvoVNatives.FreezeEntityPosition(pedHandle, true);
+            }
+
+            EvoVNatives.TaskStandStill(pedHandle, -1);
+            _clerkHandles[loc.Id] = pedHandle;
+            _logger?.Debug(ModuleName, $"Adopted existing vanilla clerk for '{loc.Id}' (handle={pedHandle}).");
+            return true;
+        }
+
+        private void DeduplicateAmbientClerks(ShopLocation loc, int keepHandle, float radiusMeters = 2.6f)
+        {
+            if (loc == null)
+            {
+                return;
+            }
+
+            if (_clerkModelHash == 0u)
+            {
+                _clerkModelHash = EvoVNatives.GetHashKey(ShopClerkPolicy.DefaultClerkModelName);
+            }
+
+            Ped[] nearby = World.GetNearbyPeds(new Vector3(loc.ClerkX, loc.ClerkY, loc.ClerkZ), radiusMeters);
+            if (nearby == null || nearby.Length == 0)
+            {
+                return;
+            }
+
+            for (int i = 0; i < nearby.Length; i++)
+            {
+                Ped p = nearby[i];
+                if (p == null || !p.Exists() || p.IsPlayer || p.Handle == keepHandle || !p.IsHuman)
+                {
+                    continue;
+                }
+
+                uint pedModel = unchecked((uint)p.Model.Hash);
+                bool isClerkModel =
+                    (_clerkModelHash != 0u && pedModel == _clerkModelHash) ||
+                    (_hospitalClerkModelHash != 0u && pedModel == _hospitalClerkModelHash);
+                if (isClerkModel)
+                {
+                    CleanupClerkPed(p.Handle, p);
+                }
+            }
         }
 
         private ShopPurchaseResult HandlePurchase(ShopOffer offer, int quantity)
@@ -1028,6 +1224,7 @@ namespace EvoV.Shops
                 Ped existing = hasHandle ? Entity.FromHandle(handle) as Ped : null;
                 bool exists = existing != null && existing.Exists();
                 bool isThisStoreBeingRobbed = _activeRobbery != null && string.Equals(_activeRobbery.Store.Id, loc.Id, StringComparison.Ordinal);
+                bool isThisStoreOnShift = _shiftController.IsShiftActive && string.Equals(_shiftController.ActiveStoreId, loc.Id, StringComparison.Ordinal);
 
                 if (hasHandle && !exists)
                 {
@@ -1036,7 +1233,7 @@ namespace EvoV.Shops
                 }
 
                 float distSq = loc.ClerkDistanceSquaredTo(playerPos.X, playerPos.Y, playerPos.Z);
-                bool shouldExist = ShopClerkPolicy.ShouldClerkBeSpawned(hasHandle, distSq);
+                bool shouldExist = !isThisStoreOnShift && ShopClerkPolicy.ShouldClerkBeSpawned(hasHandle, distSq);
                 if (shouldExist && !hasHandle && !isThisStoreBeingRobbed)
                 {
                     if (loc.Brand == ShopBrand.HospitalPharmacy)
@@ -1054,6 +1251,14 @@ namespace EvoV.Shops
                 {
                     CleanupClerkPed(handle, existing);
                     _clerkHandles.Remove(loc.Id);
+                }
+                else if (shouldExist && hasHandle && distSq <= (16f * 16f))
+                {
+                    DeduplicateAmbientClerks(loc, keepHandle: handle);
+                }
+                else if (isThisStoreOnShift && distSq <= (16f * 16f))
+                {
+                    DeduplicateAmbientClerks(loc, keepHandle: 0, radiusMeters: 2.8f);
                 }
             }
 
@@ -1097,6 +1302,12 @@ namespace EvoV.Shops
             }
 
             if (modelHash == 0u)
+            {
+                return;
+            }
+
+            // Adopt any existing vanilla GTA V clerk ped behind the counter instead of spawning a duplicate.
+            if (TryAdoptExistingClerk(loc, modelHash))
             {
                 return;
             }

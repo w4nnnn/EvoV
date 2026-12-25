@@ -130,8 +130,6 @@ namespace EvoV.UI
 
         internal string InventoryToggleKey => _config.InventoryToggleKey;
 
-        internal string CarryBodyKey => _config.CarryBodyKey;
-
         internal string RestrainKey => _config.RestrainKey;
 
         internal int AutoSaveIntervalSeconds => _config.AutoSaveIntervalSeconds;
@@ -445,17 +443,6 @@ namespace EvoV.UI
             }
 
             _config.InventoryToggleKey = key.Trim();
-            SaveConfigSafely();
-        }
-
-        internal void SetCarryBodyKey(string key)
-        {
-            if (string.IsNullOrWhiteSpace(key) || string.Equals(_config.CarryBodyKey, key, StringComparison.OrdinalIgnoreCase))
-            {
-                return;
-            }
-
-            _config.CarryBodyKey = key.Trim();
             SaveConfigSafely();
         }
 
@@ -809,7 +796,6 @@ namespace EvoV.UI
             _config.SurrenderLockSeconds = def.SurrenderLockSeconds;
             _config.RobberyCooldownMinutes = def.RobberyCooldownMinutes;
             _config.EnableBodyCarry = def.EnableBodyCarry;
-            _config.CarryBodyKey = def.CarryBodyKey;
             _config.RestrainKey = def.RestrainKey;
             _config.InventoryToggleKey = def.InventoryToggleKey;
             _config.CarryDistanceMeters = def.CarryDistanceMeters;

@@ -396,6 +396,11 @@ namespace EvoV.Inventory
             }
             else
             {
+                if (_isBlocked != null && _isBlocked())
+                {
+                    return;
+                }
+
                 Open();
             }
         }

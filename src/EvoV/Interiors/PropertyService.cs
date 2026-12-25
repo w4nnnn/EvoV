@@ -69,6 +69,13 @@ namespace EvoV.Interiors
             }
         }
 
+        public void RestoreSnapshot(ProfilePropertiesData data, string viewingInteriorId, bool isDirty)
+        {
+            Load(data);
+            _viewingInteriorId = viewingInteriorId;
+            _isDirty = isDirty;
+        }
+
         public ProfilePropertiesData ExportSaveData()
         {
             var data = new ProfilePropertiesData();

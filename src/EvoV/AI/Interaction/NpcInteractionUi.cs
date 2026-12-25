@@ -37,6 +37,8 @@ namespace EvoV.AI
         private const long DefaultToastDurationMs = 4800;
 
         private readonly EvoVUiCanvas _canvas = new EvoVUiCanvas();
+        private readonly ContextActionMenuUi _contextMenuUi = new ContextActionMenuUi();
+        private readonly List<ContextMenuItem> _contextMenuItems = new List<ContextMenuItem>(10);
 
         private string _toastSpeaker = string.Empty;
         private string _toastText = string.Empty;
@@ -156,17 +158,21 @@ namespace EvoV.AI
             {
                 DrawCommandCard(screenW, snapshot, menuEntries, activeCategory, selectedIndex, hasWorldAnchor, worldAnchorX, worldAnchorY);
             }
-            else if (showWorldPrompt && !string.IsNullOrWhiteSpace(worldPromptTitle))
+            else
             {
-                WorldPromptUi.DrawAtScreenAnchor(
-                    _canvas,
-                    screenW,
-                    promptAnchorX,
-                    promptAnchorY,
-                    worldPromptKey,
-                    worldPromptTitle,
-                    worldPromptSubtitle,
-                    worldPromptTone);
+                _contextMenuUi.ResetSmoothing();
+                if (showWorldPrompt && !string.IsNullOrWhiteSpace(worldPromptTitle))
+                {
+                    WorldPromptUi.DrawAtScreenAnchor(
+                        _canvas,
+                        screenW,
+                        promptAnchorX,
+                        promptAnchorY,
+                        worldPromptKey,
+                        worldPromptTitle,
+                        worldPromptSubtitle,
+                        worldPromptTone);
+                }
             }
 
             if (isWaitingAi && snapshot != null)
@@ -194,46 +200,12 @@ namespace EvoV.AI
             float worldAnchorX,
             float worldAnchorY)
         {
-            const float compactRowH = 36f;
-            const float compactGap = 5f;
-            const float footerH = 22f;
-            int count = entries.Count;
-            float rowsHeight = count * compactRowH + Math.Max(0, count - 1) * compactGap;
-            float cardH = HeaderHeight + CardPad + rowsHeight + 8f + footerH;
-            float x;
-            float y;
-            if (hasWorldAnchor)
-            {
-                FloatingCardRect rect = NpcInteractionMenuBuilder.ComputeWorldSpaceCardPosition(
-                    worldAnchorX,
-                    worldAnchorY,
-                    CardWidth,
-                    cardH,
-                    screenW,
-                    1080f);
-                x = rect.X;
-                y = rect.Y;
-            }
-            else
-            {
-                x = screenW - CardWidth - CardRightMargin;
-                y = 1080f - cardH - CardBottomMargin;
-            }
-
-            // Translucent Matcha Noir card shell + subtle moss outline (no fullscreen backdrop)
-            _canvas.DrawRect(x, y, CardWidth, cardH, InventoryPalette.Bg);
-            _canvas.DrawOutline(x, y, CardWidth, cardH, 1.5f, InventoryPalette.OutlineVariant);
-            _canvas.DrawRect(x, y, CardWidth, 2.5f, InventoryPalette.Accent);
-
-            // Header: Identity (or category breadcrumb) on left, Companion / Mood+Trust pill on right
             string baseName = !string.IsNullOrWhiteSpace(snapshot.NpcName)
                 ? snapshot.NpcName.ToUpperInvariant()
                 : NpcInteractionLabels.ArchetypeName(snapshot.Archetype).ToUpperInvariant();
             string title = activeCategory == NpcMenuCategory.Root
                 ? baseName
                 : NpcInteractionMenuBuilder.GetCategoryTitle(activeCategory);
-            string fittedTitle = _canvas.FitTextWithEllipsis(title, CardWidth * 0.50f, 0.32f, Font.ChaletLondon);
-            _canvas.DrawTextCenteredY(fittedTitle, x + CardPad, y + 3f, HeaderHeight - 3f, 0.32f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
 
             string trustPrefix = snapshot.TrustScore > 0 ? "+" : string.Empty;
             string compLabel = snapshot.IsStayingAtSafehouse
@@ -251,103 +223,32 @@ namespace EvoV.AI
                     : (snapshot.Mood == NpcMood.Friendly || snapshot.Mood == NpcMood.Happy
                         ? InventoryPalette.Success
                         : InventoryPalette.TextSecondary));
+            Color badgeBorder = snapshot.IsCompanion ? InventoryPalette.Matcha : InventoryPalette.OutlineVariant;
 
-            float badgeW = _canvas.MeasureTextWidth(badgeText, 0.23f, Font.ChaletLondon) + 14f;
-            float badgeH = 22f;
-            float badgeX = x + CardWidth - CardPad - badgeW;
-            float badgeY = y + (HeaderHeight - badgeH) * 0.5f + 1f;
-            _canvas.DrawRect(badgeX, badgeY, badgeW, badgeH, InventoryPalette.Surface);
-            _canvas.DrawOutline(badgeX, badgeY, badgeW, badgeH, 1f, snapshot.IsCompanion ? InventoryPalette.Matcha : InventoryPalette.OutlineVariant);
-            _canvas.DrawTextCenteredY(badgeText, badgeX + badgeW * 0.5f, badgeY, badgeH, 0.23f, badgeColor, Alignment.Center, Font.ChaletLondon);
-
-            // Header divider
-            _canvas.DrawRect(x + CardPad, y + HeaderHeight, CardWidth - CardPad * 2f, 1f, InventoryPalette.Divider);
-
-            // Command rows
-            float rowY = y + HeaderHeight + CardPad;
-            float rowW = CardWidth - CardPad * 2f;
-            for (int i = 0; i < count; i++)
+            _contextMenuItems.Clear();
+            for (int i = 0; i < entries.Count; i++)
             {
                 NpcMenuEntry entry = entries[i];
-                bool selected = i == selectedIndex;
-
-                Color rowBg = selected ? InventoryPalette.SlotActive : InventoryPalette.Surface;
-                Color borderCol = selected
-                    ? (entry.IsHostile ? InventoryPalette.DestructiveHover : InventoryPalette.Accent)
-                    : InventoryPalette.OutlineVariant;
-                Color labelCol = selected
-                    ? InventoryPalette.Text
-                    : (entry.IsBack
-                        ? InventoryPalette.TextMuted
-                        : (entry.IsHostile ? InventoryPalette.Warning : InventoryPalette.TextSecondary));
-
-                _canvas.DrawRect(x + CardPad, rowY, rowW, compactRowH, rowBg);
-                _canvas.DrawOutline(x + CardPad, rowY, rowW, compactRowH, selected ? 1.5f : 1f, borderCol);
-
-                if (selected)
-                {
-                    _canvas.DrawRect(
-                        x + CardPad,
-                        rowY,
-                        3.5f,
-                        compactRowH,
-                        entry.IsHostile ? InventoryPalette.DestructiveHover : InventoryPalette.Accent);
-                }
-
-                // Keycap pill [1]..[9] or [<]
-                string keyText = entry.IsBack ? "<" : (i + 1).ToString();
-                float keyBoxSize = 22f;
-                float keyX = x + CardPad + 9f;
-                float keyY = rowY + (compactRowH - keyBoxSize) * 0.5f;
-                _canvas.DrawRect(
-                    keyX,
-                    keyY,
-                    keyBoxSize,
-                    keyBoxSize,
-                    selected ? (entry.IsHostile ? InventoryPalette.DestructiveHover : InventoryPalette.Accent) : InventoryPalette.BgSolid);
-                _canvas.DrawTextCenteredY(
-                    keyText,
-                    keyX + keyBoxSize * 0.5f,
-                    keyY,
-                    keyBoxSize,
-                    0.24f,
-                    selected ? InventoryPalette.OnAccent : InventoryPalette.TextMuted,
-                    Alignment.Center,
-                    Font.ChaletLondon);
-
-                float rightReserve = entry.IsSubmenu ? 38f : 10f;
-                string fittedLabel = _canvas.FitTextWithEllipsis(entry.Label, rowW - 50f - rightReserve, 0.28f, Font.ChaletLondon);
-                _canvas.DrawTextCenteredY(fittedLabel, keyX + keyBoxSize + 10f, rowY, compactRowH, 0.28f, labelCol, Alignment.Left, Font.ChaletLondon);
-
-                if (entry.IsSubmenu)
-                {
-                    string subTag = entry.SubmenuCount + " >";
-                    _canvas.DrawTextCenteredY(
-                        subTag,
-                        x + CardPad + rowW - 10f,
-                        rowY,
-                        compactRowH,
-                        0.23f,
-                        selected ? InventoryPalette.Accent : InventoryPalette.TextMuted,
-                        Alignment.Right,
-                        Font.ChaletLondon);
-                }
-
-                rowY += compactRowH + compactGap;
+                Color accent = entry.IsHostile ? InventoryPalette.DestructiveHover : InventoryPalette.Accent;
+                _contextMenuItems.Add(new ContextMenuItem(
+                    entry.IsBack ? "<" : (i + 1).ToString(),
+                    entry.Label,
+                    accent,
+                    isWarning: entry.IsHostile,
+                    isMuted: entry.IsBack,
+                    rightTag: entry.IsSubmenu ? (entry.SubmenuCount + " >") : string.Empty));
             }
 
-            string footerHint = activeCategory == NpcMenuCategory.Root
-                ? "ENTER Pilih   |   ESC Tutup"
-                : "ENTER Pilih   |   BACKSPACE Kembali";
-            _canvas.DrawTextCenteredY(
-                footerHint,
-                x + CardWidth * 0.5f,
-                rowY + 2f,
-                footerH,
-                0.21f,
-                InventoryPalette.TextMuted,
-                Alignment.Center,
-                Font.ChaletLondon);
+            _contextMenuUi.Draw(
+                title,
+                badgeText,
+                badgeColor,
+                badgeBorder,
+                _contextMenuItems,
+                selectedIndex,
+                hasWorldAnchor,
+                worldAnchorX,
+                worldAnchorY);
         }
 
         private void DrawGivePickerCard(

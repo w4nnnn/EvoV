@@ -245,7 +245,7 @@ namespace EvoV.AI
 
             string zoneName = NpcInteractionLabels.FormatZoneName(zoneCode);
             NpcIdentityProfile baseId = NpcInteractionEngine.ResolveIdentity(
-                Math.Abs(contact.Id.GetHashCode()),
+                contact.Id.GetHashCode() & 0x7FFFFFFF,
                 contact.ModelHash,
                 arch,
                 trait,

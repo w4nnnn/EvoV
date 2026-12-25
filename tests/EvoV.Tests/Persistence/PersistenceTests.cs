@@ -283,7 +283,6 @@ namespace EvoV.Tests.Persistence
             Assert.Equal(2.0f, loaded.NpcMaxHealthMultiplier);
             Assert.Equal(0.1f, loaded.WoundedHealthFraction);
             Assert.Equal(20, loaded.WoundedSurrenderLockSeconds);
-            Assert.Equal("G", loaded.CarryBodyKey);
             Assert.Equal("T", loaded.RestrainKey);
             Assert.Equal(1.8f, loaded.CarryDistanceMeters);
             Assert.Equal(30, loaded.SurrenderLockSeconds);
@@ -342,7 +341,6 @@ namespace EvoV.Tests.Persistence
             Assert.True(config.EnableBodyCarry);
             Assert.True(config.EnableInteriors);
             Assert.True(config.ShowInteriorBlips);
-            Assert.Equal("G", config.CarryBodyKey);
             Assert.Equal("T", config.RestrainKey);
             Assert.Equal(1.8f, config.CarryDistanceMeters);
             Assert.Equal(1024, config.MaxLogFileSizeKb);

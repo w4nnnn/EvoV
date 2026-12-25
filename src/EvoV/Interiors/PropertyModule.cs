@@ -192,6 +192,9 @@ namespace EvoV.Interiors
 
             int cash = Math.Max(0, _inventoryService.GetCashTotal());
             int bank = Math.Max(0, profile.BankBalance);
+            ProfilePropertiesData snapshot = _service.ExportSaveData();
+            string prevViewing = _service.ActiveViewingInteriorId;
+            bool prevDirty = _service.IsDirty;
 
             if (!_service.TryRentOrExtend(spec, cash, bank, out int cashDeducted, out int bankDeducted, out feedback))
             {
@@ -201,7 +204,7 @@ namespace EvoV.Interiors
 
             if (!TryApplyPaymentDeduction(profile, spec.Name, "Sewa", cashDeducted, bankDeducted))
             {
-                _service.Load(_store.Load(_loadedProfileId));
+                _service.RestoreSnapshot(snapshot, prevViewing, prevDirty);
                 feedback = "Gagal memotong dana tunai dari tas.";
                 Notification.PostTicker($"~r~Dynasty 8: {feedback}", false);
                 return false;
@@ -225,6 +228,9 @@ namespace EvoV.Interiors
 
             int cash = Math.Max(0, _inventoryService.GetCashTotal());
             int bank = Math.Max(0, profile.BankBalance);
+            ProfilePropertiesData snapshot = _service.ExportSaveData();
+            string prevViewing = _service.ActiveViewingInteriorId;
+            bool prevDirty = _service.IsDirty;
 
             if (!_service.TryBuy(spec, cash, bank, out int cashDeducted, out int bankDeducted, out feedback))
             {
@@ -234,7 +240,7 @@ namespace EvoV.Interiors
 
             if (!TryApplyPaymentDeduction(profile, spec.Name, "Beli", cashDeducted, bankDeducted))
             {
-                _service.Load(_store.Load(_loadedProfileId));
+                _service.RestoreSnapshot(snapshot, prevViewing, prevDirty);
                 feedback = "Gagal memotong dana tunai dari tas.";
                 Notification.PostTicker($"~r~Dynasty 8: {feedback}", false);
                 return false;

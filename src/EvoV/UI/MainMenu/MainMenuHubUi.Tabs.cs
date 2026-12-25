@@ -41,7 +41,6 @@ namespace EvoV.UI
 
         private static readonly string[] MenuKeyCandidates = { "F7", "F8", "F9", "F10", "F11" };
         private static readonly string[] InventoryKeyCandidates = { "I", "B", "K", "Tab", "O" };
-        private static readonly string[] CarryKeyCandidates = { "G", "H", "J", "L", "Y" };
         private static readonly string[] RestrainKeyCandidates = { "T", "R", "U", "X", "Z" };
 
         private static readonly int[] AutoSaveValues = { 0, 15, 30, 60, 120 };
@@ -285,7 +284,7 @@ namespace EvoV.UI
         {
             switch (cat)
             {
-                case SettingsCategory.General: return 5;
+                case SettingsCategory.General: return 4;
                 case SettingsCategory.WorldAi: return 12;
                 case SettingsCategory.Mechanics: return 6;
                 case SettingsCategory.DataDiagnostics: return 5;
@@ -323,7 +322,7 @@ namespace EvoV.UI
                 case 0:
                     if (DrawKeybindRow(x, y, w, h, "Tombol Buka Menu Utama", "Pintasan untuk membuka Switch Karakter & Pengaturan Mod.", _host.ToggleMenuKey))
                     {
-                        string next = MainMenuLayout.CycleKeyAvoidingCollisions(_host.ToggleMenuKey, MenuKeyCandidates, _host.InventoryToggleKey, _host.CarryBodyKey, _host.RestrainKey);
+                        string next = MainMenuLayout.CycleKeyAvoidingCollisions(_host.ToggleMenuKey, MenuKeyCandidates, _host.InventoryToggleKey, _host.RestrainKey);
                         _host.SetToggleMenuKey(next);
                         ShowToast("DISIMPAN", InventoryPalette.Success);
                     }
@@ -331,28 +330,20 @@ namespace EvoV.UI
                 case 1:
                     if (DrawKeybindRow(x, y, w, h, "Tombol Inventory", "Membuka tas barang pemain saat berada di Sandbox.", _host.InventoryToggleKey))
                     {
-                        string next = MainMenuLayout.CycleKeyAvoidingCollisions(_host.InventoryToggleKey, InventoryKeyCandidates, _host.ToggleMenuKey, _host.CarryBodyKey, _host.RestrainKey);
+                        string next = MainMenuLayout.CycleKeyAvoidingCollisions(_host.InventoryToggleKey, InventoryKeyCandidates, _host.ToggleMenuKey, _host.RestrainKey);
                         _host.SetInventoryToggleKey(next);
                         ShowToast("DISIMPAN", InventoryPalette.Success);
                     }
                     break;
                 case 2:
-                    if (DrawKeybindRow(x, y, w, h, "Tombol Angkut NPC (Carry)", "Mengangkat atau menjatuhkan tubuh NPC yang pingsan/menyerah/terikat.", _host.CarryBodyKey))
-                    {
-                        string next = MainMenuLayout.CycleKeyAvoidingCollisions(_host.CarryBodyKey, CarryKeyCandidates, _host.ToggleMenuKey, _host.InventoryToggleKey, _host.RestrainKey);
-                        _host.SetCarryBodyKey(next);
-                        ShowToast("DISIMPAN", InventoryPalette.Success);
-                    }
-                    break;
-                case 3:
                     if (DrawKeybindRow(x, y, w, h, "Tombol Ikat NPC (Restrain)", "Mengikat atau melepas ikatan tangan NPC yang menyerah/terluka.", _host.RestrainKey))
                     {
-                        string next = MainMenuLayout.CycleKeyAvoidingCollisions(_host.RestrainKey, RestrainKeyCandidates, _host.ToggleMenuKey, _host.InventoryToggleKey, _host.CarryBodyKey);
+                        string next = MainMenuLayout.CycleKeyAvoidingCollisions(_host.RestrainKey, RestrainKeyCandidates, _host.ToggleMenuKey, _host.InventoryToggleKey);
                         _host.SetRestrainKey(next);
                         ShowToast("DISIMPAN", InventoryPalette.Success);
                     }
                     break;
-                case 4:
+                case 3:
                     int autoIdx = FindClosestIntIndex(_host.AutoSaveIntervalSeconds, AutoSaveValues);
                     int nextAuto = DrawSegmentedRow(x, y, w, h, "Interval Simpan Otomatis", "Jeda waktu auto-save kondisi Sandbox, tas, dan profil karakter.", AutoSaveLabels, autoIdx);
                     if (nextAuto >= 0)

@@ -27,7 +27,6 @@ namespace EvoV.Phone
         private const int RightHandBoneId = 28422;
         private const int UpperBodyLoopAnimFlag = 49;
         private const long BalancePollIntervalMs = 500;
-        private static readonly GTA.Control[] AllControls = (GTA.Control[])Enum.GetValues(typeof(GTA.Control));
 
         private readonly EvoVConfig _config;
         private readonly SurvivalStateService _survivalState;
@@ -327,10 +326,7 @@ namespace EvoV.Phone
             {
                 if (_state.IsTypingInput)
                 {
-                    for (int i = 0; i < AllControls.Length; i++)
-                    {
-                        EvoVNatives.DisableControlAction(0, (int)AllControls[i], true);
-                    }
+                    EvoVNatives.DisableAllControlActions(0);
                 }
                 else
                 {
