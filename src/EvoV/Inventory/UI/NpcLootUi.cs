@@ -6,6 +6,7 @@ using EvoV.AI;
 using EvoV.Diagnostics;
 using EvoV.GameBridge;
 using EvoV.UI;
+using EvoV.UI.Kit;
 using GTA;
 using LemonUI.Tools;
 using Alignment = GTA.UI.Alignment;
@@ -167,9 +168,18 @@ namespace EvoV.Inventory
             }
 
             // Fullscreen dimmed backdrop + exact same centered HUD card shell as InventoryUi.
-            _ui.DrawRect(0f, 0f, layout.ScreenW, 1080f, InventoryPalette.Backdrop);
-            _ui.DrawRect(layout.Card.X, layout.Card.Y, layout.Card.W, layout.Card.H, InventoryPalette.Bg);
-            _ui.DrawOutline(layout.Card.X, layout.Card.Y, layout.Card.W, layout.Card.H, 1f, InventoryPalette.OutlineVariant);
+            UiKit.Backdrop(_ui, layout.ScreenW);
+            UiKit.Card(
+                _ui,
+                layout.Card.X,
+                layout.Card.Y,
+                layout.Card.W,
+                layout.Card.H,
+                new UiCardProps(
+                    background: UiColors.Bg,
+                    borderColor: UiColors.OutlineVariant,
+                    borderThickness: 1f,
+                    topAccentHeight: 0f));
 
             if (DrawHeader(layout.Header))
             {
@@ -195,14 +205,7 @@ namespace EvoV.Inventory
             float btnY = header.Y + (header.H - btnH) * 0.5f;
 
             // Left: "< Kembali" matching InventoryUi header style.
-            float kembaliW = _ui.MeasureTextWidth("Kembali", 0.27f, Font.ChaletComprimeCologne);
-            float backW = 14f + 10f + kembaliW + 12f;
-            bool backHovered = _ui.Hit(header.X, btnY, backW, btnH);
-            Color backFg = backHovered ? InventoryPalette.Accent : InventoryPalette.TextSecondary;
-            InventoryPalette.DrawChevronLeft(_ui, header.X + 4f, btnY + (btnH - 11f) * 0.5f, backFg);
-            _ui.DrawTextCenteredY("Kembali", header.X + 18f, btnY, btnH, 0.27f, backFg, Alignment.Left, Font.ChaletComprimeCologne);
-
-            if (backHovered && _ui.LeftJustPressed)
+            if (UiKit.BackButton(_ui, header.X, btnY, btnH, out float backW))
             {
                 _onClose?.Invoke();
                 return true;
@@ -214,8 +217,16 @@ namespace EvoV.Inventory
             float badgeW = badgeTextW + 18f;
             const float badgeH = 24f;
             float badgeY = header.Y + (header.H - badgeH) * 0.5f;
-            _ui.DrawRect(badgeX, badgeY, badgeW, badgeH, InventoryPalette.Accent);
-            _ui.DrawTextCenteredY("GELEDAH", badgeX + badgeW * 0.5f, badgeY, badgeH, 0.19f, InventoryPalette.OnAccent, Alignment.Center, Font.ChaletLondon);
+            UiKit.Badge(
+                _ui,
+                badgeX,
+                badgeY,
+                badgeW,
+                badgeH,
+                "GELEDAH",
+                new UiBadgeProps(
+                    variant: UiVariant.Accent,
+                    textScale: 0.19f));
 
             // Right: Cash box + hint.
             float rightEdge = header.Right;
@@ -223,18 +234,28 @@ namespace EvoV.Inventory
             if (npcMoney >= 0)
             {
                 string cashText = InventoryPalette.Cash(npcMoney);
-                float cashTextW = _ui.MeasureTextWidth(cashText, 0.24f, Font.ChaletLondon);
+                float cashTextW = _ui.MeasureTextWidth(cashText, UiType.Small, Font.ChaletLondon);
                 float cashW = Math.Max(88f, cashTextW + 24f);
                 float cashX = rightEdge - cashW;
-                _ui.DrawRect(cashX, btnY, cashW, btnH, InventoryPalette.Surface);
-                _ui.DrawOutline(cashX, btnY, cashW, btnH, 1f, InventoryPalette.OutlineVariant);
-                _ui.DrawTextCenteredY(cashText, cashX + cashW * 0.5f, btnY, btnH, 0.24f, InventoryPalette.Success, Alignment.Center, Font.ChaletLondon);
+                UiKit.Badge(
+                    _ui,
+                    cashX,
+                    btnY,
+                    cashW,
+                    btnH,
+                    cashText,
+                    new UiBadgeProps(
+                        background: UiColors.Surface,
+                        textColor: UiColors.Success,
+                        borderColor: UiColors.OutlineVariant,
+                        outlineThickness: 1f,
+                        textScale: UiType.Small));
                 rightEdge = cashX - 14f;
             }
 
             bool hasNotice = !string.IsNullOrEmpty(_notice) && _lastNowMs <= _noticeUntilMs;
             string hintText = hasNotice ? _notice : "Drag antar tas · Klik item NPC untuk ambil";
-            Color hintColor = hasNotice ? InventoryPalette.Warning : InventoryPalette.TextSecondary;
+            Color hintColor = hasNotice ? UiColors.Warning : UiColors.TextSecondary;
             float hintW = _ui.MeasureTextWidth(hintText, 0.18f, Font.ChaletLondon);
             float titleX = badgeX + badgeW + 12f;
             if (rightEdge - titleX > hintW + 170f)
@@ -246,7 +267,7 @@ namespace EvoV.Inventory
             string rawTitle = string.IsNullOrEmpty(_title) ? "TAS TARGET: NPC" : _title;
             float maxTitleW = Math.Max(60f, rightEdge - titleX);
             string fittedTitle = _ui.FitTextWithEllipsis(rawTitle, maxTitleW, 0.34f, Font.ChaletComprimeCologne);
-            _ui.DrawTextCenteredY(fittedTitle, titleX, btnY, btnH, 0.34f, InventoryPalette.Text, Alignment.Left, Font.ChaletComprimeCologne);
+            _ui.DrawTextCenteredY(fittedTitle, titleX, btnY, btnH, 0.34f, UiColors.Text, Alignment.Left, Font.ChaletComprimeCologne);
 
             return false;
         }
@@ -254,23 +275,32 @@ namespace EvoV.Inventory
         private void DrawPlayerPanel(InventoryUiLayout.LootBounds layout)
         {
             InventoryUiLayout.RectF panel = layout.PlayerPanel;
-            _ui.DrawRect(panel.X, panel.Y, panel.W, panel.H, InventoryPalette.Surface);
-            _ui.DrawOutline(panel.X, panel.Y, panel.W, panel.H, 1f, InventoryPalette.OutlineVariant);
+            UiKit.Card(
+                _ui,
+                panel.X,
+                panel.Y,
+                panel.W,
+                panel.H,
+                new UiCardProps(
+                    background: UiColors.Surface,
+                    borderColor: UiColors.OutlineVariant,
+                    borderThickness: 1f,
+                    topAccentHeight: 0f));
 
             float innerX = layout.PlayerGrid.X;
             float innerW = layout.PlayerBottomBar.W;
             float headerY = panel.Y + 14f;
             const float headerH = 38f;
 
-            InventoryPalette.DrawBackpackGlyph(_ui, innerX, headerY + 11f, InventoryPalette.Success);
-            _ui.DrawTextCenteredY("TAS ANDA", innerX + 24f, headerY, headerH, 0.30f, InventoryPalette.Text, Alignment.Left, Font.ChaletComprimeCologne);
+            InventoryPalette.DrawBackpackGlyph(_ui, innerX, headerY + 11f, UiColors.Success);
+            _ui.DrawTextCenteredY("TAS ANDA", innerX + 24f, headerY, headerH, UiType.Subhead, UiColors.Text, Alignment.Left, Font.ChaletComprimeCologne);
 
             float totalKg = _inventory?.Inventory.TotalWeightGrams() / 1000f ?? 0f;
             float fraction = Math.Max(0f, Math.Min(1f, totalKg / InventoryData.MaxWeightKg));
             string weightText = InventoryPalette.Weight(totalKg, InventoryData.MaxWeightKg);
-            DrawPanelWeight(innerX + innerW, headerY, headerH, weightText, fraction, fraction >= 0.85f ? InventoryPalette.Warning : InventoryPalette.Success);
+            DrawPanelWeight(innerX + innerW, headerY, headerH, weightText, fraction, fraction >= 0.85f ? UiColors.Warning : UiColors.Success);
 
-            _ui.DrawRect(innerX, headerY + headerH + 2f, innerW, 1f, InventoryPalette.OutlineVariant);
+            UiKit.Divider(_ui, innerX, headerY + headerH + 2f, innerW, 1f, UiColors.OutlineVariant);
 
             if (_selectedSide == GridSide.Player && (_selectedSlot < 0 || _inventory?.Inventory.GetSlot(_selectedSlot) == null))
             {
@@ -349,23 +379,32 @@ namespace EvoV.Inventory
         private void DrawNpcPanel(InventoryUiLayout.LootBounds layout, IReadOnlyList<InventoryItem> loot)
         {
             InventoryUiLayout.RectF panel = layout.NpcPanel;
-            _ui.DrawRect(panel.X, panel.Y, panel.W, panel.H, InventoryPalette.Surface);
-            _ui.DrawOutline(panel.X, panel.Y, panel.W, panel.H, 1f, InventoryPalette.OutlineVariant);
+            UiKit.Card(
+                _ui,
+                panel.X,
+                panel.Y,
+                panel.W,
+                panel.H,
+                new UiCardProps(
+                    background: UiColors.Surface,
+                    borderColor: UiColors.OutlineVariant,
+                    borderThickness: 1f,
+                    topAccentHeight: 0f));
 
             float innerX = layout.NpcGrid.X;
             float innerW = layout.TakeAllButton.W;
             float headerY = panel.Y + 14f;
             const float headerH = 38f;
 
-            InventoryPalette.DrawTargetGlyph(_ui, innerX, headerY + 11f, InventoryPalette.Success);
-            _ui.DrawTextCenteredY("TAS TARGET", innerX + 24f, headerY, headerH, 0.30f, InventoryPalette.Text, Alignment.Left, Font.ChaletComprimeCologne);
+            InventoryPalette.DrawTargetGlyph(_ui, innerX, headerY + 11f, UiColors.Success);
+            _ui.DrawTextCenteredY("TAS TARGET", innerX + 24f, headerY, headerH, UiType.Subhead, UiColors.Text, Alignment.Left, Font.ChaletComprimeCologne);
 
             float lootKg = NpcLootEvaluator.TotalWeightGrams(loot, ResolveDef) / 1000f;
             float fraction = Math.Max(0f, Math.Min(1f, lootKg / NpcMaxWeightKg));
             string weightText = InventoryPalette.Weight(lootKg, NpcMaxWeightKg);
-            DrawPanelWeight(innerX + innerW, headerY, headerH, weightText, fraction, InventoryPalette.Success);
+            DrawPanelWeight(innerX + innerW, headerY, headerH, weightText, fraction, UiColors.Success);
 
-            _ui.DrawRect(innerX, headerY + headerH + 2f, innerW, 1f, InventoryPalette.OutlineVariant);
+            UiKit.Divider(_ui, innerX, headerY + headerH + 2f, innerW, 1f, UiColors.OutlineVariant);
 
             UpdateGridScroll(
                 layout.NpcGrid,
@@ -387,19 +426,20 @@ namespace EvoV.Inventory
 
             // Bottom divider + full-width pink "AMBIL SEMUA" button.
             InventoryUiLayout.RectF btn = layout.TakeAllButton;
-            _ui.DrawRect(btn.X, btn.Y - 7f, btn.W, 1f, InventoryPalette.OutlineVariant);
+            UiKit.Divider(_ui, btn.X, btn.Y - 7f, btn.W, 1f, UiColors.OutlineVariant);
 
             int lootCount = loot?.Count ?? 0;
-            bool canTakeAll = lootCount > 0;
-            bool btnHovered = canTakeAll && _ui.Hit(btn.X, btn.Y, btn.W, btn.H);
-            Color btnBg = !canTakeAll
-                ? InventoryPalette.ActionDisabledBg
-                : (btnHovered ? InventoryPalette.AccentHover : InventoryPalette.Accent);
-            Color btnFg = !canTakeAll ? InventoryPalette.ActionDisabledFg : InventoryPalette.OnAccent;
-
-            _ui.DrawRect(btn.X, btn.Y, btn.W, btn.H, btnBg);
-            _ui.DrawTextCenteredY("AMBIL SEMUA", btn.X + btn.W * 0.5f, btn.Y, btn.H, 0.24f, btnFg, Alignment.Center, Font.ChaletLondon);
-            if (btnHovered && _ui.LeftJustPressed)
+            if (UiKit.Button(
+                _ui,
+                btn.X,
+                btn.Y,
+                btn.W,
+                btn.H,
+                "AMBIL SEMUA",
+                new UiButtonProps(
+                    variant: UiVariant.Accent,
+                    size: UiSize.Sm,
+                    disabled: lootCount == 0)))
             {
                 _onTakeAll?.Invoke();
             }
@@ -792,9 +832,8 @@ namespace EvoV.Inventory
             float barX = rightEdge - barW;
             float barY = headerY + (headerH - barH) * 0.5f;
 
-            _ui.DrawRect(barX, barY, barW, barH, InventoryPalette.BgSolid);
-            _ui.DrawRect(barX, barY, barW * fraction, barH, barColor);
-            _ui.DrawTextCenteredY(weightText, barX - 10f, headerY, headerH, 0.20f, InventoryPalette.Text, Alignment.Right, Font.ChaletLondon);
+            UiKit.ProgressBar(_ui, barX, barY, barW, barH, fraction, fillColor: barColor);
+            _ui.DrawTextCenteredY(weightText, barX - 10f, headerY, headerH, 0.20f, UiColors.Text, Alignment.Right, Font.ChaletLondon);
         }
 
         private int CountOccupiedPlayerSlots()

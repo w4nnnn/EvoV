@@ -6,6 +6,7 @@ using EvoV.Diagnostics;
 using EvoV.GameBridge;
 using EvoV.Inventory;
 using EvoV.UI;
+using EvoV.UI.Kit;
 using GTA;
 using LemonUI.Tools;
 using Alignment = GTA.UI.Alignment;
@@ -153,9 +154,18 @@ namespace EvoV.Interiors
             _lastNowMs = nowMs;
             InventoryUiLayout.LootBounds layout = InventoryUiLayout.ComputeLootBounds(GameScreen.AspectRatio);
 
-            _ui.DrawRect(0f, 0f, layout.ScreenW, 1080f, InventoryPalette.Backdrop);
-            _ui.DrawRect(layout.Card.X, layout.Card.Y, layout.Card.W, layout.Card.H, InventoryPalette.Bg);
-            _ui.DrawOutline(layout.Card.X, layout.Card.Y, layout.Card.W, layout.Card.H, 1f, InventoryPalette.OutlineVariant);
+            UiKit.Backdrop(_ui, layout.ScreenW);
+            UiKit.Card(
+                _ui,
+                layout.Card.X,
+                layout.Card.Y,
+                layout.Card.W,
+                layout.Card.H,
+                new UiCardProps(
+                    background: UiColors.Bg,
+                    borderColor: UiColors.OutlineVariant,
+                    borderThickness: 1f,
+                    topAccentHeight: 0f));
 
             if (DrawHeader(layout.Header))
             {
@@ -180,14 +190,7 @@ namespace EvoV.Interiors
             const float btnH = 34f;
             float btnY = header.Y + (header.H - btnH) * 0.5f;
 
-            float kembaliW = _ui.MeasureTextWidth("Kembali", 0.27f, Font.ChaletComprimeCologne);
-            float backW = 14f + 10f + kembaliW + 12f;
-            bool backHovered = _ui.Hit(header.X, btnY, backW, btnH);
-            Color backFg = backHovered ? InventoryPalette.Accent : InventoryPalette.TextSecondary;
-            InventoryPalette.DrawChevronLeft(_ui, header.X + 4f, btnY + (btnH - 11f) * 0.5f, backFg);
-            _ui.DrawTextCenteredY("Kembali", header.X + 18f, btnY, btnH, 0.27f, backFg, Alignment.Left, Font.ChaletComprimeCologne);
-
-            if (backHovered && _ui.LeftJustPressed)
+            if (UiKit.BackButton(_ui, header.X, btnY, btnH, out float backW))
             {
                 _onClose?.Invoke();
                 return true;
@@ -198,13 +201,22 @@ namespace EvoV.Interiors
             float badgeW = badgeTextW + 18f;
             const float badgeH = 24f;
             float badgeY = header.Y + (header.H - badgeH) * 0.5f;
-            _ui.DrawRect(badgeX, badgeY, badgeW, badgeH, InventoryPalette.Success);
-            _ui.DrawTextCenteredY("STASH", badgeX + badgeW * 0.5f, badgeY, badgeH, 0.19f, Color.FromArgb(255, 1, 58, 0), Alignment.Center, Font.ChaletLondon);
+            UiKit.Badge(
+                _ui,
+                badgeX,
+                badgeY,
+                badgeW,
+                badgeH,
+                "STASH",
+                new UiBadgeProps(
+                    background: UiColors.Success,
+                    textColor: Color.FromArgb(255, 1, 58, 0),
+                    textScale: 0.19f));
 
             float rightEdge = header.Right;
             bool hasNotice = !string.IsNullOrEmpty(_notice) && _lastNowMs <= _noticeUntilMs;
             string hintText = hasNotice ? _notice : "Drag antar tas · Klik item stash untuk ambil";
-            Color hintColor = hasNotice ? InventoryPalette.Warning : InventoryPalette.TextSecondary;
+            Color hintColor = hasNotice ? UiColors.Warning : UiColors.TextSecondary;
             float hintW = _ui.MeasureTextWidth(hintText, 0.18f, Font.ChaletLondon);
             float titleX = badgeX + badgeW + 12f;
             if (rightEdge - titleX > hintW + 170f)
@@ -215,7 +227,7 @@ namespace EvoV.Interiors
 
             float maxTitleW = Math.Max(60f, rightEdge - titleX);
             string fittedTitle = _ui.FitTextWithEllipsis(_title, maxTitleW, 0.34f, Font.ChaletComprimeCologne);
-            _ui.DrawTextCenteredY(fittedTitle, titleX, btnY, btnH, 0.34f, InventoryPalette.Text, Alignment.Left, Font.ChaletComprimeCologne);
+            _ui.DrawTextCenteredY(fittedTitle, titleX, btnY, btnH, 0.34f, UiColors.Text, Alignment.Left, Font.ChaletComprimeCologne);
 
             return false;
         }
@@ -223,23 +235,32 @@ namespace EvoV.Interiors
         private void DrawPlayerPanel(InventoryUiLayout.LootBounds layout)
         {
             InventoryUiLayout.RectF panel = layout.PlayerPanel;
-            _ui.DrawRect(panel.X, panel.Y, panel.W, panel.H, InventoryPalette.Surface);
-            _ui.DrawOutline(panel.X, panel.Y, panel.W, panel.H, 1f, InventoryPalette.OutlineVariant);
+            UiKit.Card(
+                _ui,
+                panel.X,
+                panel.Y,
+                panel.W,
+                panel.H,
+                new UiCardProps(
+                    background: UiColors.Surface,
+                    borderColor: UiColors.OutlineVariant,
+                    borderThickness: 1f,
+                    topAccentHeight: 0f));
 
             float innerX = layout.PlayerGrid.X;
             float innerW = layout.PlayerBottomBar.W;
             float headerY = panel.Y + 14f;
             const float headerH = 38f;
 
-            InventoryPalette.DrawBackpackGlyph(_ui, innerX, headerY + 11f, InventoryPalette.Success);
-            _ui.DrawTextCenteredY("TAS ANDA", innerX + 24f, headerY, headerH, 0.30f, InventoryPalette.Text, Alignment.Left, Font.ChaletComprimeCologne);
+            InventoryPalette.DrawBackpackGlyph(_ui, innerX, headerY + 11f, UiColors.Success);
+            _ui.DrawTextCenteredY("TAS ANDA", innerX + 24f, headerY, headerH, UiType.Subhead, UiColors.Text, Alignment.Left, Font.ChaletComprimeCologne);
 
             float totalKg = (_inventory?.Inventory.TotalWeightGrams() ?? 0f) / 1000f;
             float fraction = Math.Max(0f, Math.Min(1f, totalKg / InventoryData.MaxWeightKg));
             string weightText = InventoryPalette.Weight(totalKg, InventoryData.MaxWeightKg);
-            DrawPanelWeight(innerX + innerW, headerY, headerH, weightText, fraction, fraction >= 0.85f ? InventoryPalette.Warning : InventoryPalette.Success);
+            DrawPanelWeight(innerX + innerW, headerY, headerH, weightText, fraction, fraction >= 0.85f ? UiColors.Warning : UiColors.Success);
 
-            _ui.DrawRect(innerX, headerY + headerH + 2f, innerW, 1f, InventoryPalette.OutlineVariant);
+            UiKit.Divider(_ui, innerX, headerY + headerH + 2f, innerW, 1f, UiColors.OutlineVariant);
 
             if (_selectedSide == GridSide.Player && (_selectedSlot < 0 || _inventory?.Inventory.GetSlot(_selectedSlot) == null))
             {
@@ -320,24 +341,33 @@ namespace EvoV.Interiors
         private void DrawStashPanel(InventoryUiLayout.LootBounds layout, StashContainerData stash)
         {
             InventoryUiLayout.RectF panel = layout.NpcPanel;
-            _ui.DrawRect(panel.X, panel.Y, panel.W, panel.H, InventoryPalette.Surface);
-            _ui.DrawOutline(panel.X, panel.Y, panel.W, panel.H, 1f, InventoryPalette.OutlineVariant);
+            UiKit.Card(
+                _ui,
+                panel.X,
+                panel.Y,
+                panel.W,
+                panel.H,
+                new UiCardProps(
+                    background: UiColors.Surface,
+                    borderColor: UiColors.OutlineVariant,
+                    borderThickness: 1f,
+                    topAccentHeight: 0f));
 
             float innerX = layout.NpcGrid.X;
             float innerW = layout.TakeAllButton.W;
             float headerY = panel.Y + 14f;
             const float headerH = 38f;
 
-            InventoryPalette.DrawBackpackGlyph(_ui, innerX, headerY + 11f, InventoryPalette.Accent);
-            _ui.DrawTextCenteredY("BRANKAS APARTEMEN", innerX + 24f, headerY, headerH, 0.30f, InventoryPalette.Text, Alignment.Left, Font.ChaletComprimeCologne);
+            InventoryPalette.DrawBackpackGlyph(_ui, innerX, headerY + 11f, UiColors.Accent);
+            _ui.DrawTextCenteredY("BRANKAS APARTEMEN", innerX + 24f, headerY, headerH, UiType.Subhead, UiColors.Text, Alignment.Left, Font.ChaletComprimeCologne);
 
             float stashKg = stash.TotalWeightGrams(ResolveWeight) / 1000f;
             float maxKg = Math.Max(1f, stash.MaxWeightKg);
             float fraction = Math.Max(0f, Math.Min(1f, stashKg / maxKg));
             string weightText = InventoryPalette.Weight(stashKg, maxKg);
-            DrawPanelWeight(innerX + innerW, headerY, headerH, weightText, fraction, fraction >= 0.85f ? InventoryPalette.Warning : InventoryPalette.Success);
+            DrawPanelWeight(innerX + innerW, headerY, headerH, weightText, fraction, fraction >= 0.85f ? UiColors.Warning : UiColors.Success);
 
-            _ui.DrawRect(innerX, headerY + headerH + 2f, innerW, 1f, InventoryPalette.OutlineVariant);
+            UiKit.Divider(_ui, innerX, headerY + headerH + 2f, innerW, 1f, UiColors.OutlineVariant);
 
             UpdateGridScroll(
                 stash.MaxSlots,
@@ -361,18 +391,19 @@ namespace EvoV.Interiors
                 ref _draggingStashScrollbar);
 
             InventoryUiLayout.RectF btn = layout.TakeAllButton;
-            _ui.DrawRect(btn.X, btn.Y - 7f, btn.W, 1f, InventoryPalette.OutlineVariant);
+            UiKit.Divider(_ui, btn.X, btn.Y - 7f, btn.W, 1f, UiColors.OutlineVariant);
 
-            bool canTakeAll = stash.Items.Count > 0;
-            bool btnHovered = canTakeAll && _ui.Hit(btn.X, btn.Y, btn.W, btn.H);
-            Color btnBg = !canTakeAll
-                ? InventoryPalette.ActionDisabledBg
-                : (btnHovered ? InventoryPalette.AccentHover : InventoryPalette.Accent);
-            Color btnFg = !canTakeAll ? InventoryPalette.ActionDisabledFg : InventoryPalette.OnAccent;
-
-            _ui.DrawRect(btn.X, btn.Y, btn.W, btn.H, btnBg);
-            _ui.DrawTextCenteredY("AMBIL SEMUA", btn.X + btn.W * 0.5f, btn.Y, btn.H, 0.24f, btnFg, Alignment.Center, Font.ChaletLondon);
-            if (btnHovered && _ui.LeftJustPressed)
+            if (UiKit.Button(
+                _ui,
+                btn.X,
+                btn.Y,
+                btn.W,
+                btn.H,
+                "AMBIL SEMUA",
+                new UiButtonProps(
+                    variant: UiVariant.Accent,
+                    size: UiSize.Sm,
+                    disabled: stash.Items.Count == 0)))
             {
                 _onTakeAll?.Invoke();
             }
@@ -526,9 +557,8 @@ namespace EvoV.Interiors
             float barX = rightX - barW;
             float barY = headerY + headerH - 9f;
 
-            _ui.DrawText(weightText, rightX, headerY + 6f, 0.20f, InventoryPalette.TextSecondary, Alignment.Right, Font.ChaletLondon);
-            _ui.DrawRect(barX, barY, barW, barH, InventoryPalette.EmptySlot);
-            _ui.DrawRect(barX, barY, barW * EvoVMath.ClampFloat(fraction, 0f, 1f), barH, barColor);
+            _ui.DrawText(weightText, rightX, headerY + 6f, 0.20f, UiColors.TextSecondary, Alignment.Right, Font.ChaletLondon);
+            UiKit.ProgressBar(_ui, barX, barY, barW, barH, fraction, fillColor: barColor);
         }
 
         private void HandlePointerGestures(StashContainerData stash)
