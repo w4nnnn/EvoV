@@ -629,6 +629,11 @@ namespace EvoV.UI
                 _config.AiModel = "deepseek-v4-1-flash-1017";
                 _config.AiEndpointUrl = "https://coarena.ai/api/v1/chat/completions";
             }
+            else if (norm == "bansos")
+            {
+                _config.AiModel = "deepseek-v4.1-flash-1214";
+                _config.AiEndpointUrl = "https://bansos.gratis/v1/chat/completions";
+            }
             else if (norm == "openai")
             {
                 _config.AiModel = "gpt-4o-mini";

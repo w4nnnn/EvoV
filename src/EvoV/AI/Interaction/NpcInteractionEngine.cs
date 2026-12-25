@@ -485,32 +485,52 @@ namespace EvoV.AI
                 string[] namePool = isFemale ? FemaleNames : MaleNames;
                 string name = namePool[h1 % (uint)namePool.Length];
 
-                string[] occPool;
-                switch (archetype)
+                if (NpcPedProfileCatalog.TryGet(modelHash, out NpcPedModelProfile modelProfile))
                 {
-                    case NpcArchetype.Worker:
-                        occPool = WorkerOccupations;
-                        break;
-                    case NpcArchetype.GangMember:
-                        occPool = GangOccupations;
-                        break;
-                    case NpcArchetype.Security:
-                        occPool = SecurityOccupations;
-                        break;
-                    case NpcArchetype.Police:
-                        occPool = PoliceOccupations;
-                        break;
-                    default:
-                        occPool = CivilianOccupations;
-                        break;
+                    if (!string.IsNullOrEmpty(modelProfile.FixedName))
+                    {
+                        name = modelProfile.FixedName;
+                    }
+
+                    string modelOccupation = !string.IsNullOrEmpty(modelProfile.Occupation)
+                        ? modelProfile.Occupation
+                        : ResolveFallbackOccupation(archetype, h2);
+                    string modelQuirk = NpcPedProfileCatalog.ResolveQuirk(modelProfile.SocialGroup, h3);
+                    string modelStyle = NpcPedProfileCatalog.ResolveSpeakingStyle(modelProfile, personality);
+                    return new NpcIdentityProfile(name, modelOccupation, modelStyle, modelQuirk);
                 }
 
-                string occupation = occPool[h2 % (uint)occPool.Length];
+                string occupation = ResolveFallbackOccupation(archetype, h2);
                 string quirk = Quirks[h3 % (uint)Quirks.Length];
                 string style = ResolveSpeakingStyle(zoneCode, archetype, personality);
 
                 return new NpcIdentityProfile(name, occupation, style, quirk);
             }
+        }
+
+        private static string ResolveFallbackOccupation(NpcArchetype archetype, uint seed)
+        {
+            string[] occPool;
+            switch (archetype)
+            {
+                case NpcArchetype.Worker:
+                    occPool = WorkerOccupations;
+                    break;
+                case NpcArchetype.GangMember:
+                    occPool = GangOccupations;
+                    break;
+                case NpcArchetype.Security:
+                    occPool = SecurityOccupations;
+                    break;
+                case NpcArchetype.Police:
+                    occPool = PoliceOccupations;
+                    break;
+                default:
+                    occPool = CivilianOccupations;
+                    break;
+            }
+
+            return occPool[seed % (uint)occPool.Length];
         }
 
         private static string ResolveSpeakingStyle(string zoneCode, NpcArchetype archetype, NpcPersonalityTrait personality)
@@ -562,6 +582,11 @@ namespace EvoV.AI
                 uint hash = (uint)pedHandle * 2654435761u ^ (modelHash * 2246822519u) ^ ((uint)archetype * 3266489917u);
                 int bucket = (int)(hash % 100u);
 
+                if (NpcPedProfileCatalog.TryGet(modelHash, out NpcPedModelProfile modelProfile))
+                {
+                    return NpcPedProfileCatalog.ResolveWeightedPersonality(modelProfile.SocialGroup, bucket);
+                }
+
                 switch (archetype)
                 {
                     case NpcArchetype.GangMember:
@@ -592,19 +617,127 @@ namespace EvoV.AI
             }
         }
 
+        public const int HealServiceCost = 75;
+        public const int HireGuardCost = 150;
+        public const int BribeCost = 200;
+
+        public static bool CanOfferMedicalHeal(NpcContextSnapshot ctx)
+        {
+            return ctx != null &&
+                ctx.SocialGroup == NpcPedSocialGroup.EmergencyMedical &&
+                ctx.PlayerIsInjured &&
+                !ctx.IsSurrendered &&
+                ctx.Mood != NpcMood.Hostile;
+        }
+
+        public static bool CanHireAsGuard(NpcContextSnapshot ctx)
+        {
+            return ctx != null &&
+                !ctx.IsCompanion &&
+                !ctx.IsSurrendered &&
+                ctx.Archetype != NpcArchetype.Police &&
+                (ctx.SocialGroup == NpcPedSocialGroup.MilitarySecurity ||
+                 ctx.SocialGroup == NpcPedSocialGroup.GangCriminal ||
+                 ctx.Archetype == NpcArchetype.Security ||
+                 ctx.Archetype == NpcArchetype.GangMember);
+        }
+
+        public static bool CanAskRumor(NpcContextSnapshot ctx)
+        {
+            return ctx != null &&
+                !ctx.IsSurrendered &&
+                (ctx.SocialGroup == NpcPedSocialGroup.HomelessAddict ||
+                 ctx.SocialGroup == NpcPedSocialGroup.Nightlife ||
+                 ctx.SocialGroup == NpcPedSocialGroup.StreetUrban);
+        }
+
+        public static bool CanBribe(NpcContextSnapshot ctx)
+        {
+            return ctx != null &&
+                !ctx.IsSurrendered &&
+                (ctx.PlayerWantedLevel > 0 || ctx.Mood == NpcMood.Hostile || ctx.Mood == NpcMood.Annoyed) &&
+                (ctx.Archetype == NpcArchetype.Police ||
+                 ctx.Archetype == NpcArchetype.Security ||
+                 ctx.SocialGroup == NpcPedSocialGroup.LawEnforcement ||
+                 ctx.SocialGroup == NpcPedSocialGroup.MilitarySecurity ||
+                 ctx.Mood == NpcMood.Hostile ||
+                 ctx.Mood == NpcMood.Annoyed);
+        }
+
+        public static bool CanHug(NpcContextSnapshot ctx)
+        {
+            return ctx != null &&
+                !ctx.IsSurrendered &&
+                ctx.Mood != NpcMood.Hostile &&
+                ctx.Mood != NpcMood.Scared &&
+                (ctx.RelationshipStage == NpcRelationshipStage.Crush ||
+                 ctx.RelationshipStage == NpcRelationshipStage.Partner ||
+                 ctx.TrustScore >= 40);
+        }
+
+        public static bool IsLeisureZone(string zoneCode)
+        {
+            string code = (zoneCode ?? string.Empty).Trim().ToUpperInvariant();
+            switch (code)
+            {
+                case "BEACH":
+                case "VESPU":
+                case "VESP":
+                case "DELPE":
+                case "MIRR":
+                case "VINE":
+                case "WVINE":
+                case "CHU":
+                case "GOLF":
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        public static bool CanHangout(NpcContextSnapshot ctx)
+        {
+            return ctx != null &&
+                !ctx.IsSurrendered &&
+                ctx.Mood != NpcMood.Hostile &&
+                (ctx.IsCompanion ||
+                 ctx.RelationshipStage == NpcRelationshipStage.Crush ||
+                 ctx.RelationshipStage == NpcRelationshipStage.Partner) &&
+                (ctx.IsInsidePlayerSafehouse || IsLeisureZone(ctx.ZoneCode));
+        }
+
         /// <summary>
         /// Returns the exact set of quick-menu actions valid for the target NPC's current state.
-        /// Returns empty when the NPC is dead, restrained, or being carried so existing EvoV
-        /// mechanics never collide.
+        /// Includes unified Loot/Geledah, Ikat/Lepas Ikatan, and Angkat Tubuh actions for
+        /// dead, restrained, surrendered, and wounded NPCs.
         /// </summary>
         public static IReadOnlyList<NpcCommandOption> GetAvailableCommands(NpcContextSnapshot ctx)
         {
-            if (ctx == null || ctx.IsDead || ctx.IsRestrained || ctx.IsBeingCarried)
+            if (ctx == null || ctx.IsBeingCarried)
             {
                 return Array.Empty<NpcCommandOption>();
             }
 
-            var list = new List<NpcCommandOption>(6);
+            if (ctx.IsDead)
+            {
+                return new[]
+                {
+                    new NpcCommandOption(NpcCommandIntent.Frisk, "Geledah / Loot", isHostile: true),
+                    new NpcCommandOption(NpcCommandIntent.CarryBody, "Angkat Tubuh")
+                };
+            }
+
+            if (ctx.IsRestrained)
+            {
+                return new[]
+                {
+                    new NpcCommandOption(NpcCommandIntent.Frisk, "Geledah / Loot", isHostile: true),
+                    new NpcCommandOption(NpcCommandIntent.RestrainToggle, "Lepas Ikatan"),
+                    new NpcCommandOption(NpcCommandIntent.CarryBody, "Angkat Tubuh")
+                };
+            }
+
+            var list = new List<NpcCommandOption>(14);
 
             if (ctx.IsCompanion)
             {
@@ -615,13 +748,46 @@ namespace EvoV.AI
 
                 list.Add(new NpcCommandOption(NpcCommandIntent.GiveOffer, "Beri Item / Uang"));
                 list.Add(new NpcCommandOption(NpcCommandIntent.Trade, "Tawar / Dagang"));
-                list.Add(ctx.IsWaiting
+                list.Add((ctx.IsWaiting || ctx.IsStayingAtSafehouse)
                     ? new NpcCommandOption(NpcCommandIntent.Follow, "Ikuti Saya")
                     : new NpcCommandOption(NpcCommandIntent.WaitHere, "Tunggu di Sini"));
 
-                if (ctx.PlayerHasNearbyVehicle)
+                if (ctx.IsCompanionInVehicle)
+                {
+                    list.Add(new NpcCommandOption(NpcCommandIntent.LeaveVehicle, "Turun Mobil"));
+                }
+                else if (ctx.PlayerHasNearbyVehicle)
                 {
                     list.Add(new NpcCommandOption(NpcCommandIntent.EnterVehicle, "Masuk Mobil"));
+                }
+
+                list.Add(new NpcCommandOption(
+                    NpcCommandIntent.ToggleCombatStance,
+                    ctx.IsCompanionAggressive ? "Sikap: Pasif" : "Sikap: Agresif"));
+
+                if (ctx.IsInsidePlayerSafehouse && !ctx.IsStayingAtSafehouse)
+                {
+                    list.Add(new NpcCommandOption(NpcCommandIntent.StayAtSafehouse, "Tinggal di Apartemen"));
+                }
+
+                if (CanOfferMedicalHeal(ctx))
+                {
+                    list.Add(new NpcCommandOption(NpcCommandIntent.RequestHeal, $"Minta Pengobatan (${HealServiceCost})"));
+                }
+
+                if (ctx.Mood != NpcMood.Hostile && ctx.Mood != NpcMood.Scared)
+                {
+                    list.Add(new NpcCommandOption(NpcCommandIntent.Compliment, "Puji / Bercanda"));
+                }
+
+                if (CanHug(ctx))
+                {
+                    list.Add(new NpcCommandOption(NpcCommandIntent.Hug, "Peluk Akrab"));
+                }
+
+                if (CanHangout(ctx))
+                {
+                    list.Add(new NpcCommandOption(NpcCommandIntent.Hangout, "Ajak Santai"));
                 }
 
                 if (!ctx.IsSavedContact)
@@ -638,13 +804,29 @@ namespace EvoV.AI
                     list.Add(new NpcCommandOption(NpcCommandIntent.AskForJob, "Tanya Misi"));
                 }
 
+                AppendRelationshipCommands(list, ctx);
+
                 list.Add(new NpcCommandOption(NpcCommandIntent.Dismiss, "Bubarkan"));
                 return list;
             }
 
             if (ctx.IsSurrendered)
             {
-                list.Add(new NpcCommandOption(NpcCommandIntent.Frisk, "Geledah", isHostile: true));
+                list.Add(new NpcCommandOption(NpcCommandIntent.Frisk, "Geledah / Loot", isHostile: true));
+                if (ctx.Archetype != NpcArchetype.Police)
+                {
+                    list.Add(new NpcCommandOption(NpcCommandIntent.RestrainToggle, "Ikat Target", isHostile: true));
+                    list.Add(new NpcCommandOption(NpcCommandIntent.CarryBody, "Angkat Tubuh", isHostile: true));
+                }
+            }
+            else if (ctx.IsWounded)
+            {
+                list.Add(new NpcCommandOption(NpcCommandIntent.CarryBody, "Angkat Tubuh"));
+            }
+
+            if (ctx.IsSurrendered || ctx.IsCoercedFollowing)
+            {
+                list.Add(new NpcCommandOption(NpcCommandIntent.ForceKneel, "Paksa Berlutut", isHostile: true));
             }
 
             if (ctx.AllowFreeChat)
@@ -659,6 +841,26 @@ namespace EvoV.AI
                 list.Add(new NpcCommandOption(NpcCommandIntent.Trade, "Tawar / Dagang"));
             }
 
+            if (CanOfferMedicalHeal(ctx))
+            {
+                list.Add(new NpcCommandOption(NpcCommandIntent.RequestHeal, $"Minta Pengobatan (${HealServiceCost})"));
+            }
+
+            if (CanHireAsGuard(ctx))
+            {
+                list.Add(new NpcCommandOption(NpcCommandIntent.HireGuard, $"Sewa Pengawal (${HireGuardCost})"));
+            }
+
+            if (CanAskRumor(ctx))
+            {
+                list.Add(new NpcCommandOption(NpcCommandIntent.AskRumor, "Tanya Info / Rumor"));
+            }
+
+            if (CanBribe(ctx))
+            {
+                list.Add(new NpcCommandOption(NpcCommandIntent.Bribe, $"Suap / Tutup Mulut (${BribeCost})"));
+            }
+
             if (ctx.HasActiveQuestWithThisNpc)
             {
                 list.Add(new NpcCommandOption(NpcCommandIntent.CancelQuest, "Batalkan Misi", isHostile: true));
@@ -669,6 +871,21 @@ namespace EvoV.AI
             }
 
             list.Add(new NpcCommandOption(NpcCommandIntent.Greet, "Sapa"));
+
+            if (!ctx.IsSurrendered && ctx.Mood != NpcMood.Hostile && ctx.Mood != NpcMood.Scared)
+            {
+                list.Add(new NpcCommandOption(NpcCommandIntent.Compliment, "Puji / Bercanda"));
+            }
+
+            if (CanHug(ctx))
+            {
+                list.Add(new NpcCommandOption(NpcCommandIntent.Hug, "Peluk Akrab"));
+            }
+
+            if (CanHangout(ctx))
+            {
+                list.Add(new NpcCommandOption(NpcCommandIntent.Hangout, "Ajak Santai"));
+            }
 
             if (!ctx.IsSavedContact && ctx.TrustScore >= 15)
             {
@@ -681,9 +898,40 @@ namespace EvoV.AI
 
             list.Add(new NpcCommandOption(NpcCommandIntent.Intimidate, "Ancam / Todong", isHostile: true));
             list.Add(new NpcCommandOption(NpcCommandIntent.ProvokeFight, "Ajak Gelut", isHostile: true));
+            AppendRelationshipCommands(list, ctx);
             list.Add(new NpcCommandOption(NpcCommandIntent.Dismiss, "Suruh Pergi"));
 
             return list;
+        }
+
+        private static void AppendRelationshipCommands(List<NpcCommandOption> list, NpcContextSnapshot ctx)
+        {
+            if (ctx == null)
+            {
+                return;
+            }
+
+            if (ctx.RelationshipStage == NpcRelationshipStage.Partner)
+            {
+                if (ctx.IsInsidePlayerSafehouse)
+                {
+                    list.Add(new NpcCommandOption(NpcCommandIntent.SpendIntimateTime, "Waktu Intim"));
+                }
+
+                list.Add(new NpcCommandOption(NpcCommandIntent.Flirt, "Rayu / Mesra"));
+                list.Add(new NpcCommandOption(NpcCommandIntent.BreakUp, "Putus Hubungan", isHostile: true));
+                return;
+            }
+
+            if (NpcRelationshipEvaluator.CanAskToDate(ctx))
+            {
+                list.Add(new NpcCommandOption(NpcCommandIntent.AskToDate, "Ajak Pacaran"));
+            }
+
+            if (NpcRelationshipEvaluator.CanFlirt(ctx))
+            {
+                list.Add(new NpcCommandOption(NpcCommandIntent.Flirt, "Rayu / PDKT"));
+            }
         }
 
         /// <summary>
@@ -731,6 +979,48 @@ namespace EvoV.AI
                         NpcCommandIntent.Attack,
                         trustDelta: -25,
                         updatedMood: NpcMood.Hostile);
+
+                case NpcCommandIntent.Flirt:
+                    return NpcRelationshipEvaluator.EvaluateFlirt(ctx, roll);
+
+                case NpcCommandIntent.AskToDate:
+                    return NpcRelationshipEvaluator.EvaluateAskToDate(ctx, roll);
+
+                case NpcCommandIntent.BreakUp:
+                    return NpcRelationshipEvaluator.EvaluateBreakUp(ctx);
+
+                case NpcCommandIntent.RequestHeal:
+                    return EvaluateRequestHeal(ctx);
+
+                case NpcCommandIntent.HireGuard:
+                    return EvaluateHireGuard(ctx);
+
+                case NpcCommandIntent.AskRumor:
+                    return EvaluateAskRumor(ctx, zone, roll);
+
+                case NpcCommandIntent.Bribe:
+                    return EvaluateBribe(ctx);
+
+                case NpcCommandIntent.Compliment:
+                    return EvaluateCompliment(ctx, roll);
+
+                case NpcCommandIntent.Hug:
+                    return EvaluateHug(ctx);
+
+                case NpcCommandIntent.Hangout:
+                    return EvaluateHangout(ctx, zone);
+
+                case NpcCommandIntent.StayAtSafehouse:
+                    return EvaluateStayAtSafehouse(ctx);
+
+                case NpcCommandIntent.ToggleCombatStance:
+                    return EvaluateToggleCombatStance(ctx);
+
+                case NpcCommandIntent.LeaveVehicle:
+                    return EvaluateLeaveVehicle(ctx);
+
+                case NpcCommandIntent.ForceKneel:
+                    return EvaluateForceKneel(ctx);
 
                 case NpcCommandIntent.Dismiss:
                     if (ctx.IsCompanion)
@@ -1023,6 +1313,321 @@ namespace EvoV.AI
                 "Oke, saya jalan duluan ya.",
                 "GENERIC_BYE",
                 NpcCommandIntent.Dismiss);
+        }
+
+        private static NpcInteractionOutcome EvaluateRequestHeal(NpcContextSnapshot ctx)
+        {
+            if (ctx.SocialGroup != NpcPedSocialGroup.EmergencyMedical)
+            {
+                return new NpcInteractionOutcome(
+                    "Maaf, saya bukan tenaga medis.",
+                    "GENERIC_NO",
+                    NpcCommandIntent.None);
+            }
+
+            if (!ctx.PlayerIsInjured)
+            {
+                return new NpcInteractionOutcome(
+                    "Kondisimu kelihatan baik-baik saja kok, tidak perlu perawatan darurat.",
+                    "GENERIC_WHATEVER",
+                    NpcCommandIntent.None);
+            }
+
+            if (ctx.PlayerCash < HealServiceCost)
+            {
+                return new NpcInteractionOutcome(
+                    $"Biaya obat dan perbannya ${HealServiceCost}, uang tunaimu belum cukup.",
+                    "GENERIC_NO",
+                    NpcCommandIntent.None);
+            }
+
+            return new NpcInteractionOutcome(
+                "Tenang, tahan sebentar. Saya bersihkan dan balut lukamu sekarang.",
+                "GENERIC_YES",
+                NpcCommandIntent.RequestHeal,
+                trustDelta: 3,
+                updatedMood: NpcMood.Friendly);
+        }
+
+        private static NpcInteractionOutcome EvaluateHireGuard(NpcContextSnapshot ctx)
+        {
+            if (ctx.Archetype == NpcArchetype.Police)
+            {
+                return new NpcInteractionOutcome(
+                    "Saya aparat resmi, bukan pengawal bayaran!",
+                    "GENERIC_NO",
+                    NpcCommandIntent.None,
+                    trustDelta: -3);
+            }
+
+            if (ctx.PlayerCash < HireGuardCost)
+            {
+                return new NpcInteractionOutcome(
+                    $"Tarif kawal saya ${HireGuardCost} tunai. Balik lagi kalau duitmu sudah siap.",
+                    "GENERIC_NO",
+                    NpcCommandIntent.None);
+            }
+
+            if (ctx.TrustScore <= -20)
+            {
+                return new NpcInteractionOutcome(
+                    "Ogah, saya nggak sudi kerja buat kamu walau dibayar.",
+                    "GENERIC_INSULT_MED",
+                    NpcCommandIntent.None);
+            }
+
+            return new NpcInteractionOutcome(
+                $"Deal, ${HireGuardCost} diterima! Saya kawal belakangmu dalam mode tempur aktif.",
+                "GENERIC_YES",
+                NpcCommandIntent.HireGuard,
+                trustDelta: 6,
+                updatedMood: NpcMood.Friendly);
+        }
+
+        private static NpcInteractionOutcome EvaluateAskRumor(NpcContextSnapshot ctx, string zone, int roll)
+        {
+            string[] rumors;
+            if (ctx.SocialGroup == NpcPedSocialGroup.HomelessAddict)
+            {
+                rumors = new[]
+                {
+                    $"Dengar-dengar di sekitar {zone} sering ada mobil bagus ditinggal tanpa kunci pas malam.",
+                    $"Tadi saya lihat beberapa orang mencurigakan tukar barang di gang belakang {zone}.",
+                    $"Kalau butuh barang murah, coba ajak tawar warga sekitar {zone}, kadang mereka bawa medkit atau perban."
+                };
+            }
+            else if (ctx.SocialGroup == NpcPedSocialGroup.Nightlife)
+            {
+                rumors = new[]
+                {
+                    $"Malam ini suasana {zone} lagi ramai, banyak orang elit bawa uang tunai tebal.",
+                    $"Katanya ada pesta privat di daerah Vinewood akhir pekan ini, keamanannya lumayan ketat.",
+                    $"Kalau mau cari kenalan atau gebetan baru, nongkrong sore di Del Perro atau Vespucci paling pas."
+                };
+            }
+            else
+            {
+                rumors = new[]
+                {
+                    $"Patroli polisi di {zone} hari ini agak ketat, hati-hati kalau bawa barang aneh.",
+                    $"Harga kebutuhan di toko 24/7 sekitar {zone} lagi stabil, cocok buat stok air dan perban.",
+                    $"Banyak warga di {zone} butuh bantuan kecil akhir-akhir ini, lumayan buat tambah uang saku."
+                };
+            }
+
+            string reply = rumors[roll % rumors.Length];
+            return new NpcInteractionOutcome(
+                reply,
+                "GENERIC_HI",
+                NpcCommandIntent.AskRumor,
+                trustDelta: 2,
+                updatedMood: NpcMood.Friendly);
+        }
+
+        private static NpcInteractionOutcome EvaluateBribe(NpcContextSnapshot ctx)
+        {
+            if (ctx.PlayerCash < BribeCost)
+            {
+                return new NpcInteractionOutcome(
+                    $"Cuma segitu? Minimal ${BribeCost} tunai kalau mau saya tutup mata.",
+                    "GENERIC_NO",
+                    NpcCommandIntent.None,
+                    trustDelta: -2);
+            }
+
+            if (ctx.Archetype == NpcArchetype.Police && ctx.PlayerWantedLevel >= 3)
+            {
+                return new NpcInteractionOutcome(
+                    "Status buronanmu sudah terlalu panas! Tidak ada uang suap yang bisa menyelamatkanmu!",
+                    "GENERIC_CURSE_HIGH",
+                    NpcCommandIntent.None,
+                    trustDelta: -5,
+                    updatedMood: NpcMood.Hostile);
+            }
+
+            return new NpcInteractionOutcome(
+                "Sst... saya nggak lihat apa-apa hari ini. Cepat pergi sebelum ada yang sadar.",
+                "GENERIC_YES",
+                NpcCommandIntent.Bribe,
+                trustDelta: 5,
+                updatedMood: NpcMood.Neutral);
+        }
+
+        private static NpcInteractionOutcome EvaluateCompliment(NpcContextSnapshot ctx, int roll)
+        {
+            if (ctx.PlayerHasWeapon)
+            {
+                return new NpcInteractionOutcome(
+                    "Agak susah ketawa kalau kamu masih pegang senjata begitu...",
+                    "GENERIC_SHOCKED_MED",
+                    NpcCommandIntent.None);
+            }
+
+            bool isRomantic = ctx.RelationshipStage == NpcRelationshipStage.Crush ||
+                              ctx.RelationshipStage == NpcRelationshipStage.Partner;
+            int affectionBonus = isRomantic ? 3 : 0;
+
+            if (ctx.Personality == NpcPersonalityTrait.Hostile)
+            {
+                if (roll < 50)
+                {
+                    return new NpcInteractionOutcome(
+                        "Heh, lumayan juga mulut manismu. Oke lah, makasih.",
+                        "GENERIC_THANKS",
+                        NpcCommandIntent.Compliment,
+                        trustDelta: 3,
+                        updatedMood: NpcMood.Neutral,
+                        affectionDelta: affectionBonus);
+                }
+
+                return new NpcInteractionOutcome(
+                    "Hmm, jangan banyak gombal. Tapi ya makasih.",
+                    "GENERIC_WHATEVER",
+                    NpcCommandIntent.Compliment,
+                    trustDelta: 1,
+                    affectionDelta: affectionBonus);
+            }
+
+            if (ctx.Personality == NpcPersonalityTrait.Nervous)
+            {
+                return new NpcInteractionOutcome(
+                    "Eh, beneran? Makasih banyak ya, jadi agak tenang dengar itu!",
+                    "GENERIC_THANKS",
+                    NpcCommandIntent.Compliment,
+                    trustDelta: 3,
+                    updatedMood: NpcMood.Friendly,
+                    affectionDelta: affectionBonus);
+            }
+
+            string reply = isRomantic
+                ? "Haha kamu selalu tahu cara bikin hariku makin cerah!"
+                : (roll < 50
+                    ? "Haha makasih banyak! Jarang ada orang seramah kamu di Los Santos."
+                    : "Wah, apresiasi banget! Semoga harimu juga lancar terus ya.");
+
+            return new NpcInteractionOutcome(
+                reply,
+                "GENERIC_THANKS",
+                NpcCommandIntent.Compliment,
+                trustDelta: 4,
+                updatedMood: NpcMood.Happy,
+                affectionDelta: affectionBonus);
+        }
+
+        private static NpcInteractionOutcome EvaluateHug(NpcContextSnapshot ctx)
+        {
+            if (!CanHug(ctx))
+            {
+                return new NpcInteractionOutcome(
+                    "Eh, tunggu dulu! Kita belum sedekat itu.",
+                    "GENERIC_SHOCKED_MED",
+                    NpcCommandIntent.None,
+                    trustDelta: -2);
+            }
+
+            int affection = ctx.RelationshipStage == NpcRelationshipStage.Partner
+                ? 8
+                : (ctx.RelationshipStage == NpcRelationshipStage.Crush ? 6 : 2);
+            string reply = ctx.RelationshipStage == NpcRelationshipStage.Partner
+                ? "Sini... pelukanmu selalu bikin tenang."
+                : "Makasih pelukannya, hangat banget rasanya!";
+
+            return new NpcInteractionOutcome(
+                reply,
+                "GENERIC_THANKS",
+                NpcCommandIntent.Hug,
+                trustDelta: 4,
+                updatedMood: NpcMood.Happy,
+                affectionDelta: affection);
+        }
+
+        private static NpcInteractionOutcome EvaluateHangout(NpcContextSnapshot ctx, string zone)
+        {
+            if (!CanHangout(ctx))
+            {
+                return new NpcInteractionOutcome(
+                    "Nanti saja ya kalau sudah di tempat yang lebih santai.",
+                    "GENERIC_WHATEVER",
+                    NpcCommandIntent.None);
+            }
+
+            bool isRomantic = ctx.RelationshipStage == NpcRelationshipStage.Crush ||
+                              ctx.RelationshipStage == NpcRelationshipStage.Partner;
+            string reply = ctx.IsInsidePlayerSafehouse
+                ? "Enak banget santai sebentar di apartemen begini, jauh dari ributnya jalanan."
+                : $"Suasana di {zone} adem banget buat duduk santai bareng sebentar.";
+
+            return new NpcInteractionOutcome(
+                reply,
+                "GENERIC_YES",
+                NpcCommandIntent.Hangout,
+                trustDelta: 5,
+                updatedMood: NpcMood.Happy,
+                affectionDelta: isRomantic ? 7 : 0);
+        }
+
+        private static NpcInteractionOutcome EvaluateStayAtSafehouse(NpcContextSnapshot ctx)
+        {
+            if (!ctx.IsCompanion || !ctx.IsInsidePlayerSafehouse)
+            {
+                return new NpcInteractionOutcome(
+                    "Kita belum di dalam apartemenmu.",
+                    "GENERIC_NO",
+                    NpcCommandIntent.None);
+            }
+
+            return new NpcInteractionOutcome(
+                "Oke, saya santai dan tunggu di apartemen. Hati-hati di luar ya!",
+                "GENERIC_YES",
+                NpcCommandIntent.StayAtSafehouse,
+                trustDelta: 2,
+                updatedMood: NpcMood.Friendly);
+        }
+
+        private static NpcInteractionOutcome EvaluateToggleCombatStance(NpcContextSnapshot ctx)
+        {
+            if (!ctx.IsCompanion)
+            {
+                return new NpcInteractionOutcome(string.Empty, string.Empty, NpcCommandIntent.None);
+            }
+
+            bool nextAggressive = !ctx.IsCompanionAggressive;
+            string reply = nextAggressive
+                ? "Siap, mode agresif aktif! Siapa pun yang menyerangmu langsung saya hajar."
+                : "Oke, mode pasif. Saya fokus jaga jarak dan tetap aman di belakangmu.";
+
+            return new NpcInteractionOutcome(
+                reply,
+                "GENERIC_YES",
+                NpcCommandIntent.ToggleCombatStance);
+        }
+
+        private static NpcInteractionOutcome EvaluateLeaveVehicle(NpcContextSnapshot ctx)
+        {
+            if (!ctx.IsCompanion || !ctx.IsCompanionInVehicle)
+            {
+                return new NpcInteractionOutcome(string.Empty, string.Empty, NpcCommandIntent.None);
+            }
+
+            return new NpcInteractionOutcome(
+                "Oke, saya turun dari mobil dan tunggu di luar.",
+                "GENERIC_YES",
+                NpcCommandIntent.LeaveVehicle);
+        }
+
+        private static NpcInteractionOutcome EvaluateForceKneel(NpcContextSnapshot ctx)
+        {
+            if (!ctx.IsSurrendered && !ctx.IsCoercedFollowing)
+            {
+                return new NpcInteractionOutcome(string.Empty, string.Empty, NpcCommandIntent.None);
+            }
+
+            return new NpcInteractionOutcome(
+                "Ampun! Iya, saya diam dan menunduk, jangan apa-apakan saya!",
+                "GENERIC_FRIGHTENED_HIGH",
+                NpcCommandIntent.ForceKneel,
+                trustDelta: -5,
+                updatedMood: NpcMood.Scared);
         }
 
         private static bool IsRainyWeather(string weatherName)

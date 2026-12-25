@@ -101,6 +101,12 @@ namespace EvoV.AI
                     baseId.SpeakingStyle,
                     baseId.Quirk);
                 _trustByPedHandle[spawned.Handle] = contact.TrustScore;
+                _affectionByPedHandle[spawned.Handle] = NpcRelationshipEvaluator.ClampAffection(contact.AffectionScore);
+                _relationshipByPedHandle[spawned.Handle] = (NpcRelationshipStage)Math.Max(0, Math.Min(3, contact.RelationshipStage));
+                if (contact.LastIntimacyMs > 0)
+                {
+                    _lastIntimacyMsByPedHandle[spawned.Handle] = contact.LastIntimacyMs;
+                }
                 _moodByPedHandle[spawned.Handle] = (NpcMood)Math.Max(0, Math.Min(5, contact.Mood));
                 _memoryByPedHandle[spawned.Handle] = contact.MemorySummary ?? string.Empty;
                 _contactIdByPedHandle[spawned.Handle] = contact.Id;
@@ -279,6 +285,8 @@ namespace EvoV.AI
                 WeatherName = weatherName,
                 HourOfDay = hour,
                 TrustScore = contact.TrustScore,
+                RelationshipStage = (NpcRelationshipStage)Math.Max(0, Math.Min(3, contact.RelationshipStage)),
+                AffectionScore = NpcRelationshipEvaluator.ClampAffection(contact.AffectionScore),
                 Mood = mood,
                 NpcName = string.IsNullOrWhiteSpace(contact.Name) ? baseId.Name : contact.Name,
                 NpcOccupation = string.IsNullOrWhiteSpace(contact.Occupation) ? baseId.Occupation : contact.Occupation,
@@ -650,7 +658,10 @@ namespace EvoV.AI
                 TrustScore = trust,
                 Mood = (int)mood,
                 MemorySummary = memory ?? string.Empty,
-                InventorySnapshot = NpcInteractionEngine.SerializePocketInventory(pocket)
+                InventorySnapshot = NpcInteractionEngine.SerializePocketInventory(pocket),
+                RelationshipStage = (int)GetPedRelationshipStage(target.Handle),
+                AffectionScore = GetPedAffectionScore(target.Handle),
+                LastIntimacyMs = GetPedLastIntimacyMs(target.Handle)
             };
 
             bool ok = _phoneService.UpsertNpcContact(contact);

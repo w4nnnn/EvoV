@@ -79,6 +79,8 @@ namespace EvoV.Interiors
 
         public string CurrentContextPrompt { get; private set; } = string.Empty;
 
+        public bool HasActivePrompt { get; private set; }
+
         public void DeleteProfile(string profileId)
         {
             _store.Delete(profileId);
@@ -148,6 +150,7 @@ namespace EvoV.Interiors
         public void Update(long nowMs)
         {
             _lastNowMs = nowMs;
+            HasActivePrompt = false;
             EvoVUiCanvas.SuppressCombatDuringGrace(ref _combatSuppressUntilMs, nowMs);
 
             if (_isOpen)
@@ -180,6 +183,7 @@ namespace EvoV.Interiors
             if (ped == null || !ped.Exists() || !ped.IsAlive || ped.IsInVehicle())
             {
                 CurrentContextPrompt = string.Empty;
+                HasActivePrompt = false;
                 return;
             }
 
@@ -190,6 +194,7 @@ namespace EvoV.Interiors
                 if (access == PropertyAccessStatus.Locked)
                 {
                     CurrentContextPrompt = string.Empty;
+                    HasActivePrompt = false;
                     return;
                 }
             }
@@ -200,6 +205,8 @@ namespace EvoV.Interiors
                 activeInterior.StashPosition.Z);
 
             float dist = Vector3.Distance(ped.Position, stashPos);
+            CurrentContextPrompt = string.Empty;
+            HasActivePrompt = false;
 
             if (access == PropertyAccessStatus.Viewing)
             {
@@ -212,9 +219,17 @@ namespace EvoV.Interiors
                     new Vector3(0.65f, 0.65f, 0.35f),
                     Color.FromArgb(95, 220, 170, 75));
 
-                CurrentContextPrompt = dist <= activeInterior.StashInteractRadiusMeters
-                    ? "Mode Survei — Fitur Stash nonaktif (Sewa/Beli di HP Dynasty 8)"
-                    : string.Empty;
+                if (dist <= activeInterior.StashInteractRadiusMeters)
+                {
+                    HasActivePrompt = true;
+                    WorldPromptUi.TryDrawAtWorldPos(
+                        stashPos + new Vector3(0f, 0f, 0.55f),
+                        string.Empty,
+                        "Stash Nonaktif",
+                        "Mode Survei (Dynasty 8)",
+                        WorldPromptTone.Warning);
+                }
+
                 return;
             }
 
@@ -229,16 +244,18 @@ namespace EvoV.Interiors
 
             if (dist <= activeInterior.StashInteractRadiusMeters)
             {
-                CurrentContextPrompt = $"[E] Buka Stash {activeInterior.Name}";
+                HasActivePrompt = true;
+                WorldPromptUi.TryDrawAtWorldPos(
+                    stashPos + new Vector3(0f, 0f, 0.55f),
+                    "E",
+                    "Buka Stash",
+                    activeInterior.Name,
+                    WorldPromptTone.Safehouse);
                 EvoVNatives.DisableControlAction(0, (int)Control.Context, true);
                 if (EvoVNatives.IsDisabledControlJustPressed(0, (int)Control.Context))
                 {
                     OpenStash(activeInterior);
                 }
-            }
-            else
-            {
-                CurrentContextPrompt = string.Empty;
             }
         }
 

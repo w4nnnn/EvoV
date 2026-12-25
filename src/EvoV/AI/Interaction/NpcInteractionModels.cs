@@ -77,7 +77,24 @@ namespace EvoV.AI
         Frisk = 23,
         CoercedFollow = 24,
         CreateDistraction = 25,
-        Trade = 26
+        Trade = 26,
+        Flirt = 27,
+        AskToDate = 28,
+        SpendIntimateTime = 29,
+        BreakUp = 30,
+        RequestHeal = 31,
+        HireGuard = 32,
+        AskRumor = 33,
+        Bribe = 34,
+        Compliment = 35,
+        Hug = 36,
+        Hangout = 37,
+        StayAtSafehouse = 38,
+        ToggleCombatStance = 39,
+        LeaveVehicle = 40,
+        ForceKneel = 41,
+        RestrainToggle = 42,
+        CarryBody = 43
     }
 
     public enum NpcAssignedTaskStatus
@@ -170,7 +187,8 @@ namespace EvoV.AI
         Following = 1,
         Waiting = 2,
         Guarding = 3,
-        DrivingToWaypoint = 4
+        DrivingToWaypoint = 4,
+        StayingAtSafehouse = 5
     }
 
     /// <summary>
@@ -260,9 +278,17 @@ namespace EvoV.AI
         public bool IsSurrendered { get; set; }
         public bool IsRestrained { get; set; }
         public bool IsBeingCarried { get; set; }
+        public bool IsWounded { get; set; }
         public bool IsDead { get; set; }
         public int ActiveCompanionCount { get; set; }
         public int TrustScore { get; set; }
+        public NpcRelationshipStage RelationshipStage { get; set; }
+        public int AffectionScore { get; set; }
+        public bool IsInsidePlayerSafehouse { get; set; }
+        public NpcPedSocialGroup SocialGroup { get; set; } = NpcPedSocialGroup.StreetUrban;
+        public bool IsCompanionInVehicle { get; set; }
+        public bool IsCompanionAggressive { get; set; }
+        public bool IsStayingAtSafehouse { get; set; }
         public bool AllowFreeChat { get; set; } = true;
     }
 
@@ -299,7 +325,9 @@ namespace EvoV.AI
             string memoryNote = null,
             NpcQuestOffer? questOffer = null,
             NpcAssignedTaskInfo? assignedTask = null,
-            NpcTradeProposal? tradeProposal = null)
+            NpcTradeProposal? tradeProposal = null,
+            int affectionDelta = 0,
+            NpcRelationshipStage? relationshipStageOverride = null)
         {
             ReplyText = replyText ?? string.Empty;
             SpeechName = speechName ?? string.Empty;
@@ -313,6 +341,8 @@ namespace EvoV.AI
             QuestOffer = questOffer;
             AssignedTask = assignedTask;
             TradeProposal = tradeProposal;
+            AffectionDelta = affectionDelta;
+            RelationshipStageOverride = relationshipStageOverride;
         }
 
         public string ReplyText { get; }
@@ -338,6 +368,10 @@ namespace EvoV.AI
         public NpcAssignedTaskInfo? AssignedTask { get; }
 
         public NpcTradeProposal? TradeProposal { get; }
+
+        public int AffectionDelta { get; }
+
+        public NpcRelationshipStage? RelationshipStageOverride { get; }
     }
 
     /// <summary>
@@ -371,6 +405,7 @@ namespace EvoV.AI
         public int TrustScore { get; set; }
         public long LastTaskRefreshMs { get; set; }
         public int LastAssignedVehicleHandle { get; set; }
+        public bool IsAggressiveCombat { get; set; }
     }
 
     public static class NpcInteractionLabels

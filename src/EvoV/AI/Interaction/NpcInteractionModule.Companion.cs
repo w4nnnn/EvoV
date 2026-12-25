@@ -14,6 +14,62 @@ namespace EvoV.AI
 {
     public sealed partial class NpcInteractionModule
     {
+        public bool IsProtectedCompanion(int pedHandle)
+        {
+            if (pedHandle == 0)
+            {
+                return false;
+            }
+
+            if (_companions.ContainsKey(pedHandle))
+            {
+                return true;
+            }
+
+            return _npcRegistry != null && _npcRegistry.IsPlayerCompanion(pedHandle);
+        }
+
+        public IReadOnlyList<int> GetFollowingCompanionHandles()
+        {
+            if (_companions.Count == 0)
+            {
+                return Array.Empty<int>();
+            }
+
+            var result = new List<int>(_companions.Count);
+            foreach (KeyValuePair<int, NpcCompanionRecord> entry in _companions)
+            {
+                NpcCompanionRecord rec = entry.Value;
+                if (rec == null || rec.Mode != NpcCompanionMode.Following)
+                {
+                    continue;
+                }
+
+                int handle = entry.Key;
+                if (_npcRegistry != null &&
+                    _npcRegistry.States.TryGetValue(handle, out NpcTrackedState tracked) &&
+                    (tracked.IsBeingCarried || tracked.CurrentState == NpcBehaviorState.Restrained))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    Ped ped = Entity.FromHandle(handle) as Ped;
+                    if (ped != null && ped.Exists() && !ped.IsDead)
+                    {
+                        result.Add(handle);
+                    }
+                }
+                catch
+                {
+                    // Skip invalid ped handle
+                }
+            }
+
+            return result;
+        }
+
         private void EnrollOrUpdateCompanion(Ped target, NpcContextSnapshot snapshot, NpcCompanionMode mode)
         {
             if (!_companions.TryGetValue(target.Handle, out NpcCompanionRecord rec))
@@ -155,8 +211,9 @@ namespace EvoV.AI
                 NpcCompanionRecord rec = entry.Value;
                 Ped ped = Entity.FromHandle(handle) as Ped;
 
+                bool stayingHome = rec.Mode == NpcCompanionMode.StayingAtSafehouse;
                 if (ped == null || !ped.Exists() || ped.IsDead ||
-                    Vector3.Distance(player.Position, ped.Position) > CompanionMaxDistanceMeters)
+                    (!stayingHome && Vector3.Distance(player.Position, ped.Position) > CompanionMaxDistanceMeters))
                 {
                     _pruneBuffer.Add(handle);
                     continue;
@@ -169,7 +226,7 @@ namespace EvoV.AI
                     continue;
                 }
 
-                if (rec.Mode == NpcCompanionMode.Waiting)
+                if (stayingHome || rec.Mode == NpcCompanionMode.Waiting)
                 {
                     slotIndex++;
                     continue;
@@ -187,6 +244,11 @@ namespace EvoV.AI
                     TickCompanionDriveToWaypoint(ped, player, rec, nowMs);
                     slotIndex++;
                     continue;
+                }
+
+                if (rec.IsAggressiveCombat)
+                {
+                    TryDefendPlayerWhileGuarding(ped, player, rec, nowMs);
                 }
 
                 try

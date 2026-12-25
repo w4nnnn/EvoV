@@ -163,6 +163,112 @@ namespace EvoV.AI
                             target.Task.Wander();
                         }
                         break;
+
+                    case NpcCommandIntent.RequestHeal:
+                        if (_inventoryService != null &&
+                            _inventoryService.ApplyCashDelta(-NpcInteractionEngine.HealServiceCost, "npc-medical-heal"))
+                        {
+                            int medMoney = EvoVNatives.GetPedMoney(target.Handle);
+                            EvoVNatives.SetPedMoney(target.Handle, medMoney + NpcInteractionEngine.HealServiceCost);
+                            if (player.Health < player.MaxHealth)
+                            {
+                                player.Health = Math.Min(player.MaxHealth, player.Health + 75);
+                            }
+                        }
+
+                        EvoVNatives.TaskTurnPedToFaceEntity(target.Handle, player.Handle, 4000);
+                        break;
+
+                    case NpcCommandIntent.HireGuard:
+                        if (_inventoryService != null &&
+                            _inventoryService.ApplyCashDelta(-NpcInteractionEngine.HireGuardCost, "npc-hire-guard"))
+                        {
+                            int guardMoney = EvoVNatives.GetPedMoney(target.Handle);
+                            EvoVNatives.SetPedMoney(target.Handle, guardMoney + NpcInteractionEngine.HireGuardCost);
+                            RemoveCoercedFollower(target.Handle);
+                            EnrollOrUpdateCompanion(target, snapshot, NpcCompanionMode.Following);
+                            if (_companions.TryGetValue(target.Handle, out NpcCompanionRecord hiredRec))
+                            {
+                                hiredRec.IsAggressiveCombat = true;
+                            }
+
+                            IssueFollowOrder(target, player, 0);
+                        }
+                        break;
+
+                    case NpcCommandIntent.AskRumor:
+                    case NpcCommandIntent.Compliment:
+                        EvoVNatives.TaskTurnPedToFaceEntity(target.Handle, player.Handle, 4000);
+                        break;
+
+                    case NpcCommandIntent.Bribe:
+                        if (_inventoryService != null &&
+                            _inventoryService.ApplyCashDelta(-NpcInteractionEngine.BribeCost, "npc-bribe"))
+                        {
+                            int bribeMoney = EvoVNatives.GetPedMoney(target.Handle);
+                            EvoVNatives.SetPedMoney(target.Handle, bribeMoney + NpcInteractionEngine.BribeCost);
+
+                            int pid = EvoVNatives.GetPlayerId();
+                            if (EvoVNatives.GetPlayerWantedLevel(pid) > 0)
+                            {
+                                EvoVNatives.SetPlayerWantedLevel(pid, 0, false);
+                                EvoVNatives.SetPlayerWantedLevelNow(pid);
+                            }
+
+                            EvoVNatives.ClearEntityLastDamageEntity(target.Handle);
+                            target.Task.ClearAll();
+                            EvoVNatives.TaskTurnPedToFaceEntity(target.Handle, player.Handle, 4000);
+                        }
+                        break;
+
+                    case NpcCommandIntent.Hug:
+                        EvoVNatives.TaskTurnPedToFaceEntity(target.Handle, player.Handle, 3500);
+                        EvoVNatives.TaskStandStill(target.Handle, 2500);
+                        break;
+
+                    case NpcCommandIntent.Hangout:
+                        if (player.Health < player.MaxHealth)
+                        {
+                            player.Health = Math.Min(player.MaxHealth, player.Health + 10);
+                        }
+
+                        EvoVNatives.TaskTurnPedToFaceEntity(target.Handle, player.Handle, 4500);
+                        break;
+
+                    case NpcCommandIntent.StayAtSafehouse:
+                        EnrollOrUpdateCompanion(target, snapshot, NpcCompanionMode.StayingAtSafehouse);
+                        target.Task.ClearAll();
+                        EvoVNatives.TaskStandStill(target.Handle, -1);
+                        break;
+
+                    case NpcCommandIntent.ToggleCombatStance:
+                        if (_companions.TryGetValue(target.Handle, out NpcCompanionRecord stanceRec))
+                        {
+                            stanceRec.IsAggressiveCombat = !stanceRec.IsAggressiveCombat;
+                        }
+                        break;
+
+                    case NpcCommandIntent.LeaveVehicle:
+                        if (target.IsInVehicle())
+                        {
+                            target.Task.LeaveVehicle();
+                        }
+
+                        if (_companions.TryGetValue(target.Handle, out NpcCompanionRecord leaveRec))
+                        {
+                            leaveRec.Mode = NpcCompanionMode.Waiting;
+                            leaveRec.LastTaskRefreshMs = _lastNowMs;
+                        }
+                        break;
+
+                    case NpcCommandIntent.ForceKneel:
+                        RemoveCoercedFollower(target.Handle);
+                        ReleaseCompanion(target.Handle, wanderAfter: false);
+                        EnsurePedSurrenderedForFrisk(target, snapshot);
+                        target.Task.ClearAll();
+                        target.Task.Cower(20000);
+                        _npcRegistry?.MarkTaskDispatched(target.Handle, _lastNowMs);
+                        break;
                 }
             }
             catch (Exception ex)

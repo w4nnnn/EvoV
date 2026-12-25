@@ -17,6 +17,9 @@ namespace EvoV.GameBridge
         // HUD::SET_NEW_WAYPOINT
         private const ulong HashSetNewWaypoint = 0xFE43368D2AA4F2FCUL;
 
+        // CLOCK::ADD_TO_CLOCK_TIME
+        private const ulong HashAddToClockTime = 0xD716F30D8C8980E2UL;
+
         public static int GetClockMinutes()
         {
             return Function.Call<int>((Hash)HashGetClockMinutes);
@@ -30,6 +33,11 @@ namespace EvoV.GameBridge
         public static void SetNewWaypoint(float x, float y)
         {
             Function.Call((Hash)HashSetNewWaypoint, x, y);
+        }
+
+        public static void AddToClockTime(int hours, int minutes, int seconds)
+        {
+            Function.Call((Hash)HashAddToClockTime, hours, minutes, seconds);
         }
     }
 }

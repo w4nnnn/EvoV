@@ -71,8 +71,8 @@ namespace EvoV.UI
         private static readonly int[] LogSizeValues = { 512, 1024, 2048, 4096 };
         private static readonly string[] LogSizeLabels = { "512KB", "1MB", "2MB", "4MB" };
 
-        private static readonly string[] AiProviderValues = { "ollama", "gemini", "openai", "coarena" };
-        private static readonly string[] AiProviderLabels = { "Ollama", "Gemini", "OpenAI", "CoArena" };
+        private static readonly string[] AiProviderValues = { "ollama", "gemini", "openai", "coarena", "bansos" };
+        private static readonly string[] AiProviderLabels = { "Ollama", "Gemini", "OpenAI", "CoArena", "Bansos" };
 
         private static readonly string[] OllamaModelValues = { "qwen3:0.6b", "llama3.2:3b", "qwen2.5:3b", "gemma2:2b", "mistral" };
         private static readonly string[] OllamaModelLabels = { "Qwen3 0.6B", "Llama 3.2", "Qwen 2.5", "Gemma 2", "Mistral" };
@@ -87,6 +87,9 @@ namespace EvoV.UI
 
         private static readonly string[] CoArenaModelValues = { "deepseek-v4-1-flash-1017", "gpt-6-luna" };
         private static readonly string[] CoArenaModelLabels = { "DeepSeek v4.1 Flash", "GPT-6 Luna" };
+
+        private static readonly string[] BansosModelValues = { "deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-1017" };
+        private static readonly string[] BansosModelLabels = { "DS v4.1 (1214)", "DS v4.1 (1017)" };
 
         private static readonly int[] AiTimeoutValues = { 4000, 8000, 12000, 18000 };
         private static readonly string[] AiTimeoutLabels = { "4d", "8d", "12d", "18d" };
@@ -415,7 +418,7 @@ namespace EvoV.UI
                 case 7:
                     string normProv = EvoV.AI.NpcAiChatEngine.NormalizeProvider(_host.AiProvider);
                     int provIdx = Array.IndexOf(AiProviderValues, normProv);
-                    int nextProv = DrawSegmentedRow(x, y, w, h, "Provider AI NPC", "Pilih Ollama (lokal), Gemini API, OpenAI, atau CoArena.", AiProviderLabels, provIdx);
+                    int nextProv = DrawSegmentedRow(x, y, w, h, "Provider AI NPC", "Pilih Ollama (lokal), Gemini API, OpenAI, CoArena, atau Bansos.", AiProviderLabels, provIdx);
                     if (nextProv >= 0)
                     {
                         _host.SetAiProvider(AiProviderValues[nextProv]);
@@ -492,6 +495,11 @@ namespace EvoV.UI
             {
                 values = CoArenaModelValues;
                 labels = CoArenaModelLabels;
+            }
+            else if (normProv == "bansos")
+            {
+                values = BansosModelValues;
+                labels = BansosModelLabels;
             }
             else
             {

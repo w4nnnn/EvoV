@@ -70,6 +70,14 @@ namespace EvoV.Tests.AI
             Assert.Equal(
                 "https://coarena.ai/api/v1/chat/completions",
                 NpcAiChatEngine.ResolveRequestUrl("coarena", "https://coarena.ai/api/v1", "gpt-6-luna", "ca-123"));
+
+            Assert.Equal(
+                "https://bansos.gratis/v1/chat/completions",
+                NpcAiChatEngine.ResolveRequestUrl("bansos", "", "deepseek-v4.1-flash-1214", ""));
+
+            Assert.Equal(
+                "https://bansos.gratis/v1/chat/completions",
+                NpcAiChatEngine.ResolveRequestUrl("bansos.gratis", "https://bansos.gratis/v1", "deepseek-v4.1-flash-1017", ""));
         }
 
         [Fact]
@@ -185,6 +193,13 @@ namespace EvoV.Tests.AI
 
             string qwenThink = NpcAiChatEngine.BuildProviderRequestJson("ollama", "qwen3:0.6b", "System", history, "Halo", enableThinking: true);
             Assert.Contains("\"think\":true", qwenThink);
+
+            string bansosDefault = NpcAiChatEngine.BuildProviderRequestJson("bansos", "", "System", history, "Halo");
+            Assert.Contains("\"model\":\"deepseek-v4.1-flash-1214\"", bansosDefault);
+            Assert.DoesNotContain("\"response_format\"", bansosDefault);
+
+            string bansosAlt = NpcAiChatEngine.BuildProviderRequestJson("bansos", "deepseek-v4.1-flash-1017", "System", history, "Halo");
+            Assert.Contains("\"model\":\"deepseek-v4.1-flash-1017\"", bansosAlt);
         }
 
         [Fact]
@@ -196,6 +211,7 @@ namespace EvoV.Tests.AI
             Assert.Equal("AI: GEMINI", NpcAiChatEngine.FormatProviderBadge(true, "gemini", "AIza123"));
             Assert.Equal("OFFLINE (NO KEY)", NpcAiChatEngine.FormatProviderBadge(true, "coarena", ""));
             Assert.Equal("AI: COARENA", NpcAiChatEngine.FormatProviderBadge(true, "coarena", "ca-123"));
+            Assert.Equal("AI: BANSOS", NpcAiChatEngine.FormatProviderBadge(true, "bansos", ""));
         }
 
         [Fact]
@@ -210,6 +226,32 @@ namespace EvoV.Tests.AI
             Assert.Equal(first.Quirk, second.Quirk);
             Assert.False(string.IsNullOrWhiteSpace(first.Name));
             Assert.Contains("elit", first.SpeakingStyle);
+        }
+
+        [Fact]
+        public void PedProfileCatalog_ResolvesModelAwareOccupationStyleQuirkAndArchetype()
+        {
+            Assert.True(NpcPedProfileCatalog.Count >= 800);
+
+            // a_f_y_bevhills_01 -> Elite, Young, Sosialita Rockford Hills
+            NpcIdentityProfile bev = NpcInteractionEngine.ResolveIdentity(101, 1146800212u, NpcArchetype.Civilian, NpcPersonalityTrait.Chill, true, "DAVIS");
+            Assert.Equal("Sosialita Rockford Hills", bev.Occupation);
+            Assert.Contains("elit", bev.SpeakingStyle);
+            Assert.Contains("anak muda", bev.SpeakingStyle);
+
+            // s_m_m_doctor_01 -> EmergencyMedical -> Worker fallback
+            Assert.Equal(NpcArchetype.Worker, NpcPedProfileCatalog.ResolveArchetypeFallback(3564307372u, NpcArchetype.Civilian));
+            NpcIdentityProfile doc = NpcInteractionEngine.ResolveIdentity(102, 3564307372u, NpcArchetype.Worker, NpcPersonalityTrait.Friendly, false, "PBOX");
+            Assert.Equal("Dokter", doc.Occupation);
+
+            // g_m_y_ballaeast_01 -> GangCriminal -> GangMember fallback
+            Assert.Equal(NpcArchetype.GangMember, NpcPedProfileCatalog.ResolveArchetypeFallback(4096714883u, NpcArchetype.Civilian));
+            NpcIdentityProfile ballas = NpcInteractionEngine.ResolveIdentity(103, 4096714883u, NpcArchetype.GangMember, NpcPersonalityTrait.Hostile, false, "DAVIS");
+            Assert.Equal("Anggota Geng Ballas", ballas.Occupation);
+
+            // ig_lamardavis -> Fixed canonical name
+            NpcIdentityProfile lamar = NpcInteractionEngine.ResolveIdentity(104, 1706635382u, NpcArchetype.Civilian, NpcPersonalityTrait.Chill, false, "STRAW");
+            Assert.Equal("Lamar Davis", lamar.Name);
         }
 
         [Fact]
@@ -717,8 +759,10 @@ namespace EvoV.Tests.AI
             var surrenderedCmds = NpcInteractionEngine.GetAvailableCommands(surrenderedCtx);
             Assert.NotEmpty(surrenderedCmds);
             Assert.Equal(NpcCommandIntent.Frisk, surrenderedCmds[0].Intent);
-            Assert.Equal("Geledah", surrenderedCmds[0].Label);
+            Assert.Equal("Geledah / Loot", surrenderedCmds[0].Label);
             Assert.True(surrenderedCmds[0].IsHostile);
+            Assert.Contains(surrenderedCmds, c => c.Intent == NpcCommandIntent.RestrainToggle);
+            Assert.Contains(surrenderedCmds, c => c.Intent == NpcCommandIntent.CarryBody);
 
             var deadSurrenderedCtx = new NpcContextSnapshot
             {
@@ -726,7 +770,9 @@ namespace EvoV.Tests.AI
                 IsSurrendered = true,
                 IsDead = true
             };
-            Assert.Empty(NpcInteractionEngine.GetAvailableCommands(deadSurrenderedCtx));
+            var deadCmds = NpcInteractionEngine.GetAvailableCommands(deadSurrenderedCtx);
+            Assert.Contains(deadCmds, c => c.Intent == NpcCommandIntent.Frisk);
+            Assert.Contains(deadCmds, c => c.Intent == NpcCommandIntent.CarryBody);
         }
 
         [Fact]

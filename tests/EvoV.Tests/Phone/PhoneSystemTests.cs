@@ -124,7 +124,7 @@ namespace EvoV.Tests.Phone
             var state = new PhoneState();
             for (int i = 0; i < PhoneState.MaxMessages + 10; i++)
             {
-                state.PushMessage("Sender", $"Msg {i}", "12:00", 1000 + i);
+                state.PushMessage($"Sender {i}", $"Msg {i}", "12:00", 1000 + i);
             }
 
             Assert.Equal(PhoneState.MaxMessages, state.Messages.Count);
@@ -493,6 +493,87 @@ namespace EvoV.Tests.Phone
             // Outgoing message from player is marked read or doesn't affect other contacts
             state.Messages[0].IsRead = true;
             Assert.False(state.HasUnreadMessageFromContact("npc_budi"));
+        }
+
+        [Fact]
+        public void PhoneState_MessageThreads_GroupsIncomingAndOutgoingWithoutDuplicates()
+        {
+            var state = new PhoneState();
+            state.UpsertContact(new PhoneNpcContact
+            {
+                Id = "npc_sari",
+                Name = "Sari",
+                PhoneNumber = "555-0188"
+            });
+            state.UpsertContact(new PhoneNpcContact
+            {
+                Id = "npc_gita",
+                Name = "Gita",
+                PhoneNumber = "555-7777"
+            });
+
+            state.PushMessage("Kamu -> Sari", "mau ketemuan gak?", "19:50", 1000, contactId: "npc_sari", suppressNotification: true);
+            state.PushMessage("Sari", "Tentu sayang, aku lagi di Rockford Hills...", "19:53", 1100, contactId: "npc_sari");
+            state.PushMessage("Kamu -> Sari", "oke aku tunggu ya", "19:57", 1200, contactId: "npc_sari", suppressNotification: true);
+            state.PushMessage("Sari", "Iya sayang, jangan lama-lama ya", "19:59", 1300, contactId: "npc_sari");
+            state.PushMessage("Gita", "Nomor saya 555-7777 sudah tersimpan.", "15:55", 1400, contactId: "npc_gita");
+
+            var threads = state.GetMessageThreads();
+            Assert.Equal(2, threads.Count);
+            Assert.Equal("Gita", threads[0].DisplayName);
+            Assert.Equal("G", threads[0].Initials);
+            Assert.Equal(1, threads[0].UnreadCount);
+            Assert.Equal(1, threads[0].MessageCount);
+
+            Assert.Equal("Sari", threads[1].DisplayName);
+            Assert.Equal("S", threads[1].Initials);
+            Assert.Equal(2, threads[1].UnreadCount);
+            Assert.Equal(4, threads[1].MessageCount);
+            Assert.Equal("Iya sayang, jangan lama-lama ya", threads[1].LatestMessage.Body);
+
+            // Opening Sari's thread marks ALL messages in Sari's thread as read, leaving only Gita unread
+            state.Open(2000);
+            state.Activate(); // MessagesInbox
+            state.NavigateDown(); // Select Sari (index 1)
+            PhoneActionResult openSari = state.Activate();
+            Assert.Equal(PhoneActionKind.UiClick, openSari.Kind);
+            Assert.True(openSari.DataChanged);
+            Assert.Equal(PhoneScreen.MessageDetail, state.CurrentScreen);
+            Assert.Equal(1, state.UnreadCount);
+            Assert.False(state.HasUnreadMessageFromContact("npc_sari"));
+            Assert.True(state.HasUnreadMessageFromContact("npc_gita"));
+        }
+
+        [Fact]
+        public void PhoneState_MessageThreads_DeletesEntireConversationAndFindsThreadWaypoint()
+        {
+            var state = new PhoneState();
+            state.PushMessage("Mr. Clean", "Datang ke titik temu.", "10:00", 1000, hasWaypoint: true, waypointX: 120f, waypointY: -45f, waypointLabel: "Gudang Utara");
+            state.PushMessage("Kamu -> Mr. Clean", "Siap otw", "10:02", 1100, suppressNotification: true);
+            state.PushMessage("Maze Bank", "Saldo masuk $500", "10:05", 1200);
+
+            var threads = state.GetMessageThreads();
+            Assert.Equal(2, threads.Count);
+            Assert.Equal("Maze Bank", threads[0].DisplayName);
+            Assert.Equal("MB", threads[0].Initials);
+            Assert.Equal("Mr. Clean", threads[1].DisplayName);
+            Assert.Equal("MC", threads[1].Initials);
+            Assert.True(threads[1].HasWaypoint);
+
+            // Open Mr. Clean thread -> even though latest message is outgoing without waypoint, Activate triggers thread waypoint
+            state.Open(2000);
+            state.Activate(); // MessagesInbox
+            state.NavigateDown(); // Mr. Clean
+            state.Activate(); // MessageDetail
+            PhoneActionResult wp = state.Activate();
+            Assert.Equal(PhoneActionKind.SetWaypoint, wp.Kind);
+            Assert.Equal("Gudang Utara", wp.WaypointLabel);
+
+            // Back to inbox and delete Mr. Clean thread -> removes both messages, keeps Maze Bank
+            state.GoBack(2100);
+            Assert.True(state.DeleteSelectedOrOpenMessage());
+            Assert.Single(state.Messages);
+            Assert.Equal("Maze Bank", state.Messages[0].Sender);
         }
     }
 }

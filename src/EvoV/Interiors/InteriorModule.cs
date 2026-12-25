@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using EvoV.Core;
 using EvoV.Diagnostics;
 using EvoV.GameBridge;
+using EvoV.UI;
 using GTA;
 using GTA.Math;
 using Keys = System.Windows.Forms.Keys;
@@ -26,12 +27,15 @@ namespace EvoV.Interiors
         private readonly Func<string, PropertyAccessStatus> _getPropertyAccess;
         private readonly Action<string> _onExitedInterior;
         private readonly Action<string> _onActiveInteriorChanged;
+        private readonly Func<int, bool> _isProtectedPed;
+        private readonly Func<IReadOnlyList<int>> _getFollowingCompanionHandles;
         private readonly EvoVLogger _logger;
         private readonly IReadOnlyList<InteriorSpec> _catalog;
         private readonly InteriorTransitionStateMachine _stateMachine = new InteriorTransitionStateMachine();
         private readonly WalkInInteriorTracker _walkInTracker = new WalkInInteriorTracker();
         private readonly InteriorUnitPickerUi _unitPickerUi = new InteriorUnitPickerUi();
         private readonly HashSet<int> _blipHandles = new HashSet<int>();
+        private readonly List<int> _frozenCompanionHandles = new List<int>(4);
 
         private bool _sandboxActive;
         private bool _blipsCreated;
@@ -51,13 +55,17 @@ namespace EvoV.Interiors
             IReadOnlyList<InteriorSpec> catalog = null,
             Func<string, PropertyAccessStatus> getPropertyAccess = null,
             Action<string> onExitedInterior = null,
-            Action<string> onActiveInteriorChanged = null)
+            Action<string> onActiveInteriorChanged = null,
+            Func<int, bool> isProtectedPed = null,
+            Func<IReadOnlyList<int>> getFollowingCompanionHandles = null)
         {
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _isBlocked = isBlocked;
             _getPropertyAccess = getPropertyAccess;
             _onExitedInterior = onExitedInterior;
             _onActiveInteriorChanged = onActiveInteriorChanged;
+            _isProtectedPed = isProtectedPed;
+            _getFollowingCompanionHandles = getFollowingCompanionHandles;
             _logger = logger;
             _catalog = catalog ?? InteriorCatalog.All;
         }
@@ -67,6 +75,8 @@ namespace EvoV.Interiors
         public int IntervalMs => 0;
 
         public string CurrentContextPrompt { get; private set; } = string.Empty;
+
+        public bool HasActivePrompt { get; private set; }
 
         public bool IsTransitioning => _stateMachine.IsTransitioning;
 
@@ -374,6 +384,7 @@ namespace EvoV.Interiors
         public void Update(long nowMs)
         {
             _lastNowMs = nowMs;
+            HasActivePrompt = false;
 
             if (!_sandboxActive)
             {
@@ -679,13 +690,23 @@ namespace EvoV.Interiors
         private void UpdateDoorInteraction(Ped playerPed, long nowMs)
         {
             Vector3 pos = playerPed.Position;
+            CurrentContextPrompt = string.Empty;
+            HasActivePrompt = false;
 
             if (_stateMachine.IsInsideInterior)
             {
                 InteriorSpec active = _stateMachine.ActiveInterior;
                 if (InteriorCatalog.IsWithinExitRange(active, pos.X, pos.Y, pos.Z))
                 {
-                    CurrentContextPrompt = "Press E to exit " + active.Name;
+                    HasActivePrompt = true;
+                    Vector3 exitPos = new Vector3(
+                        active.InteriorExitPosition.X,
+                        active.InteriorExitPosition.Y,
+                        active.InteriorExitPosition.Z + 0.9f);
+                    WorldPromptTone exitTone = active.Category == InteriorCategory.Safehouse
+                        ? WorldPromptTone.Safehouse
+                        : WorldPromptTone.Primary;
+                    WorldPromptUi.TryDrawAtWorldPos(exitPos, "E", "Keluar", active.Name, exitTone);
                     EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
                     if (!_stateMachine.IsInCooldown(nowMs) &&
                         EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context))
@@ -700,45 +721,58 @@ namespace EvoV.Interiors
                     return;
                 }
 
-                CurrentContextPrompt = string.Empty;
                 return;
             }
 
             IReadOnlyList<InteriorSpec> doorsInRange = InteriorCatalog.FindExteriorDoorsInRange(pos.X, pos.Y, pos.Z, _catalog);
             if (doorsInRange == null || doorsInRange.Count == 0)
             {
-                CurrentContextPrompt = string.Empty;
                 return;
             }
 
             BuildingEntryDecision decision = InteriorBuildingEntryEvaluator.EvaluateEntry(doorsInRange, _getPropertyAccess);
             if (decision.Action == BuildingEntryAction.None)
             {
-                CurrentContextPrompt = string.Empty;
                 return;
             }
+
+            InteriorSpec anchorSpec = decision.DirectTarget ?? doorsInRange[0];
+            Vector3 doorPos = new Vector3(
+                anchorSpec.ExteriorEntryPosition.X,
+                anchorSpec.ExteriorEntryPosition.Y,
+                anchorSpec.ExteriorEntryPosition.Z + 1.0f);
+            WorldPromptTone doorTone = anchorSpec.Category == InteriorCategory.Safehouse
+                ? WorldPromptTone.Safehouse
+                : WorldPromptTone.Primary;
 
             if (playerPed.IsInVehicle())
             {
                 string label = decision.Action == BuildingEntryAction.DirectEnter && decision.DirectTarget != null
                     ? decision.DirectTarget.Name
                     : decision.BuildingDisplayName;
-                CurrentContextPrompt = "Exit vehicle to enter " + label;
+                HasActivePrompt = true;
+                WorldPromptUi.TryDrawAtWorldPos(doorPos, string.Empty, "Turun Kendaraan", label, WorldPromptTone.Warning);
                 return;
             }
 
             if (decision.Action == BuildingEntryAction.Locked)
             {
-                CurrentContextPrompt = decision.BuildingDisplayName + " (Terkunci - Buka Dynasty 8 di HP)";
+                HasActivePrompt = true;
+                WorldPromptUi.TryDrawAtWorldPos(doorPos, string.Empty, decision.BuildingDisplayName, "Terkunci (Dynasty 8)", WorldPromptTone.Warning);
                 return;
             }
 
             if (decision.Action == BuildingEntryAction.DirectEnter && decision.DirectTarget != null)
             {
                 InteriorSpec target = decision.DirectTarget;
-                CurrentContextPrompt = decision.DirectTargetAccess == PropertyAccessStatus.Viewing
-                    ? "Press E to enter " + target.Name + " [Survei]"
-                    : "Press E to enter " + target.Name;
+                HasActivePrompt = true;
+                string sub = decision.DirectTargetAccess == PropertyAccessStatus.Viewing
+                    ? target.Name + " [Survei]"
+                    : target.Name;
+                WorldPromptTone enterTone = decision.DirectTargetAccess == PropertyAccessStatus.Viewing
+                    ? WorldPromptTone.Warning
+                    : doorTone;
+                WorldPromptUi.TryDrawAtWorldPos(doorPos, "E", "Masuk", sub, enterTone);
                 EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
                 if (!_stateMachine.IsInCooldown(nowMs) &&
                     EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context))
@@ -755,7 +789,13 @@ namespace EvoV.Interiors
 
             if (decision.Action == BuildingEntryAction.OpenUnitSelector && decision.AccessibleUnits.Count > 0)
             {
-                CurrentContextPrompt = $"Press E to select unit at {decision.BuildingDisplayName} ({decision.AccessibleUnits.Count} unit)";
+                HasActivePrompt = true;
+                WorldPromptUi.TryDrawAtWorldPos(
+                    doorPos,
+                    "E",
+                    decision.BuildingDisplayName,
+                    $"{decision.AccessibleUnits.Count} unit",
+                    doorTone);
                 EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
                 if (!_stateMachine.IsInCooldown(nowMs) &&
                     EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context))
@@ -763,7 +803,7 @@ namespace EvoV.Interiors
                     _pickerBuildingName = decision.BuildingDisplayName;
                     _pickerChoices = decision.AccessibleUnits;
                     _pickerSelectedIndex = 0;
-                    CurrentContextPrompt = string.Empty;
+                    HasActivePrompt = false;
                     _logger?.Debug(ModuleName, $"Opened unit picker for '{decision.BuildingDisplayName}' ({decision.AccessibleUnits.Count} accessible units).");
                 }
             }
@@ -919,6 +959,7 @@ namespace EvoV.Interiors
                 spec.InteriorSpawnPosition.Y,
                 spec.InteriorSpawnPosition.Z);
             EvoVNatives.SetEntityHeading(playerPed.Handle, spec.InteriorSpawnHeading);
+            WarpFollowingCompanions(spec.InteriorSpawnPosition, spec.InteriorSpawnHeading, freeze: true);
             ApplyExteriorCullingIfNeeded(spec);
         }
 
@@ -973,6 +1014,7 @@ namespace EvoV.Interiors
                 spec.ExteriorEntryPosition.Y,
                 spec.ExteriorEntryPosition.Z);
             EvoVNatives.SetEntityHeading(playerPed.Handle, spec.ExteriorExitHeading);
+            WarpFollowingCompanions(spec.ExteriorEntryPosition, spec.ExteriorExitHeading, freeze: true);
         }
 
         private void RequestStreamingForCurrentTarget()
@@ -992,6 +1034,7 @@ namespace EvoV.Interiors
         private void FinishLoadAndFadeIn(Ped playerPed)
         {
             SetPlayerFrozen(playerPed, false);
+            UnfreezeTransitionCompanions();
 
             if (_stateMachine.Direction == InteriorTransitionDirection.Entering)
             {
@@ -1050,6 +1093,11 @@ namespace EvoV.Interiors
             {
                 Ped ped = nearbyPeds[i];
                 if (ped == null || !ped.Exists() || ped.Handle == playerPed.Handle || ped.IsPlayer)
+                {
+                    continue;
+                }
+
+                if (_isProtectedPed != null && _isProtectedPed(ped.Handle))
                 {
                     continue;
                 }
@@ -1190,6 +1238,104 @@ namespace EvoV.Interiors
             _playerFrozenByTransition = frozen;
         }
 
+        internal static InteriorPoint3 ComputeCompanionWarpPosition(InteriorPoint3 anchor, float headingDegrees, int slotIndex)
+        {
+            float sideSign = (slotIndex % 2 == 0) ? 0.65f : -0.65f;
+            float sideScale = 1.0f + (slotIndex / 2) * 0.5f;
+            float lateral = sideSign * sideScale;
+            double rad = headingDegrees * (Math.PI / 180.0);
+            float rightX = (float)Math.Cos(rad);
+            float rightY = (float)Math.Sin(rad);
+            return new InteriorPoint3(
+                anchor.X + rightX * lateral,
+                anchor.Y + rightY * lateral,
+                anchor.Z);
+        }
+
+        private void WarpFollowingCompanions(InteriorPoint3 anchor, float headingDegrees, bool freeze)
+        {
+            if (_getFollowingCompanionHandles == null)
+            {
+                return;
+            }
+
+            IReadOnlyList<int> handles = _getFollowingCompanionHandles();
+            if (handles == null || handles.Count == 0)
+            {
+                return;
+            }
+
+            int warped = 0;
+            for (int i = 0; i < handles.Count; i++)
+            {
+                int handle = handles[i];
+                if (handle == 0)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    Ped ped = Entity.FromHandle(handle) as Ped;
+                    if (ped == null || !ped.Exists() || ped.IsDead)
+                    {
+                        continue;
+                    }
+
+                    InteriorPoint3 slotPos = ComputeCompanionWarpPosition(anchor, headingDegrees, warped);
+                    EvoVNatives.ClearPedTasksImmediately(handle);
+                    if (freeze)
+                    {
+                        EvoVNatives.FreezeEntityPosition(handle, true);
+                        if (!_frozenCompanionHandles.Contains(handle))
+                        {
+                            _frozenCompanionHandles.Add(handle);
+                        }
+                    }
+
+                    EvoVNatives.SetEntityCoordsNoOffset(handle, slotPos.X, slotPos.Y, slotPos.Z);
+                    EvoVNatives.SetEntityHeading(handle, headingDegrees);
+                    warped++;
+                }
+                catch
+                {
+                    // Non-fatal companion warp error
+                }
+            }
+
+            if (warped > 0)
+            {
+                _logger?.Debug(ModuleName, $"Warped {warped} following companion(s) with player during interior transition.");
+            }
+        }
+
+        private void UnfreezeTransitionCompanions()
+        {
+            if (_frozenCompanionHandles.Count == 0)
+            {
+                return;
+            }
+
+            for (int i = 0; i < _frozenCompanionHandles.Count; i++)
+            {
+                int handle = _frozenCompanionHandles[i];
+                try
+                {
+                    Ped ped = Entity.FromHandle(handle) as Ped;
+                    if (ped != null && ped.Exists())
+                    {
+                        EvoVNatives.FreezeEntityPosition(handle, false);
+                    }
+                }
+                catch
+                {
+                    // Non-fatal unfreeze error
+                }
+            }
+
+            _frozenCompanionHandles.Clear();
+        }
+
         private void UnpinCurrentInterior()
         {
             if (_pinnedInteriorId <= 0)
@@ -1241,6 +1387,8 @@ namespace EvoV.Interiors
                     _playerFrozenByTransition = false;
                 }
             }
+
+            UnfreezeTransitionCompanions();
 
             if (clearActiveInterior)
             {

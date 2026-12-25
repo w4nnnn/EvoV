@@ -17,7 +17,7 @@ namespace EvoV.Phone
         public const int HomeAppCount = 5;
         public const int HomeGridColumns = 3;
         public const int SettingsRowCount = 4;
-        public const int MessagesVisibleRows = 5;
+        public const int MessagesVisibleRows = 6;
         public const int BankVisibleRows = 6;
         public const int PropertyVisibleRows = 5;
         public const int ContactsVisibleRows = 5;
@@ -326,6 +326,228 @@ namespace EvoV.Phone
             return null;
         }
 
+        public static bool IsOutgoingMessage(PhoneMessage msg)
+        {
+            return msg != null &&
+                   !string.IsNullOrEmpty(msg.Sender) &&
+                   msg.Sender.StartsWith("Kamu -> ", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static string NormalizeSenderName(string sender)
+        {
+            if (string.IsNullOrWhiteSpace(sender))
+            {
+                return "Unknown";
+            }
+
+            string trimmed = sender.Trim();
+            const string outgoingPrefix = "Kamu -> ";
+            if (trimmed.StartsWith(outgoingPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                trimmed = trimmed.Substring(outgoingPrefix.Length).Trim();
+            }
+
+            return string.IsNullOrWhiteSpace(trimmed) ? "Unknown" : trimmed;
+        }
+
+        public static string BuildInitials(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                return "?";
+            }
+
+            string trimmed = name.Trim();
+            char first = '\0';
+            char second = '\0';
+            bool atWordStart = true;
+
+            for (int i = 0; i < trimmed.Length; i++)
+            {
+                char c = trimmed[i];
+                if (char.IsWhiteSpace(c) || c == '-' || c == '_')
+                {
+                    atWordStart = true;
+                    continue;
+                }
+
+                if (atWordStart && char.IsLetterOrDigit(c))
+                {
+                    char upper = char.ToUpperInvariant(c);
+                    if (first == '\0')
+                    {
+                        first = upper;
+                    }
+                    else
+                    {
+                        second = upper;
+                        break;
+                    }
+
+                    atWordStart = false;
+                }
+            }
+
+            if (first == '\0')
+            {
+                return "?";
+            }
+
+            return second != '\0' ? string.Concat(first, second) : first.ToString();
+        }
+
+        public string GetMessageThreadKey(PhoneMessage msg)
+        {
+            if (msg == null)
+            {
+                return string.Empty;
+            }
+
+            PhoneNpcContact linked = FindContactForMessage(msg);
+            if (linked != null && !string.IsNullOrWhiteSpace(linked.Id))
+            {
+                return "contact:" + linked.Id.Trim().ToLowerInvariant();
+            }
+
+            if (!string.IsNullOrWhiteSpace(msg.ContactId))
+            {
+                return "contact:" + msg.ContactId.Trim().ToLowerInvariant();
+            }
+
+            return "sender:" + NormalizeSenderName(msg.Sender).ToLowerInvariant();
+        }
+
+        /// <summary>
+        /// Groups raw inbox messages into newest-first conversation threads (1 row per contact or sender),
+        /// eliminating duplicate incoming/outgoing entries in the Messages inbox.
+        /// </summary>
+        public IReadOnlyList<PhoneMessageThread> GetMessageThreads()
+        {
+            if (_messages.Count == 0)
+            {
+                return Array.Empty<PhoneMessageThread>();
+            }
+
+            var orderedKeys = new List<string>(Math.Min(_messages.Count, 16));
+            var latestByKey = new Dictionary<string, PhoneMessage>(StringComparer.Ordinal);
+            var unreadByKey = new Dictionary<string, int>(StringComparer.Ordinal);
+            var countByKey = new Dictionary<string, int>(StringComparer.Ordinal);
+            var waypointByKey = new Dictionary<string, PhoneMessage>(StringComparer.Ordinal);
+
+            for (int i = 0; i < _messages.Count; i++)
+            {
+                PhoneMessage msg = _messages[i];
+                if (msg == null)
+                {
+                    continue;
+                }
+
+                string key = GetMessageThreadKey(msg);
+                if (!latestByKey.ContainsKey(key))
+                {
+                    orderedKeys.Add(key);
+                    latestByKey[key] = msg;
+                    unreadByKey[key] = 0;
+                    countByKey[key] = 0;
+                }
+
+                countByKey[key]++;
+                if (!msg.IsRead)
+                {
+                    unreadByKey[key]++;
+                }
+
+                if (msg.HasWaypoint && !waypointByKey.ContainsKey(key))
+                {
+                    waypointByKey[key] = msg;
+                }
+            }
+
+            var result = new List<PhoneMessageThread>(orderedKeys.Count);
+            for (int i = 0; i < orderedKeys.Count; i++)
+            {
+                string key = orderedKeys[i];
+                PhoneMessage latest = latestByKey[key];
+                PhoneNpcContact linked = FindContactForMessage(latest);
+                string displayName = (linked != null && !string.IsNullOrWhiteSpace(linked.Name))
+                    ? linked.Name.Trim()
+                    : NormalizeSenderName(latest.Sender);
+                bool isContact = linked != null || !string.IsNullOrWhiteSpace(latest.ContactId);
+                string contactId = linked != null ? linked.Id : (latest.ContactId ?? string.Empty);
+                waypointByKey.TryGetValue(key, out PhoneMessage wpMsg);
+
+                result.Add(new PhoneMessageThread(
+                    threadKey: key,
+                    displayName: displayName,
+                    initials: BuildInitials(displayName),
+                    latestMessage: latest,
+                    unreadCount: unreadByKey[key],
+                    messageCount: countByKey[key],
+                    isContact: isContact,
+                    contactId: contactId,
+                    hasWaypoint: wpMsg != null,
+                    waypointMessage: wpMsg));
+            }
+
+            return result;
+        }
+
+        public void FillThreadMessages(PhoneMessage anchorMsg, List<PhoneMessage> buffer, int maxCount = 10)
+        {
+            if (buffer == null)
+            {
+                return;
+            }
+
+            buffer.Clear();
+            if (anchorMsg == null || maxCount <= 0)
+            {
+                return;
+            }
+
+            string targetKey = GetMessageThreadKey(anchorMsg);
+            for (int i = 0; i < _messages.Count && buffer.Count < maxCount; i++)
+            {
+                PhoneMessage candidate = _messages[i];
+                if (candidate != null && string.Equals(GetMessageThreadKey(candidate), targetKey, StringComparison.Ordinal))
+                {
+                    buffer.Add(candidate);
+                }
+            }
+
+            if (buffer.Count == 0)
+            {
+                buffer.Add(anchorMsg);
+            }
+        }
+
+        public PhoneMessage GetThreadWaypointMessage(PhoneMessage anchorMsg)
+        {
+            if (anchorMsg == null)
+            {
+                return null;
+            }
+
+            if (anchorMsg.HasWaypoint)
+            {
+                return anchorMsg;
+            }
+
+            string targetKey = GetMessageThreadKey(anchorMsg);
+            for (int i = 0; i < _messages.Count; i++)
+            {
+                PhoneMessage candidate = _messages[i];
+                if (candidate != null &&
+                    candidate.HasWaypoint &&
+                    string.Equals(GetMessageThreadKey(candidate), targetKey, StringComparison.Ordinal))
+                {
+                    return candidate;
+                }
+            }
+
+            return null;
+        }
+
         public void NavigateUp()
         {
             if (!_isOpen)
@@ -340,7 +562,7 @@ namespace EvoV.Phone
                     break;
 
                 case PhoneScreen.MessagesInbox:
-                    if (_messages.Count > 0)
+                    if (GetMessageThreads().Count > 0)
                     {
                         _messagesSelectedIndex = Math.Max(0, _messagesSelectedIndex - 1);
                         EnsureMessageScrollInBounds();
@@ -400,9 +622,10 @@ namespace EvoV.Phone
                     break;
 
                 case PhoneScreen.MessagesInbox:
-                    if (_messages.Count > 0)
+                    int threadCountDown = GetMessageThreads().Count;
+                    if (threadCountDown > 0)
                     {
-                        _messagesSelectedIndex = Math.Min(_messages.Count - 1, _messagesSelectedIndex + 1);
+                        _messagesSelectedIndex = Math.Min(threadCountDown - 1, _messagesSelectedIndex + 1);
                         EnsureMessageScrollInBounds();
                     }
                     break;
@@ -525,15 +748,15 @@ namespace EvoV.Phone
                     return OpenSelectedMessage();
 
                 case PhoneScreen.MessageDetail:
-                    PhoneMessage msg = GetOpenMessage();
-                    if (msg != null && msg.HasWaypoint)
+                    PhoneMessage wpMsg = GetThreadWaypointMessage(GetOpenMessage());
+                    if (wpMsg != null && wpMsg.HasWaypoint)
                     {
                         return new PhoneActionResult(
                             PhoneActionKind.SetWaypoint,
                             dataChanged: false,
-                            waypointX: msg.WaypointX,
-                            waypointY: msg.WaypointY,
-                            waypointLabel: msg.WaypointLabel);
+                            waypointX: wpMsg.WaypointX,
+                            waypointY: wpMsg.WaypointY,
+                            waypointLabel: wpMsg.WaypointLabel);
                     }
                     return PhoneActionResult.None;
 
@@ -640,45 +863,62 @@ namespace EvoV.Phone
                 return RemoveSelectedContact();
             }
 
-            int removeIndex = -1;
+            string targetThreadKey = null;
             if (_currentScreen == PhoneScreen.MessageDetail)
             {
-                for (int i = 0; i < _messages.Count; i++)
+                PhoneMessage openMsg = GetOpenMessage();
+                if (openMsg != null)
                 {
-                    if (_messages[i].Id == _openMessageId)
-                    {
-                        removeIndex = i;
-                        break;
-                    }
+                    targetThreadKey = GetMessageThreadKey(openMsg);
                 }
             }
-            else if (_currentScreen == PhoneScreen.MessagesInbox &&
-                     _messagesSelectedIndex >= 0 &&
-                     _messagesSelectedIndex < _messages.Count)
+            else if (_currentScreen == PhoneScreen.MessagesInbox)
             {
-                removeIndex = _messagesSelectedIndex;
+                IReadOnlyList<PhoneMessageThread> threads = GetMessageThreads();
+                if (_messagesSelectedIndex >= 0 && _messagesSelectedIndex < threads.Count)
+                {
+                    targetThreadKey = threads[_messagesSelectedIndex].ThreadKey;
+                }
             }
 
-            if (removeIndex < 0)
+            if (string.IsNullOrEmpty(targetThreadKey))
             {
                 return false;
             }
 
-            _messages.RemoveAt(removeIndex);
+            bool removedAny = false;
+            for (int i = _messages.Count - 1; i >= 0; i--)
+            {
+                if (string.Equals(GetMessageThreadKey(_messages[i]), targetThreadKey, StringComparison.Ordinal))
+                {
+                    _messages.RemoveAt(i);
+                    removedAny = true;
+                }
+            }
+
+            if (!removedAny)
+            {
+                return false;
+            }
+
             if (_currentScreen == PhoneScreen.MessageDetail)
             {
                 _currentScreen = PhoneScreen.MessagesInbox;
                 _openMessageId = -1;
+                _isTypingInput = false;
+                _inputBuffer = string.Empty;
+                _smsComposeContactId = string.Empty;
             }
 
-            if (_messages.Count == 0)
+            int remainingThreads = GetMessageThreads().Count;
+            if (remainingThreads == 0)
             {
                 _messagesSelectedIndex = 0;
                 _messagesScrollOffset = 0;
             }
             else
             {
-                _messagesSelectedIndex = EvoVMath.ClampInt(_messagesSelectedIndex, 0, _messages.Count - 1);
+                _messagesSelectedIndex = EvoVMath.ClampInt(_messagesSelectedIndex, 0, remainingThreads - 1);
                 EnsureMessageScrollInBounds();
             }
 
@@ -724,9 +964,10 @@ namespace EvoV.Phone
                 _messages.RemoveAt(_messages.Count - 1);
             }
 
-            if (_currentScreen == PhoneScreen.MessagesInbox && _messages.Count > 1)
+            if (_currentScreen == PhoneScreen.MessagesInbox)
             {
-                _messagesSelectedIndex = Math.Min(_messages.Count - 1, _messagesSelectedIndex + 1);
+                int threadCount = GetMessageThreads().Count;
+                _messagesSelectedIndex = EvoVMath.ClampInt(_messagesSelectedIndex, 0, Math.Max(0, threadCount - 1));
                 EnsureMessageScrollInBounds();
             }
 
@@ -1333,7 +1574,7 @@ namespace EvoV.Phone
             {
                 case PhoneAppId.Messages:
                     _currentScreen = PhoneScreen.MessagesInbox;
-                    _messagesSelectedIndex = EvoVMath.ClampInt(_messagesSelectedIndex, 0, Math.Max(0, _messages.Count - 1));
+                    _messagesSelectedIndex = EvoVMath.ClampInt(_messagesSelectedIndex, 0, Math.Max(0, GetMessageThreads().Count - 1));
                     EnsureMessageScrollInBounds();
                     return new PhoneActionResult(PhoneActionKind.UiClick);
 
@@ -1414,14 +1655,32 @@ namespace EvoV.Phone
 
         private PhoneActionResult OpenSelectedMessage()
         {
-            if (_messages.Count == 0 || _messagesSelectedIndex < 0 || _messagesSelectedIndex >= _messages.Count)
+            IReadOnlyList<PhoneMessageThread> threads = GetMessageThreads();
+            if (threads.Count == 0 || _messagesSelectedIndex < 0 || _messagesSelectedIndex >= threads.Count)
             {
                 return PhoneActionResult.None;
             }
 
-            PhoneMessage selected = _messages[_messagesSelectedIndex];
-            bool changed = !selected.IsRead;
-            selected.IsRead = true;
+            PhoneMessageThread selectedThread = threads[_messagesSelectedIndex];
+            PhoneMessage selected = selectedThread.LatestMessage;
+            if (selected == null)
+            {
+                return PhoneActionResult.None;
+            }
+
+            bool changed = false;
+            for (int i = 0; i < _messages.Count; i++)
+            {
+                PhoneMessage candidate = _messages[i];
+                if (candidate != null &&
+                    !candidate.IsRead &&
+                    string.Equals(GetMessageThreadKey(candidate), selectedThread.ThreadKey, StringComparison.Ordinal))
+                {
+                    candidate.IsRead = true;
+                    changed = true;
+                }
+            }
+
             _openMessageId = selected.Id;
             _currentScreen = PhoneScreen.MessageDetail;
 
@@ -1475,6 +1734,7 @@ namespace EvoV.Phone
 
         private void EnsureMessageScrollInBounds()
         {
+            int threadCount = GetMessageThreads().Count;
             if (_messagesSelectedIndex < _messagesScrollOffset)
             {
                 _messagesScrollOffset = _messagesSelectedIndex;
@@ -1484,7 +1744,7 @@ namespace EvoV.Phone
                 _messagesScrollOffset = _messagesSelectedIndex - MessagesVisibleRows + 1;
             }
 
-            int maxScroll = Math.Max(0, _messages.Count - MessagesVisibleRows);
+            int maxScroll = Math.Max(0, threadCount - MessagesVisibleRows);
             _messagesScrollOffset = EvoVMath.ClampInt(_messagesScrollOffset, 0, maxScroll);
         }
     }

@@ -276,11 +276,47 @@ namespace EvoV.GameBridge
             return Math.Max(0, Function.Call<int>((Hash)HashGetPedHeadOverlayNum, overlayId));
         }
 
+        private const ulong HashGetScreenCoordFromWorldCoord = 0x34E82F05DF2974F5UL;
 
+        /// <summary>
+        /// Projects a 3D world position to normalized 2D screen coordinates [0..1].
+        /// Returns false if the point is behind the camera or outside the viewport.
+        /// </summary>
+        public static bool TryWorld3DToScreen2D(
+            float worldX,
+            float worldY,
+            float worldZ,
+            out float screenX,
+            out float screenY)
+        {
+            screenX = 0f;
+            screenY = 0f;
+            using (var outX = new OutputArgument())
+            using (var outY = new OutputArgument())
+            {
+                bool onScreen = Function.Call<bool>(
+                    (Hash)HashGetScreenCoordFromWorldCoord,
+                    worldX,
+                    worldY,
+                    worldZ,
+                    outX,
+                    outY);
+                if (!onScreen)
+                {
+                    return false;
+                }
 
+                float sx = outX.GetResult<float>();
+                float sy = outY.GetResult<float>();
+                if (sx < 0f || sx > 1f || sy < 0f || sy > 1f)
+                {
+                    return false;
+                }
 
-
-
-
+                screenX = sx;
+                screenY = sy;
+                return true;
+            }
+        }
     }
 }

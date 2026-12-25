@@ -35,6 +35,19 @@ namespace EvoV.Shops
         private const float MaxOpenDistanceSq = 6.0f * 6.0f;
         private const float RobberyTriggerRadiusMeters = 7.5f;
         private const float RobberyAbandonDistanceSq = 18.0f * 18.0f;
+        private const float CashRegisterProbeRadiusMeters = 4.5f;
+        private const float CashRegisterInteractRadiusMeters = 1.60f;
+        private const float HospitalCounterInteractRadiusMeters = 1.85f;
+        private const float CashRegisterMaxVerticalDeltaMeters = 1.60f;
+        private const long CashRegisterProbeIntervalMs = 250L;
+
+        private static readonly string[] CashRegisterModelNames =
+        {
+            "prop_till_01",
+            "prop_till_02",
+            "prop_till_03",
+            "p_till_01_s"
+        };
 
         private readonly InventoryService _inventory;
         private readonly ItemDefCatalog _catalog;
@@ -74,6 +87,11 @@ namespace EvoV.Shops
         private long _lastHandsUpRefreshMs;
         private bool _wasPlayerShootingPrev;
         private bool _robberyRegisterPayoutBlocked;
+        private uint[] _tillModelHashes;
+        private string _cachedTillStoreId;
+        private Vector3 _cachedTillPos;
+        private bool _hasCachedTill;
+        private long _lastTillProbeMs;
 
         public ShopModule(
             InventoryService inventory,
@@ -122,6 +140,8 @@ namespace EvoV.Shops
         public bool IsRobberyActive => _activeRobbery != null;
 
         public string CurrentContextPrompt { get; private set; } = string.Empty;
+
+        public bool HasActivePrompt { get; private set; }
 
         public bool IsProtectedBlipHandle(int blipHandle)
         {
@@ -177,6 +197,7 @@ namespace EvoV.Shops
         {
             long dtMs = _lastNowMs > 0 && nowMs >= _lastNowMs ? Math.Min(100, nowMs - _lastNowMs) : 16;
             _lastNowMs = nowMs;
+            HasActivePrompt = false;
 
             if (!_blipsCreated)
             {
@@ -314,20 +335,42 @@ namespace EvoV.Shops
                 }
             }
 
-            // Normal shopping interaction at the counter.
-            ShopLocation nearby = ShopCatalog.FindStoreInRange(playerPos.X, playerPos.Y, playerPos.Z, _locations);
+            // Normal shopping interaction at the cash register (or hospital pharmacy counter).
+            CurrentContextPrompt = string.Empty;
+            HasActivePrompt = false;
+            ShopLocation nearby = ShopCatalog.FindNearestStoreWithin(
+                playerPos.X,
+                playerPos.Y,
+                playerPos.Z,
+                CashRegisterProbeRadiusMeters,
+                _locations);
             if (nearby == null)
             {
-                CurrentContextPrompt = string.Empty;
                 return;
             }
 
+            Vector3 counterPos = ResolveCounterPromptAnchor(nearby, nowMs, out bool hasTillProp, out Vector3 tillWorldPos);
             bool isHospital = nearby.Brand == ShopBrand.HospitalPharmacy;
+            if (hasTillProp)
+            {
+                float dx = playerPos.X - tillWorldPos.X;
+                float dy = playerPos.Y - tillWorldPos.Y;
+                float dz = Math.Abs(playerPos.Z - tillWorldPos.Z);
+                if (dx * dx + dy * dy > CashRegisterInteractRadiusMeters * CashRegisterInteractRadiusMeters ||
+                    dz > CashRegisterMaxVerticalDeltaMeters)
+                {
+                    return;
+                }
+            }
+            else if (nearby.DistanceSquaredTo(playerPos.X, playerPos.Y, playerPos.Z) >
+                     HospitalCounterInteractRadiusMeters * HospitalCounterInteractRadiusMeters)
+            {
+                return;
+            }
             if (playerPed.IsInVehicle())
             {
-                CurrentContextPrompt = isHospital
-                    ? "Turun dari kendaraan untuk ke apotek " + nearby.Name
-                    : "Turun dari kendaraan untuk belanja di " + nearby.Name;
+                HasActivePrompt = true;
+                WorldPromptUi.TryDrawAtWorldPos(counterPos, string.Empty, "Turun Kendaraan", nearby.Name, WorldPromptTone.Warning);
                 return;
             }
 
@@ -337,13 +380,18 @@ namespace EvoV.Shops
             if (remCooldown > 0)
             {
                 long mins = (remCooldown + 59) / 60;
-                CurrentContextPrompt = $"{nearby.Name} tutup sementara ({mins} menit lagi)";
+                HasActivePrompt = true;
+                WorldPromptUi.TryDrawAtWorldPos(counterPos, string.Empty, nearby.Name, $"Tutup ({mins} mnt)", WorldPromptTone.Warning);
                 return;
             }
 
-            CurrentContextPrompt = isHospital
-                ? "Tekan E untuk beli alat medis di " + nearby.Name
-                : "Tekan E untuk belanja di " + nearby.Name;
+            HasActivePrompt = true;
+            WorldPromptUi.TryDrawAtWorldPos(
+                counterPos,
+                "E",
+                isHospital ? "Apotek" : "Belanja",
+                nearby.Name,
+                WorldPromptTone.Primary);
             EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
             if (EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context))
             {
@@ -480,39 +528,115 @@ namespace EvoV.Shops
                 && !playerPed.IsInVehicle()
                 && store.SafeDistanceSquaredTo(playerPos.X, playerPos.Y, playerPos.Z) <= (store.SafeInteractRadius * store.SafeInteractRadius);
 
+            CurrentContextPrompt = string.Empty;
+            HasActivePrompt = false;
             if (nearSafe)
             {
+                HasActivePrompt = true;
+                Vector3 safePos = new Vector3(store.SafeX, store.SafeY, store.SafeZ + 0.85f);
                 bool canFitSafeLoot = CanFitDirtyMoney(store.SafePayoutMax);
-                CurrentContextPrompt = canFitSafeLoot
-                    ? "Tekan E untuk bobol brankas " + store.Name
-                    : "Tas penuh — tidak ada ruang untuk uang kotor brankas";
                 if (canFitSafeLoot)
                 {
+                    WorldPromptUi.TryDrawAtWorldPos(safePos, "E", "Bobol Brankas", store.Name, WorldPromptTone.Warning);
                     EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
                     if (EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context))
                     {
                         _activeSafeStore = store;
                         _safeDialUi.Open("BOBOL BRANKAS  |  " + store.Name, store.SafeComboCount, nowMs);
                         _pedAnimator.Maintain(playerPed, MinigameAnimKind.SafeCrack);
-                        CurrentContextPrompt = string.Empty;
+                        HasActivePrompt = false;
                         return;
                     }
+                }
+                else
+                {
+                    WorldPromptUi.TryDrawAtWorldPos(safePos, string.Empty, "Tas Penuh", "Brankas", WorldPromptTone.Warning);
                 }
             }
             else if (canForceRegister)
             {
-                CurrentContextPrompt = !hasLockpick
-                    ? "Butuh Lockpick untuk membobol mesin kasir"
-                    : (!CanFitDirtyMoney(store.RegisterPayoutMax)
-                        ? "Tas penuh — tidak ada ruang untuk uang kotor kasir"
-                        : "Tekan E untuk bobol mesin kasir (Lockpick)");
-            }
-            else
-            {
-                CurrentContextPrompt = string.Empty;
+                HasActivePrompt = true;
+                Vector3 regPos = ResolveCounterPromptAnchor(store, nowMs, out _, out _);
+                if (!hasLockpick)
+                {
+                    WorldPromptUi.TryDrawAtWorldPos(regPos, string.Empty, "Butuh Lockpick", "Mesin Kasir", WorldPromptTone.Warning);
+                }
+                else if (!CanFitDirtyMoney(store.RegisterPayoutMax))
+                {
+                    WorldPromptUi.TryDrawAtWorldPos(regPos, string.Empty, "Tas Penuh", "Mesin Kasir", WorldPromptTone.Warning);
+                }
+                else
+                {
+                    WorldPromptUi.TryDrawAtWorldPos(regPos, "E", "Bobol Kasir", "Lockpick", WorldPromptTone.Warning);
+                }
             }
 
             DrawRobberyStatusHud();
+        }
+
+        private Vector3 ResolveCounterPromptAnchor(
+            ShopLocation store,
+            long nowMs,
+            out bool hasTillProp,
+            out Vector3 tillWorldPos)
+        {
+            Vector3 fallback = new Vector3(store.CounterX, store.CounterY, store.CounterZ + 0.95f);
+            hasTillProp = false;
+            tillWorldPos = new Vector3(store.CounterX, store.CounterY, store.CounterZ);
+            if (store == null || store.Brand == ShopBrand.HospitalPharmacy)
+            {
+                return fallback;
+            }
+
+            if (string.Equals(_cachedTillStoreId, store.Id, StringComparison.Ordinal) &&
+                nowMs - _lastTillProbeMs < CashRegisterProbeIntervalMs)
+            {
+                if (_hasCachedTill)
+                {
+                    hasTillProp = true;
+                    tillWorldPos = _cachedTillPos - new Vector3(0f, 0f, 0.35f);
+                    return _cachedTillPos;
+                }
+
+                return fallback;
+            }
+
+            _cachedTillStoreId = store.Id;
+            _lastTillProbeMs = nowMs;
+            _hasCachedTill = false;
+
+            if (_tillModelHashes == null)
+            {
+                _tillModelHashes = new uint[CashRegisterModelNames.Length];
+                for (int i = 0; i < CashRegisterModelNames.Length; i++)
+                {
+                    _tillModelHashes[i] = EvoVNatives.GetHashKey(CashRegisterModelNames[i]);
+                }
+            }
+
+            for (int i = 0; i < _tillModelHashes.Length; i++)
+            {
+                int obj = EvoVNatives.GetClosestObjectOfType(
+                    store.CounterX,
+                    store.CounterY,
+                    store.CounterZ,
+                    CashRegisterProbeRadiusMeters,
+                    _tillModelHashes[i]);
+                if (obj != 0)
+                {
+                    Entity tillEnt = Entity.FromHandle(obj);
+                    if (tillEnt != null && tillEnt.Exists())
+                    {
+                        tillWorldPos = tillEnt.Position;
+                        _cachedTillPos = tillWorldPos + new Vector3(0f, 0f, 0.35f);
+                        _hasCachedTill = true;
+                        hasTillProp = true;
+                        return _cachedTillPos;
+                    }
+                }
+            }
+
+            return fallback;
         }
 
         private bool CanFitDirtyMoney(int amount)

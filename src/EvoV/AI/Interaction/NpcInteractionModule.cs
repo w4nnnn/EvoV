@@ -7,6 +7,7 @@ using EvoV.Diagnostics;
 using EvoV.GameBridge;
 using EvoV.Inventory;
 using EvoV.Phone;
+using EvoV.UI;
 using GTA;
 using GTA.Math;
 
@@ -23,7 +24,11 @@ namespace EvoV.AI
     {
         private const string ModuleName = "NpcInteraction";
         private const float InteractRangeMeters = 3.2f;
+        private const float VehicleOutsideInteractRangeMeters = 5.5f;
+        private const float VehicleOutsideMaxSpeedMps = 5.0f;
         private const float MenuAutoCloseRangeMeters = 5.0f;
+        private const float VehicleOutsideAutoCloseRangeMeters = 7.5f;
+        private const float VehicleOutsideAutoCloseSpeedMps = 7.5f;
         private const float CompanionMaxDistanceMeters = 180f;
         private const float CompanionVehicleSearchRadiusMeters = 18f;
         private const long ScanIntervalMs = 150;
@@ -43,6 +48,10 @@ namespace EvoV.AI
         private readonly Func<Ped, Ped, long, bool> _tryBeginFrisk;
         private readonly Func<int> _getPlayerBankBalance;
         private readonly Func<int, string, bool> _applyPlayerBankDelta;
+        private readonly Func<bool> _isInsidePlayerSafehouse;
+        private readonly Action _onIntimateRestCompleted;
+        private readonly Action _tryToggleRestrain;
+        private readonly Action _tryToggleCarry;
         private readonly EvoVLogger _logger;
         private readonly NpcInteractionUi _ui = new NpcInteractionUi();
         private readonly NpcAiChatClient _aiClient;
@@ -68,10 +77,15 @@ namespace EvoV.AI
         private Ped _candidatePed;
         private NpcArchetype _candidateArchetype;
         private string _candidateDisplayName = string.Empty;
+        private string _candidateShortName = string.Empty;
+        private string _candidateRoleLabel = string.Empty;
+        private bool _candidateIsInSameVehicle;
 
         private Ped _activePed;
         private NpcContextSnapshot _activeSnapshot;
         private IReadOnlyList<NpcCommandOption> _activeCommands = Array.Empty<NpcCommandOption>();
+        private NpcMenuCategory _activeMenuCategory = NpcMenuCategory.Root;
+        private IReadOnlyList<NpcMenuEntry> _activeMenuEntries = Array.Empty<NpcMenuEntry>();
         private int _selectedIndex;
 
         private bool _isTypingChat;
@@ -162,7 +176,11 @@ namespace EvoV.AI
             Func<bool> isLooting = null,
             Func<Ped, Ped, long, bool> tryBeginFrisk = null,
             Func<int> getPlayerBankBalance = null,
-            Func<int, string, bool> applyPlayerBankDelta = null)
+            Func<int, string, bool> applyPlayerBankDelta = null,
+            Func<bool> isInsidePlayerSafehouse = null,
+            Action onIntimateRestCompleted = null,
+            Action tryToggleRestrain = null,
+            Action tryToggleCarry = null)
         {
             _config = config;
             _npcRegistry = npcRegistry;
@@ -175,6 +193,10 @@ namespace EvoV.AI
             _tryBeginFrisk = tryBeginFrisk;
             _getPlayerBankBalance = getPlayerBankBalance;
             _applyPlayerBankDelta = applyPlayerBankDelta;
+            _isInsidePlayerSafehouse = isInsidePlayerSafehouse;
+            _onIntimateRestCompleted = onIntimateRestCompleted;
+            _tryToggleRestrain = tryToggleRestrain;
+            _tryToggleCarry = tryToggleCarry;
             _logger = logger;
             _aiClient = new NpcAiChatClient(logger);
         }
@@ -258,6 +280,7 @@ namespace EvoV.AI
             _customIdentityByPedHandle.Clear();
             _chatHistoryByPed.Clear();
             ClearTradeRuntimeCaches();
+            ClearRelationshipRuntimeCaches();
             _pendingAi = null;
             CurrentContextPrompt = null;
             _candidatePed = null;
@@ -286,6 +309,7 @@ namespace EvoV.AI
             _customIdentityByPedHandle.Clear();
             _chatHistoryByPed.Clear();
             ClearTradeRuntimeCaches();
+            ClearRelationshipRuntimeCaches();
             _pendingAi = null;
             CurrentContextPrompt = null;
             _candidatePed = null;
@@ -303,6 +327,34 @@ namespace EvoV.AI
             {
                 CloseMenu(suppressCombat: true);
             }
+        }
+
+        public bool TryHandleVehicleTriggerKey(Keys key)
+        {
+            if (key != Keys.G || IsOpen || _pendingAi != null || _hasHigherPriorityPrompt())
+            {
+                return false;
+            }
+
+            Ped player = Game.Player?.Character;
+            if (player == null || !player.Exists() || player.IsDead || !player.IsInVehicle())
+            {
+                return false;
+            }
+
+            if (_candidatePed == null || !_candidatePed.Exists() || _candidatePed.IsDead)
+            {
+                ScanClosestInteractablePed(player);
+            }
+
+            if (_candidatePed == null || !_candidatePed.Exists() || _candidatePed.IsDead)
+            {
+                return false;
+            }
+
+            OpenMenuForPed(_candidatePed, player);
+            CurrentContextPrompt = null;
+            return true;
         }
 
         public bool HandleKeyDown(Keys key, bool shift = false)
@@ -332,7 +384,7 @@ namespace EvoV.AI
                 return HandleAiTradeConfirmKeyDown(key);
             }
 
-            if (!IsOpen)
+            if (!IsOpen || _activeMenuEntries.Count == 0)
             {
                 return false;
             }
@@ -340,16 +392,44 @@ namespace EvoV.AI
             switch (key)
             {
                 case Keys.Up:
-                    _selectedIndex = (_selectedIndex - 1 + _activeCommands.Count) % _activeCommands.Count;
+                    _selectedIndex = (_selectedIndex - 1 + _activeMenuEntries.Count) % _activeMenuEntries.Count;
                     return true;
 
                 case Keys.Down:
-                    _selectedIndex = (_selectedIndex + 1) % _activeCommands.Count;
+                    _selectedIndex = (_selectedIndex + 1) % _activeMenuEntries.Count;
                     return true;
 
+                case Keys.Right:
+                    if (_selectedIndex >= 0 && _selectedIndex < _activeMenuEntries.Count && _activeMenuEntries[_selectedIndex].IsSubmenu)
+                    {
+                        SelectMenuEntry(_selectedIndex);
+                        return true;
+                    }
+
+                    return false;
+
+                case Keys.Left:
+                    if (_activeMenuCategory != NpcMenuCategory.Root)
+                    {
+                        _activeMenuCategory = NpcMenuCategory.Root;
+                        RefreshVisibleMenuEntries();
+                        return true;
+                    }
+
+                    return false;
+
                 case Keys.Enter:
-                    ExecuteSelectedCommand(_selectedIndex);
+                    SelectMenuEntry(_selectedIndex);
                     return true;
+
+                case Keys.G:
+                    if (Game.Player?.Character != null && Game.Player.Character.IsInVehicle())
+                    {
+                        CloseMenu(suppressCombat: false);
+                        return true;
+                    }
+
+                    return false;
 
                 case Keys.D1:
                 case Keys.NumPad1:
@@ -389,6 +469,13 @@ namespace EvoV.AI
 
                 case Keys.Escape:
                 case Keys.Back:
+                    if (_activeMenuCategory != NpcMenuCategory.Root)
+                    {
+                        _activeMenuCategory = NpcMenuCategory.Root;
+                        RefreshVisibleMenuEntries();
+                        return true;
+                    }
+
                     CloseMenu(suppressCombat: true);
                     return true;
 
@@ -564,6 +651,7 @@ namespace EvoV.AI
             }
 
             PollPendingAiResponse(player);
+            UpdatePendingIntimacyFade(nowMs);
 
             if (nowMs - _lastCompanionTickMs >= CompanionTickIntervalMs)
             {
@@ -603,7 +691,7 @@ namespace EvoV.AI
                 PruneDespawnedPedCaches();
             }
 
-            bool blocked = _isBlocked() || player.IsInVehicle() || player.IsRagdoll || player.IsSwimming;
+            bool blocked = _isBlocked() || player.IsRagdoll || player.IsSwimming;
             if (blocked)
             {
                 if (IsOpen)
@@ -638,32 +726,18 @@ namespace EvoV.AI
                 ScanClosestInteractablePed(player);
             }
 
-            if (_pendingAi == null && _candidatePed != null && _candidatePed.Exists() && !_candidatePed.IsDead)
+            bool playerInVeh = player.IsInVehicle();
+            CurrentContextPrompt = null;
+            if (_pendingAi == null && _candidatePed != null && _candidatePed.Exists() && (!playerInVeh || !_candidatePed.IsDead))
             {
-                string label = !string.IsNullOrWhiteSpace(_candidateDisplayName)
-                    ? _candidateDisplayName
-                    : NpcInteractionLabels.ArchetypeName(_candidateArchetype);
-                CurrentContextPrompt = _companions.ContainsKey(_candidatePed.Handle)
-                    ? "[E] Perintah Pendamping - " + label
-                    : "[E] Bicara - " + label;
-
-                if (!_hasHigherPriorityPrompt() && EvoVNatives.IsDisabledControlJustPressed(0, (int)GTA.Control.Context))
+                if (!playerInVeh && !_hasHigherPriorityPrompt() && EvoVNatives.IsDisabledControlJustPressed(0, (int)GTA.Control.Context))
                 {
                     OpenMenuForPed(_candidatePed, player);
-                    CurrentContextPrompt = null;
                 }
             }
-            else
+            else if (_pendingAi == null)
             {
-                if (_pendingAi != null)
-                {
-                    CurrentContextPrompt = null;
-                }
-                else
-                {
-                    _candidatePed = null;
-                    CurrentContextPrompt = null;
-                }
+                _candidatePed = null;
             }
 
             DrawOverlay(nowMs);
@@ -682,6 +756,7 @@ namespace EvoV.AI
             PruneStaleHandles(_customIdentityByPedHandle, activeHandle, pendingHandle);
             PruneStaleHandles(_chatHistoryByPed, activeHandle, pendingHandle);
             PruneTradeRuntimeCaches(activeHandle, pendingHandle);
+            PruneRelationshipRuntimeCaches(activeHandle, pendingHandle);
         }
 
         private void PruneStaleHandles<TValue>(Dictionary<int, TValue> dict, int activeHandle, int pendingHandle)
@@ -791,9 +866,102 @@ namespace EvoV.AI
                 }
             }
 
+            bool menuVisible = IsOpen && !IsTypingChat && !IsPickingGive && !IsPickingTrade && !IsHagglingTrade && !IsConfirmingAiTrade;
+            bool hasMenuAnchor = false;
+            float menuAnchorX = 0f;
+            float menuAnchorY = 0f;
+            if (menuVisible && _activePed != null && _activePed.Exists())
+            {
+                hasMenuAnchor = TryProjectPedAnchor(_activePed, out menuAnchorX, out menuAnchorY);
+            }
+
+            bool showWorldPrompt = false;
+            float promptAnchorX = 0f;
+            float promptAnchorY = 0f;
+            string promptKey = "E";
+            string promptTitle = string.Empty;
+            string promptSubtitle = string.Empty;
+            WorldPromptTone promptTone = WorldPromptTone.Primary;
+            Ped curPlayer = Game.Player?.Character;
+            bool curInVeh = curPlayer != null && curPlayer.Exists() && curPlayer.IsInVehicle();
+
+            if (!IsOpen && _pendingAi == null && !_hasHigherPriorityPrompt() &&
+                _candidatePed != null && _candidatePed.Exists() && (!curInVeh || !_candidatePed.IsDead) &&
+                TryProjectPedAnchor(_candidatePed, out promptAnchorX, out promptAnchorY))
+            {
+                showWorldPrompt = true;
+                promptKey = curInVeh ? "G" : "E";
+                promptTitle = !string.IsNullOrWhiteSpace(_candidateShortName)
+                    ? _candidateShortName
+                    : NpcInteractionLabels.ArchetypeName(_candidateArchetype);
+
+                bool promptIsCompanion = _companions.ContainsKey(_candidatePed.Handle);
+                bool candDead = _candidatePed.IsDead;
+                bool candSurrendered = false;
+                bool candRestrained = false;
+                bool candWounded = false;
+                if (_npcRegistry != null && _npcRegistry.States.TryGetValue(_candidatePed.Handle, out NpcTrackedState candTracked))
+                {
+                    candSurrendered = candTracked.CurrentState == NpcBehaviorState.Surrendered;
+                    candRestrained = candTracked.CurrentState == NpcBehaviorState.Restrained;
+                    candWounded = !candDead && candTracked.IsDeadOrInjured;
+                }
+
+                NpcRelationshipStage relStage = GetPedRelationshipStage(_candidatePed.Handle);
+                NpcMood candMood = _moodByPedHandle.TryGetValue(_candidatePed.Handle, out NpcMood storedCandMood)
+                    ? storedCandMood
+                    : NpcMood.Neutral;
+
+                if (candDead)
+                {
+                    promptSubtitle = "Tewas";
+                    promptTone = WorldPromptTone.Warning;
+                }
+                else if (candRestrained)
+                {
+                    promptSubtitle = "Terikat";
+                    promptTone = WorldPromptTone.Warning;
+                }
+                else if (candSurrendered)
+                {
+                    promptSubtitle = "Menyerah";
+                    promptTone = WorldPromptTone.Warning;
+                }
+                else if (candWounded)
+                {
+                    promptSubtitle = "Terluka";
+                    promptTone = WorldPromptTone.Warning;
+                }
+                else if (relStage == NpcRelationshipStage.Partner)
+                {
+                    promptSubtitle = _candidateIsInSameVehicle ? "Pacar | Penumpang" : "Pacar";
+                    promptTone = WorldPromptTone.Safehouse;
+                }
+                else if (relStage == NpcRelationshipStage.Crush)
+                {
+                    promptSubtitle = _candidateIsInSameVehicle ? "Gebetan | Penumpang" : "Gebetan";
+                    promptTone = WorldPromptTone.Primary;
+                }
+                else if (_candidateIsInSameVehicle)
+                {
+                    promptSubtitle = "Penumpang";
+                    promptTone = promptIsCompanion ? WorldPromptTone.Safehouse : WorldPromptTone.Primary;
+                }
+                else if (promptIsCompanion)
+                {
+                    promptSubtitle = "Pendamping";
+                    promptTone = WorldPromptTone.Safehouse;
+                }
+                else
+                {
+                    promptSubtitle = _candidateRoleLabel;
+                    promptTone = candMood == NpcMood.Hostile ? WorldPromptTone.Warning : WorldPromptTone.Primary;
+                }
+            }
+
             _ui.Draw(
                 nowMs,
-                isMenuOpen: IsOpen && !IsTypingChat && !IsPickingGive && !IsPickingTrade && !IsHagglingTrade && !IsConfirmingAiTrade,
+                isMenuOpen: menuVisible,
                 isTypingChat: IsTypingChat,
                 isPickingGive: IsPickingGive,
                 isWaitingAi: _pendingAi != null,
@@ -801,8 +969,19 @@ namespace EvoV.AI
                 providerBadge: badge,
                 recentHistory: history,
                 snapshot: displaySnapshot,
-                commands: _activeCommands,
+                menuEntries: _activeMenuEntries,
+                activeCategory: _activeMenuCategory,
                 selectedIndex: _selectedIndex,
+                hasWorldAnchor: hasMenuAnchor,
+                worldAnchorX: menuAnchorX,
+                worldAnchorY: menuAnchorY,
+                showWorldPrompt: showWorldPrompt,
+                worldPromptKey: promptKey,
+                worldPromptTitle: promptTitle,
+                worldPromptSubtitle: promptSubtitle,
+                worldPromptTone: promptTone,
+                promptAnchorX: promptAnchorX,
+                promptAnchorY: promptAnchorY,
                 giveChoices: _giveChoices,
                 giveSelectedIndex: _giveSelectedIndex,
                 activeQuest: _activeQuest,
@@ -821,9 +1000,46 @@ namespace EvoV.AI
                 aiTradeConfirmSelectedIndex: _aiTradeConfirmSelectedIndex);
         }
 
+        private static bool TryProjectPedAnchor(Ped ped, out float canvasX, out float canvasY)
+        {
+            canvasX = 0f;
+            canvasY = 0f;
+            if (ped == null || !ped.Exists())
+            {
+                return false;
+            }
+
+            try
+            {
+                Vector3 worldPos;
+                try
+                {
+                    worldPos = ped.Bones[Bone.SkelSpine3].Position + new Vector3(0f, 0f, 0.22f);
+                }
+                catch
+                {
+                    worldPos = ped.Position + new Vector3(0f, 0f, 0.62f);
+                }
+
+                if (!EvoVNatives.TryWorld3DToScreen2D(worldPos.X, worldPos.Y, worldPos.Z, out float sx, out float sy))
+                {
+                    return false;
+                }
+
+                float screenW = 1080f * Math.Max(1f, LemonUI.Tools.GameScreen.AspectRatio);
+                canvasX = sx * screenW;
+                canvasY = sy * 1080f;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private void UpdateTypingMode(Ped player)
         {
-            if (_activePed == null || !_activePed.Exists() || !IsPedInteractable(_activePed, player, MenuAutoCloseRangeMeters + 1.5f))
+            if (_activePed == null || !_activePed.Exists() || !IsPedStillInteractableForOpenMenu(_activePed, player, extraRange: 1.5f))
             {
                 CloseMenu(suppressCombat: false);
                 return;
@@ -841,8 +1057,8 @@ namespace EvoV.AI
         private void UpdateOpenMenu(Ped player)
         {
             Ped trackedPed = IsConfirmingAiTrade ? _pendingAiTradePed : _activePed;
-            float maxRange = MenuAutoCloseRangeMeters + (IsConfirmingAiTrade ? 2.5f : 0f);
-            if (trackedPed == null || !trackedPed.Exists() || !IsPedInteractable(trackedPed, player, maxRange))
+            float extraRange = IsConfirmingAiTrade ? 2.5f : 0f;
+            if (trackedPed == null || !trackedPed.Exists() || !IsPedStillInteractableForOpenMenu(trackedPed, player, extraRange))
             {
                 CloseMenu(suppressCombat: false);
                 return;
@@ -857,8 +1073,8 @@ namespace EvoV.AI
             EvoVNatives.DisableControlAction(0, (int)GTA.Control.WeaponWheelPrev, true);
             EvoVNatives.DisableControlAction(0, (int)GTA.Control.FrontendPauseAlternate, true);
 
-            // Allow closing with E again if the player presses E while open
-            if (EvoVNatives.IsDisabledControlJustPressed(0, (int)GTA.Control.Context))
+            // Allow closing with E when on foot (inside vehicle, [G] closes via HandleKeyDown so [E] stays horn)
+            if (!player.IsInVehicle() && EvoVNatives.IsDisabledControlJustPressed(0, (int)GTA.Control.Context))
             {
                 CloseMenu(suppressCombat: false);
             }
@@ -876,7 +1092,8 @@ namespace EvoV.AI
             _activePed = ped;
             _activeSnapshot = snapshot;
             _activeCommands = commands;
-            _selectedIndex = 0;
+            _activeMenuCategory = NpcMenuCategory.Root;
+            RefreshVisibleMenuEntries();
             _isTypingChat = false;
             _chatBuffer = string.Empty;
             _isPickingGive = false;
@@ -886,7 +1103,7 @@ namespace EvoV.AI
             ClearPendingAiTrade();
             ApplyInteractionSlowMo(true);
 
-            if (!snapshot.IsSurrendered)
+            if (!snapshot.IsDead && !snapshot.IsRestrained && !snapshot.IsSurrendered && !ped.IsInVehicle())
             {
                 try
                 {
@@ -905,6 +1122,8 @@ namespace EvoV.AI
             _activePed = null;
             _activeSnapshot = null;
             _activeCommands = Array.Empty<NpcCommandOption>();
+            _activeMenuCategory = NpcMenuCategory.Root;
+            _activeMenuEntries = Array.Empty<NpcMenuEntry>();
             _selectedIndex = 0;
             _isTypingChat = false;
             _chatBuffer = string.Empty;
@@ -920,6 +1139,12 @@ namespace EvoV.AI
                 _combatSuppressUntilMs = _lastNowMs + 220;
                 EvoV.UI.EvoVUiCanvas.SuppressCombatControls();
             }
+        }
+
+        private void RefreshVisibleMenuEntries()
+        {
+            _activeMenuEntries = NpcInteractionMenuBuilder.BuildEntries(_activeCommands, _activeMenuCategory);
+            _selectedIndex = 0;
         }
 
         private void ApplyInteractionSlowMo(bool enabled)
@@ -945,18 +1170,43 @@ namespace EvoV.AI
 
         private bool TryExecuteQuickSlot(int index)
         {
-            if (index < 0 || index >= _activeCommands.Count)
+            if (index < 0 || index >= _activeMenuEntries.Count)
             {
                 return false;
             }
 
-            ExecuteSelectedCommand(index);
+            SelectMenuEntry(index);
             return true;
         }
 
-        private void ExecuteSelectedCommand(int index)
+        private void SelectMenuEntry(int index)
         {
-            if (!IsOpen || index < 0 || index >= _activeCommands.Count)
+            if (!IsOpen || index < 0 || index >= _activeMenuEntries.Count)
+            {
+                return;
+            }
+
+            NpcMenuEntry entry = _activeMenuEntries[index];
+            if (entry.IsBack)
+            {
+                _activeMenuCategory = NpcMenuCategory.Root;
+                RefreshVisibleMenuEntries();
+                return;
+            }
+
+            if (entry.IsSubmenu)
+            {
+                _activeMenuCategory = entry.TargetCategory;
+                RefreshVisibleMenuEntries();
+                return;
+            }
+
+            ExecuteSelectedCommand(entry.Option);
+        }
+
+        private void ExecuteSelectedCommand(NpcCommandOption chosen)
+        {
+            if (!IsOpen)
             {
                 return;
             }
@@ -968,8 +1218,6 @@ namespace EvoV.AI
                 CloseMenu(suppressCombat: false);
                 return;
             }
-
-            NpcCommandOption chosen = _activeCommands[index];
             if (chosen.Intent == NpcCommandIntent.Frisk)
             {
                 NpcContextSnapshot friskSnap = BuildContextSnapshot(target, player);
@@ -989,6 +1237,20 @@ namespace EvoV.AI
                 return;
             }
 
+            if (chosen.Intent == NpcCommandIntent.RestrainToggle)
+            {
+                CloseMenu(suppressCombat: false);
+                _tryToggleRestrain?.Invoke();
+                return;
+            }
+
+            if (chosen.Intent == NpcCommandIntent.CarryBody)
+            {
+                CloseMenu(suppressCombat: false);
+                _tryToggleCarry?.Invoke();
+                return;
+            }
+
             if (chosen.Intent == NpcCommandIntent.FreeChat)
             {
                 _isTypingChat = true;
@@ -999,6 +1261,14 @@ namespace EvoV.AI
             if (chosen.Intent == NpcCommandIntent.Trade)
             {
                 OpenTradePicker(target, _activeSnapshot);
+                return;
+            }
+
+            if (chosen.Intent == NpcCommandIntent.SpendIntimateTime)
+            {
+                NpcContextSnapshot intimateSnap = BuildContextSnapshot(target, player);
+                CloseMenu(suppressCombat: false);
+                TryStartIntimateTime(target, intimateSnap, _lastNowMs);
                 return;
             }
 
@@ -1252,6 +1522,7 @@ namespace EvoV.AI
             }
 
             NpcContextSnapshot snapshot = BuildContextSnapshot(target, player);
+            ApplyGiftAffectionBonus(target, snapshot, choice.IsCash, choice.Amount);
             IReadOnlyList<NpcChatTurn> historyCopy = GetHistoryCopy(target.Handle);
             string cleanItemLabel = choice.Label;
             int parenIdx = cleanItemLabel.IndexOf(" (x", StringComparison.Ordinal);
@@ -1473,7 +1744,12 @@ namespace EvoV.AI
             {
                 extraTag = "DISTRAKSI";
             }
-            else if (outcome.TrustDelta != 0)
+            string relTag = ApplyRelationshipOutcome(target, snapshot, outcome);
+            if (string.IsNullOrEmpty(extraTag) && !string.IsNullOrEmpty(relTag))
+            {
+                extraTag = usedLiveAi ? ("AI | " + relTag) : relTag;
+            }
+            else if (string.IsNullOrEmpty(extraTag) && outcome.TrustDelta != 0)
             {
                 string sign = outcome.TrustDelta > 0 ? "+" : string.Empty;
                 string trustTag = "TRUST " + sign + outcome.TrustDelta.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -1530,39 +1806,106 @@ namespace EvoV.AI
         {
             Ped bestPed = null;
             float bestScore = float.MaxValue;
+            bool bestInSameVehicle = false;
             Vector3 playerPos = player.Position;
-            Vector3 playerFwd = player.ForwardVector;
+            Vector3 lookDir;
+            try
+            {
+                lookDir = GameplayCamera.Direction;
+                if (lookDir.LengthSquared() < 0.01f)
+                {
+                    lookDir = player.ForwardVector;
+                }
+            }
+            catch
+            {
+                lookDir = player.ForwardVector;
+            }
 
-            Ped[] nearby = World.GetNearbyPeds(player, InteractRangeMeters + 0.3f);
+            int prevHandle = _candidatePed != null && _candidatePed.Exists() ? _candidatePed.Handle : 0;
+            bool playerInVeh = player.IsInVehicle();
+            Vehicle playerVeh = playerInVeh ? player.CurrentVehicle : null;
+            float vehSpeed = (playerVeh != null && playerVeh.Exists()) ? playerVeh.Speed : 0f;
+            float scanRadius = playerInVeh
+                ? (vehSpeed <= VehicleOutsideMaxSpeedMps ? VehicleOutsideInteractRangeMeters + 0.5f : 5.0f)
+                : InteractRangeMeters + 0.8f;
+
+            Ped[] nearby = World.GetNearbyPeds(player, scanRadius);
             if (nearby != null)
             {
                 for (int i = 0; i < nearby.Length; i++)
                 {
                     Ped ped = nearby[i];
-                    if (!IsPedInteractable(ped, player, InteractRangeMeters))
+                    if (ped == null || !ped.Exists() || ped.Handle == player.Handle)
                     {
                         continue;
                     }
 
+                    bool sameVeh = playerInVeh && playerVeh != null && playerVeh.Exists() && ped.IsInVehicle(playerVeh);
+                    if (playerInVeh)
+                    {
+                        if (!sameVeh)
+                        {
+                            if (vehSpeed > VehicleOutsideMaxSpeedMps)
+                            {
+                                continue;
+                            }
+
+                            if (!IsPedInteractable(ped, player, VehicleOutsideInteractRangeMeters, allowInSameVehicle: false))
+                            {
+                                continue;
+                            }
+                        }
+                        else if (!IsPedInteractable(ped, player, 6.0f, allowInSameVehicle: true))
+                        {
+                            continue;
+                        }
+                    }
+                    else
+                    {
+                        bool companionInCar = ped.IsInVehicle() && _companions.ContainsKey(ped.Handle);
+                        float range = companionInCar ? 3.8f : InteractRangeMeters;
+                        if (!IsPedInteractable(ped, player, range, allowInSameVehicle: companionInCar))
+                        {
+                            continue;
+                        }
+                    }
+
                     Vector3 delta = ped.Position - playerPos;
                     float dist = delta.Length();
-                    float dot = dist > 0.01f ? Vector3.Dot(delta / dist, playerFwd) : 1f;
-                    float score = dist - Math.Max(0f, dot) * 0.6f;
+                    float dot = dist > 0.01f ? Vector3.Dot(delta / dist, lookDir) : 1f;
+                    float score = dist - Math.Max(0f, dot) * 0.9f;
+
+                    // Prioritize passengers in the same vehicle over outside pedestrians
+                    if (sameVeh)
+                    {
+                        score -= 3.0f;
+                    }
+
+                    // Light hysteresis so the floating world-space badge stays steady in crowds
+                    if (ped.Handle == prevHandle)
+                    {
+                        score -= 0.30f;
+                    }
 
                     if (score < bestScore)
                     {
                         bestScore = score;
                         bestPed = ped;
+                        bestInSameVehicle = sameVeh;
                     }
                 }
             }
 
             _candidatePed = bestPed;
+            _candidateIsInSameVehicle = bestPed != null && bestInSameVehicle;
             _candidateArchetype = bestPed != null ? ResolveArchetype(bestPed) : NpcArchetype.Civilian;
             if (bestPed != null && bestPed.Exists())
             {
                 if (_customIdentityByPedHandle.TryGetValue(bestPed.Handle, out NpcIdentityProfile customId))
                 {
+                    _candidateShortName = customId.Name;
+                    _candidateRoleLabel = customId.Occupation;
                     _candidateDisplayName = customId.Name + " (" + customId.Occupation + ")";
                 }
                 else
@@ -1578,23 +1921,73 @@ namespace EvoV.AI
                         pTrait,
                         bestPed.Gender == Gender.Female,
                         zc);
+                    _candidateShortName = id.Name;
+                    _candidateRoleLabel = id.Occupation;
                     _candidateDisplayName = id.Name + " (" + id.Occupation + ")";
                 }
             }
             else
             {
+                _candidateShortName = string.Empty;
+                _candidateRoleLabel = string.Empty;
                 _candidateDisplayName = string.Empty;
             }
         }
 
-        private bool IsPedInteractable(Ped ped, Ped player, float maxRange)
+        private bool IsPedStillInteractableForOpenMenu(Ped ped, Ped player, float extraRange)
+        {
+            if (ped == null || !ped.Exists() || player == null || !player.Exists())
+            {
+                return false;
+            }
+
+            bool playerInVeh = player.IsInVehicle();
+            Vehicle playerVeh = playerInVeh ? player.CurrentVehicle : null;
+            if (playerInVeh && playerVeh != null && playerVeh.Exists() && ped.IsInVehicle(playerVeh))
+            {
+                return IsPedInteractable(ped, player, 10f, allowInSameVehicle: true);
+            }
+
+            if (playerInVeh)
+            {
+                float speed = (playerVeh != null && playerVeh.Exists()) ? playerVeh.Speed : 0f;
+                if (speed > VehicleOutsideAutoCloseSpeedMps)
+                {
+                    return false;
+                }
+
+                return IsPedInteractable(ped, player, VehicleOutsideAutoCloseRangeMeters + extraRange, allowInSameVehicle: false);
+            }
+
+            bool companionInCar = ped.IsInVehicle() && _companions.ContainsKey(ped.Handle);
+            return IsPedInteractable(ped, player, MenuAutoCloseRangeMeters + extraRange, allowInSameVehicle: companionInCar);
+        }
+
+        private bool IsPedInteractable(Ped ped, Ped player, float maxRange, bool allowInSameVehicle = false)
         {
             if (ped == null || !ped.Exists() || ped.Handle == player.Handle)
             {
                 return false;
             }
 
-            if (!ped.IsHuman || ped.IsDead || ped.IsInVehicle() || ped.IsRagdoll)
+            if (!ped.IsHuman)
+            {
+                return false;
+            }
+
+            if (ped.IsDead)
+            {
+                if (player.IsInVehicle() || ped.IsInVehicle())
+                {
+                    return false;
+                }
+            }
+            else if (ped.IsRagdoll)
+            {
+                return false;
+            }
+
+            if (ped.IsInVehicle() && !allowInSameVehicle)
             {
                 return false;
             }
@@ -1607,10 +2000,13 @@ namespace EvoV.AI
             if (_npcRegistry != null && _npcRegistry.States.TryGetValue(ped.Handle, out NpcTrackedState tracked))
             {
                 if (tracked.IsBeingCarried ||
-                    tracked.IsDeadOrInjured ||
-                    tracked.CurrentState == NpcBehaviorState.Restrained ||
                     tracked.CurrentState == NpcBehaviorState.Combat ||
                     tracked.CurrentState == NpcBehaviorState.Fleeing)
+                {
+                    return false;
+                }
+
+                if (player.IsInVehicle() && tracked.CurrentState == NpcBehaviorState.Restrained)
                 {
                     return false;
                 }
@@ -1717,14 +2113,25 @@ namespace EvoV.AI
             }
 
             bool isCompanion = _companions.TryGetValue(ped.Handle, out NpcCompanionRecord compRec);
+            bool isCompanionInVehicle = false;
+            if (isCompanion)
+            {
+                try { isCompanionInVehicle = ped.IsInVehicle(); } catch { isCompanionInVehicle = false; }
+            }
+
+            NpcPedSocialGroup socialGroup = NpcPedProfileCatalog.TryGet(modelHash, out NpcPedModelProfile modelProfile)
+                ? modelProfile.SocialGroup
+                : NpcPedSocialGroup.StreetUrban;
             bool isSurrendered = false;
             bool isRestrained = false;
             bool isBeingCarried = false;
+            bool isWounded = false;
             if (_npcRegistry != null && _npcRegistry.States.TryGetValue(ped.Handle, out NpcTrackedState tracked))
             {
                 isSurrendered = tracked.CurrentState == NpcBehaviorState.Surrendered;
                 isRestrained = tracked.CurrentState == NpcBehaviorState.Restrained;
                 isBeingCarried = tracked.IsBeingCarried;
+                isWounded = !ped.IsDead && tracked.IsDeadOrInjured;
             }
 
             int trust = _trustByPedHandle.TryGetValue(ped.Handle, out int storedTrust) ? storedTrust : 0;
@@ -1804,8 +2211,16 @@ namespace EvoV.AI
                 IsRestrained = isRestrained,
                 IsBeingCarried = isBeingCarried,
                 IsDead = ped.IsDead,
+                IsWounded = isWounded,
                 ActiveCompanionCount = _companions.Count,
                 TrustScore = trust,
+                RelationshipStage = GetPedRelationshipStage(ped.Handle),
+                AffectionScore = GetPedAffectionScore(ped.Handle),
+                IsInsidePlayerSafehouse = IsPlayerInsideSafehouse(),
+                SocialGroup = socialGroup,
+                IsCompanionInVehicle = isCompanionInVehicle,
+                IsCompanionAggressive = isCompanion && compRec.IsAggressiveCombat,
+                IsStayingAtSafehouse = isCompanion && compRec.Mode == NpcCompanionMode.StayingAtSafehouse,
                 AllowFreeChat = true
             };
         }
@@ -2058,7 +2473,8 @@ namespace EvoV.AI
                 return NpcArchetype.Worker;
             }
 
-            return NpcArchetype.Civilian;
+            uint modelHash = unchecked((uint)ped.Model.Hash);
+            return NpcPedProfileCatalog.ResolveArchetypeFallback(modelHash, NpcArchetype.Civilian);
         }
 
         private static Vehicle FindPlayerVehicle(Ped player)

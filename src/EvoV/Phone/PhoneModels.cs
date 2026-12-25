@@ -171,6 +171,53 @@ namespace EvoV.Phone
         public string ContactId { get; set; } = string.Empty;
     }
 
+    public sealed class PhoneMessageThread
+    {
+        public PhoneMessageThread(
+            string threadKey,
+            string displayName,
+            string initials,
+            PhoneMessage latestMessage,
+            int unreadCount,
+            int messageCount,
+            bool isContact,
+            string contactId,
+            bool hasWaypoint,
+            PhoneMessage waypointMessage)
+        {
+            ThreadKey = threadKey ?? string.Empty;
+            DisplayName = displayName ?? string.Empty;
+            Initials = initials ?? string.Empty;
+            LatestMessage = latestMessage;
+            UnreadCount = unreadCount;
+            MessageCount = messageCount;
+            IsContact = isContact;
+            ContactId = contactId ?? string.Empty;
+            HasWaypoint = hasWaypoint;
+            WaypointMessage = waypointMessage;
+        }
+
+        public string ThreadKey { get; }
+
+        public string DisplayName { get; }
+
+        public string Initials { get; }
+
+        public PhoneMessage LatestMessage { get; }
+
+        public int UnreadCount { get; }
+
+        public int MessageCount { get; }
+
+        public bool IsContact { get; }
+
+        public string ContactId { get; }
+
+        public bool HasWaypoint { get; }
+
+        public PhoneMessage WaypointMessage { get; }
+    }
+
     [DataContract]
     public sealed class BankTransactionEntry
     {
@@ -258,6 +305,15 @@ namespace EvoV.Phone
 
         [DataMember]
         public string InventorySnapshot { get; set; } = string.Empty;
+
+        [DataMember]
+        public int RelationshipStage { get; set; }
+
+        [DataMember]
+        public int AffectionScore { get; set; }
+
+        [DataMember]
+        public long LastIntimacyMs { get; set; }
     }
 
     [DataContract]

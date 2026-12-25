@@ -217,7 +217,11 @@ namespace EvoV
                         activeProfile.ActiveInteriorId = id ?? string.Empty;
                         _survivalState.ForceAutoSave("interior-state");
                     }
-                });
+                },
+                isProtectedPed: handle => _npcInteractionModule != null && _npcInteractionModule.IsProtectedCompanion(handle),
+                getFollowingCompanionHandles: () => _npcInteractionModule != null
+                    ? _npcInteractionModule.GetFollowingCompanionHandles()
+                    : Array.Empty<int>());
             _scheduler.Register(_interiorModule);
 
             var stashStore = new StashStore(profilesDir, _logger);
@@ -348,11 +352,11 @@ namespace EvoV
                     (_bankingModule != null && _bankingModule.IsOpen),
                 hasHigherPriorityPrompt: () =>
                     !string.IsNullOrEmpty(_npcBrainModule?.CurrentContextPrompt) ||
-                    !string.IsNullOrEmpty(_stashModule?.CurrentContextPrompt) ||
-                    !string.IsNullOrEmpty(_interiorModule?.CurrentContextPrompt) ||
-                    !string.IsNullOrEmpty(_bankingModule?.CurrentContextPrompt) ||
-                    !string.IsNullOrEmpty(_shopModule?.CurrentContextPrompt) ||
-                    !string.IsNullOrEmpty(_fishingModule?.CurrentContextPrompt),
+                    (_stashModule != null && _stashModule.HasActivePrompt) ||
+                    (_interiorModule != null && _interiorModule.HasActivePrompt) ||
+                    (_bankingModule != null && _bankingModule.HasActivePrompt) ||
+                    (_shopModule != null && _shopModule.HasActivePrompt) ||
+                    (_fishingModule != null && _fishingModule.HasActivePrompt),
                 logger: _logger,
                 phoneService: _phoneModule?.Service,
                 checkPedHasPhone: ped => _npcLootModule == null || _npcLootModule.EnsurePedLootAndCheckHasPhone(ped),
@@ -381,7 +385,37 @@ namespace EvoV
                     }
 
                     return true;
-                });
+                },
+                isInsidePlayerSafehouse: () =>
+                {
+                    if (_interiorModule == null || !_interiorModule.IsInsideInterior || _interiorModule.ActiveInterior == null || _propertyModule?.Service == null)
+                    {
+                        return false;
+                    }
+
+                    PropertyAccessStatus access = _propertyModule.Service.GetAccessStatus(_interiorModule.ActiveInterior.Id);
+                    return access == PropertyAccessStatus.Owned || access == PropertyAccessStatus.Rented;
+                },
+                onIntimateRestCompleted: () =>
+                {
+                    CharacterProfile profile = _survivalState?.ActiveProfile;
+                    if (!_isSandboxActive || profile == null)
+                    {
+                        return;
+                    }
+
+                    profile.Energy = Math.Min(100f, profile.Energy + NpcRelationshipEvaluator.IntimacyEnergyRestore);
+                    profile.Health = Math.Min(200, profile.Health + NpcRelationshipEvaluator.IntimacyHealthRestore);
+                    Ped playerPed = Game.Player?.Character;
+                    if (playerPed != null && playerPed.Exists() && !playerPed.IsDead)
+                    {
+                        playerPed.Health = Math.Min(playerPed.MaxHealth, playerPed.Health + NpcRelationshipEvaluator.IntimacyHealthRestore);
+                    }
+
+                    _survivalState.ForceAutoSave("npc-intimate-rest");
+                },
+                tryToggleRestrain: () => _npcBrainModule?.ToggleRestrain(),
+                tryToggleCarry: () => _npcCarryModule?.ToggleCarry());
             if (_phoneModule != null)
             {
                 _phoneModule.NpcContactCallHandler = _npcInteractionModule.TrySummonContact;
@@ -775,6 +809,11 @@ namespace EvoV
                     && (_npcInteractionModule == null || !_npcInteractionModule.IsOpen)
                     && (_interiorModule == null || !_interiorModule.IsUnitPickerOpen))
                 {
+                    if (_npcInteractionModule != null && _npcInteractionModule.TryHandleVehicleTriggerKey(e.KeyCode))
+                    {
+                        return;
+                    }
+
                     if (e.KeyCode == Keys.Tab && (_npcLootModule == null || !_npcLootModule.IsOpen))
                     {
                         _inventoryService?.TriggerHotbarPeek();

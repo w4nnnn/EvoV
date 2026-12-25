@@ -7,6 +7,7 @@ using EvoV.Inventory;
 using EvoV.Persistence;
 using EvoV.Phone;
 using EvoV.Survival;
+using EvoV.UI;
 using GTA;
 using GTA.Math;
 using GTA.UI;
@@ -21,7 +22,9 @@ namespace EvoV.Banking
     {
         private const string ModuleName = "Banking";
         private const int PlayerControlGroup = 0;
-        private const float AtmInteractRadiusMeters = 1.85f;
+        private const float AtmProbeRadiusMeters = 1.85f;
+        private const float AtmHorizontalInteractRadiusMeters = 1.15f;
+        private const float AtmMaxVerticalDeltaMeters = 1.60f;
         private const float LaunderMarkerVisibleRadiusMeters = 12.0f;
         private const long AtmProbeIntervalMs = 250L;
         private const long BatchTickIntervalMs = 1000L;
@@ -52,6 +55,7 @@ namespace EvoV.Banking
         private long _lastBatchTickMs;
         private long _lastIntroCheckMs;
         private bool _isNearAtm;
+        private Vector3 _nearbyAtmPos;
         private LaunderSpotSpec _nearbyLaunderSpot;
         private LaunderSpotSpec _openLaunderSpot;
 
@@ -79,6 +83,8 @@ namespace EvoV.Banking
         public bool IsOpen => _ui.IsOpen;
 
         public string CurrentContextPrompt { get; private set; } = string.Empty;
+
+        public bool HasActivePrompt { get; private set; }
 
         public BankingService Service => _service;
 
@@ -153,6 +159,7 @@ namespace EvoV.Banking
         public void Update(long nowMs)
         {
             _lastNowMs = nowMs;
+            HasActivePrompt = false;
             if (!_sandboxActive)
             {
                 CurrentContextPrompt = string.Empty;
@@ -192,15 +199,24 @@ namespace EvoV.Banking
             if (Game.IsPaused || (_isBlocked != null && _isBlocked()))
             {
                 CurrentContextPrompt = string.Empty;
+                HasActivePrompt = false;
                 return;
             }
 
             DrawNearbyLaunderMarkers(pos);
             ProbeProximity(pos, nowMs);
+            CurrentContextPrompt = string.Empty;
+            HasActivePrompt = false;
 
             if (_nearbyLaunderSpot != null)
             {
-                CurrentContextPrompt = $"[E] Cuci Uang — {_nearbyLaunderSpot.Name}";
+                HasActivePrompt = true;
+                WorldPromptUi.TryDrawAtWorldPos(
+                    new Vector3(_nearbyLaunderSpot.X, _nearbyLaunderSpot.Y, _nearbyLaunderSpot.Z + 0.75f),
+                    "E",
+                    "Cuci Uang",
+                    _nearbyLaunderSpot.Name,
+                    WorldPromptTone.Warning);
                 EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
                 if (EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context))
                 {
@@ -214,7 +230,13 @@ namespace EvoV.Banking
 
             if (_isNearAtm)
             {
-                CurrentContextPrompt = "[E] Akses ATM Maze Bank";
+                HasActivePrompt = true;
+                WorldPromptUi.TryDrawAtWorldPos(
+                    _nearbyAtmPos,
+                    "E",
+                    "ATM Maze Bank",
+                    "Tarik & Setor",
+                    WorldPromptTone.Primary);
                 EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
                 if (EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context))
                 {
@@ -225,8 +247,6 @@ namespace EvoV.Banking
 
                 return;
             }
-
-            CurrentContextPrompt = string.Empty;
         }
 
         private void RenderActiveUi(long nowMs)
@@ -483,12 +503,25 @@ namespace EvoV.Banking
             {
                 int obj = EvoVNatives.GetClosestObjectOfType(
                     playerPos.X, playerPos.Y, playerPos.Z,
-                    AtmInteractRadiusMeters,
+                    AtmProbeRadiusMeters,
                     _atmModelHashes[i]);
                 if (obj != 0)
                 {
-                    _isNearAtm = true;
-                    break;
+                    Entity atmEnt = Entity.FromHandle(obj);
+                    if (atmEnt != null && atmEnt.Exists())
+                    {
+                        Vector3 atmPos = atmEnt.Position;
+                        float dx = playerPos.X - atmPos.X;
+                        float dy = playerPos.Y - atmPos.Y;
+                        float dz = Math.Abs(playerPos.Z - atmPos.Z);
+                        if (dx * dx + dy * dy <= AtmHorizontalInteractRadiusMeters * AtmHorizontalInteractRadiusMeters &&
+                            dz <= AtmMaxVerticalDeltaMeters)
+                        {
+                            _isNearAtm = true;
+                            _nearbyAtmPos = atmPos + new Vector3(0f, 0f, 1.15f);
+                            break;
+                        }
+                    }
                 }
             }
         }

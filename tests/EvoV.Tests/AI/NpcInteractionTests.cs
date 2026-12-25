@@ -15,20 +15,30 @@ namespace EvoV.Tests.AI
             Assert.Equal(first, second);
         }
 
-        [Theory]
-        [InlineData(true, false, false)]
-        [InlineData(false, true, false)]
-        [InlineData(false, false, true)]
-        public void GetAvailableCommands_ReturnsEmpty_WhenDeadRestrainedOrCarried(bool isDead, bool isRestrained, bool isCarried)
+        [Fact]
+        public void GetAvailableCommands_ReturnsEmpty_WhenCarried()
         {
             var ctx = new NpcContextSnapshot
             {
-                IsDead = isDead,
-                IsRestrained = isRestrained,
-                IsBeingCarried = isCarried
+                IsBeingCarried = true
             };
 
             Assert.Empty(NpcInteractionEngine.GetAvailableCommands(ctx));
+        }
+
+        [Fact]
+        public void GetAvailableCommands_DeadAndRestrained_OfferUnifiedBodyMenuActions()
+        {
+            var deadCmds = NpcInteractionEngine.GetAvailableCommands(new NpcContextSnapshot { IsDead = true });
+            Assert.Equal(2, deadCmds.Count);
+            Assert.Contains(deadCmds, c => c.Intent == NpcCommandIntent.Frisk);
+            Assert.Contains(deadCmds, c => c.Intent == NpcCommandIntent.CarryBody);
+
+            var restrainedCmds = NpcInteractionEngine.GetAvailableCommands(new NpcContextSnapshot { IsRestrained = true });
+            Assert.Equal(3, restrainedCmds.Count);
+            Assert.Contains(restrainedCmds, c => c.Intent == NpcCommandIntent.Frisk);
+            Assert.Contains(restrainedCmds, c => c.Intent == NpcCommandIntent.RestrainToggle);
+            Assert.Contains(restrainedCmds, c => c.Intent == NpcCommandIntent.CarryBody);
         }
 
         [Fact]

@@ -75,21 +75,36 @@ namespace EvoV.Phone
                         _canvas.DrawRect(rowX, curY, 3f, rowH, InventoryPalette.Accent);
                     }
 
+                    string relBadge = string.Empty;
+                    if (c.RelationshipStage == 2) relBadge = "[PACAR] ";
+                    else if (c.RelationshipStage == 1) relBadge = "[PDKT] ";
+
                     string nameLine = _canvas.FitTextWithEllipsis(
-                        (c.Name ?? "Warga") + " - " + (c.Occupation ?? "Lokal"),
-                        rowW - 72f,
+                        relBadge + (c.Name ?? "Warga") + " - " + (c.Occupation ?? "Lokal"),
+                        rowW - 92f,
                         0.25f,
                         Font.ChaletLondon);
-                    _canvas.DrawText(nameLine, rowX + 10f, curY + 7f, 0.25f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
+                    _canvas.DrawText(
+                        nameLine,
+                        rowX + 10f,
+                        curY + 7f,
+                        0.25f,
+                        c.RelationshipStage == 2 ? Color.FromArgb(255, 255, 160, 195) : InventoryPalette.Text,
+                        Alignment.Left,
+                        Font.ChaletLondon);
 
                     string trustSign = c.TrustScore > 0 ? "+" : string.Empty;
-                    string trustStr = "T:" + trustSign + c.TrustScore.ToString(CultureInfo.InvariantCulture);
+                    string trustStr = c.AffectionScore > 0
+                        ? "T:" + trustSign + c.TrustScore.ToString(CultureInfo.InvariantCulture) + " A:" + c.AffectionScore.ToString(CultureInfo.InvariantCulture)
+                        : "T:" + trustSign + c.TrustScore.ToString(CultureInfo.InvariantCulture);
                     _canvas.DrawText(
                         trustStr,
                         rowX + rowW - 8f,
                         curY + 8f,
-                        0.21f,
-                        c.TrustScore >= 15 ? InventoryPalette.Success : InventoryPalette.TextMuted,
+                        0.20f,
+                        c.RelationshipStage == 2
+                            ? Color.FromArgb(255, 255, 160, 195)
+                            : (c.TrustScore >= 15 ? InventoryPalette.Success : InventoryPalette.TextMuted),
                         Alignment.Right,
                         Font.ChaletLondon);
 

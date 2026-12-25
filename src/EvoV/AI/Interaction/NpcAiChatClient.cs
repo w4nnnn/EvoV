@@ -154,7 +154,7 @@ namespace EvoV.AI
             {
                 request.Headers["x-goog-api-key"] = apiKey.Trim();
             }
-            else if ((provider == "openai" || provider == "coarena") && !string.IsNullOrWhiteSpace(apiKey))
+            else if ((provider == "openai" || provider == "coarena" || provider == "bansos") && !string.IsNullOrWhiteSpace(apiKey))
             {
                 request.Headers[HttpRequestHeader.Authorization] = "Bearer " + apiKey.Trim();
             }

@@ -139,6 +139,8 @@ namespace EvoV.Fishing
 
         public string CurrentContextPrompt { get; private set; } = string.Empty;
 
+        public bool HasActivePrompt { get; private set; }
+
         public bool IsProtectedBlipHandle(int blipHandle)
         {
             return blipHandle != 0 && _blipHandles.Contains(blipHandle);
@@ -192,6 +194,7 @@ namespace EvoV.Fishing
         {
             long dtMs = _lastNowMs > 0 && nowMs >= _lastNowMs ? Math.Min(100, nowMs - _lastNowMs) : 16;
             _lastNowMs = nowMs;
+            HasActivePrompt = false;
 
             if (!_blipsCreated)
             {
@@ -281,6 +284,7 @@ namespace EvoV.Fishing
         private void UpdateIdleInteraction(Ped playerPed, long nowMs)
         {
             CurrentContextPrompt = string.Empty;
+            HasActivePrompt = false;
 
             if (playerPed.IsDead || playerPed.IsRagdoll || playerPed.IsInVehicle() || playerPed.IsSwimming || playerPed.IsSwimmingUnderWater)
             {
@@ -293,7 +297,16 @@ namespace EvoV.Fishing
             FishBuyerDef buyer = FishingCatalog.FindBuyerInRange(pos.X, pos.Y, pos.Z);
             if (buyer != null)
             {
-                CurrentContextPrompt = $"[E] {buyer.Name}";
+                HasActivePrompt = true;
+                WorldPromptTone buyerTone = buyer.Kind == FishingBuyerKind.IllegalFence
+                    ? WorldPromptTone.Warning
+                    : WorldPromptTone.Safehouse;
+                WorldPromptUi.TryDrawAtWorldPos(
+                    new Vector3(buyer.X, buyer.Y, buyer.Z + 1.0f),
+                    "E",
+                    buyer.Name,
+                    buyer.Kind == FishingBuyerKind.IllegalFence ? "Pasar Gelap" : "Pasar Ikan",
+                    buyerTone);
 
                 EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
                 if (EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context))
@@ -317,22 +330,26 @@ namespace EvoV.Fishing
                 return;
             }
 
+            Vector3 waterAnchor = _cachedWaterHitPos + new Vector3(0f, 0f, 0.45f);
             bool hasRod = _inventory.Inventory.GetTotalAmount(FishingCatalog.ItemFishingRod) > 0;
             if (!hasRod)
             {
-                CurrentContextPrompt = $"Spot Memancing ({_cachedSpotLabel}) — Beli Fishing Rod di 24/7";
+                HasActivePrompt = true;
+                WorldPromptUi.TryDrawAtWorldPos(waterAnchor, string.Empty, "Spot Memancing", "Beli Fishing Rod di 24/7", WorldPromptTone.Warning);
                 return;
             }
 
             if (!_rodEquipped)
             {
-                CurrentContextPrompt = "Pegang Fishing Rod untuk memancing";
+                HasActivePrompt = true;
+                WorldPromptUi.TryDrawAtWorldPos(waterAnchor, string.Empty, "Spot Memancing", "Pegang Fishing Rod", WorldPromptTone.Warning);
                 return;
             }
 
             if (!FishingUpgradeCatalog.TryResolveSelectedBait(_inventory.Inventory, _selectedBait, out FishingBaitKind activeBait))
             {
-                CurrentContextPrompt = $"Spot Memancing ({_cachedSpotLabel}) — Butuh Umpan (beli di 24/7 atau Fish Market)";
+                HasActivePrompt = true;
+                WorldPromptUi.TryDrawAtWorldPos(waterAnchor, string.Empty, "Spot Memancing", "Butuh Umpan", WorldPromptTone.Warning);
                 return;
             }
 
@@ -354,15 +371,10 @@ namespace EvoV.Fishing
             }
 
             FishingEnvironmentModifiers env = ComputeEnvironmentModifiers(pos);
-            string zoneName = FishingCatalog.ZoneDisplayName(_cachedWaterZone);
-            string spotPart = string.Equals(_cachedSpotLabel, zoneName, StringComparison.OrdinalIgnoreCase)
-                ? zoneName
-                : $"{_cachedSpotLabel} • {zoneName}";
-            string envPart = string.IsNullOrEmpty(env.ActiveTags) ? string.Empty : $" • {env.ActiveTags}";
-            string gearWarn = FishingUpgradeCatalog.FormatZoneGearWarning(_cachedWaterZone, _stats);
-            string gearWarnPart = string.IsNullOrEmpty(gearWarn) ? string.Empty : $" • {gearWarn}";
             string baitCycleHint = ownedBaitKinds > 1 ? " | [R] Umpan" : string.Empty;
-            CurrentContextPrompt = $"[E] Mulai Memancing ({spotPart} • {FishingUpgradeCatalog.BaitLabel(activeBait)}{envPart}{gearWarnPart}){baitCycleHint}";
+            string sub = $"{FishingUpgradeCatalog.BaitLabel(activeBait)}{baitCycleHint}";
+            HasActivePrompt = true;
+            WorldPromptUi.TryDrawAtWorldPos(waterAnchor, "E", "Memancing", sub, WorldPromptTone.Safehouse);
             EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
             if (EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context))
             {

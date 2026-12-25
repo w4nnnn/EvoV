@@ -345,20 +345,11 @@ namespace EvoV.AI
                 return;
             }
 
-            if (FindBestCandidate(playerPed, playerPed.Position, nowMs, out LootCandidate candidate))
+            ClearPrompt();
+            if (FindBestCandidate(playerPed, playerPed.Position, nowMs, out _))
             {
+                // Preload kneel animation; [E] loot/frisk is now triggered from NpcInteractionModule's unified floating menu.
                 EnsureKneelAnimDictRequested();
-                SetPrompt(candidate.IsDeadBody ? SearchBodyPrompt : SearchSurrenderedPrompt);
-                EvoVNatives.DisableControlAction(0, (int)Control.Context, true);
-                if (nowMs - _uiClosedAtMs >= LootUiGraceAfterCloseMs &&
-                    EvoVNatives.IsDisabledControlJustPressed(0, (int)Control.Context))
-                {
-                    BeginSearch(playerPed, candidate, nowMs);
-                }
-            }
-            else
-            {
-                ClearPrompt();
             }
         }
 

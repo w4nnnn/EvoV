@@ -30,7 +30,12 @@ namespace EvoV.AI
                 return "coarena";
             }
 
-            if (lower == "gemini" || lower == "openai" || lower == "ollama" || lower == "coarena")
+            if (lower == "bansos.gratis")
+            {
+                return "bansos";
+            }
+
+            if (lower == "gemini" || lower == "openai" || lower == "ollama" || lower == "coarena" || lower == "bansos")
             {
                 return lower;
             }
@@ -62,7 +67,9 @@ namespace EvoV.AI
                     ? "gemma-4-26b-a4b-it"
                     : (norm == "coarena"
                         ? "deepseek-v4-1-flash-1017"
-                        : (norm == "openai" ? "gpt-4o-mini" : "llama3.2:3b")))
+                        : (norm == "bansos"
+                            ? "deepseek-v4.1-flash-1214"
+                            : (norm == "openai" ? "gpt-4o-mini" : "llama3.2:3b"))))
                 : model.Trim();
 
             if (norm == "gemini")
@@ -91,11 +98,23 @@ namespace EvoV.AI
                 return "https://coarena.ai/api/v1/chat/completions";
             }
 
+            if (norm == "bansos")
+            {
+                if (!string.IsNullOrWhiteSpace(configuredEndpoint) &&
+                    configuredEndpoint.IndexOf("bansos.gratis", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return EnsureChatCompletionsSuffix(configuredEndpoint.Trim());
+                }
+
+                return "https://bansos.gratis/v1/chat/completions";
+            }
+
             if (norm == "openai")
             {
                 if (!string.IsNullOrWhiteSpace(configuredEndpoint) &&
                     configuredEndpoint.IndexOf("127.0.0.1:11434", StringComparison.OrdinalIgnoreCase) < 0 &&
-                    configuredEndpoint.IndexOf("coarena.ai", StringComparison.OrdinalIgnoreCase) < 0)
+                    configuredEndpoint.IndexOf("coarena.ai", StringComparison.OrdinalIgnoreCase) < 0 &&
+                    configuredEndpoint.IndexOf("bansos.gratis", StringComparison.OrdinalIgnoreCase) < 0)
                 {
                     return EnsureChatCompletionsSuffix(configuredEndpoint.Trim());
                 }
@@ -361,13 +380,20 @@ namespace EvoV.AI
                 sb.Append("Tugas/kesepakatan dari pemain untukmu saat ini: ").Append(ctx.NpcAssignedTaskSummary).Append(". ");
             }
 
+            string relContext = NpcRelationshipEvaluator.FormatRelationshipPromptContext(ctx);
+            if (!string.IsNullOrWhiteSpace(relContext))
+            {
+                sb.Append(relContext);
+            }
+
             // 5. Output contract
             sb.Append("Jawab natural sesuai identitas & situasi (maksimal 2 kalimat bahasa Indonesia, ASCII biasa tanpa emoji). ");
             sb.Append("BALAS HANYA JSON VALID dengan format: ");
-            sb.Append("{\"reply\":\"teks dialog\",\"action\":\"NONE\",\"cash\":0,\"trust_delta\":0,\"mood\":\"neutral\",\"item\":\"\",\"memory\":\"\",\"quest_type\":\"\",\"quest_target\":\"\",\"quest_reward\":0,\"quest_desc\":\"\",\"task_status\":\"\",\"task_fee\":0,\"task_desc\":\"\",\"trade_status\":\"\",\"trade_dir\":\"\",\"trade_item\":\"\",\"trade_qty\":1,\"trade_price\":0}. ");
-            sb.Append("Nilai action: NONE, FOLLOW, COERCED_FOLLOW, WAIT, ENTER_VEHICLE, DRIVE_TO_WAYPOINT, GUARD_AREA, CREATE_DISTRACTION, HANDS_UP, FLEE, ATTACK, CALL_POLICE, CALL_BACKUP, GIVE_ITEM, SAVE_CONTACT, OFFER_QUEST, DISMISS. ");
+            sb.Append("{\"reply\":\"teks dialog\",\"action\":\"NONE\",\"cash\":0,\"trust_delta\":0,\"affection_delta\":0,\"rel_status\":\"\",\"mood\":\"neutral\",\"item\":\"\",\"memory\":\"\",\"quest_type\":\"\",\"quest_target\":\"\",\"quest_reward\":0,\"quest_desc\":\"\",\"task_status\":\"\",\"task_fee\":0,\"task_desc\":\"\",\"trade_status\":\"\",\"trade_dir\":\"\",\"trade_item\":\"\",\"trade_qty\":1,\"trade_price\":0}. ");
+            sb.Append("Nilai action: NONE, FOLLOW, COERCED_FOLLOW, WAIT, STAY_SAFEHOUSE, ENTER_VEHICLE, LEAVE_VEHICLE, DRIVE_TO_WAYPOINT, GUARD_AREA, CREATE_DISTRACTION, HANDS_UP, FORCE_KNEEL, FLEE, ATTACK, CALL_POLICE, CALL_BACKUP, GIVE_ITEM, SAVE_CONTACT, OFFER_QUEST, HEAL, HIRE_GUARD, ASK_RUMOR, BRIBE, COMPLIMENT, HUG, HANGOUT, DISMISS. ");
             sb.Append("Nilai mood: neutral, friendly, happy, annoyed, scared, hostile. ");
             sb.Append("Nilai trust_delta: -20 sampai 20 sesuai sikap pemain. ");
+            sb.Append("Jika percakapan bersifat romantis/PDKT/pacaran (tetap sopan & non-eksplisit): isi affection_delta (-20 sampai 20), dan opsional rel_status (\"CRUSH\", \"PARTNER\" jika sepakat jadian, atau \"EX\" jika putus). ");
             sb.Append("Jika pemain menghina keras, memprovokasi, menantang gelut/berantem, atau Trust sudah <= -25 dan kamu marah, gunakan action ATTACK agar kamu langsung maju melawan (atau FLEE jika sifatmu penakut dan tidak bersenjata). ");
             if (ShouldStandGroundAndFight(ctx))
             {
@@ -447,7 +473,9 @@ namespace EvoV.AI
                     ? "gemma-4-26b-a4b-it"
                     : (norm == "openai"
                         ? "gpt-4o-mini"
-                        : (norm == "coarena" ? "deepseek-v4-1-flash-1017" : "llama3.2:3b")))
+                        : (norm == "coarena"
+                            ? "deepseek-v4-1-flash-1017"
+                            : (norm == "bansos" ? "deepseek-v4.1-flash-1214" : "llama3.2:3b"))))
                 : model.Trim();
 
             if (norm == "gemini")
@@ -455,7 +483,7 @@ namespace EvoV.AI
                 return BuildGeminiRequestJson(safeModel, systemPrompt, history, playerMessage, enableThinking);
             }
 
-            if (norm == "openai" || norm == "coarena")
+            if (norm == "openai" || norm == "coarena" || norm == "bansos")
             {
                 return BuildOpenAiRequestJson(
                     safeModel,
@@ -656,6 +684,8 @@ namespace EvoV.AI
             string tradeItemRaw = ExtractJsonStringProperty(trimmed, "trade_item");
             int tradeQtyRaw = ExtractJsonIntProperty(trimmed, "trade_qty");
             int tradePriceRaw = ExtractJsonIntProperty(trimmed, "trade_price");
+            int affectionDeltaRaw = ExtractJsonIntProperty(trimmed, "affection_delta");
+            string relStatusRaw = ExtractJsonStringProperty(trimmed, "rel_status");
 
             if (string.IsNullOrWhiteSpace(reply))
             {
@@ -748,9 +778,30 @@ namespace EvoV.AI
 
             NpcAssignedTaskInfo? assignedTask = ParseAssignedTask(taskStatusRaw, taskFeeRaw, taskDescRaw);
             NpcTradeProposal? tradeProposal = ParseTradeProposal(tradeStatusRaw, tradeDirRaw, tradeItemRaw, tradeQtyRaw, tradePriceRaw, ctx);
+            int safeAffectionDelta = Math.Max(-20, Math.Min(20, affectionDeltaRaw));
+            NpcRelationshipStage? parsedRelStage = NpcRelationshipEvaluator.ParseAiRelationshipStatus(relStatusRaw);
+            if (parsedRelStage == NpcRelationshipStage.Partner && ctx != null && !NpcRelationshipEvaluator.CanAskToDate(ctx) && ctx.RelationshipStage != NpcRelationshipStage.Partner)
+            {
+                parsedRelStage = null;
+            }
+
             string memoryNote = SanitizeAscii(memoryRaw, 140);
 
-            return new NpcInteractionOutcome(reply, speech, action, safeCash, trustDelta, parsedMood, giftItem, giftAmount, memoryNote, questOffer, assignedTask, tradeProposal);
+            return new NpcInteractionOutcome(
+                reply,
+                speech,
+                action,
+                safeCash,
+                trustDelta,
+                parsedMood,
+                giftItem,
+                giftAmount,
+                memoryNote,
+                questOffer,
+                assignedTask,
+                tradeProposal,
+                safeAffectionDelta,
+                parsedRelStage);
         }
 
         public static NpcTradeProposal? ParseTradeProposal(
@@ -1323,6 +1374,32 @@ namespace EvoV.AI
                 case "DISMISS":
                 case "LEAVE":
                     return NpcCommandIntent.Dismiss;
+                case "HEAL":
+                case "REQUEST_HEAL":
+                    return NpcCommandIntent.RequestHeal;
+                case "HIRE_GUARD":
+                case "HIRE":
+                    return NpcCommandIntent.HireGuard;
+                case "ASK_RUMOR":
+                case "RUMOR":
+                    return NpcCommandIntent.AskRumor;
+                case "BRIBE":
+                    return NpcCommandIntent.Bribe;
+                case "COMPLIMENT":
+                    return NpcCommandIntent.Compliment;
+                case "HUG":
+                    return NpcCommandIntent.Hug;
+                case "HANGOUT":
+                    return NpcCommandIntent.Hangout;
+                case "STAY_SAFEHOUSE":
+                case "STAY_HOME":
+                    return NpcCommandIntent.StayAtSafehouse;
+                case "LEAVE_VEHICLE":
+                case "EXIT_VEHICLE":
+                    return NpcCommandIntent.LeaveVehicle;
+                case "FORCE_KNEEL":
+                case "KNEEL":
+                    return NpcCommandIntent.ForceKneel;
                 case "NONE":
                 default:
                     return NpcCommandIntent.Greet;
