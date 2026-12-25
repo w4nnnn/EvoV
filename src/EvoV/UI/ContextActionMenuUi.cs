@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Windows.Forms;
 using EvoV.AI;
@@ -52,12 +53,17 @@ namespace EvoV.UI
         private bool _hasSmoothedPos;
         private float _smoothedX;
         private float _smoothedY;
-        private int _openAnimStartMs;
+        private long _openAnimStartMs;
+
+        private static long GetRealTimeMs()
+        {
+            return (Stopwatch.GetTimestamp() * 1000L) / Stopwatch.Frequency;
+        }
 
         public void ResetSmoothing()
         {
             _hasSmoothedPos = false;
-            _openAnimStartMs = 0;
+            _openAnimStartMs = 0L;
         }
 
         public void Draw(
@@ -147,7 +153,7 @@ namespace EvoV.UI
             _smoothedY = finalPos.Y;
             if (justOpened)
             {
-                _openAnimStartMs = Game.GameTime;
+                _openAnimStartMs = GetRealTimeMs();
             }
 
             float x = finalPos.X;
@@ -270,7 +276,8 @@ namespace EvoV.UI
             int clampedSelected)
         {
             int count = items.Count;
-            int elapsedMs = Math.Max(0, Game.GameTime - _openAnimStartMs);
+            long deltaMs = GetRealTimeMs() - _openAnimStartMs;
+            int elapsedMs = deltaMs <= 0L ? 0 : (deltaMs > int.MaxValue ? int.MaxValue : (int)deltaMs);
 
             // Header slide-in (borderless dark translucent backing strip + condensed title + Hot Pink rule).
             float hx = x + UiMotion.SlideInOffset(UiMotion.StaggerProgress(elapsedMs, 0, 0, 130), 20f);

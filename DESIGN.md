@@ -43,8 +43,8 @@ Panduan desain UI/UX resmi untuk **EvoV** (GTA V Enhanced / SHVDNE `v1.1.0.6` / 
 - **Sandbox Badge:** `Font.ChaletComprimeCologne`, scale `0.36f`, warna `(235, 240, 210, 120)` (`#F0D278`), `Outline = true`, `Shadow = true`.
 - **Telemetry Overlay:** backdrop `(140, 10, 14, 20)`, teks normal `(245, 235, 240, 245)`, `[WRN]` `(255, 255, 220, 120)`, `[ERR]` `(255, 255, 115, 115)`.
 
-### 2.4 HUD & Menu Tokens (`InventoryPalette` — Matcha Noir & Hot Pink)
-Menu utama `F7`, Inventori, Geledah NPC, Toko (`ShopUi`, `FishingShopUi`), serta HUD Minigame memakai palet lokal **Matcha Noir & Hot Pink** semi-transparan agar dunia game di belakang HUD tetap terlihat jelas tanpa mengurangi keterbacaan teks.
+### 2.4 HUD & Menu Tokens (`EvoV.UI.Kit` / `UiColors` — Matcha Noir & Hot Pink)
+Seluruh menu & HUD EvoV (`MainMenuHubUi`, `InventoryUi`, `NpcLootUi`, `StashUi`, `BankingUi`, `ShopUi`, `FishingShopUi`, `PhoneUi`, `NpcInteractionUi`, `WorldPromptUi`, `ContextActionMenuUi`, serta HUD Minigame) memakai komponen terpusat zero-GC `EvoV.UI.Kit` (`UiTokens.cs`, `UiComponents.cs`) dengan palet **Matcha Noir & Hot Pink** semi-transparan agar dunia game di belakang HUD tetap terlihat jelas tanpa mengurangi keterbacaan teks.
 
 | Token | ARGB (`Color.FromArgb`) | Hex | Kegunaan |
 |---|---|---|---|
@@ -54,10 +54,12 @@ Menu utama `F7`, Inventori, Geledah NPC, Toko (`ShopUi`, `FishingShopUi`), serta
 | `Surface` | `(175, 26, 33, 28)` | `#1A211C` | Panel inspektor, panel tas, header pill (~69%) |
 | `Slot` / `Hover` / `Active` | `(185, 32, 41, 35)` / `(215, 42, 54, 46)` / `(230, 52, 67, 57)` | `#202923`–`#344339` | Sel item normal, hover, dan aktif terpilih |
 | `EmptySlot` | `(75, 16, 20, 17)` | `#101411` | Sel kosong grid (~29%) |
+| `ShardKeyBg` / `ShardBodyBg` | `(232, 9, 16, 13)` / `(218, 14, 24, 19)` | `#09100D` / `#0E1813` | Keycap/sub-shard gelap & strip body idle tanpa border (Menu NPC & `WorldPromptUi`) |
+| `ShardActiveBg` / `ShardActiveText` | `(248, 244, 247, 251)` / `(255, 10, 17, 14)` | `#F4F7FB` / `#0A110E` | Strip body aktif kontras tinggi pada *Sharp Shard* tanpa border |
 | `Text` / `TextSecondary` / `TextMuted` | `(255, 232, 238, 232)` / `(255, 191, 214, 190)` / `(255, 134, 156, 137)` | `#E8EEE8` / `#BFD6BE` / `#869C89` | Teks utama, sekunder mint lembut, dan hint sage |
 | `Outline` / `OutlineVariant` | `(255, 103, 156, 63)` / `(255, 68, 89, 73)` | `#679C3F` / `#445949` | Outline hover Matcha green dan border moss standar |
 | `Accent` / `AccentHover` / `OnAccent` | `(255, 255, 75, 136)` / `(255, 255, 110, 158)` / `(255, 27, 0, 11)` | `#FF4B88` / `#FF6E9E` / `#1B000B` | Seleksi aktif, tab aktif, scrollbar, tombol primer, badge `GELEDAH` |
-| `Success` / `Matcha` | `(255, 124, 232, 117)` / `(255, 103, 156, 63)` | `#7CE875` / `#679C3F` | Uang tunai, efek heal/armor, bar muatan tas |
+| `Success` / `Matcha` | `(255, 124, 232, 117)` / `(255, 103, 156, 63)` | `#7CE875` / `#679C3F` | Uang tunai, efek heal/armor, bar muatan tas, tone safehouse |
 | `Destructive` / `Hover` | `(255, 147, 0, 10)` / `(255, 185, 28, 28)` | `#93000A` / `#B91C1C` | Tombol buang/jatuhkan item |
 
 ---
@@ -98,6 +100,9 @@ Menu utama `F7`, Inventori, Geledah NPC, Toko (`ShopUi`, `FishingShopUi`), serta
   - **Tanpa Footer Permanen (Footerless Card + Transient Toast):** Card modal tidak memiliki strip footer bawah; area grid kiri dan panel detail kanan memanjang penuh hingga padding bawah card (`OuterPad = 18px`). Feedback transaksi sementara ditampilkan sebagai toast mengambang ringkas di bawah card (`cardY + CardHeight + 12f`) hanya saat aktif.
   - **Pill Status Rata Kanan:** Indikator ekonomi dan muatan (`TUNAI`, `DIRTY`, `TAS`/`MUATAN`) selalu diletakkan rata kanan di header, disusun dari kanan ke kiri tanpa terhalang tombol tutup.
   - **Label CTA Aksi Massal Eksplisit:** Tombol aksi utama untuk transaksi massal wajib menyatakan jenis aksi, jumlah unit, dan dampak mata uang secara langsung (contoh: `JUAL SEMUA IKAN XX EKOR (+$XXX TUNAI)`).
+- **World-Space Prompt & NPC Context Menu Standard (`WorldPromptUi` & `ContextActionMenuUi` — Borderless Sharp Shard):**
+  - **Tanpa Border Luar & Tanpa Garis Aksen Tebal 1 Sisi:** Prompt interaksi dunia (`WorldPromptUi`) dan menu konteks NPC (`ContextActionMenuUi` mode *Sharp Shard*) dilarang memakai outline penuh ataupun border aksen tebal satu sisi (`leftAccentWidth`). Gunakan bidang persegi panjang tajam tanpa border yang bersih dan langsung terbaca di segala kondisi cahaya.
+  - **Dual-Shard Stagger (`WorldPromptUi`):** Baris utama setinggi `32px` terdiri dari *detached keycap* (`32x32px`, `Font.ChaletComprimeCologne`, warna tone `Accent` / `Matcha` / `Warning`) terpisah celah `3px` dari strip label putih kontras tinggi (`ShardActiveBg` + `ShardActiveText`, atau `ShardBodyBg` untuk status pasif tanpa tombol). Jika terdapat subtitle, tampilkan sebagai *sub-shard* gelap (`ShardKeyBg` + `TextSecondary`, tinggi `22px`) dengan celah vertikal `3px` dan *stagger* horizontal `-4px` agar menyatu 1:1 saat bertransisi ke Menu Interaksi NPC.
 - **Minigame HUD Standard (`TensionRingMinigameUi` & sejenisnya):**
   - **World-First Tanpa Backdrop Gelap Penuh:** Minigame real-time tidak boleh menggambar backdrop gelap menutupi layar agar aksi karakter/lingkungan tetap terlihat.
   - **Pembeda Visual Dual-Bar:** Jika minigame menampilkan dua metrik berbeda (mis. Progres vs Tensi), gunakan arah pengisian berbeda agar terbaca dalam sekejap — bar progres mengisi **kiri ke kanan**, sedangkan bar tensi/risiko mengisi **simetris dari tengah melebar ke kanan & kiri** lengkap dengan garis pusat dan penanda ambang bahaya.
@@ -130,8 +135,8 @@ Menu utama `F7`, Inventori, Geledah NPC, Toko (`ShopUi`, `FishingShopUi`), serta
 
 ---
 
-## 7. Kapan Memakai Custom 2D UI vs `NativeMenu` LemonUI
-- **Custom 2D UI (`EvoVUiPrimitives`):**
-  - *Obsidian Glass + Teal Accent* (`EvoVUiTheme`): *Character Studio* (`CreatorStudioUi`) serta *Clothing/Barber Shop*.
-  - *Matcha Noir & Hot Pink* (`InventoryPalette`): *F7 Character Switch & Mod Settings* (`MainMenuHubUi` / `EvoVMainMenu`), *Inventory HUD* (`InventoryUi`), *NPC Loot HUD* (`NpcLootUi`), *Store & Tackle Shop HUD* (`ShopUi`, `FishingShopUi`), dan *Minigame HUD* (`TensionRingMinigameUi`).
+## 7. Kapan Memakai Custom 2D UI (`EvoV.UI.Kit`) vs `NativeMenu` LemonUI
+- **Custom 2D UI (`EvoV.UI.Kit` + `EvoVUiPrimitives`):**
+  - *Obsidian Glass + Teal Accent* (`EvoVUiTheme` + `UiKit`): *Character Studio* (`CreatorStudioUi`) serta *Clothing/Barber Shop*.
+  - *Matcha Noir & Hot Pink* (`UiColors` + `UiKit`): *F7 Character Switch & Mod Settings* (`MainMenuHubUi`), *Inventory & Feedback HUD* (`InventoryUi`, `InventoryFeedbackHud`, `StashUi`), *NPC Loot HUD* (`NpcLootUi`), *Store, Banking & Tackle Shop HUD* (`ShopUi`, `FishingShopUi`, `BankingUi`), *Phone OS* (`PhoneUi`), *World Prompt & NPC Interaction* (`WorldPromptUi`, `ContextActionMenuUi`, `NpcInteractionUi`), dan *Minigame HUD* (`TensionRingMinigameUi`, `CircleClickMinigameUi`, `SafeDialMinigameUi`).
 - **LemonUI `NativeMenu` (Fallback Ringkas):** Gunakan hanya untuk daftar utilitas cepat satu-tingkat atau debug menu sementara yang tidak membutuhkan kartu, slider mouse, atau tata letak dashboard khusus.

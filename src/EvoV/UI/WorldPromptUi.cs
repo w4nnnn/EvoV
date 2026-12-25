@@ -18,11 +18,20 @@ namespace EvoV.UI
     }
 
     /// <summary>
-    /// Shared GTA 6-style world-space floating prompt pill built on <see cref="UiKit"/>
-    /// (Matcha Noir &amp; Hot Pink palette, ASCII/Latin glyphs only, zero off-screen fallback).
+    /// Shared Persona-inspired borderless Dual-Shard world-space prompt built on
+    /// <see cref="UiKit"/> (matching <see cref="ContextActionMenuUi"/>'s Sharp Shard NPC menu:
+    /// detached keycap + 3px gap + high-contrast body strip, plus optional -4px staggered
+    /// dark sub-shard for subtitle, with zero outer border and zero thick 1-sided accent bar).
     /// </summary>
     internal static class WorldPromptUi
     {
+        private const float PrimaryHeight = 32f;
+        private const float KeyWidth = 32f;
+        private const float KeyBodyGap = 3f;
+        private const float SubHeight = 22f;
+        private const float SubRowGap = 3f;
+        private const float SubStaggerX = -4f;
+
         private static readonly EvoVUiCanvas SharedCanvas = new EvoVUiCanvas();
 
         public static Color ResolveAccent(WorldPromptTone tone)
@@ -79,73 +88,82 @@ namespace EvoV.UI
 
             bool hasKey = !string.IsNullOrWhiteSpace(keyLabel);
             string key = hasKey ? keyLabel.Trim().ToUpperInvariant() : string.Empty;
-            string text = string.IsNullOrWhiteSpace(subtitle)
-                ? title.Trim()
-                : title.Trim() + "  •  " + subtitle.Trim();
-            string fitted = canvas.FitTextWithEllipsis(text, 280f, 0.27f, Font.ChaletLondon);
-            float textW = canvas.MeasureTextWidth(fitted, 0.27f, Font.ChaletLondon);
-            const float pillH = 34f;
-            const float keySize = 22f;
-            float pillW = hasKey
-                ? (10f + keySize + 10f + textW + 14f)
-                : (14f + textW + 14f);
+            string fittedTitle = canvas.FitTextWithEllipsis(title.Trim(), 250f, UiType.BodyActive, Font.ChaletLondon);
+            float titleW = canvas.MeasureTextWidth(fittedTitle, UiType.BodyActive, Font.ChaletLondon);
+            float bodyW = Math.Max(96f, titleW + UiSpace.Lg * 2f);
+            float primaryW = hasKey ? (KeyWidth + KeyBodyGap + bodyW) : bodyW;
+
+            bool hasSub = !string.IsNullOrWhiteSpace(subtitle);
+            string fittedSub = hasSub
+                ? canvas.FitTextWithEllipsis(subtitle.Trim(), 260f, UiType.Caption, Font.ChaletLondon)
+                : string.Empty;
+            float subW = hasSub
+                ? Math.Max(72f, canvas.MeasureTextWidth(fittedSub, UiType.Caption, Font.ChaletLondon) + UiSpace.Md * 2f)
+                : 0f;
+
+            float totalW = Math.Max(primaryW, subW);
+            float totalH = hasSub ? (PrimaryHeight + SubRowGap + SubHeight) : PrimaryHeight;
 
             FloatingCardRect pos = NpcInteractionMenuBuilder.ComputeWorldSpaceCardPosition(
                 anchorX,
                 anchorY,
-                pillW,
-                pillH,
+                totalW,
+                totalH,
                 screenW,
                 1080f);
 
             Color accent = ResolveAccent(tone);
-            UiKit.Card(
-                canvas,
-                pos.X,
-                pos.Y,
-                pillW,
-                pillH,
-                new UiCardProps(
-                    background: UiColors.Bg,
-                    borderColor: accent,
-                    borderThickness: 1.25f,
-                    topAccentHeight: 0f,
-                    leftAccentColor: accent,
-                    leftAccentWidth: 3f));
+            float bodyX = pos.X;
 
-            float textX;
             if (hasKey)
             {
-                float keyX = pos.X + UiSpace.Md;
-                float keyY = pos.Y + (pillH - keySize) * 0.5f;
+                Color keyTextCol = tone == WorldPromptTone.Warning ? UiColors.ShardActiveText : UiColors.Text;
                 UiKit.Keycap(
                     canvas,
-                    keyX,
-                    keyY,
-                    keySize,
-                    keySize,
+                    pos.X,
+                    pos.Y,
+                    KeyWidth,
+                    PrimaryHeight,
                     key,
                     new UiKeycapProps(
                         background: accent,
-                        textColor: UiColors.OnAccent,
-                        textScale: UiType.Small,
-                        font: Font.ChaletLondon));
-                textX = keyX + keySize + UiSpace.Md;
-            }
-            else
-            {
-                textX = pos.X + UiSpace.Lg;
+                        textColor: keyTextCol,
+                        textScale: UiType.KeycapActive,
+                        font: Font.ChaletComprimeCologne));
+                bodyX = pos.X + KeyWidth + KeyBodyGap;
             }
 
+            Color bodyBg = hasKey ? UiColors.ShardActiveBg : UiColors.ShardBodyBg;
+            Color titleCol = hasKey
+                ? UiColors.ShardActiveText
+                : (tone == WorldPromptTone.Warning ? UiColors.Warning : UiColors.Text);
+
+            canvas.DrawRect(bodyX, pos.Y, bodyW, PrimaryHeight, bodyBg);
             canvas.DrawTextCenteredY(
-                fitted,
-                textX,
+                fittedTitle,
+                bodyX + UiSpace.Lg,
                 pos.Y,
-                pillH,
-                0.27f,
-                UiColors.Text,
+                PrimaryHeight,
+                UiType.BodyActive,
+                titleCol,
                 Alignment.Left,
                 Font.ChaletLondon);
+
+            if (hasSub)
+            {
+                float subX = Math.Max(8f, pos.X + SubStaggerX);
+                float subY = pos.Y + PrimaryHeight + SubRowGap;
+                canvas.DrawRect(subX, subY, subW, SubHeight, UiColors.ShardKeyBg);
+                canvas.DrawTextCenteredY(
+                    fittedSub,
+                    subX + UiSpace.Md,
+                    subY,
+                    SubHeight,
+                    UiType.Caption,
+                    UiColors.TextSecondary,
+                    Alignment.Left,
+                    Font.ChaletLondon);
+            }
         }
     }
 }
