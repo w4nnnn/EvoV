@@ -5,6 +5,7 @@ using System.Globalization;
 using EvoV.Interiors;
 using EvoV.Inventory;
 using EvoV.UI;
+using EvoV.UI.Kit;
 using GTA.UI;
 using LemonUI.Tools;
 using Alignment = GTA.UI.Alignment;
@@ -32,7 +33,7 @@ namespace EvoV.Phone
                     x + w * 0.5f,
                     listY + 120f,
                     0.26f,
-                    InventoryPalette.TextMuted,
+                    UiColors.TextMuted,
                     Alignment.Center,
                     Font.ChaletLondon);
                 return;
@@ -52,8 +53,10 @@ namespace EvoV.Phone
                     : PropertyAccessStatus.Locked;
                 PropertyRecord rec = propertyService?.GetRecord(prop.Id);
 
-                _canvas.DrawRect(x + pad, ry, rowW, rowH, selected ? InventoryPalette.SlotActive : InventoryPalette.Surface);
-                _canvas.DrawOutline(x + pad, ry, rowW, rowH, selected ? 2f : 1f, selected ? InventoryPalette.Accent : InventoryPalette.OutlineVariant);
+                UiKit.Card(_canvas, x + pad, ry, rowW, rowH, new UiCardProps(
+                    background: selected ? UiColors.SlotActive : UiColors.Surface,
+                    borderColor: selected ? UiColors.Accent : UiColors.OutlineVariant,
+                    borderThickness: selected ? 2f : 1f));
 
                 string badgeText = status == PropertyAccessStatus.Locked
                     ? PropertyLabels.AccessModeTag(prop.PropertyAccessMode)
@@ -61,7 +64,7 @@ namespace EvoV.Phone
                 Color badgeColor = GetPropertyStatusColor(status);
 
                 string name = _canvas.FitTextWithEllipsis(prop.Name, rowW - 82f, 0.23f, Font.ChaletLondon);
-                _canvas.DrawText(name, x + pad + 9f, ry + 7f, 0.23f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
+                _canvas.DrawText(name, x + pad + 9f, ry + 7f, 0.23f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
                 _canvas.DrawText(badgeText, x + pad + rowW - 9f, ry + 8f, 0.20f, badgeColor, Alignment.Right, Font.ChaletLondon);
 
                 string stashLine = $"Stash {prop.StashMaxSlots} slot | {prop.StashMaxWeightKg:0} kg";
@@ -70,7 +73,7 @@ namespace EvoV.Phone
                     x + pad + 9f,
                     ry + 29f,
                     0.20f,
-                    InventoryPalette.TextMuted,
+                    UiColors.TextMuted,
                     Alignment.Left,
                     Font.ChaletLondon);
 
@@ -93,7 +96,7 @@ namespace EvoV.Phone
                     x + pad + 9f,
                     ry + 49f,
                     0.21f,
-                    status == PropertyAccessStatus.Owned ? InventoryPalette.Success : InventoryPalette.TextSecondary,
+                    status == PropertyAccessStatus.Owned ? UiColors.Success : UiColors.TextSecondary,
                     Alignment.Left,
                     Font.ChaletLondon);
             }
@@ -115,7 +118,7 @@ namespace EvoV.Phone
 
             if (prop == null)
             {
-                _canvas.DrawText("Properti tidak ditemukan.", x + w * 0.5f, cardY + 80f, 0.26f, InventoryPalette.TextMuted, Alignment.Center, Font.ChaletLondon);
+                _canvas.DrawText("Properti tidak ditemukan.", x + w * 0.5f, cardY + 80f, 0.26f, UiColors.TextMuted, Alignment.Center, Font.ChaletLondon);
                 return;
             }
 
@@ -133,10 +136,12 @@ namespace EvoV.Phone
 
             // Property info summary card
             Color cardBorder = status == PropertyAccessStatus.Owned
-                ? InventoryPalette.Success
-                : (status == PropertyAccessStatus.Rented ? InventoryPalette.Accent : InventoryPalette.OutlineVariant);
-            _canvas.DrawRect(x + pad, cardY, cardW, infoH, InventoryPalette.Surface);
-            _canvas.DrawOutline(x + pad, cardY, cardW, infoH, 1.5f, cardBorder);
+                ? UiColors.Success
+                : (status == PropertyAccessStatus.Rented ? UiColors.Accent : UiColors.OutlineVariant);
+            UiKit.Card(_canvas, x + pad, cardY, cardW, infoH, new UiCardProps(
+                background: UiColors.Surface,
+                borderColor: cardBorder,
+                borderThickness: 1.5f));
 
             _canvas.DrawWrappedText(
                 prop.Name,
@@ -144,7 +149,7 @@ namespace EvoV.Phone
                 cardY + 12f,
                 cardW - 24f,
                 0.27f,
-                InventoryPalette.Text,
+                UiColors.Text,
                 Alignment.Left,
                 Font.ChaletLondon);
 
@@ -155,24 +160,24 @@ namespace EvoV.Phone
                 if (status == PropertyAccessStatus.Owned)
                 {
                     badgeText = "MILIK PERMANEN";
-                    badgeColor = InventoryPalette.Success;
+                    badgeColor = UiColors.Success;
                 }
                 else if (status == PropertyAccessStatus.Rented && rec != null)
                 {
                     badgeText = "SEWA  |  " + PropertyLabels.FormatRemainingTime(rec.RemainingRentMs);
-                    badgeColor = InventoryPalette.Accent;
+                    badgeColor = UiColors.Accent;
                 }
                 else
                 {
                     badgeText = "MODE SURVEI";
-                    badgeColor = InventoryPalette.TextSecondary;
+                    badgeColor = UiColors.TextSecondary;
                 }
 
                 float badgeY = cardY + 12f + titleBlockH + 2f;
                 _canvas.DrawText(badgeText, x + pad + 12f, badgeY, 0.20f, badgeColor, Alignment.Left, Font.ChaletLondon);
             }
 
-            _canvas.DrawRect(x + pad + 12f, dividerY, cardW - 24f, 1f, InventoryPalette.Divider);
+            UiKit.Divider(_canvas, x + pad + 12f, dividerY, cardW - 24f, 1f, UiColors.Divider);
 
             float rowY = dividerY + 11f;
             DrawPropertySpecRow(
@@ -181,7 +186,7 @@ namespace EvoV.Phone
                 cardW - 24f,
                 "Stash",
                 $"{prop.StashMaxSlots} slot | {prop.StashMaxWeightKg:0} kg",
-                InventoryPalette.Text);
+                UiColors.Text);
             rowY += 26f;
 
             if (prop.CanRent)
@@ -192,7 +197,7 @@ namespace EvoV.Phone
                     cardW - 24f,
                     "Sewa",
                     $"{InventoryPalette.Cash(prop.RentPrice)} / {prop.RentDurationInGameDays} hari",
-                    InventoryPalette.TextSecondary);
+                    UiColors.TextSecondary);
                 rowY += 26f;
             }
 
@@ -204,7 +209,7 @@ namespace EvoV.Phone
                     cardW - 24f,
                     "Beli",
                     InventoryPalette.Cash(prop.BuyPrice),
-                    InventoryPalette.Success);
+                    UiColors.Success);
             }
 
             // Dynamic action buttons (only actionable choices, unified Matcha Noir & Hot Pink theme)
@@ -249,7 +254,7 @@ namespace EvoV.Phone
 
         private void DrawPropertySpecRow(float x, float y, float w, string label, string value, Color valueColor)
         {
-            _canvas.DrawText(label, x, y, 0.21f, InventoryPalette.TextMuted, Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawText(label, x, y, 0.21f, UiColors.TextMuted, Alignment.Left, Font.ChaletLondon);
             _canvas.DrawText(value, x + w, y, 0.22f, valueColor, Alignment.Right, Font.ChaletLondon);
         }
 
@@ -261,12 +266,14 @@ namespace EvoV.Phone
             string label,
             bool selected)
         {
-            Color bg = selected ? InventoryPalette.Accent : InventoryPalette.Surface;
-            Color border = selected ? InventoryPalette.Accent : InventoryPalette.OutlineVariant;
-            Color textColor = selected ? InventoryPalette.OnAccent : InventoryPalette.Text;
+            Color bg = selected ? UiColors.Accent : UiColors.Surface;
+            Color border = selected ? UiColors.Accent : UiColors.OutlineVariant;
+            Color textColor = selected ? UiColors.OnAccent : UiColors.Text;
 
-            _canvas.DrawRect(x, y, w, h, bg);
-            _canvas.DrawOutline(x, y, w, h, selected ? 2f : 1f, border);
+            UiKit.Card(_canvas, x, y, w, h, new UiCardProps(
+                background: bg,
+                borderColor: border,
+                borderThickness: selected ? 2f : 1f));
 
             string fitted = _canvas.FitTextWithEllipsis(label, w - 16f, 0.22f, Font.ChaletLondon);
             _canvas.DrawTextCenteredY(fitted, x + w * 0.5f, y, h, 0.22f, textColor, Alignment.Center, Font.ChaletLondon);
@@ -277,13 +284,13 @@ namespace EvoV.Phone
             switch (status)
             {
                 case PropertyAccessStatus.Owned:
-                    return InventoryPalette.Success;
+                    return UiColors.Success;
                 case PropertyAccessStatus.Rented:
-                    return InventoryPalette.Warning;
+                    return UiColors.Warning;
                 case PropertyAccessStatus.Viewing:
-                    return InventoryPalette.Accent;
+                    return UiColors.Accent;
                 default:
-                    return InventoryPalette.TextMuted;
+                    return UiColors.TextMuted;
             }
         }
 

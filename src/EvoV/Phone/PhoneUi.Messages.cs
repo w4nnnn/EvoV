@@ -3,8 +3,8 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using EvoV.Interiors;
-using EvoV.Inventory;
 using EvoV.UI;
+using EvoV.UI.Kit;
 using GTA.UI;
 using LemonUI.Tools;
 using Alignment = GTA.UI.Alignment;
@@ -38,7 +38,7 @@ namespace EvoV.Phone
                     x + w * 0.5f,
                     listY + 124f,
                     0.25f,
-                    InventoryPalette.TextMuted,
+                    UiColors.TextMuted,
                     Alignment.Center,
                     Font.ChaletLondon);
                 DrawMessagesFooter(x, y + h - footerH, w, footerH, "[ESC] Kembali");
@@ -60,14 +60,17 @@ namespace EvoV.Phone
 
                 if (selected)
                 {
-                    _canvas.DrawRect(x, ry, w, rowH, InventoryPalette.SlotActive);
-                    _canvas.DrawRect(x, ry, 3f, rowH, InventoryPalette.Accent);
+                    UiKit.Card(_canvas, x, ry, w, rowH, new UiCardProps(
+                        background: UiColors.SlotActive,
+                        borderThickness: 0f,
+                        leftAccentColor: UiColors.Accent,
+                        leftAccentWidth: 3f));
                 }
 
                 // Subtle 1px divider aligned with text column (modern flat list)
                 if (i < end - 1 && !selected)
                 {
-                    _canvas.DrawRect(x + 58f, ry + rowH - 1f, w - 70f, 1f, InventoryPalette.Divider);
+                    UiKit.Divider(_canvas, x + 58f, ry + rowH - 1f, w - 70f, 1f, UiColors.Divider);
                 }
 
                 // Left initials avatar badge (Matcha for contacts, obsidian slate for system/service)
@@ -78,32 +81,27 @@ namespace EvoV.Phone
                     ? Color.FromArgb(232, 28, 48, 32)
                     : Color.FromArgb(232, 26, 31, 36);
                 Color avatarBorder = selected
-                    ? InventoryPalette.Accent
-                    : (thread.IsContact ? InventoryPalette.Matcha : InventoryPalette.OutlineVariant);
-                Color initialsCol = thread.IsContact ? InventoryPalette.Text : InventoryPalette.TextSecondary;
+                    ? UiColors.Accent
+                    : (thread.IsContact ? UiColors.Matcha : UiColors.OutlineVariant);
+                Color initialsCol = thread.IsContact ? UiColors.Text : UiColors.TextSecondary;
 
-                _canvas.DrawRect(avatarX, avatarY, avatarSize, avatarSize, avatarBg);
-                _canvas.DrawOutline(avatarX, avatarY, avatarSize, avatarSize, 1f, avatarBorder);
-                _canvas.DrawTextCenteredY(
-                    thread.Initials,
-                    avatarX + avatarSize * 0.5f,
-                    avatarY,
-                    avatarSize,
-                    0.25f,
-                    initialsCol,
-                    Alignment.Center,
-                    Font.ChaletLondon);
+                UiKit.Badge(_canvas, avatarX, avatarY, avatarSize, avatarSize, thread.Initials, new UiBadgeProps(
+                    background: avatarBg,
+                    textColor: initialsCol,
+                    borderColor: avatarBorder,
+                    outlineThickness: 1f,
+                    textScale: 0.25f));
 
                 float textX = x + 58f;
                 float rightEdge = x + w - 12f;
 
                 // Top line: sender name + timestamp
                 string timeText = latest != null ? latest.TimestampText : string.Empty;
-                Color timeCol = hasUnread ? InventoryPalette.Accent : InventoryPalette.TextMuted;
+                Color timeCol = hasUnread ? UiColors.Accent : UiColors.TextMuted;
                 _canvas.DrawText(timeText, rightEdge, ry + 12f, 0.19f, timeCol, Alignment.Right, Font.ChaletLondon);
 
                 string sender = _canvas.FitTextWithEllipsis(thread.DisplayName, rightEdge - textX - 46f, 0.25f, Font.ChaletLondon);
-                Color senderCol = (hasUnread || selected) ? InventoryPalette.Text : Color.FromArgb(232, 212, 224, 214);
+                Color senderCol = (hasUnread || selected) ? UiColors.Text : Color.FromArgb(232, 212, 224, 214);
                 _canvas.DrawText(sender, textX, ry + 10f, 0.25f, senderCol, Alignment.Left, Font.ChaletLondon);
 
                 // Right-side badge on bottom line: unread count pill or GPS indicator
@@ -117,21 +115,16 @@ namespace EvoV.Phone
                     const float pillH = 16f;
                     float pillX = rightEdge - pillW;
                     float pillY = ry + 38f;
-                    _canvas.DrawRect(pillX, pillY, pillW, pillH, InventoryPalette.Accent);
-                    _canvas.DrawTextCenteredY(
-                        countText,
-                        pillX + pillW * 0.5f,
-                        pillY,
-                        pillH,
-                        0.17f,
-                        InventoryPalette.OnAccent,
-                        Alignment.Center,
-                        Font.ChaletLondon);
+                    UiKit.Badge(_canvas, pillX, pillY, pillW, pillH, countText, new UiBadgeProps(
+                        background: UiColors.Accent,
+                        textColor: UiColors.OnAccent,
+                        outlineThickness: 0f,
+                        textScale: 0.17f));
                     badgeReserve = pillW + 8f;
                 }
                 else if (thread.HasWaypoint)
                 {
-                    _canvas.DrawText("GPS", rightEdge, ry + 38f, 0.18f, InventoryPalette.Success, Alignment.Right, Font.ChaletLondon);
+                    _canvas.DrawText("GPS", rightEdge, ry + 38f, 0.18f, UiColors.Success, Alignment.Right, Font.ChaletLondon);
                     badgeReserve = 30f;
                 }
 
@@ -141,7 +134,7 @@ namespace EvoV.Phone
                     ? ("Kamu: " + rawBody)
                     : rawBody;
                 string preview = _canvas.FitTextWithEllipsis(previewSource, rightEdge - textX - badgeReserve, 0.21f, Font.ChaletLondon);
-                Color previewCol = hasUnread ? InventoryPalette.Text : InventoryPalette.TextSecondary;
+                Color previewCol = hasUnread ? UiColors.Text : UiColors.TextSecondary;
                 _canvas.DrawText(preview, textX, ry + 37f, 0.21f, previewCol, Alignment.Left, Font.ChaletLondon);
             }
 
@@ -155,7 +148,7 @@ namespace EvoV.Phone
                 float ratio = (float)start / maxScroll;
                 float thumbY = trackY + (trackH - thumbH) * ratio;
                 _canvas.DrawRect(x + w - 4f, trackY, 2f, trackH, Color.FromArgb(65, 134, 156, 137));
-                _canvas.DrawRect(x + w - 4f, thumbY, 2f, thumbH, InventoryPalette.Accent);
+                _canvas.DrawRect(x + w - 4f, thumbY, 2f, thumbH, UiColors.Accent);
             }
 
             DrawMessagesFooter(x, y + h - footerH, w, footerH, "[ENTER] Buka  |  [DEL] Hapus");
@@ -179,7 +172,7 @@ namespace EvoV.Phone
 
             if (msg == null)
             {
-                _canvas.DrawText("Pesan tidak ditemukan.", x + w * 0.5f, cardY + 80f, 0.26f, InventoryPalette.TextMuted, Alignment.Center, Font.ChaletLondon);
+                _canvas.DrawText("Pesan tidak ditemukan.", x + w * 0.5f, cardY + 80f, 0.26f, UiColors.TextMuted, Alignment.Center, Font.ChaletLondon);
                 return;
             }
 
@@ -200,13 +193,15 @@ namespace EvoV.Phone
                 const float btnH = 52f;
                 float cardX = x + pad;
 
-                _canvas.DrawRect(cardX, btnY, cardW, btnH, InventoryPalette.Accent);
+                UiKit.Card(_canvas, cardX, btnY, cardW, btnH, new UiCardProps(
+                    background: UiColors.Accent,
+                    borderThickness: 0f));
                 _canvas.DrawText(
                     "LOKASI GPS",
                     cardX + 12f,
                     btnY + 7f,
                     0.18f,
-                    InventoryPalette.OnAccent,
+                    UiColors.OnAccent,
                     Alignment.Left,
                     Font.ChaletLondon);
 
@@ -214,16 +209,11 @@ namespace EvoV.Phone
                 const float pillH = 18f;
                 float pillX = cardX + cardW - pillW - 10f;
                 float pillY = btnY + 6f;
-                _canvas.DrawRect(pillX, pillY, pillW, pillH, InventoryPalette.BgSolid);
-                _canvas.DrawTextCenteredY(
-                    "ENTER",
-                    pillX + pillW * 0.5f,
-                    pillY,
-                    pillH,
-                    0.16f,
-                    InventoryPalette.Accent,
-                    Alignment.Center,
-                    Font.ChaletLondon);
+                UiKit.Badge(_canvas, pillX, pillY, pillW, pillH, "ENTER", new UiBadgeProps(
+                    background: UiColors.BgSolid,
+                    textColor: UiColors.Accent,
+                    outlineThickness: 0f,
+                    textScale: 0.16f));
 
                 string locationName = string.IsNullOrWhiteSpace(wpMsg.WaypointLabel)
                     ? "Tandai Waypoint GPS"
@@ -234,7 +224,7 @@ namespace EvoV.Phone
                     cardX + 12f,
                     btnY + 26f,
                     0.23f,
-                    InventoryPalette.OnAccent,
+                    UiColors.OnAccent,
                     Alignment.Left,
                     Font.ChaletLondon);
             }
@@ -243,8 +233,10 @@ namespace EvoV.Phone
             {
                 float inputY = y + h - footerH - inputBarH - 4f;
                 float inputX = x + pad;
-                _canvas.DrawRect(inputX, inputY, cardW, inputBarH, InventoryPalette.SlotActive);
-                _canvas.DrawOutline(inputX, inputY, cardW, inputBarH, 1.5f, InventoryPalette.Accent);
+                UiKit.Card(_canvas, inputX, inputY, cardW, inputBarH, new UiCardProps(
+                    background: UiColors.SlotActive,
+                    borderColor: UiColors.Accent,
+                    borderThickness: 1.5f));
 
                 string rawInput = state.InputBuffer ?? string.Empty;
                 bool blink = ((nowMs / 450L) % 2L) == 0L;
@@ -258,7 +250,7 @@ namespace EvoV.Phone
                         inputY,
                         inputBarH,
                         0.22f,
-                        InventoryPalette.TextMuted,
+                        UiColors.TextMuted,
                         Alignment.Left,
                         Font.ChaletLondon);
                 }
@@ -271,7 +263,7 @@ namespace EvoV.Phone
                         inputY + 7f,
                         cardW - 52f,
                         0.21f,
-                        InventoryPalette.Text,
+                        UiColors.Text,
                         Alignment.Left,
                         Font.ChaletLondon);
                 }
@@ -282,7 +274,7 @@ namespace EvoV.Phone
                     inputX + cardW - 8f,
                     inputY + inputBarH - 16f,
                     0.16f,
-                    InventoryPalette.TextMuted,
+                    UiColors.TextMuted,
                     Alignment.Right,
                     Font.ChaletLondon);
 
@@ -306,8 +298,10 @@ namespace EvoV.Phone
 
         private void DrawChatThread(float x, float y, float w, float h, PhoneState state, PhoneMessage openMsg)
         {
-            _canvas.DrawRect(x, y, w, h, Color.FromArgb(175, 10, 14, 12));
-            _canvas.DrawOutline(x, y, w, h, 1f, InventoryPalette.Divider);
+            UiKit.Card(_canvas, x, y, w, h, new UiCardProps(
+                background: Color.FromArgb(175, 10, 14, 12),
+                borderColor: UiColors.Divider,
+                borderThickness: 1f));
 
             if (state != null)
             {
@@ -355,21 +349,27 @@ namespace EvoV.Phone
                 Color bubbleBg = isOutgoing
                     ? Color.FromArgb(232, 52, 20, 38)
                     : Color.FromArgb(232, 22, 30, 25);
-                Color accentBar = isOutgoing ? InventoryPalette.Accent : InventoryPalette.Matcha;
+                Color accentBar = isOutgoing ? UiColors.Accent : UiColors.Matcha;
                 Color borderCol = isOutgoing
                     ? Color.FromArgb(165, 255, 75, 136)
-                    : InventoryPalette.OutlineVariant;
-
-                _canvas.DrawRect(bubbleX, bubbleY, maxBubbleW, bubbleH, bubbleBg);
-                _canvas.DrawOutline(bubbleX, bubbleY, maxBubbleW, bubbleH, 1f, borderCol);
+                    : UiColors.OutlineVariant;
 
                 if (isOutgoing)
                 {
+                    UiKit.Card(_canvas, bubbleX, bubbleY, maxBubbleW, bubbleH, new UiCardProps(
+                        background: bubbleBg,
+                        borderColor: borderCol,
+                        borderThickness: 1f));
                     _canvas.DrawRect(bubbleX + maxBubbleW - 3f, bubbleY, 3f, bubbleH, accentBar);
                 }
                 else
                 {
-                    _canvas.DrawRect(bubbleX, bubbleY, 3f, bubbleH, accentBar);
+                    UiKit.Card(_canvas, bubbleX, bubbleY, maxBubbleW, bubbleH, new UiCardProps(
+                        background: bubbleBg,
+                        borderColor: borderCol,
+                        borderThickness: 1f,
+                        leftAccentColor: accentBar,
+                        leftAccentWidth: 3f));
                 }
 
                 string label = isOutgoing ? "Kamu" : PhoneState.NormalizeSenderName(m.Sender);
@@ -377,7 +377,7 @@ namespace EvoV.Phone
                 _canvas.DrawText(headerLeft, bubbleX + 9f, bubbleY + 5f, 0.18f, accentBar, Alignment.Left, Font.ChaletLondon);
                 if (!string.IsNullOrEmpty(m.TimestampText))
                 {
-                    _canvas.DrawText(m.TimestampText, bubbleX + maxBubbleW - 9f, bubbleY + 5f, 0.17f, InventoryPalette.TextMuted, Alignment.Right, Font.ChaletLondon);
+                    _canvas.DrawText(m.TimestampText, bubbleX + maxBubbleW - 9f, bubbleY + 5f, 0.17f, UiColors.TextMuted, Alignment.Right, Font.ChaletLondon);
                 }
 
                 string clippedBody = body.Length > 180 ? body.Substring(0, 177) + "..." : body;
@@ -387,7 +387,7 @@ namespace EvoV.Phone
                     bubbleY + 21f,
                     maxBubbleW - 18f,
                     0.22f,
-                    InventoryPalette.Text,
+                    UiColors.Text,
                     Alignment.Left,
                     Font.ChaletLondon);
 
@@ -398,14 +398,14 @@ namespace EvoV.Phone
         private void DrawMessagesFooter(float x, float y, float w, float h, string hintText)
         {
             _canvas.DrawRect(x, y, w, h, Color.FromArgb(232, 14, 19, 16));
-            _canvas.DrawRect(x, y, w, 1f, InventoryPalette.Divider);
+            UiKit.Divider(_canvas, x, y, w, 1f, UiColors.Divider);
             _canvas.DrawTextCenteredY(
                 hintText,
                 x + w * 0.5f,
                 y,
                 h,
                 0.18f,
-                InventoryPalette.TextMuted,
+                UiColors.TextMuted,
                 Alignment.Center,
                 Font.ChaletLondon);
         }
@@ -423,36 +423,40 @@ namespace EvoV.Phone
             float curY = y + 52f;
 
             _canvas.DrawText("KEPADA: " + _canvas.FitTextWithEllipsis(targetName, cardW - 64f, 0.23f, Font.ChaletLondon),
-                x + pad, curY, 0.23f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
+                x + pad, curY, 0.23f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
             curY += 26f;
 
             PhoneMessage latest = state.GetLatestMessageForContact(state.SmsComposeContactId);
             if (latest != null)
             {
                 const float prevH = 92f;
-                _canvas.DrawRect(x + pad, curY, cardW, prevH, InventoryPalette.Surface);
-                _canvas.DrawOutline(x + pad, curY, cardW, prevH, 1f, InventoryPalette.Divider);
+                UiKit.Card(_canvas, x + pad, curY, cardW, prevH, new UiCardProps(
+                    background: UiColors.Surface,
+                    borderColor: UiColors.Divider,
+                    borderThickness: 1f));
                 string prevHeader = _canvas.FitTextWithEllipsis(latest.Sender + " (" + latest.TimestampText + ")", cardW - 16f, 0.19f, Font.ChaletLondon);
-                _canvas.DrawText(prevHeader, x + pad + 8f, curY + 6f, 0.19f, InventoryPalette.TextMuted, Alignment.Left, Font.ChaletLondon);
+                _canvas.DrawText(prevHeader, x + pad + 8f, curY + 6f, 0.19f, UiColors.TextMuted, Alignment.Left, Font.ChaletLondon);
                 string prevBody = _canvas.FitTextWithEllipsis(latest.Body, cardW - 16f, 0.21f, Font.ChaletLondon);
-                _canvas.DrawWrappedText(prevBody, x + pad + 8f, curY + 26f, cardW - 16f, 0.21f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
+                _canvas.DrawWrappedText(prevBody, x + pad + 8f, curY + 26f, cardW - 16f, 0.21f, UiColors.TextSecondary, Alignment.Left, Font.ChaletLondon);
                 curY += prevH + 12f;
             }
 
             string lenText = (state.InputBuffer != null ? state.InputBuffer.Length : 0).ToString(CultureInfo.InvariantCulture)
                 + "/" + PhoneState.MaxInputLength.ToString(CultureInfo.InvariantCulture);
-            _canvas.DrawText("PESAN KAMU:", x + pad, curY, 0.20f, InventoryPalette.Accent, Alignment.Left, Font.ChaletLondon);
-            _canvas.DrawText(lenText, x + pad + cardW, curY, 0.19f, InventoryPalette.TextMuted, Alignment.Right, Font.ChaletLondon);
+            _canvas.DrawText("PESAN KAMU:", x + pad, curY, 0.20f, UiColors.Accent, Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawText(lenText, x + pad + cardW, curY, 0.19f, UiColors.TextMuted, Alignment.Right, Font.ChaletLondon);
             curY += 22f;
 
             const float footerH = 26f;
             float inputH = Math.Max(90f, h - (curY - y) - footerH - 14f);
-            _canvas.DrawRect(x + pad, curY, cardW, inputH, InventoryPalette.SlotActive);
-            _canvas.DrawOutline(x + pad, curY, cardW, inputH, 1.5f, InventoryPalette.Accent);
+            UiKit.Card(_canvas, x + pad, curY, cardW, inputH, new UiCardProps(
+                background: UiColors.SlotActive,
+                borderColor: UiColors.Accent,
+                borderThickness: 1.5f));
 
             bool blink = ((nowMs / 450L) % 2L) == 0L;
             string display = (state.InputBuffer ?? string.Empty) + (blink ? "_" : string.Empty);
-            _canvas.DrawWrappedText(display, x + pad + 10f, curY + 10f, cardW - 20f, 0.24f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawWrappedText(display, x + pad + 10f, curY + 10f, cardW - 20f, 0.24f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
 
             DrawMessagesFooter(x, y + h - footerH, w, footerH, "ENTER Kirim SMS  |  ESC Batal");
         }
