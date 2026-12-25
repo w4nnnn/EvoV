@@ -5,6 +5,7 @@ using System.Drawing;
 using EvoV.Diagnostics;
 using EvoV.GameBridge;
 using EvoV.UI;
+using EvoV.UI.Kit;
 using GTA;
 using LemonUI.Tools;
 using Alignment = GTA.UI.Alignment;
@@ -111,12 +112,19 @@ namespace EvoV.Inventory
 
             InventoryUiLayout.InventoryBounds layout = InventoryUiLayout.ComputeInventoryBounds(GameScreen.AspectRatio);
 
-            // Semi-transparent backdrop so the game stays subtly visible behind the HUD.
-            _ui.DrawRect(0f, 0f, layout.ScreenW, 1080f, InventoryPalette.Backdrop);
-
-            // Main HUD card shell.
-            _ui.DrawRect(layout.Card.X, layout.Card.Y, layout.Card.W, layout.Card.H, InventoryPalette.Bg);
-            _ui.DrawOutline(layout.Card.X, layout.Card.Y, layout.Card.W, layout.Card.H, 1f, InventoryPalette.OutlineVariant);
+            // Semi-transparent backdrop + main HUD card shell.
+            UiKit.Backdrop(_ui, layout.ScreenW);
+            UiKit.Card(
+                _ui,
+                layout.Card.X,
+                layout.Card.Y,
+                layout.Card.W,
+                layout.Card.H,
+                new UiCardProps(
+                    background: UiColors.Bg,
+                    borderColor: UiColors.OutlineVariant,
+                    borderThickness: 1f,
+                    topAccentHeight: 0f));
 
             RefreshHotbarMap();
             EnsureInitialSelection();
@@ -193,59 +201,69 @@ namespace EvoV.Inventory
         private bool DrawHeader(InventoryUiLayout.RectF header)
         {
             // Left: "< Kembali" button.
-            float labelW = _ui.MeasureTextWidth("Kembali", 0.28f, Font.ChaletComprimeCologne);
-            float backW = 14f + 10f + labelW + 14f;
-            float btnH = 34f;
+            const float btnH = 34f;
             float btnY = header.Y + (header.H - btnH) * 0.5f;
-            bool backHovered = _ui.Hit(header.X, btnY, backW, btnH);
-            Color backFg = backHovered ? InventoryPalette.Accent : InventoryPalette.TextSecondary;
-
-            InventoryPalette.DrawChevronLeft(_ui, header.X + 4f, btnY + (btnH - 11f) * 0.5f, backFg);
-            _ui.DrawTextCenteredY("Kembali", header.X + 18f, btnY, btnH, 0.28f, backFg, Alignment.Left, Font.ChaletComprimeCologne);
-
-            if (backHovered && _ui.LeftJustPressed)
+            if (UiKit.BackButton(_ui, header.X, btnY, btnH, out _))
             {
                 _service.Close();
                 return true;
             }
 
             // Right: Cash box + Muatan weight bar (laid out right-to-left using measured widths).
-            float pillH = 34f;
+            const float pillH = 34f;
             float pillY = header.Y + (header.H - pillH) * 0.5f;
 
             string cashText = InventoryPalette.Cash(_service.GetCashTotal());
-            float cashTextW = _ui.MeasureTextWidth(cashText, 0.24f, Font.ChaletLondon);
+            float cashTextW = _ui.MeasureTextWidth(cashText, UiType.Small, Font.ChaletLondon);
             float cashW = Math.Max(88f, cashTextW + 24f);
             float cashX = header.Right - cashW;
 
-            _ui.DrawRect(cashX, pillY, cashW, pillH, InventoryPalette.Surface);
-            _ui.DrawOutline(cashX, pillY, cashW, pillH, 1f, InventoryPalette.OutlineVariant);
-            _ui.DrawTextCenteredY(cashText, cashX + cashW * 0.5f, pillY, pillH, 0.24f, InventoryPalette.Success, Alignment.Center, Font.ChaletLondon);
+            UiKit.Badge(
+                _ui,
+                cashX,
+                pillY,
+                cashW,
+                pillH,
+                cashText,
+                new UiBadgeProps(
+                    background: UiColors.Surface,
+                    textColor: UiColors.Success,
+                    borderColor: UiColors.OutlineVariant,
+                    outlineThickness: 1f,
+                    textScale: UiType.Small));
 
             // Muatan pill.
             float totalKg = _service.Inventory.TotalWeightGrams() / 1000f;
             float fraction = Math.Max(0f, Math.Min(1f, totalKg / InventoryData.MaxWeightKg));
             string weightText = InventoryPalette.Weight(totalKg, InventoryData.MaxWeightKg);
             float muatanLabelW = _ui.MeasureTextWidth("MUATAN", 0.19f, Font.ChaletLondon);
-            float weightTextW = _ui.MeasureTextWidth(weightText, 0.22f, Font.ChaletLondon);
+            float weightTextW = _ui.MeasureTextWidth(weightText, UiType.Caption, Font.ChaletLondon);
             const float barW = 90f;
             const float innerGap = 10f;
             float muatanW = 12f + muatanLabelW + innerGap + barW + innerGap + weightTextW + 12f;
             float muatanX = cashX - 10f - muatanW;
 
             bool nearCap = fraction >= 0.85f;
-            Color barFill = nearCap ? InventoryPalette.Warning : InventoryPalette.Success;
+            Color barFill = nearCap ? UiColors.Warning : UiColors.Success;
 
-            _ui.DrawRect(muatanX, pillY, muatanW, pillH, InventoryPalette.Surface);
-            _ui.DrawOutline(muatanX, pillY, muatanW, pillH, 1f, InventoryPalette.OutlineVariant);
-            _ui.DrawTextCenteredY("MUATAN", muatanX + 12f, pillY, pillH, 0.19f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
+            UiKit.Card(
+                _ui,
+                muatanX,
+                pillY,
+                muatanW,
+                pillH,
+                new UiCardProps(
+                    background: UiColors.Surface,
+                    borderColor: UiColors.OutlineVariant,
+                    borderThickness: 1f,
+                    topAccentHeight: 0f));
+            _ui.DrawTextCenteredY("MUATAN", muatanX + 12f, pillY, pillH, 0.19f, UiColors.TextSecondary, Alignment.Left, Font.ChaletLondon);
 
             float barX = muatanX + 12f + muatanLabelW + innerGap;
             float barY = pillY + (pillH - 8f) * 0.5f;
-            _ui.DrawRect(barX, barY, barW, 8f, InventoryPalette.SlotActive);
-            _ui.DrawRect(barX, barY, barW * fraction, 8f, barFill);
+            UiKit.ProgressBar(_ui, barX, barY, barW, 8f, fraction, fillColor: barFill);
 
-            _ui.DrawTextCenteredY(weightText, muatanX + muatanW - 12f, pillY, pillH, 0.22f, barFill, Alignment.Right, Font.ChaletLondon);
+            _ui.DrawTextCenteredY(weightText, muatanX + muatanW - 12f, pillY, pillH, UiType.Caption, barFill, Alignment.Right, Font.ChaletLondon);
 
             return false;
         }

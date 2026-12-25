@@ -6,6 +6,7 @@ using EvoV.GameBridge;
 using EvoV.Inventory;
 using EvoV.Minigames;
 using EvoV.UI;
+using EvoV.UI.Kit;
 using GTA;
 using LemonUI.Tools;
 using Alignment = GTA.UI.Alignment;
@@ -335,9 +336,18 @@ namespace EvoV.Fishing
             float cardY = (1080f - CardHeight) * 0.5f;
 
             // Matcha Noir translucent card shell (DESIGN.md Section 2.4).
-            _ui.DrawRect(0f, 0f, screenW, 1080f, InventoryPalette.Backdrop);
-            _ui.DrawRect(cardX, cardY, CardWidth, CardHeight, InventoryPalette.Bg);
-            _ui.DrawOutline(cardX, cardY, CardWidth, CardHeight, 1f, InventoryPalette.OutlineVariant);
+            UiKit.Backdrop(_ui, screenW);
+            UiKit.Card(
+                _ui,
+                cardX,
+                cardY,
+                CardWidth,
+                CardHeight,
+                new UiCardProps(
+                    background: UiColors.Bg,
+                    borderColor: UiColors.OutlineVariant,
+                    borderThickness: 1f,
+                    topAccentHeight: 0f));
 
             if (DrawHeader(cardX, cardY, CardWidth, HeaderHeight, inventory))
             {
@@ -377,22 +387,14 @@ namespace EvoV.Fishing
 
         private bool DrawHeader(float x, float y, float w, float h, InventoryService inventory)
         {
-            _ui.DrawRect(x, y, w, h, InventoryPalette.Surface);
-            _ui.DrawRect(x, y + h - 1f, w, 1f, InventoryPalette.Divider);
+            _ui.DrawRect(x, y, w, h, UiColors.Surface);
+            UiKit.Divider(_ui, x, y + h - 1f, w);
 
             // Left: borderless "< Kembali" button matching InventoryUi.
             float backX = x + OuterPad;
-            float backLabelW = _ui.MeasureTextWidth("Kembali", 0.28f, Font.ChaletComprimeCologne);
-            float backW = 14f + 10f + backLabelW + 14f;
             const float backBtnH = 34f;
             float backBtnY = y + (h - backBtnH) * 0.5f;
-            bool backHovered = _ui.Hit(backX, backBtnY, backW, backBtnH);
-            Color backFg = backHovered ? InventoryPalette.Accent : InventoryPalette.TextSecondary;
-
-            InventoryPalette.DrawChevronLeft(_ui, backX + 4f, backBtnY + (backBtnH - 11f) * 0.5f, backFg);
-            _ui.DrawTextCenteredY("Kembali", backX + 18f, backBtnY, backBtnH, 0.28f, backFg, Alignment.Left, Font.ChaletComprimeCologne);
-
-            if (backHovered && _ui.LeftJustPressed && !_waitAcceptRelease)
+            if (UiKit.BackButton(_ui, backX, backBtnY, backBtnH, out float backW, allowClick: !_waitAcceptRelease))
             {
                 Close();
                 return true;
@@ -411,18 +413,38 @@ namespace EvoV.Fishing
             float dirtyW = Math.Max(142f, _ui.MeasureTextWidth(dirtyText, 0.29f, Font.ChaletLondon) + 22f);
 
             float cashX = x + w - OuterPad - cashW;
-            _ui.DrawRect(cashX, pillY, cashW, pillH, InventoryPalette.BgSolid);
-            _ui.DrawOutline(cashX, pillY, cashW, pillH, 1f, InventoryPalette.Matcha);
-            _ui.DrawTextCenteredY(cashText, cashX + cashW * 0.5f, pillY, pillH, 0.29f, InventoryPalette.Success, Alignment.Center, Font.ChaletLondon);
+            UiKit.Badge(
+                _ui,
+                cashX,
+                pillY,
+                cashW,
+                pillH,
+                cashText,
+                new UiBadgeProps(
+                    background: UiColors.BgSolid,
+                    textColor: UiColors.Success,
+                    borderColor: UiColors.Matcha,
+                    outlineThickness: 1f,
+                    textScale: 0.29f));
 
             float dirtyX = cashX - 10f - dirtyW;
-            _ui.DrawRect(dirtyX, pillY, dirtyW, pillH, InventoryPalette.BgSolid);
-            _ui.DrawOutline(dirtyX, pillY, dirtyW, pillH, 1f, isFence ? InventoryPalette.Accent : InventoryPalette.OutlineVariant);
-            _ui.DrawTextCenteredY(dirtyText, dirtyX + dirtyW * 0.5f, pillY, pillH, 0.29f, isFence ? InventoryPalette.Accent : InventoryPalette.TextSecondary, Alignment.Center, Font.ChaletLondon);
+            UiKit.Badge(
+                _ui,
+                dirtyX,
+                pillY,
+                dirtyW,
+                pillH,
+                dirtyText,
+                new UiBadgeProps(
+                    background: UiColors.BgSolid,
+                    textColor: isFence ? UiColors.Accent : UiColors.TextSecondary,
+                    borderColor: isFence ? UiColors.Accent : UiColors.OutlineVariant,
+                    outlineThickness: 1f,
+                    textScale: 0.29f));
 
             // Shop title after subtle vertical divider.
             float divX = backX + backW + 4f;
-            _ui.DrawRect(divX, y + (h - 22f) * 0.5f, 1f, 22f, InventoryPalette.Divider);
+            _ui.DrawRect(divX, y + (h - 22f) * 0.5f, 1f, 22f, UiColors.Divider);
 
             string modeTag = isFence ? "  |  BLACK MARKET" : "  |  TACKLE & MARKET";
             float titleX = divX + 14f;
@@ -434,7 +456,7 @@ namespace EvoV.Fishing
                 y,
                 h,
                 0.40f,
-                InventoryPalette.Text,
+                UiColors.Text,
                 Alignment.Left,
                 Font.ChaletComprimeCologne);
 
@@ -452,15 +474,6 @@ namespace EvoV.Fishing
                 FishingShopTab tab = Tabs[i];
                 float tx = x + i * (tabW + gap);
                 bool active = _activeTab == tab;
-                bool hover = _ui.Hit(tx, y, tabW, h);
-
-                Color bg = active
-                    ? InventoryPalette.Accent
-                    : (hover ? InventoryPalette.SlotHover : InventoryPalette.Surface);
-                Color fg = active ? InventoryPalette.OnAccent : InventoryPalette.Text;
-                Color border = active
-                    ? InventoryPalette.Accent
-                    : (hover ? InventoryPalette.Outline : InventoryPalette.OutlineVariant);
 
                 string label;
                 switch (tab)
@@ -470,11 +483,7 @@ namespace EvoV.Fishing
                     default: label = "UPGRADE ALAT"; break;
                 }
 
-                _ui.DrawRect(tx, y, tabW, h, bg);
-                _ui.DrawOutline(tx, y, tabW, h, 1f, border);
-                _ui.DrawTextCenteredY(label, tx + tabW * 0.5f, y, h, 0.30f, fg, Alignment.Center, Font.ChaletLondon);
-
-                if (hover && _ui.LeftJustPressed && !_waitAcceptRelease && !active)
+                if (UiKit.TabButton(_ui, tx, y, tabW, h, label, active, UiType.Subhead) && !_waitAcceptRelease && !active)
                 {
                     _activeTab = tab;
                     _selectedIndex = 0;
@@ -1166,51 +1175,25 @@ namespace EvoV.Fishing
 
         private void DrawScrollbar(float trackX, float trackY, float trackH, int visibleRows, int totalRows, int scrollRow, int maxScroll)
         {
-            _ui.DrawRect(trackX, trackY, 4f, trackH, InventoryPalette.BgSolid);
-            float thumbH = Math.Max(36f, trackH * (visibleRows / (float)totalRows));
-            float thumbY = trackY + (trackH - thumbH) * (scrollRow / (float)maxScroll);
-            _ui.DrawRect(trackX, thumbY, 4f, thumbH, InventoryPalette.Accent);
+            UiKit.Scrollbar(_ui, trackX, trackY, trackH, scrollRow, maxScroll, visibleRows, totalRows);
         }
 
         private bool DrawActionButton(float x, float y, float w, float h, string label, bool enabled, bool primary)
         {
-            bool hover = enabled && _ui.Hit(x, y, w, h);
-            Color bg;
-            Color fg;
-            Color border;
-
-            if (!enabled)
-            {
-                bg = InventoryPalette.ActionDisabledBg;
-                fg = InventoryPalette.ActionDisabledFg;
-                border = InventoryPalette.OutlineVariant;
-            }
-            else if (primary)
-            {
-                bg = hover ? InventoryPalette.AccentHover : InventoryPalette.Accent;
-                fg = InventoryPalette.OnAccent;
-                border = bg;
-            }
-            else
-            {
-                bg = hover ? InventoryPalette.SlotHover : InventoryPalette.BgSolid;
-                fg = InventoryPalette.Text;
-                border = hover ? InventoryPalette.Outline : InventoryPalette.OutlineVariant;
-            }
-
-            _ui.DrawRect(x, y, w, h, bg);
-            _ui.DrawOutline(x, y, w, h, 1f, border);
-            _ui.DrawTextCenteredY(
-                FitTextCached(label, w - 16f, 0.30f, Font.ChaletComprimeCologne),
-                x + w * 0.5f,
+            bool clicked = UiKit.Button(
+                _ui,
+                x,
                 y,
+                w,
                 h,
-                0.30f,
-                fg,
-                Alignment.Center,
-                Font.ChaletComprimeCologne);
-
-            return hover && _ui.LeftJustPressed && !_waitAcceptRelease;
+                label,
+                new UiButtonProps(
+                    variant: primary ? UiVariant.Accent : UiVariant.Outline,
+                    size: UiSize.Lg,
+                    disabled: !enabled,
+                    drawOutline: true,
+                    font: Font.ChaletComprimeCologne));
+            return clicked && !_waitAcceptRelease;
         }
 
         private void DrawNoticeToastIfActive(float cardX, float y, float cardW, long nowMs)
@@ -1220,23 +1203,8 @@ namespace EvoV.Fishing
                 return;
             }
 
-            const float toastH = 34f;
-            float textW = _ui.MeasureTextWidth(_notice, 0.28f, Font.ChaletLondon);
-            float toastW = Math.Min(cardW, Math.Max(220f, textW + 32f));
-            float toastX = cardX + (cardW - toastW) * 0.5f;
-            Color accent = _noticeIsError ? InventoryPalette.Warning : InventoryPalette.Success;
-
-            _ui.DrawRect(toastX, y, toastW, toastH, InventoryPalette.BgSolid);
-            _ui.DrawOutline(toastX, y, toastW, toastH, 1f, accent);
-            _ui.DrawTextCenteredY(
-                FitTextCached(_notice, toastW - 20f, 0.28f, Font.ChaletLondon),
-                toastX + toastW * 0.5f,
-                y,
-                toastH,
-                0.28f,
-                accent,
-                Alignment.Center,
-                Font.ChaletLondon);
+            Color accent = _noticeIsError ? UiColors.Warning : UiColors.Success;
+            UiKit.Toast(_ui, cardX + cardW * 0.5f, y, cardW, _notice, accent, borderColor: accent, textScale: UiType.BodyActive);
         }
 
         private void RebuildTabData(InventoryService inventory)
