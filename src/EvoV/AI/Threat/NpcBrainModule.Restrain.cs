@@ -252,7 +252,6 @@ namespace EvoV.AI
 
             _restrainedAppliedHandles.Remove(handle);
             _restrainedAnimLastMs.Remove(handle);
-            _restraintItemByHandle.Remove(handle);
             _restraintItemByHandle.TryGetValue(handle, out string returnedItem);
             _restraintItemByHandle.Remove(handle);
 
@@ -324,6 +323,7 @@ namespace EvoV.AI
             _restrainedAppliedHandles.TryGetValue(handle, out expectedModelHash);
             _restrainedAppliedHandles.Remove(handle);
             _restrainedAnimLastMs.Remove(handle);
+            _restraintItemByHandle.Remove(handle);
 
             if (ped != null && ped.Exists() &&
                 (expectedModelHash == 0 || ped.Model.Hash == expectedModelHash))
@@ -425,8 +425,25 @@ namespace EvoV.AI
 
             _restrainedAppliedHandles.Clear();
             _restrainedAnimLastMs.Clear();
+            _restraintItemByHandle.Clear();
             _restrainedTeardownBuffer.Clear();
             _restrainAnimDictsRequested = false;
+        }
+
+        public bool IsPedProtectedInSafehouse(int handle)
+        {
+            if (handle == 0)
+            {
+                return false;
+            }
+
+            if (_registry.IsBeingCarried(handle) || _restrainedAppliedHandles.ContainsKey(handle))
+            {
+                return true;
+            }
+
+            return _registry.TryGetState(handle, out NpcTrackedState state) &&
+                   state.CurrentState == NpcBehaviorState.Restrained;
         }
     }
 }

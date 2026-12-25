@@ -224,7 +224,9 @@ namespace EvoV
                         _survivalState.ForceAutoSave("interior-state");
                     }
                 },
-                isProtectedPed: handle => _npcInteractionModule != null && _npcInteractionModule.IsProtectedCompanion(handle),
+                isProtectedPed: handle =>
+                    (_npcInteractionModule != null && _npcInteractionModule.IsProtectedCompanion(handle)) ||
+                    (_npcBrainModule != null && _npcBrainModule.IsPedProtectedInSafehouse(handle)),
                 getFollowingCompanionHandles: () => _npcInteractionModule != null
                     ? _npcInteractionModule.GetFollowingCompanionHandles()
                     : Array.Empty<int>());

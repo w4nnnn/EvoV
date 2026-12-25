@@ -40,11 +40,13 @@ namespace EvoV.AI
             public long LastProgressMs;
             public long ExitStartedMs;
             public int ApproachRetries;
+            public bool DepartDriveDispatched;
         }
 
         private void BeginPatrolCarDeparture(long nowMs, Vector3 playerPos)
         {
             PatrolCarUnit unit = _patrolCarUnit;
+            unit.DepartDriveDispatched = false;
             EvoVNatives.TaskEnterVehicle(unit.DriverHandle, unit.CarHandle, 8000, -1, 2.0f, 1);
             EvoVNatives.TaskEnterVehicle(unit.PassengerHandle, unit.CarHandle, 8000, 0, 2.0f, 1);
 
@@ -80,16 +82,20 @@ namespace EvoV.AI
             bool passengerBoarded = EvoVNatives.IsPedInVehicle(unit.PassengerHandle, unit.CarHandle, false);
             if (driverBoarded && passengerBoarded)
             {
-                EvoVNatives.SetVehicleSirenOn(unit.CarHandle, true);
-                EvoVNatives.TaskVehicleDriveToCoordLongrange(
-                    unit.DriverHandle,
-                    unit.CarHandle,
-                    unit.DespawnX,
-                    unit.DespawnY,
-                    unit.DespawnZ,
-                    PatrolCarDepartSpeed,
-                    PatrolCarDrivingStyle,
-                    PatrolCarParkRadius);
+                if (!unit.DepartDriveDispatched)
+                {
+                    unit.DepartDriveDispatched = true;
+                    EvoVNatives.SetVehicleSirenOn(unit.CarHandle, true);
+                    EvoVNatives.TaskVehicleDriveToCoordLongrange(
+                        unit.DriverHandle,
+                        unit.CarHandle,
+                        unit.DespawnX,
+                        unit.DespawnY,
+                        unit.DespawnZ,
+                        PatrolCarDepartSpeed,
+                        PatrolCarDrivingStyle,
+                        PatrolCarParkRadius);
+                }
 
                 Vector3 carPos = car.Position;
                 if (BoloPatrolPlanner.ShouldDespawnAfterDepart(

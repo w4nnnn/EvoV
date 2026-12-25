@@ -42,7 +42,6 @@ namespace EvoV.UI
     /// </summary>
     internal sealed class EvoVUiCanvas
     {
-        private static readonly Control[] DisabledControls = BuildDisabledControls();
         private static readonly Dictionary<string, CustomSprite> _spriteCache =
             new Dictionary<string, CustomSprite>(StringComparer.OrdinalIgnoreCase);
         private static readonly TextureLoadBudget _textureLoadBudget =
@@ -743,25 +742,6 @@ namespace EvoV.UI
             return true;
         }
 
-        private static Control[] BuildDisabledControls()
-        {
-            var all = (Control[])Enum.GetValues(typeof(Control));
-            var list = new List<Control>(all.Length);
-            for (int i = 0; i < all.Length; i++)
-            {
-                Control ctrl = all[i];
-                // Keep CursorX and CursorY enabled so GameScreen.Cursor & SET_MOUSE_CURSOR_THIS_FRAME track mouse motion.
-                if (ctrl == Control.CursorX || ctrl == Control.CursorY)
-                {
-                    continue;
-                }
-
-                list.Add(ctrl);
-            }
-
-            return list.ToArray();
-        }
-
         /// <summary>
         /// One-frame disable of combat mouse and pause controls. Used on the frame a window
         /// closes (or is force-closed) and during post-close grace so a still-held left click
@@ -778,10 +758,10 @@ namespace EvoV.UI
 
         private static void DisableGameplayControlsKeepingCursor()
         {
-            for (int i = 0; i < DisabledControls.Length; i++)
-            {
-                EvoVNatives.DisableControlAction(0, (int)DisabledControls[i], true);
-            }
+            EvoVNatives.DisableAllControlActions(0);
+            // Keep CursorX and CursorY enabled so GameScreen.Cursor & SET_MOUSE_CURSOR_THIS_FRAME track mouse motion.
+            EvoVNatives.EnableControlAction(0, (int)Control.CursorX, true);
+            EvoVNatives.EnableControlAction(0, (int)Control.CursorY, true);
         }
     }
 }

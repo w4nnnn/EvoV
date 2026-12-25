@@ -38,7 +38,7 @@
     <Compile Remove="..\..\src\EvoV\Inventory\UI\InventorySlotPainter.cs" />
     <Compile Remove="..\..\src\EvoV\Inventory\UI\InventoryUi.cs" />
     <Compile Remove="..\..\src\EvoV\Inventory\UI\NpcLootUi.cs" />
-    <Compile Remove="..\..\src\EvoV\Interiors\*Module.cs" />
+    <Compile Remove="..\..\src\EvoV\Interiors\*Module*.cs" />
     <Compile Remove="..\..\src\EvoV\Interiors\*Ui.cs" />
     <Compile Remove="..\..\src\EvoV\Sandbox\*Module.cs" />
     <Compile Remove="..\..\src\EvoV\Survival\NativeStatStore.cs" />
@@ -57,7 +57,7 @@
     <Compile Remove="..\..\src\EvoV\UI\ContextActionMenuUi.cs" />
     <Compile Remove="..\..\src\EvoV\Shops\*Module.cs" />
     <Compile Remove="..\..\src\EvoV\Shops\*Ui.cs" />
-    <Compile Remove="..\..\src\EvoV\Fishing\*Module.cs" />
+    <Compile Remove="..\..\src\EvoV\Fishing\*Module*.cs" />
     <Compile Remove="..\..\src\EvoV\Fishing\*Ui.cs" />
     <Compile Remove="..\..\src\EvoV\Phone\*Module.cs" />
     <Compile Remove="..\..\src\EvoV\Phone\PhoneUi*.cs" />
