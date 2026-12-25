@@ -5,8 +5,8 @@ using System.Globalization;
 using System.Windows.Forms;
 using EvoV.AI;
 using EvoV.GameBridge;
-using EvoV.Inventory;
 using EvoV.UI;
+using EvoV.UI.Kit;
 using GTA;
 using GTA.Math;
 using LemonUI.Tools;
@@ -60,8 +60,8 @@ namespace EvoV.Shops
             }
 
             _drawItems.Clear();
-            _drawItems.Add(new ContextMenuItem("1", "Belanja", InventoryPalette.Accent));
-            _drawItems.Add(new ContextMenuItem("2", "Kerja Kasir", InventoryPalette.Matcha));
+            _drawItems.Add(new ContextMenuItem("1", "Belanja", UiColors.Accent));
+            _drawItems.Add(new ContextMenuItem("2", "Kerja Kasir", UiColors.Matcha));
 
             _controller.UpdateAndDraw(
                 "KASIR",
@@ -128,39 +128,47 @@ namespace EvoV.Shops
             float x = (screenW - boxW) * 0.5f;
             const float y = 944f;
 
-            _canvas.DrawRect(x, y, boxW, boxH, InventoryPalette.Bg);
-            _canvas.DrawOutline(x, y, boxW, boxH, 1.25f, InventoryPalette.Matcha);
-            _canvas.DrawRect(x, y, 3f, boxH, InventoryPalette.Matcha);
+            UiKit.Card(
+                _canvas,
+                x,
+                y,
+                boxW,
+                boxH,
+                new UiCardProps(
+                    background: UiColors.Bg,
+                    borderColor: UiColors.Matcha,
+                    borderThickness: 1.25f,
+                    topAccentHeight: 0f,
+                    leftAccentColor: UiColors.Matcha,
+                    leftAccentWidth: 3f));
 
             string title = "SHIFT KASIR  |  " + session.Store.Name;
             string fittedTitle = _canvas.FitTextWithEllipsis(title, boxW - 125f, 0.27f, Font.ChaletComprimeCologne);
-            _canvas.DrawText(fittedTitle, x + 14f, y + 7f, 0.27f, InventoryPalette.Text, Alignment.Left, Font.ChaletComprimeCologne);
+            _canvas.DrawText(fittedTitle, x + 14f, y + 7f, 0.27f, UiColors.Text, Alignment.Left, Font.ChaletComprimeCologne);
 
             if (isNightShift)
             {
                 const float badgeW = 92f;
                 const float badgeH = 18f;
-                float bx = x + boxW - badgeW - 12f;
-                float by = y + 8f;
-                _canvas.DrawRect(bx, by, badgeW, badgeH, InventoryPalette.Accent);
-                _canvas.DrawTextCenteredY(
-                    "MALAM +$15",
-                    bx + badgeW * 0.5f,
-                    by,
+                UiKit.Badge(
+                    _canvas,
+                    x + boxW - badgeW - 12f,
+                    y + 8f,
+                    badgeW,
                     badgeH,
-                    0.17f,
-                    InventoryPalette.OnAccent,
-                    Alignment.Center,
-                    Font.ChaletLondon);
+                    "MALAM +$15",
+                    new UiBadgeProps(
+                        variant: UiVariant.Accent,
+                        textScale: 0.17f));
             }
 
             string stats = $"Pelanggan: {session.CustomersServed}   |   Upah: ${session.TotalEarned:N0}   |   Streak: {session.CurrentStreak}x";
-            _canvas.DrawText(stats, x + 14f, y + 30f, 0.22f, InventoryPalette.Success, Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawText(stats, x + 14f, y + 30f, UiType.Caption, UiColors.Success, Alignment.Left, Font.ChaletLondon);
 
             string safeStatus = string.IsNullOrWhiteSpace(statusLine) ? "Menunggu pelanggan..." : statusLine;
             string fittedStatus = _canvas.FitTextWithEllipsis(safeStatus, boxW - 140f, 0.20f, Font.ChaletLondon);
-            _canvas.DrawText(fittedStatus, x + 14f, y + 51f, 0.20f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
-            _canvas.DrawText("[X] Akhiri Shift", x + boxW - 12f, y + 51f, 0.20f, InventoryPalette.TextMuted, Alignment.Right, Font.ChaletLondon);
+            _canvas.DrawText(fittedStatus, x + 14f, y + 51f, 0.20f, UiColors.TextSecondary, Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawText("[X] Akhiri Shift", x + boxW - 12f, y + 51f, 0.20f, UiColors.TextMuted, Alignment.Right, Font.ChaletLondon);
         }
 
         public void DrawFeedbackToast(ShiftCheckoutOutcome outcome, long nowMs, long expiresAtMs)
@@ -176,14 +184,24 @@ namespace EvoV.Shops
             float x = (screenW - boxW) * 0.5f;
             const float y = 884f;
 
-            Color accent = outcome.IsCorrect ? InventoryPalette.Success : InventoryPalette.Warning;
-            _canvas.DrawRect(x, y, boxW, boxH, InventoryPalette.Bg);
-            _canvas.DrawOutline(x, y, boxW, boxH, 1.25f, accent);
-            _canvas.DrawRect(x, y, 3f, boxH, accent);
+            Color accent = outcome.IsCorrect ? UiColors.Success : UiColors.Warning;
+            UiKit.Card(
+                _canvas,
+                x,
+                y,
+                boxW,
+                boxH,
+                new UiCardProps(
+                    background: UiColors.Bg,
+                    borderColor: accent,
+                    borderThickness: 1.25f,
+                    topAccentHeight: 0f,
+                    leftAccentColor: accent,
+                    leftAccentWidth: 3f));
 
             _canvas.DrawText(outcome.Title, x + 14f, y + 6f, 0.25f, accent, Alignment.Left, Font.ChaletComprimeCologne);
             string fittedDetail = _canvas.FitTextWithEllipsis(outcome.Detail, boxW - 26f, 0.20f, Font.ChaletLondon);
-            _canvas.DrawText(fittedDetail, x + 14f, y + 27f, 0.20f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawText(fittedDetail, x + 14f, y + 27f, 0.20f, UiColors.TextSecondary, Alignment.Left, Font.ChaletLondon);
         }
 
         public void UpdateAndDrawCheckoutModal(
@@ -265,51 +283,65 @@ namespace EvoV.Shops
             float y = (1080f - cardH) * 0.5f - 20f;
 
             // Main modal panel
-            _canvas.DrawRect(x, y, cardW, cardH, InventoryPalette.Bg);
-            _canvas.DrawOutline(x, y, cardW, cardH, 1.5f, InventoryPalette.Accent);
-            _canvas.DrawRect(x, y, cardW, 3f, InventoryPalette.Accent);
+            UiKit.Card(
+                _canvas,
+                x,
+                y,
+                cardW,
+                cardH,
+                new UiCardProps(
+                    background: UiColors.Bg,
+                    borderColor: UiColors.Accent,
+                    borderThickness: 1.5f,
+                    topAccentColor: UiColors.Accent,
+                    topAccentHeight: 3f));
 
             // Header
-            _canvas.DrawRect(x + 1f, y + 3f, cardW - 2f, 44f, InventoryPalette.Surface);
-            _canvas.DrawText("MESIN KASIR", x + 16f, y + 10f, 0.34f, InventoryPalette.Text, Alignment.Left, Font.ChaletComprimeCologne);
+            _canvas.DrawRect(x + 1f, y + 3f, cardW - 2f, 44f, UiColors.Surface);
+            _canvas.DrawText("MESIN KASIR", x + 16f, y + 10f, 0.34f, UiColors.Text, Alignment.Left, Font.ChaletComprimeCologne);
             string storeTag = _canvas.FitTextWithEllipsis(session.Store.Name, 190f, 0.20f, Font.ChaletLondon);
-            _canvas.DrawText(storeTag, x + cardW - 16f, y + 16f, 0.20f, InventoryPalette.TextMuted, Alignment.Right, Font.ChaletLondon);
-            _canvas.DrawRect(x, y + 47f, cardW, 1f, InventoryPalette.Divider);
+            _canvas.DrawText(storeTag, x + cardW - 16f, y + 16f, 0.20f, UiColors.TextMuted, Alignment.Right, Font.ChaletLondon);
+            UiKit.Divider(_canvas, x, y + 47f, cardW);
 
             // Customer & speed tip timer bar
             float curY = y + 56f;
-            _canvas.DrawText("Pelanggan: " + order.CustomerName, x + 16f, curY, 0.23f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawText("Pelanggan: " + order.CustomerName, x + 16f, curY, 0.23f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
 
             long elapsedMs = Math.Max(0L, nowMs - order.OpenedAtMs);
             string tipStatus = elapsedMs <= ShopShiftSession.FastCheckoutWindowMs
                 ? "TIP CEPAT +$15"
                 : (elapsedMs <= ShopShiftSession.NormalCheckoutWindowMs ? "TIP +$8" : "TANPA TIP");
             Color tipCol = elapsedMs <= ShopShiftSession.FastCheckoutWindowMs
-                ? InventoryPalette.Success
-                : (elapsedMs <= ShopShiftSession.NormalCheckoutWindowMs ? InventoryPalette.Warning : InventoryPalette.TextMuted);
+                ? UiColors.Success
+                : (elapsedMs <= ShopShiftSession.NormalCheckoutWindowMs ? UiColors.Warning : UiColors.TextMuted);
             _canvas.DrawText(tipStatus, x + cardW - 16f, curY + 1f, 0.19f, tipCol, Alignment.Right, Font.ChaletLondon);
             curY += 24f;
 
             float tipProgress = Math.Max(0f, 1f - ((float)elapsedMs / ShopShiftSession.NormalCheckoutWindowMs));
             float barW = cardW - 32f;
-            _canvas.DrawRect(x + 16f, curY, barW, 5f, InventoryPalette.BgSolid);
-            if (tipProgress > 0.01f)
-            {
-                _canvas.DrawRect(x + 16f, curY, barW * tipProgress, 5f, tipCol);
-            }
+            UiKit.ProgressBar(_canvas, x + 16f, curY, barW, 5f, tipProgress, fillColor: tipCol);
             curY += 14f;
 
             // Scanned items box
-            _canvas.DrawRect(x + 16f, curY, barW, itemsH, InventoryPalette.Surface);
-            _canvas.DrawOutline(x + 16f, curY, barW, itemsH, 1f, InventoryPalette.Divider);
+            UiKit.Card(
+                _canvas,
+                x + 16f,
+                curY,
+                barW,
+                itemsH,
+                new UiCardProps(
+                    background: UiColors.Surface,
+                    borderColor: UiColors.Divider,
+                    borderThickness: 1f,
+                    topAccentHeight: 0f));
             float itemY = curY + 7f;
             for (int i = 0; i < order.Items.Count; i++)
             {
                 ShiftCartItem item = order.Items[i];
-                string left = _canvas.FitTextWithEllipsis($"{item.Quantity}x {item.Label}", barW - 84f, 0.22f, Font.ChaletLondon);
+                string left = _canvas.FitTextWithEllipsis($"{item.Quantity}x {item.Label}", barW - 84f, UiType.Caption, Font.ChaletLondon);
                 string right = "$" + item.Subtotal.ToString("N0", CultureInfo.InvariantCulture);
-                _canvas.DrawText(left, x + 26f, itemY, 0.22f, InventoryPalette.Text, Alignment.Left, Font.ChaletLondon);
-                _canvas.DrawText(right, x + 16f + barW - 10f, itemY, 0.22f, InventoryPalette.TextSecondary, Alignment.Right, Font.ChaletLondon);
+                _canvas.DrawText(left, x + 26f, itemY, UiType.Caption, UiColors.Text, Alignment.Left, Font.ChaletLondon);
+                _canvas.DrawText(right, x + 16f + barW - 10f, itemY, UiType.Caption, UiColors.TextSecondary, Alignment.Right, Font.ChaletLondon);
                 itemY += 24f;
             }
             curY += itemsH + 12f;
@@ -317,80 +349,70 @@ namespace EvoV.Shops
             // Total & Cash Tendered two-column summary
             float halfW = (barW - 10f) * 0.5f;
             const float statH = 52f;
-            _canvas.DrawRect(x + 16f, curY, halfW, statH, InventoryPalette.Surface);
-            _canvas.DrawOutline(x + 16f, curY, halfW, statH, 1f, InventoryPalette.OutlineVariant);
-            _canvas.DrawText("TOTAL BELANJA", x + 26f, curY + 7f, 0.17f, InventoryPalette.TextMuted, Alignment.Left, Font.ChaletLondon);
-            _canvas.DrawText("$" + order.TotalPrice.ToString("N0", CultureInfo.InvariantCulture), x + 26f, curY + 23f, 0.30f, InventoryPalette.Text, Alignment.Left, Font.ChaletComprimeCologne);
+            UiKit.StatBox(
+                _canvas,
+                x + 16f,
+                curY,
+                halfW,
+                statH,
+                "TOTAL BELANJA",
+                "$" + order.TotalPrice.ToString("N0", CultureInfo.InvariantCulture));
 
             float rightBoxX = x + 16f + halfW + 10f;
-            _canvas.DrawRect(rightBoxX, curY, halfW, statH, InventoryPalette.Surface);
-            _canvas.DrawOutline(rightBoxX, curY, halfW, statH, 1f, InventoryPalette.Matcha);
-            _canvas.DrawText("UANG TUNAI", rightBoxX + 10f, curY + 7f, 0.17f, InventoryPalette.Matcha, Alignment.Left, Font.ChaletLondon);
-            _canvas.DrawText("$" + order.CashTendered.ToString("N0", CultureInfo.InvariantCulture), rightBoxX + 10f, curY + 23f, 0.30f, InventoryPalette.Success, Alignment.Left, Font.ChaletComprimeCologne);
+            UiKit.StatBox(
+                _canvas,
+                rightBoxX,
+                curY,
+                halfW,
+                statH,
+                "UANG TUNAI",
+                "$" + order.CashTendered.ToString("N0", CultureInfo.InvariantCulture),
+                labelColor: UiColors.Matcha,
+                valueColor: UiColors.Success,
+                borderColor: UiColors.Matcha);
             curY += statH + 14f;
 
             // Prompt label
             string prompt = isNightShift ? "PILIH KEMBALIAN (SHIFT MALAM +$15):" : "PILIH KEMBALIAN YANG PAS:";
-            _canvas.DrawText(prompt, x + 16f, curY, 0.20f, InventoryPalette.Accent, Alignment.Left, Font.ChaletLondon);
+            _canvas.DrawText(prompt, x + 16f, curY, 0.20f, UiColors.Accent, Alignment.Left, Font.ChaletLondon);
             curY += 22f;
 
             // 4 Change option buttons
             const float optH = 34f;
-            const float optGap = 6f;
+            const float optGap = UiSpace.Sm;
             for (int i = 0; i < order.ChangeOptions.Count; i++)
             {
                 int val = order.ChangeOptions[i];
-                bool selected = i == _selectedOptionIndex;
                 float oy = curY + i * (optH + optGap);
-
-                _canvas.DrawRect(x + 16f, oy, barW, optH, selected ? InventoryPalette.SlotActive : InventoryPalette.Surface);
-                _canvas.DrawOutline(x + 16f, oy, barW, optH, selected ? 1.5f : 1f, selected ? InventoryPalette.Accent : InventoryPalette.OutlineVariant);
-                if (selected)
-                {
-                    _canvas.DrawRect(x + 16f, oy, 3f, optH, InventoryPalette.Accent);
-                }
-
-                // Key badge [1]..[4]
-                const float badgeSize = 20f;
-                float bx = x + 26f;
-                float by = oy + (optH - badgeSize) * 0.5f;
-                _canvas.DrawRect(bx, by, badgeSize, badgeSize, selected ? InventoryPalette.Accent : InventoryPalette.BgSolid);
-                _canvas.DrawTextCenteredY(
-                    (i + 1).ToString(CultureInfo.InvariantCulture),
-                    bx + badgeSize * 0.5f,
-                    by,
-                    badgeSize,
-                    0.20f,
-                    selected ? InventoryPalette.OnAccent : InventoryPalette.TextMuted,
-                    Alignment.Center,
-                    Font.ChaletLondon);
-
                 string label = val == 0
                     ? "$0  (Uang Pas)"
                     : "$" + val.ToString("N0", CultureInfo.InvariantCulture);
-                _canvas.DrawTextCenteredY(
-                    label,
-                    bx + badgeSize + 12f,
+                UiKit.ListRow(
+                    _canvas,
+                    x + 16f,
                     oy,
+                    barW,
                     optH,
-                    0.25f,
-                    selected ? InventoryPalette.Text : InventoryPalette.TextSecondary,
-                    Alignment.Left,
-                    Font.ChaletLondon);
+                    (i + 1).ToString(CultureInfo.InvariantCulture),
+                    label,
+                    new UiListRowProps(
+                        selected: i == _selectedOptionIndex,
+                        accentColor: UiColors.Accent,
+                        keySize: 20f));
             }
 
             // Footer
             const float footerH = 26f;
             float footY = y + cardH - footerH;
             _canvas.DrawRect(x, footY, cardW, footerH, Color.FromArgb(235, 14, 19, 16));
-            _canvas.DrawRect(x, footY, cardW, 1f, InventoryPalette.Divider);
+            UiKit.Divider(_canvas, x, footY, cardW);
             _canvas.DrawTextCenteredY(
                 "[W/S] Pilih  |  [ENTER / 1-4] Konfirmasi  |  [ESC] Tutup",
                 x + cardW * 0.5f,
                 footY,
                 footerH,
                 0.18f,
-                InventoryPalette.TextMuted,
+                UiColors.TextMuted,
                 Alignment.Center,
                 Font.ChaletLondon);
         }

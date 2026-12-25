@@ -4,7 +4,7 @@ using System.Drawing;
 using System.Windows.Forms;
 using EvoV.AI;
 using EvoV.GameBridge;
-using EvoV.Inventory;
+using EvoV.UI.Kit;
 using GTA;
 using GTA.Math;
 using LemonUI.Tools;
@@ -52,10 +52,12 @@ namespace EvoV.UI
         private bool _hasSmoothedPos;
         private float _smoothedX;
         private float _smoothedY;
+        private int _openAnimStartMs;
 
         public void ResetSmoothing()
         {
             _hasSmoothedPos = false;
+            _openAnimStartMs = 0;
         }
 
         public void Draw(
@@ -69,7 +71,8 @@ namespace EvoV.UI
             float worldAnchorX,
             float worldAnchorY,
             float fallbackX = -1f,
-            float fallbackY = -1f)
+            float fallbackY = -1f,
+            bool usePersona3Style = false)
         {
             if (items == null || items.Count == 0)
             {
@@ -132,6 +135,7 @@ namespace EvoV.UI
                 targetY = 1080f - cardH - 96f;
             }
 
+            bool justOpened = !_hasSmoothedPos;
             FloatingCardRect finalPos = ContextActionMenuLayout.SmoothAnchor(
                 _hasSmoothedPos,
                 _smoothedX,
@@ -141,27 +145,57 @@ namespace EvoV.UI
             _hasSmoothedPos = true;
             _smoothedX = finalPos.X;
             _smoothedY = finalPos.Y;
+            if (justOpened)
+            {
+                _openAnimStartMs = Game.GameTime;
+            }
 
             float x = finalPos.X;
             float y = finalPos.Y;
 
+            if (usePersona3Style)
+            {
+                DrawPersona3ShardMenu(
+                    x,
+                    y,
+                    cardW,
+                    safeTitle,
+                    hasBadge,
+                    safeBadge,
+                    badgeW,
+                    badgeTextColor,
+                    badgeBorderColor,
+                    items,
+                    clampedSelected);
+                return;
+            }
+
             // Translucent Matcha Noir card shell + subtle moss outline + Hot Pink top bar
-            _canvas.DrawRect(x, y, cardW, cardH, InventoryPalette.Bg);
-            _canvas.DrawOutline(x, y, cardW, cardH, 1.5f, InventoryPalette.OutlineVariant);
-            _canvas.DrawRect(x, y, cardW, 2.5f, InventoryPalette.Accent);
+            UiKit.Card(
+                _canvas,
+                x,
+                y,
+                cardW,
+                cardH,
+                new UiCardProps(
+                    background: UiColors.Bg,
+                    borderColor: UiColors.OutlineVariant,
+                    borderThickness: 1.5f,
+                    topAccentColor: UiColors.Accent,
+                    topAccentHeight: 2.5f));
 
             // Header
             float titleMaxW = hasBadge
                 ? Math.Max(48f, cardW - ContextActionMenuLayout.CardPad * 2f - badgeW - 10f)
                 : (cardW - ContextActionMenuLayout.CardPad * 2f);
-            string fittedTitle = _canvas.FitTextWithEllipsis(safeTitle, titleMaxW, 0.30f, Font.ChaletLondon);
+            string fittedTitle = _canvas.FitTextWithEllipsis(safeTitle, titleMaxW, UiType.Subhead, Font.ChaletLondon);
             _canvas.DrawTextCenteredY(
                 fittedTitle,
                 x + ContextActionMenuLayout.CardPad,
                 y + 3f,
                 ContextActionMenuLayout.HeaderHeight - 3f,
-                0.30f,
-                InventoryPalette.Text,
+                UiType.Subhead,
+                UiColors.Text,
                 Alignment.Left,
                 Font.ChaletLondon);
 
@@ -170,26 +204,27 @@ namespace EvoV.UI
                 const float badgeH = 22f;
                 float badgeX = x + cardW - ContextActionMenuLayout.CardPad - badgeW;
                 float badgeY = y + (ContextActionMenuLayout.HeaderHeight - badgeH) * 0.5f + 1f;
-                _canvas.DrawRect(badgeX, badgeY, badgeW, badgeH, InventoryPalette.Surface);
-                _canvas.DrawOutline(badgeX, badgeY, badgeW, badgeH, 1f, badgeBorderColor);
-                _canvas.DrawTextCenteredY(
-                    safeBadge,
-                    badgeX + badgeW * 0.5f,
+                UiKit.Badge(
+                    _canvas,
+                    badgeX,
                     badgeY,
+                    badgeW,
                     badgeH,
-                    0.22f,
-                    badgeTextColor,
-                    Alignment.Center,
-                    Font.ChaletLondon);
+                    safeBadge,
+                    new UiBadgeProps(
+                        background: UiColors.Surface,
+                        textColor: badgeTextColor,
+                        borderColor: badgeBorderColor,
+                        outlineThickness: 1f,
+                        textScale: UiType.Caption));
             }
 
             // Header divider
-            _canvas.DrawRect(
+            UiKit.Divider(
+                _canvas,
                 x + ContextActionMenuLayout.CardPad,
                 y + ContextActionMenuLayout.HeaderHeight,
-                cardW - ContextActionMenuLayout.CardPad * 2f,
-                1f,
-                InventoryPalette.Divider);
+                cardW - ContextActionMenuLayout.CardPad * 2f);
 
             // Single-line compact rows (no footer)
             float rowY = y + ContextActionMenuLayout.HeaderHeight + ContextActionMenuLayout.CardPad;
@@ -197,73 +232,112 @@ namespace EvoV.UI
             for (int i = 0; i < count; i++)
             {
                 ContextMenuItem item = items[i];
-                bool selected = i == clampedSelected;
-
-                Color rowBg = selected ? InventoryPalette.SlotActive : InventoryPalette.Surface;
-                Color borderCol = selected ? item.AccentColor : InventoryPalette.OutlineVariant;
-                Color labelCol = selected
-                    ? InventoryPalette.Text
-                    : (item.IsMuted
-                        ? InventoryPalette.TextMuted
-                        : (item.IsWarning ? InventoryPalette.Warning : InventoryPalette.TextSecondary));
-
-                _canvas.DrawRect(x + ContextActionMenuLayout.CardPad, rowY, rowW, ContextActionMenuLayout.RowHeight, rowBg);
-                _canvas.DrawOutline(x + ContextActionMenuLayout.CardPad, rowY, rowW, ContextActionMenuLayout.RowHeight, selected ? 1.5f : 1f, borderCol);
-
-                if (selected)
-                {
-                    _canvas.DrawRect(x + ContextActionMenuLayout.CardPad, rowY, 3.5f, ContextActionMenuLayout.RowHeight, item.AccentColor);
-                }
-
-                float keyX = x + ContextActionMenuLayout.CardPad + 9f;
-                float keyY = rowY + (ContextActionMenuLayout.RowHeight - ContextActionMenuLayout.KeyBoxSize) * 0.5f;
-                _canvas.DrawRect(
-                    keyX,
-                    keyY,
-                    ContextActionMenuLayout.KeyBoxSize,
-                    ContextActionMenuLayout.KeyBoxSize,
-                    selected ? item.AccentColor : InventoryPalette.BgSolid);
-                _canvas.DrawTextCenteredY(
-                    item.KeyText,
-                    keyX + ContextActionMenuLayout.KeyBoxSize * 0.5f,
-                    keyY,
-                    ContextActionMenuLayout.KeyBoxSize,
-                    0.24f,
-                    selected ? InventoryPalette.OnAccent : InventoryPalette.TextMuted,
-                    Alignment.Center,
-                    Font.ChaletLondon);
-
-                bool hasRightTag = !string.IsNullOrWhiteSpace(item.RightTag);
-                float rightReserve = hasRightTag
-                    ? (_canvas.MeasureTextWidth(item.RightTag, 0.22f, Font.ChaletLondon) + 18f)
-                    : 10f;
-                float labelX = keyX + ContextActionMenuLayout.KeyBoxSize + 10f;
-                float maxLabelW = Math.Max(30f, (x + ContextActionMenuLayout.CardPad + rowW) - labelX - rightReserve);
-                string fittedLabel = _canvas.FitTextWithEllipsis(item.Label, maxLabelW, 0.27f, Font.ChaletLondon);
-                _canvas.DrawTextCenteredY(
-                    fittedLabel,
-                    labelX,
+                UiKit.ListRow(
+                    _canvas,
+                    x + ContextActionMenuLayout.CardPad,
                     rowY,
+                    rowW,
                     ContextActionMenuLayout.RowHeight,
-                    0.27f,
-                    labelCol,
-                    Alignment.Left,
-                    Font.ChaletLondon);
-
-                if (hasRightTag)
-                {
-                    _canvas.DrawTextCenteredY(
-                        item.RightTag,
-                        x + ContextActionMenuLayout.CardPad + rowW - 10f,
-                        rowY,
-                        ContextActionMenuLayout.RowHeight,
-                        0.22f,
-                        selected ? item.AccentColor : InventoryPalette.TextMuted,
-                        Alignment.Right,
-                        Font.ChaletLondon);
-                }
+                    item.KeyText,
+                    item.Label,
+                    new UiListRowProps(
+                        selected: i == clampedSelected,
+                        accentColor: item.AccentColor,
+                        isWarning: item.IsWarning,
+                        isMuted: item.IsMuted,
+                        rightTag: item.RightTag,
+                        keySize: ContextActionMenuLayout.KeyBoxSize));
 
                 rowY += ContextActionMenuLayout.RowHeight + ContextActionMenuLayout.RowGap;
+            }
+        }
+
+        /// <summary>
+        /// Pure-native Persona 3–inspired borderless Sharp Shard Cascade renderer built on
+        /// <see cref="UiKit"/> primitives in EvoV's Matcha Noir &amp; Hot Pink palette.
+        /// </summary>
+        private void DrawPersona3ShardMenu(
+            float x,
+            float y,
+            float cardW,
+            string safeTitle,
+            bool hasBadge,
+            string safeBadge,
+            float badgeW,
+            Color badgeTextColor,
+            Color badgeBorderColor,
+            IReadOnlyList<ContextMenuItem> items,
+            int clampedSelected)
+        {
+            int count = items.Count;
+            int elapsedMs = Math.Max(0, Game.GameTime - _openAnimStartMs);
+
+            // Header slide-in (borderless dark translucent backing strip + condensed title + Hot Pink rule).
+            float hx = x + UiMotion.SlideInOffset(UiMotion.StaggerProgress(elapsedMs, 0, 0, 130), 20f);
+            const float headerH = 36f;
+
+            UiKit.HeaderStrip(
+                _canvas,
+                hx,
+                y,
+                cardW,
+                safeTitle,
+                new UiHeaderProps(
+                    height: headerH,
+                    background: UiColors.ShardHeaderBg,
+                    textColor: UiColors.Text,
+                    textScale: UiType.Title,
+                    font: Font.ChaletComprimeCologne,
+                    padLeft: 10f,
+                    bottomRuleColor: UiColors.Accent,
+                    bottomRuleHeight: 2.5f,
+                    badgeText: hasBadge ? safeBadge : null,
+                    badgeWidth: hasBadge ? badgeW : 0f,
+                    badgeHeight: 21f,
+                    badgeProps: new UiBadgeProps(
+                        background: UiColors.ShardBadgeBg,
+                        textColor: badgeTextColor,
+                        leftBarColor: badgeBorderColor,
+                        leftBarWidth: 2.5f,
+                        textScale: UiType.Caption)));
+
+            // Diagonally staggered floating rows (no outer box, compact padding).
+            const float idleRowH = 28f;
+            const float activeRowH = 33f;
+            const float rowStep = 34f;
+            const float idleKeyW = 28f;
+            const float activeKeyW = 32f;
+
+            float baseRowY = y + headerH + UiSpace.Sm;
+            for (int i = 0; i < count; i++)
+            {
+                ContextMenuItem item = items[i];
+                bool selected = i == clampedSelected;
+
+                float slideOffset = UiMotion.SlideInOffset(UiMotion.StaggerProgress(elapsedMs, i + 1, 22, 140), 24f);
+                float staggerX = i * -4.5f;
+                float activePopX = selected ? 10f : 0f;
+
+                float rowH = selected ? activeRowH : idleRowH;
+                float rx = x + staggerX + activePopX + slideOffset;
+                float ry = baseRowY + i * rowStep - (selected ? (activeRowH - idleRowH) * 0.5f : 0f);
+
+                UiKit.ShardRow(
+                    _canvas,
+                    rx,
+                    ry,
+                    cardW,
+                    rowH,
+                    item.KeyText,
+                    item.Label,
+                    new UiShardRowProps(
+                        selected: selected,
+                        accentColor: item.AccentColor,
+                        isWarning: item.IsWarning,
+                        isMuted: item.IsMuted,
+                        rightTag: item.RightTag,
+                        keyWidth: selected ? activeKeyW : idleKeyW,
+                        keyBodyGap: 3f));
             }
         }
     }
@@ -460,8 +534,8 @@ namespace EvoV.UI
             _menuUi.Draw(
                 headerTitle,
                 headerBadge,
-                InventoryPalette.TextSecondary,
-                InventoryPalette.OutlineVariant,
+                UiColors.TextSecondary,
+                UiColors.OutlineVariant,
                 items,
                 _selectedIndex,
                 hasAnchor,

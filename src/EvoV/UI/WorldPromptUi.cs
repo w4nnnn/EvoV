@@ -2,7 +2,7 @@ using System;
 using System.Drawing;
 using EvoV.AI;
 using EvoV.GameBridge;
-using EvoV.Inventory;
+using EvoV.UI.Kit;
 using GTA.Math;
 using LemonUI.Tools;
 using Alignment = GTA.UI.Alignment;
@@ -18,8 +18,8 @@ namespace EvoV.UI
     }
 
     /// <summary>
-    /// Shared GTA 6-style world-space floating prompt pill adhering to DESIGN.md
-    /// (Matcha Noir &amp; Hot Pink InventoryPalette, ASCII/Latin glyphs only, zero off-screen fallback).
+    /// Shared GTA 6-style world-space floating prompt pill built on <see cref="UiKit"/>
+    /// (Matcha Noir &amp; Hot Pink palette, ASCII/Latin glyphs only, zero off-screen fallback).
     /// </summary>
     internal static class WorldPromptUi
     {
@@ -30,11 +30,11 @@ namespace EvoV.UI
             switch (tone)
             {
                 case WorldPromptTone.Safehouse:
-                    return InventoryPalette.Matcha;
+                    return UiColors.Matcha;
                 case WorldPromptTone.Warning:
-                    return InventoryPalette.Warning;
+                    return UiColors.Warning;
                 default:
-                    return InventoryPalette.Accent;
+                    return UiColors.Accent;
             }
         }
 
@@ -99,30 +99,42 @@ namespace EvoV.UI
                 1080f);
 
             Color accent = ResolveAccent(tone);
-            canvas.DrawRect(pos.X, pos.Y, pillW, pillH, InventoryPalette.Bg);
-            canvas.DrawOutline(pos.X, pos.Y, pillW, pillH, 1.25f, accent);
-            canvas.DrawRect(pos.X, pos.Y, 3f, pillH, accent);
+            UiKit.Card(
+                canvas,
+                pos.X,
+                pos.Y,
+                pillW,
+                pillH,
+                new UiCardProps(
+                    background: UiColors.Bg,
+                    borderColor: accent,
+                    borderThickness: 1.25f,
+                    topAccentHeight: 0f,
+                    leftAccentColor: accent,
+                    leftAccentWidth: 3f));
 
             float textX;
             if (hasKey)
             {
-                float keyX = pos.X + 9f;
+                float keyX = pos.X + UiSpace.Md;
                 float keyY = pos.Y + (pillH - keySize) * 0.5f;
-                canvas.DrawRect(keyX, keyY, keySize, keySize, accent);
-                canvas.DrawTextCenteredY(
-                    key,
-                    keyX + keySize * 0.5f,
+                UiKit.Keycap(
+                    canvas,
+                    keyX,
                     keyY,
                     keySize,
-                    0.24f,
-                    InventoryPalette.OnAccent,
-                    Alignment.Center,
-                    Font.ChaletLondon);
-                textX = keyX + keySize + 9f;
+                    keySize,
+                    key,
+                    new UiKeycapProps(
+                        background: accent,
+                        textColor: UiColors.OnAccent,
+                        textScale: UiType.Small,
+                        font: Font.ChaletLondon));
+                textX = keyX + keySize + UiSpace.Md;
             }
             else
             {
-                textX = pos.X + 12f;
+                textX = pos.X + UiSpace.Lg;
             }
 
             canvas.DrawTextCenteredY(
@@ -131,7 +143,7 @@ namespace EvoV.UI
                 pos.Y,
                 pillH,
                 0.27f,
-                InventoryPalette.Text,
+                UiColors.Text,
                 Alignment.Left,
                 Font.ChaletLondon);
         }

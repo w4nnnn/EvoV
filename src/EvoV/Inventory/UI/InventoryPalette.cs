@@ -1,51 +1,52 @@
 using System.Drawing;
 using EvoV.UI;
+using EvoV.UI.Kit;
 
 namespace EvoV.Inventory
 {
     /// <summary>
     /// Local Matcha Noir &amp; Hot Pink translucent palette for the inventory and NPC loot HUDs,
-    /// documented in DESIGN.md Section 2.4.
+    /// backed by centralized <see cref="UiColors"/> tokens.
     /// </summary>
     internal static class InventoryPalette
     {
-        // Translucent Matcha Noir dark-glass surfaces so the 3D world remains visible behind the HUD.
-        public static readonly Color Bg = Color.FromArgb(165, 16, 20, 17);            // card shell #101411 (~65%)
-        public static readonly Color BgSolid = Color.FromArgb(215, 16, 20, 17);       // preview / badge box #101411
-        public static readonly Color SurfaceElevated = Color.FromArgb(145, 20, 26, 22); // grid container #141A16 (~57%)
-        public static readonly Color Surface = Color.FromArgb(175, 26, 33, 28);        // panels / pills #1A211C (~69%)
-        public static readonly Color Slot = Color.FromArgb(185, 32, 41, 35);           // occupied slot #202923 (~73%)
-        public static readonly Color SlotHover = Color.FromArgb(215, 42, 54, 46);      // hovered slot #2A362E
-        public static readonly Color SlotActive = Color.FromArgb(230, 52, 67, 57);     // selected slot #344339
-        public static readonly Color EmptySlot = Color.FromArgb(75, 16, 20, 17);       // empty slot #101411 (~29%)
-        public static readonly Color BadgeBg = Color.FromArgb(215, 14, 18, 15);        // qty pill #0E120F (~84%)
+        // Translucent Matcha Noir dark-glass surfaces delegated to UiColors (single source of truth).
+        public static readonly Color Bg = UiColors.Bg;
+        public static readonly Color BgSolid = UiColors.BgSolid;
+        public static readonly Color SurfaceElevated = UiColors.SurfaceElevated;
+        public static readonly Color Surface = UiColors.Surface;
+        public static readonly Color Slot = UiColors.Slot;
+        public static readonly Color SlotHover = UiColors.SlotHover;
+        public static readonly Color SlotActive = UiColors.SlotActive;
+        public static readonly Color EmptySlot = UiColors.EmptySlot;
+        public static readonly Color BadgeBg = UiColors.BadgeBg;
 
         // Text and sage/moss outlines.
-        public static readonly Color Text = Color.FromArgb(255, 232, 238, 232);        // #E8EEE8
-        public static readonly Color TextSecondary = Color.FromArgb(255, 191, 214, 190); // #BFD6BE (soft mint)
-        public static readonly Color TextMuted = Color.FromArgb(255, 134, 156, 137);   // #869C89 (muted sage)
-        public static readonly Color Outline = Color.FromArgb(255, 103, 156, 63);      // #679C3F (matcha green hover)
-        public static readonly Color OutlineVariant = Color.FromArgb(255, 68, 89, 73); // #445949 (moss border)
-        public static readonly Color Divider = Color.FromArgb(153, 68, 89, 73);        // #445949 / 60%
+        public static readonly Color Text = UiColors.Text;
+        public static readonly Color TextSecondary = UiColors.TextSecondary;
+        public static readonly Color TextMuted = UiColors.TextMuted;
+        public static readonly Color Outline = UiColors.Outline;
+        public static readonly Color OutlineVariant = UiColors.OutlineVariant;
+        public static readonly Color Divider = UiColors.Divider;
 
         // Hot Pink primary accent and Matcha/Mint green status.
-        public static readonly Color Accent = Color.FromArgb(255, 255, 75, 136);       // #FF4B88
-        public static readonly Color AccentHover = Color.FromArgb(255, 255, 110, 158); // #FF6E9E
-        public static readonly Color OnAccent = Color.FromArgb(255, 27, 0, 11);        // #1B000B
-        public static readonly Color Success = Color.FromArgb(255, 124, 232, 117);     // #7CE875 (mint-matcha)
-        public static readonly Color Matcha = Color.FromArgb(255, 103, 156, 63);       // #679C3F (rich matcha)
-        public static readonly Color Destructive = Color.FromArgb(255, 147, 0, 10);    // #93000A
-        public static readonly Color DestructiveHover = Color.FromArgb(255, 185, 28, 28);
-        public static readonly Color OnDestructive = Color.FromArgb(255, 255, 218, 214); // #FFDAD6
-        public static readonly Color Warning = Color.FromArgb(255, 255, 180, 171);     // #FFB4AB
+        public static readonly Color Accent = UiColors.Accent;
+        public static readonly Color AccentHover = UiColors.AccentHover;
+        public static readonly Color OnAccent = UiColors.OnAccent;
+        public static readonly Color Success = UiColors.Success;
+        public static readonly Color Matcha = UiColors.Matcha;
+        public static readonly Color Destructive = UiColors.Destructive;
+        public static readonly Color DestructiveHover = UiColors.DestructiveHover;
+        public static readonly Color OnDestructive = UiColors.OnDestructive;
+        public static readonly Color Warning = UiColors.Warning;
 
-        public static readonly Color ActionDisabledBg = Color.FromArgb(255, 34, 42, 36);
-        public static readonly Color ActionDisabledFg = Color.FromArgb(255, 108, 124, 112);
+        public static readonly Color ActionDisabledBg = UiColors.DisabledBg;
+        public static readonly Color ActionDisabledFg = UiColors.DisabledFg;
 
         public static readonly Color White = Color.FromArgb(255, 255, 255, 255);
 
         /// <summary>Subtle fullscreen tint behind the centered translucent HUD card.</summary>
-        public static readonly Color Backdrop = Color.FromArgb(70, 8, 12, 9);
+        public static readonly Color Backdrop = UiColors.Backdrop;
 
         /// <summary>Plain uppercase type label matching the reference category chrome.</summary>
         public static string CategoryLabel(string type)

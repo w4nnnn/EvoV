@@ -53,6 +53,7 @@
     <Compile Remove="..\..\src\EvoV\UI\MainMenu\EvoVMainMenu.cs" />
     <Compile Remove="..\..\src\EvoV\UI\Hud\SurvivalHud.cs" />
     <Compile Remove="..\..\src\EvoV\UI\Common\EvoVUiPrimitives.cs" />
+    <Compile Remove="..\..\src\EvoV\UI\Kit\UiComponents.cs" />
     <Compile Remove="..\..\src\EvoV\UI\WorldPromptUi.cs" />
     <Compile Remove="..\..\src\EvoV\UI\ContextActionMenuUi.cs" />
     <Compile Remove="..\..\src\EvoV\Shops\*Module.cs" />

@@ -248,7 +248,8 @@ namespace EvoV.AI
                 selectedIndex,
                 hasWorldAnchor,
                 worldAnchorX,
-                worldAnchorY);
+                worldAnchorY,
+                usePersona3Style: true);
         }
 
         private void DrawGivePickerCard(

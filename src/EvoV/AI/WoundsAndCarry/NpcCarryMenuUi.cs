@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using EvoV.Inventory;
 using EvoV.UI;
+using EvoV.UI.Kit;
 using GTA.Math;
 
 namespace EvoV.AI
@@ -78,7 +78,7 @@ namespace EvoV.AI
                 _drawItems.Add(new ContextMenuItem(
                     (i + 1).ToString(),
                     opt.Title,
-                    opt.IsWarning ? InventoryPalette.Warning : InventoryPalette.Accent,
+                    opt.IsWarning ? UiColors.Warning : UiColors.Accent,
                     isWarning: opt.IsWarning));
             }
 
