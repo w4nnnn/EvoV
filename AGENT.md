@@ -31,7 +31,7 @@
 - **Bahasa, Build & Testing:**
   - C# menargetkan **.NET Framework 4.8** (`net48`)
   - Build di Linux menggunakan `dotnet` SDK + `Microsoft.NETFramework.ReferenceAssemblies`, mereferensikan DLL di `libs/`
-  - Unit test di `tests/EvoV.Tests/EvoV.Tests.csproj` (xUnit, saat ini 516 test) menargetkan `net10.0` dengan `<RollForward>Major</RollForward>` agar `./tools/build.sh` dan `dotnet test` berjalan mulus di host .NET 10 maupun .NET 11+.
+  - Unit test di `tests/EvoV.Tests/EvoV.Tests.csproj` (xUnit, saat ini 887 test) menargetkan `net10.0` dengan `<RollForward>Major</RollForward>` agar `./tools/build.sh` dan `dotnet test` berjalan mulus di host .NET 10 maupun .NET 11+.
   - CI workflow tersedia di `.github/workflows/build.yml`.
   - Jangan memakai DLL jadi atau API yang hanya ada di SHVDN nightly upstream jika tidak tersedia di SHVDNE `v1.1.0.6` (misalnya tetap pertahankan `Ped.Money` dibanding `Ped.MoneyCarried`).
 - **Target Hardware:** NVIDIA GTX 1650 4GB, Intel Core i3-12100F, RAM 16GB
@@ -43,7 +43,7 @@
 Kembangkan semua fitur di dalam `src/EvoV/` sebagai **satu framework modular terpadu**, bukan script `.dll` terpisah yang saling bertabrakan:
 - **Core Loop & Tick Scheduler:** Mengatur interval update per modul (`Core/TickScheduler.cs`, misal pemindaian NPC setiap 250–500 ms, bukan tiap frame) agar FPS tetap stabil.
 - **Centralized NPC Registry / State Machine:** Satu registry `NpcState` berdasarkan `ped.Handle` dengan prioritas perilaku sehingga antar-modul tidak saling menimpa `Task` atau `CombatAttributes` milik `Ped` yang sama.
-- **UI Custom Canvas HUD:** Menu utama F7 (`MainMenuHubUi`), Character Creator (`CreatorStudioUi`), Inventory (`InventoryUi`), dan NPC Loot (`NpcLootUi`) memakai **custom canvas HUD** di atas `EvoVUiCanvas` (`UI/Common/EvoVUiPrimitives.cs`) menggunakan primitif gambar LemonUI — bukan `NativeMenu` legacy.
+- **UI Custom Canvas HUD & Centralized Toast:** Menu utama F7 (`MainMenuHubUi`), Character Creator (`CreatorStudioUi`), Inventory (`InventoryUi`), NPC Loot (`NpcLootUi`), HUD Radial + Smart HUD (`SurvivalHud`), serta prompt/menu *Borderless Sharp Shard* (`WorldPromptUi`, `ContextActionMenuUi`, `InteriorUnitPickerUi`, `NpcInteractionUi`) memakai **custom canvas HUD** di atas `EvoVUiCanvas` (`UI/Common/EvoVUiPrimitives.cs`) dan kit zero-GC `EvoV.UI.Kit` — bukan `NativeMenu` legacy. Seluruh notifikasi gameplay terpusat lewat `EvoVToast.Post(...)` (menggantikan `Notification.PostTicker`).
 - **Keybind & Config Manager:** Simpan konfigurasi modul, keybind, dan state persistent ke format JSON (`Persistence/`).
 - **Helper Bersama (hindari duplikasi):**
   - `Core/EvoVMath.cs` — gunakan `ClampInt`, `ClampFloat`, `IsNonFinite`, `DistanceSq`/`Distance`, dan `FindNearest<T>` daripada menulis ulang helper matematika/jarak per modul.
@@ -60,7 +60,8 @@ Kembangkan semua fitur di dalam `src/EvoV/` sebagai **satu framework modular ter
 | `AI/WeaponAnim/` | Animasi senjata pemain (`PlayerWeaponAnim*`) |
 | `UI/Creator/` | Host `CharacterCreatorMenu*`, `CreatorStudioUi*`, kamera & mugshot studio |
 | `UI/MainMenu/` | Hub F7 (`EvoVMainMenu`, `MainMenuHub*`, `MainMenuLayout`) |
-| `UI/Hud/` | Survival HUD & formatter (`SurvivalHud`, `HudFormatter`) |
+| `UI/Hud/` | Radial Smart HUD (`SurvivalHud`, `SurvivalStatusHudLayout`, `SmartHudVisibilityController`), toast terpusat (`EvoVToast`, `EvoVToastFeed`), `HudFormatter`, serta `assets/` (11 sprite PNG 256×256 anti-aliased) |
+| `UI/Kit/` | Token & komponen UI zero-GC bersama (`UiTokens`, `UiComponents` — Matcha Noir & Hot Pink) |
 | `UI/Common/` | Kanvas UI & tema bersama (`EvoVUiPrimitives`) |
 | `Inventory/` & `Inventory/UI/` | Domain inventory, catalog `items.json`, ikon PNG (`icons/`), dan UI grid/loot (`Inventory/UI/`) |
 | `Character/`, `Core/`, `Diagnostics/`, `GameBridge/`, `Persistence/`, `Sandbox/`, `Survival/` | Validasi tampilan, model inti & math, logger, wrapper native (`EvoVNatives.*.cs`), penyimpanan JSON, isolasi sandbox, ekonomi & respawn |
@@ -100,6 +101,7 @@ Sebelum menulis atau memodifikasi kode, **wajib memverifikasi simbol, signature,
 7. **Patuhi lisensi open-source.** Utamakan adaptasi kode berlisensi **MIT / zlib / BSD**. Hindari menyalin kode **GPLv3** (misal MenyooSP) kecuali seluruh project `EvoV` diniatkan berlisensi GPLv3. Wajib cantumkan kredit dan notice lisensi asli untuk setiap kode yang diadaptasi.
 8. **Single-Player saja.** Jangan menambahkan fitur, bypass, atau hook yang menyentuh GTA Online.
 9. **Jujur terhadap batasan scripting.** Jika sebuah mekanik membutuhkan aset baru di luar kemampuan script C# (animasi baru, model 3D, file `.meta`/`.rpf`, atau audio baru via CodeWalker / OpenRPF / Sollumz), nyatakan secara eksplisit bahwa bagian tersebut berada di luar scripting dan jelaskan kebutuhan asetnya—jangan dipaksakan dengan kode fiktif.
+10. **Konvensi HUD, Toast & Batas Tekstur ScriptHookV.** Selalu kirim notifikasi gameplay melalui `EvoVToast.Post(...)` (jangan panggil `Notification.PostTicker` secara langsung). Saat merender custom texture ScriptHookV (`drawTexture`), patuhi batas maksimum **64 draw per tekstur per frame** (alasan gauge radial HUD memakai dekomposisi busur `{180°, 90°, 30°}` maksimal 4 draw per ring).
 
 ---
 

@@ -38,13 +38,18 @@ Panduan desain UI/UX resmi untuk **EvoV** (GTA V Enhanced / SHVDNE `v1.1.0.6` / 
 | `TextMuted` | `(255, 148, 163, 184)` | `#94A3B8` | Sub-judul, petunjuk kontrol, label tab non-aktif |
 | `TextDisabled` | `(140, 100, 116, 139)` | `#64748B` | Tombol/opsi yang tidak tersedia |
 
-### 2.3 Gameplay HUD Tokens (`SurvivalHud`)
-- **Cash Counter:** `Font.Pricedown`, scale `0.65f`, warna `(255, 114, 204, 114)` (`#72CC72`), `Outline = true`, `Shadow = true`.
-- **Sandbox Badge:** `Font.ChaletComprimeCologne`, scale `0.36f`, warna `(235, 240, 210, 120)` (`#F0D278`), `Outline = true`, `Shadow = true`.
+### 2.3 Gameplay HUD Tokens (`SurvivalHud` — Radial Smart HUD & Centralized `EvoVToast`)
+- **Top-Left Vital Rings (`SurvivalStatusHudLayout`):** 5 gauge lingkaran (*Borderless Radial*) — `Health` (`42px`) & `Armor` (`42px`) | garis pemisah vertikal `1px` | `Hunger` (`35px`), `Thirst` (`35px`), `Energy` (`35px`). Dirender dari 11 sprite PNG `256x256` RGBA (*4× supersampled* dari `1024x1024`) di `scripts/EvoV/hud/icons/` (`ring_bg.png`, `ring_arc_180/90/30.png`, dan 7 ikon *full-bleed* `ico_*.png` pada skala `0.48×` diameter). Dekomposisi busur rakus `{180°, 90°, 30°}` (2 draw untuk 100%, maks 4 draw/ring) agar jauh di bawah batas **64 draw/tekstur/frame** ScriptHookV.
+- **Top-Right Dual-Shard Ekonomi & Status:** `BANK` + `TUNAI` bergaya *Borderless Sharp Shard* (tanpa badge `SANDBOX`), diikuti banner kontekstual *Dual-Shard* `PURSUIT` / `SAKSI` / `BOLO` saat aktif.
+- **Bottom-Left Street Strip & Vehicle Gauges:** Terletak sejajar penuh di atas minimap native (`MinimapWidthPx = 270px`, `MinimapHeightPx = 165px`, celah `3px`). Strip Jalan/Kompas (`N | STREET | ZONE`, beralih ke `SPEED KM/H | GEAR` saat mengemudi) **selalu tampil**, ditemani 2 pill lingkaran `MESIN` & `BENSIN` tepat di atasnya saat mengemudi. Komponen vanilla `AreaName` & `StreetName` disembunyikan tiap frame.
+- **Smart HUD (Mode Balanced — `SmartHudVisibilityController`):** Minimap dan Strip Jalan tetap tampil permanen; 5 ring vital & `BANK | TUNAI` auto-hide dengan fade halus (`220ms` in / `550ms` out) saat aman/idle. Vital muncul otomatis saat nilai berubah, combat/aiming, sprint/berenang, atau tetap terlihat (*sticky*) bila `Health < 85%`, `Hunger/Thirst < 40%`, atau `Energy < 35%`; `BANK | TUNAI` muncul 6 detik saat saldo berubah. Tombol **`Z`** (`Control.MultiplayerInfo` / D-Pad Down) melakukan *peek* 5 detik untuk seluruh grup HUD; dapat dimatikan/nyalakan lewat **`SmartHudEnabled`** di `F7 → Pengaturan → Umum`.
+- **Centralized `EvoVToast` (Top-Right Staggered 2-Panel):** Menggantikan seluruh `Notification.PostTicker` (maks 3 toast aktif, juga tampil di Story Mode, meluncur naik otomatis saat `BANK | TUNAI` tersembunyi). Tiap toast terdiri dari:
+  - **Header Strip** (rata kanan, latar obsidian gelap, `Font.ChaletLondon` `0.23f` judul uppercase + inset badge kanan `0.20f` untuk nominal mata uang atau tag status `OK`/`WARN`/`ALERT`/`INFO`/`NEW` + garis bawah `2px` berwarna tone yang berfungsi sekaligus sebagai *timer bar*).
+  - **Body Shard** (celah vertikal `3px`, *stagger* kiri `4px`, `Font.ChaletLondon` `0.22f`, maks 2 baris, *fade-out* `350ms`). Auto-parse tag warna GTA `~g~/~r~/~y~/~o~/~b~/~p~` dan normalisasi dash.
 - **Telemetry Overlay:** backdrop `(140, 10, 14, 20)`, teks normal `(245, 235, 240, 245)`, `[WRN]` `(255, 255, 220, 120)`, `[ERR]` `(255, 255, 115, 115)`.
 
 ### 2.4 HUD & Menu Tokens (`EvoV.UI.Kit` / `UiColors` — Matcha Noir & Hot Pink)
-Seluruh menu & HUD EvoV (`MainMenuHubUi`, `InventoryUi`, `NpcLootUi`, `StashUi`, `BankingUi`, `ShopUi`, `FishingShopUi`, `PhoneUi`, `NpcInteractionUi`, `WorldPromptUi`, `ContextActionMenuUi`, serta HUD Minigame) memakai komponen terpusat zero-GC `EvoV.UI.Kit` (`UiTokens.cs`, `UiComponents.cs`) dengan palet **Matcha Noir & Hot Pink** semi-transparan agar dunia game di belakang HUD tetap terlihat jelas tanpa mengurangi keterbacaan teks.
+Seluruh menu & HUD EvoV (`SurvivalHud`, `MainMenuHubUi`, `InventoryUi`, `NpcLootUi`, `StashUi`, `BankingUi`, `ShopUi`, `FishingShopUi`, `PhoneUi`, `NpcInteractionUi`, `WorldPromptUi`, `ContextActionMenuUi`, `InteriorUnitPickerUi`, serta HUD Minigame) memakai komponen terpusat zero-GC `EvoV.UI.Kit` (`UiTokens.cs`, `UiComponents.cs`) dengan palet **Matcha Noir & Hot Pink** semi-transparan agar dunia game di belakang HUD tetap terlihat jelas tanpa mengurangi keterbacaan teks.
 
 | Token | ARGB (`Color.FromArgb`) | Hex | Kegunaan |
 |---|---|---|---|
@@ -66,12 +71,12 @@ Seluruh menu & HUD EvoV (`MainMenuHubUi`, `InventoryUi`, `NpcLootUi`, `StashUi`,
 
 ## 3. Tipografi & Aturan Glyph (Wajib GTA V)
 - **Skala & Font Standar (`1080p` scaled):**
-  - **Judul Panel Utama:** `Font.ChaletComprimeCologne`, scale `0.56f`.
-  - **Micro Label / Badge / Axis Hint:** `Font.ChaletLondon`, scale `0.22f` – `0.26f`.
+  - **Judul Panel Utama / Angka Besar HUD:** `Font.ChaletComprimeCologne`, scale `>= 0.28f` (mis. judul `0.56f`, saldo `$240,388`, speedometer). **Wajib diingat:** `ChaletComprimeCologne` terlihat gepeng/burik (*aliased*) pada skala kecil (`<= 0.26f`), sehingga **dilarang** dipakai untuk header kecil, badge, atau label mikro.
+  - **Micro Label / Header & Badge Toast / Axis Hint:** `Font.ChaletLondon`, scale `0.20f` – `0.26f`.
   - **Body / Tab / Tombol / Nilai:** `Font.ChaletLondon`, scale `0.27f` – `0.31f`.
   - **Nilai Menonjol (mis. Nama Karakter):** `Font.ChaletLondon`, scale `0.38f`.
 - **Aturan Karakter Bebas Tofu (`[]`):**
-  - Font bawaan GTA V (`ChaletLondon`) hanya mendukung karakter ASCII/Latin dasar serta simbol seperti `°`, `+`, `-`, `<`, `>`, `•`.
+  - Font bawaan GTA V (`ChaletLondon`) hanya mendukung karakter ASCII/Latin dasar serta simbol seperti `°`, `+`, `-`, `<`, `>`, `•`. Normalisasi karakter *em-dash* / *en-dash* (`—`/`–`) menjadi `-` biasa.
   - **DILARANG** memakai simbol panah/ikon Unicode non-Latin seperti `▲`, `▼`, `⟲`, `⟳`, `✓`, `✕`, atau emoji di teks `ScaledText` karena akan tampil sebagai kotak kosong (`[]`).
   - Gunakan label ASCII yang jelas: `Up` / `Dn`, `<` / `>`, `<< -30°` / `+30° >>`.
 
@@ -89,7 +94,7 @@ Seluruh menu & HUD EvoV (`MainMenuHubUi`, `InventoryUi`, `NpcLootUi`, `StashUi`,
 - **Centered Modal Hub (`MainMenuHubUi` — Menu `F7`):**
   - Memakai card terpusat `1040 x 740 px` (setara ukuran jendela Inventory & Loot) dengan palet transparan **Matcha Noir & Hot Pink** (`InventoryPalette`) dan dua tampilan terintegrasi:
     1) **Switch Karakter (`switch_pengaturan_tombol_pojok`):** Header (`< Kembali`, `+ KARAKTER BARU`, tombol pojok hijau `PENGATURAN MOD`), grid karakter 4 kolom × 2 baris scrollable dengan filter gender (`Semua | Pria | Wanita`) dan scrollbar pink `6px`, serta panel inspektor kanan (avatar bust, nama, kotak `KONDISI & RIWAYAT` + `UANG TUNAI` hijau, CTA `MASUK SANDBOX` / `SWITCH SEKARANG` / `KELUAR SANDBOX`, `EDIT PENAMPILAN`, dan `HAPUS` 2-klik).
-    2) **Pengaturan Mod (`pengaturan_mod`):** Header (`< Kembali`, `PENGATURAN MOD`, badge status `TERSIMPAN`, CTA hijau `SIMPAN PENGATURAN`), sidebar kategori kiri bergaya LemonUI dengan banner pink `KATEGORI` (`4 / 4`: `Umum & Tombol`, `Dunia & AI`, `Mekanik & Carry`, `Data & Diagnostik`), dan panel opsi kanan scrollable (keybind anti-tabrakan, segmented selector, slider, toggle switch, snapshot log, serta `RESET DEFAULT` 2-klik).
+    2) **Pengaturan Mod (`pengaturan_mod`):** Header (`< Kembali`, `PENGATURAN MOD`, badge status `TERSIMPAN`, CTA hijau `SIMPAN PENGATURAN`), sidebar kategori kiri bergaya LemonUI dengan banner pink `KATEGORI` (`4 / 4`: `Umum & Tombol`, `Dunia & AI`, `Mekanik & Carry`, `Data & Diagnostik`), dan panel opsi kanan scrollable (keybind anti-tabrakan, toggle `Smart HUD (Auto-Hide)`, segmented selector, slider, toggle switch, snapshot log, serta `RESET DEFAULT` 2-klik).
   - Tombol `Esc` keluar dari `Pengaturan Mod` ke `Switch Karakter`, lalu menutup menu utama tanpa memicu menu pause bawaan GTA.
 - **Inventory & NPC Loot HUD (`InventoryUi` & `NpcLootUi` — `InventoryUiLayout`):**
   - Kedua jendela berbagi dimensi card terpusat yang sama persis (`1040 x 740 px` pada `16:9`, `Pad = 24px`, border `1px` `OutlineVariant`) dengan latar `Matcha Noir` semi-transparan tanpa footer keycap bawah (`Kembali` + `ESC` menutup jendela).
@@ -100,8 +105,8 @@ Seluruh menu & HUD EvoV (`MainMenuHubUi`, `InventoryUi`, `NpcLootUi`, `StashUi`,
   - **Tanpa Footer Permanen (Footerless Card + Transient Toast):** Card modal tidak memiliki strip footer bawah; area grid kiri dan panel detail kanan memanjang penuh hingga padding bawah card (`OuterPad = 18px`). Feedback transaksi sementara ditampilkan sebagai toast mengambang ringkas di bawah card (`cardY + CardHeight + 12f`) hanya saat aktif.
   - **Pill Status Rata Kanan:** Indikator ekonomi dan muatan (`TUNAI`, `DIRTY`, `TAS`/`MUATAN`) selalu diletakkan rata kanan di header, disusun dari kanan ke kiri tanpa terhalang tombol tutup.
   - **Label CTA Aksi Massal Eksplisit:** Tombol aksi utama untuk transaksi massal wajib menyatakan jenis aksi, jumlah unit, dan dampak mata uang secara langsung (contoh: `JUAL SEMUA IKAN XX EKOR (+$XXX TUNAI)`).
-- **World-Space Prompt & NPC Context Menu Standard (`WorldPromptUi` & `ContextActionMenuUi` — Borderless Sharp Shard):**
-  - **Tanpa Border Luar & Tanpa Garis Aksen Tebal 1 Sisi:** Prompt interaksi dunia (`WorldPromptUi`) dan menu konteks NPC (`ContextActionMenuUi` mode *Sharp Shard*) dilarang memakai outline penuh ataupun border aksen tebal satu sisi (`leftAccentWidth`). Gunakan bidang persegi panjang tajam tanpa border yang bersih dan langsung terbaca di segala kondisi cahaya.
+- **World-Space Prompt & Context Menu Standard (`WorldPromptUi`, `ContextActionMenuUi`, `InteriorUnitPickerUi`, `NpcInteractionUi` — Borderless Sharp Shard):**
+  - **Tanpa Border Luar & Tanpa Garis Aksen Tebal 1 Sisi:** Prompt interaksi dunia (`WorldPromptUi`), menu konteks (`ContextActionMenuUi`), pemilih unit properti (`InteriorUnitPickerUi`), dan seluruh 7 sub-view `NpcInteractionUi` dilarang memakai outline penuh ataupun border aksen tebal satu sisi (`leftAccentWidth`). Gunakan bidang persegi panjang tajam tanpa border yang bersih dan langsung terbaca di segala kondisi cahaya.
   - **Dual-Shard Stagger (`WorldPromptUi`):** Baris utama setinggi `32px` terdiri dari *detached keycap* (`32x32px`, `Font.ChaletComprimeCologne`, warna tone `Accent` / `Matcha` / `Warning`) terpisah celah `3px` dari strip label putih kontras tinggi (`ShardActiveBg` + `ShardActiveText`, atau `ShardBodyBg` untuk status pasif tanpa tombol). Jika terdapat subtitle, tampilkan sebagai *sub-shard* gelap (`ShardKeyBg` + `TextSecondary`, tinggi `22px`) dengan celah vertikal `3px` dan *stagger* horizontal `-4px` agar menyatu 1:1 saat bertransisi ke Menu Interaksi NPC.
 - **Minigame HUD Standard (`TensionRingMinigameUi` & sejenisnya):**
   - **World-First Tanpa Backdrop Gelap Penuh:** Minigame real-time tidak boleh menggambar backdrop gelap menutupi layar agar aksi karakter/lingkungan tetap terlihat.
@@ -138,5 +143,5 @@ Seluruh menu & HUD EvoV (`MainMenuHubUi`, `InventoryUi`, `NpcLootUi`, `StashUi`,
 ## 7. Kapan Memakai Custom 2D UI (`EvoV.UI.Kit`) vs `NativeMenu` LemonUI
 - **Custom 2D UI (`EvoV.UI.Kit` + `EvoVUiPrimitives`):**
   - *Obsidian Glass + Teal Accent* (`EvoVUiTheme` + `UiKit`): *Character Studio* (`CreatorStudioUi`) serta *Clothing/Barber Shop*.
-  - *Matcha Noir & Hot Pink* (`UiColors` + `UiKit`): *F7 Character Switch & Mod Settings* (`MainMenuHubUi`), *Inventory & Feedback HUD* (`InventoryUi`, `InventoryFeedbackHud`, `StashUi`), *NPC Loot HUD* (`NpcLootUi`), *Store, Banking & Tackle Shop HUD* (`ShopUi`, `FishingShopUi`, `BankingUi`), *Phone OS* (`PhoneUi`), *World Prompt & NPC Interaction* (`WorldPromptUi`, `ContextActionMenuUi`, `NpcInteractionUi`), dan *Minigame HUD* (`TensionRingMinigameUi`, `CircleClickMinigameUi`, `SafeDialMinigameUi`).
+  - *Matcha Noir & Hot Pink* (`UiColors` + `UiKit`): *Radial Smart HUD & Centralized Toast* (`SurvivalHud`), *F7 Character Switch & Mod Settings* (`MainMenuHubUi`), *Inventory & Feedback HUD* (`InventoryUi`, `InventoryFeedbackHud`, `StashUi`), *NPC Loot HUD* (`NpcLootUi`), *Store, Banking & Tackle Shop HUD* (`ShopUi`, `FishingShopUi`, `BankingUi`), *Phone OS* (`PhoneUi`), *World Prompt & Context Menus* (`WorldPromptUi`, `ContextActionMenuUi`, `InteriorUnitPickerUi`, `NpcInteractionUi`), dan *Minigame HUD* (`TensionRingMinigameUi`, `CircleClickMinigameUi`, `SafeDialMinigameUi`).
 - **LemonUI `NativeMenu` (Fallback Ringkas):** Gunakan hanya untuk daftar utilitas cepat satu-tingkat atau debug menu sementara yang tidak membutuhkan kartu, slider mouse, atau tata letak dashboard khusus.
