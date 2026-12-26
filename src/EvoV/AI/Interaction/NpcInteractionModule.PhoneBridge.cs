@@ -9,6 +9,7 @@ using EvoV.Inventory;
 using EvoV.Phone;
 using GTA;
 using GTA.Math;
+using EvoV.UI;
 
 namespace EvoV.AI
 {
@@ -503,7 +504,7 @@ namespace EvoV.AI
                         EvoVNatives.TaskTurnPedToFaceEntity(rec.Ped.Handle, player.Handle, 4000);
                     }
 
-                    GTA.UI.Notification.PostTicker($"~g~{rec.ContactName}~s~ sudah sampai di lokasimu.", false);
+                    EvoVToast.Post($"~g~{rec.ContactName}~s~ sudah sampai di lokasimu.", false);
                     continue;
                 }
 

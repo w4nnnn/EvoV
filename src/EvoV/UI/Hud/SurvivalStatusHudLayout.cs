@@ -178,4 +178,263 @@ namespace EvoV.UI
                 new HudBarRect(x, energyY, BarWidthPx, NeedBarHeightPx));
         }
     }
+
+    public readonly struct HudCircleSlot
+    {
+        public HudCircleSlot(float centerX, float centerY, float diameter)
+        {
+            CenterX = centerX;
+            CenterY = centerY;
+            Diameter = diameter;
+        }
+
+        public float CenterX { get; }
+        public float CenterY { get; }
+        public float Diameter { get; }
+        public float Radius => Diameter * 0.5f;
+    }
+
+    public readonly struct VehicleHudSnapshot
+    {
+        public VehicleHudSnapshot(
+            float engineNorm,
+            float fuelNorm,
+            int speedKmh,
+            string gearLabel)
+        {
+            EngineNorm = EvoVMath.ClampFloat(engineNorm, 0f, 1f);
+            FuelNorm = EvoVMath.ClampFloat(fuelNorm, 0f, 1f);
+            SpeedKmh = Math.Max(0, speedKmh);
+            GearLabel = string.IsNullOrEmpty(gearLabel) ? "N" : gearLabel;
+        }
+
+        public float EngineNorm { get; }
+        public float FuelNorm { get; }
+        public int SpeedKmh { get; }
+        public string GearLabel { get; }
+        public int EnginePercent => (int)Math.Round(EngineNorm * 100f);
+        public int FuelPercent => (int)Math.Round(FuelNorm * 100f);
+
+        /// <summary>
+        /// Normalizes GTA V Vehicle.EngineHealth (typically 0..1000, where <= 0 is destroyed/on fire).
+        /// </summary>
+        public static float NormalizeEngineHealth(float engineHealth)
+        {
+            if (float.IsNaN(engineHealth) || float.IsInfinity(engineHealth) || engineHealth <= 0f)
+            {
+                return 0f;
+            }
+
+            return EvoVMath.ClampFloat(engineHealth / 1000f, 0f, 1f);
+        }
+
+        /// <summary>
+        /// Normalizes GTA V Vehicle.FuelLevel against the vehicle's observed tank capacity (default 65f).
+        /// </summary>
+        public static float NormalizeFuel(float fuelLevel, float tankCapacity = 65f)
+        {
+            if (float.IsNaN(fuelLevel) || float.IsInfinity(fuelLevel) || fuelLevel <= 0f)
+            {
+                return 0f;
+            }
+
+            float cap = (float.IsNaN(tankCapacity) || float.IsInfinity(tankCapacity) || tankCapacity <= 1f)
+                ? 65f
+                : tankCapacity;
+            return EvoVMath.ClampFloat(fuelLevel / cap, 0f, 1f);
+        }
+
+        public static int ComputeSpeedKmh(float speedMetersPerSec)
+        {
+            if (float.IsNaN(speedMetersPerSec) || float.IsInfinity(speedMetersPerSec) || speedMetersPerSec <= 0f)
+            {
+                return 0;
+            }
+
+            return (int)Math.Round(speedMetersPerSec * 3.6f);
+        }
+
+        public static string FormatGearLabel(int currentGear, float speedMetersPerSec)
+        {
+            int kmh = ComputeSpeedKmh(speedMetersPerSec);
+            if (currentGear == 0)
+            {
+                return kmh >= 2 ? "R" : "N";
+            }
+
+            if (currentGear < 0)
+            {
+                return "R";
+            }
+
+            return currentGear.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// Converts GTA V heading degrees (0=N, 90=W, 180=S, 270=E) to 8-point compass label.
+        /// </summary>
+        public static string FormatCompassHeading(float headingDegrees)
+        {
+            if (float.IsNaN(headingDegrees) || float.IsInfinity(headingDegrees))
+            {
+                return "N";
+            }
+
+            float norm = headingDegrees % 360f;
+            if (norm < 0f)
+            {
+                norm += 360f;
+            }
+
+            // GTA V heading increases counter-clockwise: 0=N, 45=NW, 90=W, 135=SW, 180=S, 225=SE, 270=E, 315=NE
+            int idx = ((int)Math.Floor((norm + 22.5f) / 45f)) & 7;
+            switch (idx)
+            {
+                case 0: return "N";
+                case 1: return "NW";
+                case 2: return "W";
+                case 3: return "SW";
+                case 4: return "S";
+                case 5: return "SE";
+                case 6: return "E";
+                default: return "NE";
+            }
+        }
+    }
+
+    /// <summary>
+    /// Layout geometry for the Borderless Sharp Shard + Circular Radial HUD:
+    /// - Top-left: 5 circular survival rings (Health, Armor | Hunger, Thirst, Energy)
+    /// - Bottom-left above minimap: Street + Compass/Speedometer strip, with Engine &amp; Fuel rings above it.
+    /// </summary>
+    public readonly struct SurvivalRadialHudLayout
+    {
+        public const float TopLeftMarginX = 24f;
+        public const float TopLeftMarginY = 20f;
+        public const float PrimaryDiameter = 42f;
+        public const float NeedDiameter = 35f;
+        public const float RingGap = 8f;
+        public const float DividerGap = 6f;
+
+        public const float MinimapWidthPx = 270f;
+        public const float MinimapHeightPx = 165f;
+        public const float MinimapBottomOffsetPx = 22f;
+        public const float StreetStripHeightPx = 26f;
+        public const float StreetStripGapPx = 3f;
+        public const float VehicleRingDiameter = 34f;
+        public const float VehiclePillWidthPx = 104f;
+        public const float VehiclePillGapPx = 8f;
+        public const float VehicleRowGapPx = 6f;
+
+        public SurvivalRadialHudLayout(
+            HudCircleSlot health,
+            HudCircleSlot armor,
+            float dividerX,
+            float dividerTopY,
+            float dividerHeight,
+            HudCircleSlot hunger,
+            HudCircleSlot thirst,
+            HudCircleSlot energy,
+            HudBarRect streetStrip,
+            HudBarRect enginePill,
+            HudBarRect fuelPill)
+        {
+            Health = health;
+            Armor = armor;
+            DividerX = dividerX;
+            DividerTopY = dividerTopY;
+            DividerHeight = dividerHeight;
+            Hunger = hunger;
+            Thirst = thirst;
+            Energy = energy;
+            StreetStrip = streetStrip;
+            EnginePill = enginePill;
+            FuelPill = fuelPill;
+        }
+
+        public HudCircleSlot Health { get; }
+        public HudCircleSlot Armor { get; }
+        public float DividerX { get; }
+        public float DividerTopY { get; }
+        public float DividerHeight { get; }
+        public HudCircleSlot Hunger { get; }
+        public HudCircleSlot Thirst { get; }
+        public HudCircleSlot Energy { get; }
+        public HudBarRect StreetStrip { get; }
+        public HudBarRect EnginePill { get; }
+        public HudBarRect FuelPill { get; }
+
+        public static SurvivalRadialHudLayout Compute(
+            float safeTopLeftX,
+            float safeTopLeftY,
+            float safeBottomLeftX,
+            float safeBottomLeftY,
+            float aspectRatio)
+        {
+            float safeAspect = (float.IsNaN(aspectRatio) || float.IsInfinity(aspectRatio) || aspectRatio < 1f)
+                ? (16f / 9f)
+                : aspectRatio;
+            float screenW = 1080f * safeAspect;
+
+            float tlX = (float.IsNaN(safeTopLeftX) || float.IsInfinity(safeTopLeftX))
+                ? 28f
+                : EvoVMath.ClampFloat(safeTopLeftX, 0f, screenW * 0.25f);
+            float tlY = (float.IsNaN(safeTopLeftY) || float.IsInfinity(safeTopLeftY))
+                ? 28f
+                : EvoVMath.ClampFloat(safeTopLeftY, 0f, 300f);
+
+            float blX = (float.IsNaN(safeBottomLeftX) || float.IsInfinity(safeBottomLeftX))
+                ? 28f
+                : EvoVMath.ClampFloat(safeBottomLeftX, 0f, screenW * 0.25f);
+            float blY = (float.IsNaN(safeBottomLeftY) || float.IsInfinity(safeBottomLeftY))
+                ? 1052f
+                : EvoVMath.ClampFloat(safeBottomLeftY, 300f, 1080f);
+
+            // Top-left 5 circular survival gauges
+            float rowCenterY = tlY + TopLeftMarginY + PrimaryDiameter * 0.5f;
+            float cursorX = tlX + TopLeftMarginX;
+
+            var health = new HudCircleSlot(cursorX + PrimaryDiameter * 0.5f, rowCenterY, PrimaryDiameter);
+            cursorX += PrimaryDiameter + RingGap;
+
+            var armor = new HudCircleSlot(cursorX + PrimaryDiameter * 0.5f, rowCenterY, PrimaryDiameter);
+            cursorX += PrimaryDiameter + DividerGap;
+
+            float dividerX = cursorX;
+            const float dividerH = 24f;
+            float dividerTopY = rowCenterY - dividerH * 0.5f;
+            cursorX += 1f + DividerGap;
+
+            var hunger = new HudCircleSlot(cursorX + NeedDiameter * 0.5f, rowCenterY, NeedDiameter);
+            cursorX += NeedDiameter + RingGap;
+
+            var thirst = new HudCircleSlot(cursorX + NeedDiameter * 0.5f, rowCenterY, NeedDiameter);
+            cursorX += NeedDiameter + RingGap;
+
+            var energy = new HudCircleSlot(cursorX + NeedDiameter * 0.5f, rowCenterY, NeedDiameter);
+
+            // Bottom-left above native minimap: Street + Compass/Speedometer strip
+            float minimapTopY = blY - MinimapBottomOffsetPx - MinimapHeightPx;
+            float stripY = Math.Max(120f, minimapTopY - StreetStripGapPx - StreetStripHeightPx);
+            var streetStrip = new HudBarRect(blX, stripY, MinimapWidthPx, StreetStripHeightPx);
+
+            // Engine & Fuel radial pills directly above the street strip
+            float vehPillY = stripY - VehicleRowGapPx - VehicleRingDiameter;
+            var enginePill = new HudBarRect(blX, vehPillY, VehiclePillWidthPx, VehicleRingDiameter);
+            var fuelPill = new HudBarRect(blX + VehiclePillWidthPx + VehiclePillGapPx, vehPillY, VehiclePillWidthPx, VehicleRingDiameter);
+
+            return new SurvivalRadialHudLayout(
+                health,
+                armor,
+                dividerX,
+                dividerTopY,
+                dividerH,
+                hunger,
+                thirst,
+                energy,
+                streetStrip,
+                enginePill,
+                fuelPill);
+        }
+    }
 }

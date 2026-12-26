@@ -78,7 +78,7 @@ namespace EvoV.UI
             float worldAnchorY,
             float fallbackX = -1f,
             float fallbackY = -1f,
-            bool usePersona3Style = false)
+            bool usePersona3Style = true)
         {
             if (items == null || items.Count == 0)
             {
@@ -304,8 +304,6 @@ namespace EvoV.UI
                     badgeProps: new UiBadgeProps(
                         background: UiColors.ShardBadgeBg,
                         textColor: badgeTextColor,
-                        leftBarColor: badgeBorderColor,
-                        leftBarWidth: 2.5f,
                         textScale: UiType.Caption)));
 
             // Diagonally staggered floating rows (no outer box, compact padding).
@@ -547,7 +545,8 @@ namespace EvoV.UI
                 _selectedIndex,
                 hasAnchor,
                 sx * screenW,
-                sy * 1080f);
+                sy * 1080f,
+                usePersona3Style: true);
         }
 
         private void SyncKeyStates()

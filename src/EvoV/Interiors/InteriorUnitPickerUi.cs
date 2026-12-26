@@ -10,7 +10,7 @@ using Font = GTA.UI.Font;
 namespace EvoV.Interiors
 {
     /// <summary>
-    /// Compact lower-right Matcha Noir &amp; Hot Pink unit picker built on <see cref="UiKit"/>
+    /// Borderless Sharp Shard unit picker built on <see cref="UiKit"/>
     /// for multi-unit apartment buildings sharing a single entry point.
     /// </summary>
     internal sealed class InteriorUnitPickerUi
@@ -18,11 +18,13 @@ namespace EvoV.Interiors
         private const float CardWidth = 370f;
         private const float CardRightMargin = 48f;
         private const float CardBottomMargin = 96f;
-        private const float HeaderHeight = 46f;
-        private const float RowHeight = 42f;
-        private const float RowGap = UiSpace.Sm;
-        private const float CardPad = UiSpace.Lg;
-        private const float FooterHeight = 22f;
+        private const float HeaderHeight = 36f;
+        private const float IdleRowHeight = 28f;
+        private const float ActiveRowHeight = 33f;
+        private const float RowStep = 34f;
+        private const float IdleKeyWidth = 28f;
+        private const float ActiveKeyWidth = 32f;
+        private const float FooterHeight = 20f;
 
         private readonly EvoVUiCanvas _canvas = new EvoVUiCanvas();
 
@@ -35,136 +37,89 @@ namespace EvoV.Interiors
 
             float screenW = 1080f * Math.Max(1f, GameScreen.AspectRatio);
             int count = choices.Count;
-            float rowsHeight = count * RowHeight + Math.Max(0, count - 1) * RowGap;
-            float cardH = HeaderHeight + CardPad + rowsHeight + CardPad + FooterHeight;
+            int clampedSelected = Math.Max(0, Math.Min(count - 1, selectedIndex));
+            float rowsHeight = Math.Max(0, count - 1) * RowStep + ActiveRowHeight;
+            float totalH = HeaderHeight + UiSpace.Sm + rowsHeight + 10f + FooterHeight;
             float x = screenW - CardWidth - CardRightMargin;
-            float y = 1080f - cardH - CardBottomMargin;
+            float y = 1080f - totalH - CardBottomMargin;
 
-            // Translucent Matcha Noir card shell + subtle moss outline + Hot Pink top accent bar
-            UiKit.Card(
+            string title = !string.IsNullOrWhiteSpace(buildingName)
+                ? buildingName.Trim().ToUpperInvariant()
+                : "PILIH UNIT";
+            string countPill = count + " UNIT";
+            float pillW = _canvas.MeasureTextWidth(countPill, UiType.Caption, Font.ChaletLondon) + 14f;
+
+            // Borderless Sharp Shard header strip + Hot Pink bottom rule + dark count badge
+            UiKit.HeaderStrip(
                 _canvas,
                 x,
                 y,
                 CardWidth,
-                cardH,
-                new UiCardProps(
-                    background: UiColors.Bg,
-                    borderColor: UiColors.OutlineVariant,
-                    borderThickness: 1.5f,
-                    topAccentColor: UiColors.Accent,
-                    topAccentHeight: 2.5f));
+                title,
+                new UiHeaderProps(
+                    height: HeaderHeight,
+                    background: UiColors.ShardHeaderBg,
+                    textColor: UiColors.Text,
+                    textScale: UiType.Title,
+                    font: Font.ChaletComprimeCologne,
+                    padLeft: 10f,
+                    bottomRuleColor: UiColors.Accent,
+                    bottomRuleHeight: 2.5f,
+                    badgeText: countPill,
+                    badgeWidth: pillW,
+                    badgeHeight: 21f,
+                    badgeProps: new UiBadgeProps(
+                        background: UiColors.ShardBadgeBg,
+                        textColor: UiColors.Success,
+                        textScale: UiType.Caption)));
 
-            // Header: Building name on left, accessible unit count pill on right
-            string title = !string.IsNullOrWhiteSpace(buildingName)
-                ? buildingName.ToUpperInvariant()
-                : "PILIH UNIT";
-            string countPill = count + " UNIT";
-            float pillW = _canvas.MeasureTextWidth(countPill, UiType.Small, Font.ChaletLondon) + 16f;
-            const float pillH = 22f;
-            float pillX = x + CardWidth - CardPad - pillW;
-            float pillY = y + (HeaderHeight - pillH) * 0.5f + 1f;
-
-            string fittedTitle = _canvas.FitTextWithEllipsis(title, CardWidth - CardPad * 2f - pillW - 12f, 0.34f, Font.ChaletLondon);
-            _canvas.DrawTextCenteredY(fittedTitle, x + CardPad, y + 3f, HeaderHeight - 3f, 0.34f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
-
-            UiKit.Badge(
-                _canvas,
-                pillX,
-                pillY,
-                pillW,
-                pillH,
-                countPill,
-                new UiBadgeProps(
-                    background: UiColors.Surface,
-                    textColor: UiColors.Success,
-                    borderColor: UiColors.Matcha,
-                    outlineThickness: 1f,
-                    textScale: UiType.Small));
-
-            // Header divider
-            UiKit.Divider(_canvas, x + CardPad, y + HeaderHeight, CardWidth - CardPad * 2f);
-
-            // Unit rows
-            float rowY = y + HeaderHeight + CardPad;
-            float rowW = CardWidth - CardPad * 2f;
+            // Diagonally staggered floating unit shard rows (zero outer border)
+            float baseRowY = y + HeaderHeight + UiSpace.Sm;
             for (int i = 0; i < count; i++)
             {
                 BuildingUnitChoice choice = choices[i];
-                bool selected = i == selectedIndex;
+                bool selected = i == clampedSelected;
 
-                Color rowBg = selected ? UiColors.SlotActive : UiColors.Surface;
-                Color borderCol = selected ? UiColors.Accent : UiColors.OutlineVariant;
-                Color labelCol = selected ? UiColors.Text : UiColors.TextSecondary;
+                float staggerX = i * -4.5f;
+                float activePopX = selected ? 10f : 0f;
+                float rowH = selected ? ActiveRowHeight : IdleRowHeight;
+                float rx = x + staggerX + activePopX;
+                float ry = baseRowY + i * RowStep - (selected ? (ActiveRowHeight - IdleRowHeight) * 0.5f : 0f);
 
-                _canvas.DrawRect(x + CardPad, rowY, rowW, RowHeight, rowBg);
-                _canvas.DrawOutline(x + CardPad, rowY, rowW, RowHeight, selected ? 1.5f : 1f, borderCol);
+                Color accent = choice.Access == PropertyAccessStatus.Owned
+                    ? UiColors.Matcha
+                    : UiColors.Accent;
 
-                if (selected)
-                {
-                    _canvas.DrawRect(x + CardPad, rowY, 3.5f, RowHeight, UiColors.Accent);
-                }
-
-                // Keycap pill [1]..[N]
-                const float keyBoxSize = 24f;
-                float keyX = x + CardPad + 10f;
-                float keyY = rowY + (RowHeight - keyBoxSize) * 0.5f;
-                UiKit.Keycap(
+                UiKit.ShardRow(
                     _canvas,
-                    keyX,
-                    keyY,
-                    keyBoxSize,
-                    keyBoxSize,
+                    rx,
+                    ry,
+                    CardWidth,
+                    rowH,
                     (i + 1).ToString(),
-                    new UiKeycapProps(
-                        background: selected ? UiColors.Accent : UiColors.BgSolid,
-                        textColor: selected ? UiColors.OnAccent : UiColors.TextMuted,
-                        textScale: UiType.Body,
-                        font: Font.ChaletLondon));
-
-                // Access badge on right side of row
-                string badge = choice.AccessBadge;
-                Color badgeTextCol = choice.Access == PropertyAccessStatus.Owned
-                    ? UiColors.Success
-                    : (choice.Access == PropertyAccessStatus.Viewing
-                        ? UiColors.Warning
-                        : UiColors.Accent);
-                float badgeW = _canvas.MeasureTextWidth(badge, 0.21f, Font.ChaletLondon) + 12f;
-                const float badgeH = 20f;
-                float badgeX = x + CardPad + rowW - badgeW - 8f;
-                float badgeY = rowY + (RowHeight - badgeH) * 0.5f;
-                UiKit.Badge(
-                    _canvas,
-                    badgeX,
-                    badgeY,
-                    badgeW,
-                    badgeH,
-                    badge,
-                    new UiBadgeProps(
-                        background: UiColors.BgSolid,
-                        textColor: badgeTextCol,
-                        borderColor: UiColors.OutlineVariant,
-                        outlineThickness: 1f,
-                        textScale: 0.21f));
-
-                // Unit name
-                float labelX = keyX + keyBoxSize + 10f;
-                float maxLabelW = Math.Max(40f, badgeX - labelX - 8f);
-                string fittedName = _canvas.FitTextWithEllipsis(choice.Spec.Name, maxLabelW, UiType.BodyActive, Font.ChaletLondon);
-                _canvas.DrawTextCenteredY(fittedName, labelX, rowY, RowHeight, UiType.BodyActive, labelCol, Alignment.Left, Font.ChaletLondon);
-
-                rowY += RowHeight + RowGap;
+                    choice.Spec.Name,
+                    new UiShardRowProps(
+                        selected: selected,
+                        accentColor: accent,
+                        isWarning: choice.Access == PropertyAccessStatus.Viewing,
+                        isMuted: false,
+                        rightTag: choice.AccessBadge,
+                        keyWidth: selected ? ActiveKeyWidth : IdleKeyWidth,
+                        keyBodyGap: 3f));
             }
 
-            // Footer hint
-            string hint = $"Atas/Bawah  |  1-{Math.Min(9, count)} / Enter: Masuk  |  Esc: Tutup";
+            // Minimal borderless key hint below rows
+            string hint = $"1-{Math.Min(9, count)} / ENTER Masuk  |  ESC Tutup";
+            float hintY = baseRowY + rowsHeight + 6f;
+            float hintX = x + (count - 1) * -4.5f;
             _canvas.DrawTextCenteredY(
                 hint,
-                x + CardWidth * 0.5f,
-                y + cardH - FooterHeight - 4f,
+                hintX + 4f,
+                hintY,
                 FooterHeight,
                 UiType.Caption,
                 UiColors.TextMuted,
-                Alignment.Center,
+                Alignment.Left,
                 Font.ChaletLondon);
         }
     }

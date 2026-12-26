@@ -441,7 +441,7 @@ namespace EvoV.Banking
                     sender: "Mr. Clean",
                     body: $"Pencucian selesai ({batch.SpotName}). Dana bersih {BankingLabels.FormatCash(batch.NetAmount)} sudah masuk ke rekening Maze Bank kamu. Tidak ada jejak.");
 
-                Notification.PostTicker(
+                EvoVToast.Post(
                     $"~g~Maze Bank:~s~ +{BankingLabels.FormatCash(batch.NetAmount)} transfer masuk (Anonim).",
                     false);
                 _logger?.Info(ModuleName, $"Completed launder batch '{batch.BatchId}': +{batch.NetAmount} to BankBalance.");

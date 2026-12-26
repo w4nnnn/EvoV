@@ -317,7 +317,7 @@ namespace EvoV.Interiors
                     EvoVNatives.SetEntityHeading(playerPed.Handle, spec.ExteriorExitHeading);
                 }
 
-                GTA.UI.Notification.PostTicker("~y~Akses properti berakhir — dipindahkan ke pintu luar.", false);
+                EvoVToast.Post("~y~Akses properti berakhir — dipindahkan ke pintu luar.", false);
                 _logger?.Info(ModuleName, $"Relocated player outside '{spec.Id}' on sandbox enter (access={access}).");
                 return;
             }

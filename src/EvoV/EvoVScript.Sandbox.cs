@@ -38,7 +38,7 @@ namespace EvoV
             catch (Exception ex)
             {
                 _logger.Error(ComponentName, $"HandleNewCharacterRequest failed ({BuildDiagnosticContext()}).", ex);
-                Notification.PostTicker("~r~EvoV: Failed to open Character Creator.", false);
+                EvoVToast.Post("~r~EvoV: Failed to open Character Creator.", false);
             }
             finally
             {
@@ -56,7 +56,7 @@ namespace EvoV
                 CharacterProfile profile = ResolveInitialProfile();
                 if (profile == null)
                 {
-                    Notification.PostTicker("~y~EvoV: No saved character profile found. Create a new character first.", false);
+                    EvoVToast.Post("~y~EvoV: No saved character profile found. Create a new character first.", false);
                     _mainMenu.Open();
                     return;
                 }
@@ -66,7 +66,7 @@ namespace EvoV
             catch (Exception ex)
             {
                 _logger.Error(ComponentName, $"HandleEnterSandboxRequest failed ({BuildDiagnosticContext()}).", ex);
-                Notification.PostTicker("~r~EvoV: Failed to enter Sandbox mode.", false);
+                EvoVToast.Post("~r~EvoV: Failed to enter Sandbox mode.", false);
             }
         }
 
@@ -94,7 +94,7 @@ namespace EvoV
 
                         _survivalState.ApplyLoadoutToPed();
                         _survivalState.ForceAutoSave("edit-appearance");
-                        Notification.PostTicker("~g~EvoV: Character appearance updated.", false);
+                        EvoVToast.Post("~g~EvoV: Character appearance updated.", false);
                     },
                     () =>
                     {
@@ -113,7 +113,7 @@ namespace EvoV
             catch (Exception ex)
             {
                 _logger.Error(ComponentName, $"HandleOpenEditAppearance failed ({BuildDiagnosticContext()}).", ex);
-                Notification.PostTicker("~r~EvoV: Failed to open character appearance editor.", false);
+                EvoVToast.Post("~r~EvoV: Failed to open character appearance editor.", false);
             }
         }
 
@@ -199,7 +199,7 @@ namespace EvoV
                 }
                 else if (!_storySnapshot.IsCaptured && !CaptureStorySnapshot())
                 {
-                    Notification.PostTicker("~r~EvoV: Unable to snapshot Story Mode player state.", false);
+                    EvoVToast.Post("~r~EvoV: Unable to snapshot Story Mode player state.", false);
                     return;
                 }
 
@@ -231,7 +231,7 @@ namespace EvoV
                     }
 
                     _logger.Error(ComponentName, $"Failed to switch to freemode model for profile '{profile.Id}'.");
-                    Notification.PostTicker("~r~EvoV: Failed to load freemode character model.", false);
+                    EvoVToast.Post("~r~EvoV: Failed to load freemode character model.", false);
 
                     if (!wasSandboxActive && _storySnapshot.IsCaptured)
                     {
@@ -315,12 +315,12 @@ namespace EvoV
                     ? (isNewCharacter ? "Created and switched to" : "Switched to")
                     : "Entered Sandbox as";
                 _logger.Info(ComponentName, $"{action} profile '{profile.Id}' ({profile.Name}, New={isNewCharacter}).");
-                Notification.PostTicker($"~g~EvoV: {action} {profile.Name}.", false);
+                EvoVToast.Post($"~g~EvoV: {action} {profile.Name}.", false);
             }
             catch (Exception ex)
             {
                 _logger.Error(ComponentName, $"EnterSandbox failed for profile '{profile.Id}' ({BuildDiagnosticContext()}).", ex);
-                Notification.PostTicker("~r~EvoV: Error entering Sandbox mode. Check logs/evov.log.", false);
+                EvoVToast.Post("~r~EvoV: Error entering Sandbox mode. Check logs/evov.log.", false);
 
                 if (!wasSandboxActive)
                 {
@@ -399,7 +399,7 @@ namespace EvoV
             }
 
             _logger.Info(ComponentName, "Exited Sandbox Mode and restored Story Mode.");
-            Notification.PostTicker("~b~EvoV: Returned to Story Mode.", false);
+            EvoVToast.Post("~b~EvoV: Returned to Story Mode.", false);
         }
 
         private void WaitForCollisionLoad(Ped ped, int timeoutMs)

@@ -57,7 +57,7 @@ namespace EvoV.UI
                 catch (Exception ex)
                 {
                     _logger?.Error(ComponentName, $"Failed saving new profile '{profile.Id}'.", ex);
-                    Notification.PostTicker("~r~EvoV: Failed to save new character profile.", true);
+                    EvoVToast.Post("~r~EvoV: Failed to save new character profile.", true);
                     return;
                 }
 
@@ -90,7 +90,7 @@ namespace EvoV.UI
             catch (Exception ex)
             {
                 _logger?.Error(ComponentName, $"Failed saving edited profile '{_editingProfile.Id}'.", ex);
-                Notification.PostTicker("~r~EvoV: Failed to save character appearance.", true);
+                EvoVToast.Post("~r~EvoV: Failed to save character appearance.", true);
                 return;
             }
 

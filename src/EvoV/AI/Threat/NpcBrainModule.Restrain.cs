@@ -4,6 +4,7 @@ using EvoV.GameBridge;
 using GTA;
 using GTA.Math;
 using GTA.UI;
+using EvoV.UI;
 
 namespace EvoV.AI
 {
@@ -161,7 +162,7 @@ namespace EvoV.AI
                 usedItem = TryConsumeRestraintItem();
                 if (string.IsNullOrEmpty(usedItem))
                 {
-                    Notification.PostTicker("~y~EvoV: Butuh Tali atau Handcuffs untuk mengikat NPC.", false);
+                    EvoVToast.Post("~y~EvoV: Butuh Tali atau Handcuffs untuk mengikat NPC.", false);
                     return;
                 }
             }
@@ -221,7 +222,7 @@ namespace EvoV.AI
             _registry.MarkTaskDispatched(handle, nowMs);
 
             string itemLabel = NpcRestrainSpec.FormatRestraintItemLabel(usedItem);
-            Notification.PostTicker($"~g~EvoV: NPC diikat dengan {itemLabel}.", false);
+            EvoVToast.Post($"~g~EvoV: NPC diikat dengan {itemLabel}.", false);
         }
 
         private void ReleaseRestraint(long nowMs, Ped playerPed, Ped targetPed, NpcTrackedState state)
@@ -268,16 +269,16 @@ namespace EvoV.AI
                 string itemLabel = NpcRestrainSpec.FormatRestraintItemLabel(returnedItem);
                 if (TryReturnRestraintItem(returnedItem))
                 {
-                    Notification.PostTicker($"~y~EvoV: Ikatan dilepas ({itemLabel} kembali ke tas).", false);
+                    EvoVToast.Post($"~y~EvoV: Ikatan dilepas ({itemLabel} kembali ke tas).", false);
                 }
                 else
                 {
-                    Notification.PostTicker($"~y~EvoV: Ikatan dilepas, tapi tas penuh ({itemLabel} tidak muat).", false);
+                    EvoVToast.Post($"~y~EvoV: Ikatan dilepas, tapi tas penuh ({itemLabel} tidak muat).", false);
                 }
             }
             else
             {
-                Notification.PostTicker("~y~EvoV: Ikatan NPC dilepas.", false);
+                EvoVToast.Post("~y~EvoV: Ikatan NPC dilepas.", false);
             }
         }
 

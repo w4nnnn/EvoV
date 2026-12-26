@@ -9,6 +9,7 @@ using EvoV.Phone;
 using EvoV.Survival;
 using GTA;
 using GTA.UI;
+using EvoV.UI;
 
 namespace EvoV.Interiors
 {
@@ -164,19 +165,19 @@ namespace EvoV.Interiors
             {
                 EvoVNatives.SetNewWaypoint(spec.ExteriorEntryPosition.X, spec.ExteriorEntryPosition.Y);
                 feedback = $"GPS ditandai ke {spec.Name}.";
-                Notification.PostTicker($"~g~Dynasty 8: {feedback}", false);
+                EvoVToast.Post($"~g~Dynasty 8: {feedback}", false);
                 return true;
             }
 
             if (!_service.StartViewing(spec, out feedback))
             {
-                Notification.PostTicker($"~r~Dynasty 8: {feedback}", false);
+                EvoVToast.Post($"~r~Dynasty 8: {feedback}", false);
                 return false;
             }
 
             _interiorModule.RefreshBlips();
             EvoVNatives.SetNewWaypoint(spec.ExteriorEntryPosition.X, spec.ExteriorEntryPosition.Y);
-            Notification.PostTicker($"~y~Dynasty 8: {feedback}", false);
+            EvoVToast.Post($"~y~Dynasty 8: {feedback}", false);
             return true;
         }
 
@@ -198,7 +199,7 @@ namespace EvoV.Interiors
 
             if (!_service.TryRentOrExtend(spec, cash, bank, out int cashDeducted, out int bankDeducted, out feedback))
             {
-                Notification.PostTicker($"~r~Dynasty 8: {feedback}", false);
+                EvoVToast.Post($"~r~Dynasty 8: {feedback}", false);
                 return false;
             }
 
@@ -206,13 +207,13 @@ namespace EvoV.Interiors
             {
                 _service.RestoreSnapshot(snapshot, prevViewing, prevDirty);
                 feedback = "Gagal memotong dana tunai dari tas.";
-                Notification.PostTicker($"~r~Dynasty 8: {feedback}", false);
+                EvoVToast.Post($"~r~Dynasty 8: {feedback}", false);
                 return false;
             }
 
             SaveNow(force: true);
             _interiorModule.RefreshBlips();
-            Notification.PostTicker($"~g~Dynasty 8: {feedback}", false);
+            EvoVToast.Post($"~g~Dynasty 8: {feedback}", false);
             return true;
         }
 
@@ -234,7 +235,7 @@ namespace EvoV.Interiors
 
             if (!_service.TryBuy(spec, cash, bank, out int cashDeducted, out int bankDeducted, out feedback))
             {
-                Notification.PostTicker($"~r~Dynasty 8: {feedback}", false);
+                EvoVToast.Post($"~r~Dynasty 8: {feedback}", false);
                 return false;
             }
 
@@ -242,13 +243,13 @@ namespace EvoV.Interiors
             {
                 _service.RestoreSnapshot(snapshot, prevViewing, prevDirty);
                 feedback = "Gagal memotong dana tunai dari tas.";
-                Notification.PostTicker($"~r~Dynasty 8: {feedback}", false);
+                EvoVToast.Post($"~r~Dynasty 8: {feedback}", false);
                 return false;
             }
 
             SaveNow(force: true);
             _interiorModule.RefreshBlips();
-            Notification.PostTicker($"~g~Dynasty 8: {feedback}", false);
+            EvoVToast.Post($"~g~Dynasty 8: {feedback}", false);
             return true;
         }
 
@@ -257,7 +258,7 @@ namespace EvoV.Interiors
             if (_service.CancelViewing(interiorId))
             {
                 _interiorModule.RefreshBlips();
-                Notification.PostTicker("~y~Dynasty 8: Mode survei selesai. Pintu dikunci kembali.", false);
+                EvoVToast.Post("~y~Dynasty 8: Mode survei selesai. Pintu dikunci kembali.", false);
             }
         }
 
@@ -327,7 +328,7 @@ namespace EvoV.Interiors
                             waypointX: ev.ExteriorX,
                             waypointY: ev.ExteriorY,
                             waypointLabel: ev.PropertyName);
-                        Notification.PostTicker($"~r~Dynasty 8: Sewa {ev.PropertyName} habis! Akses dicabut & stash disita.", false);
+                        EvoVToast.Post($"~r~Dynasty 8: Sewa {ev.PropertyName} habis! Akses dicabut & stash disita.", false);
                         _logger?.Info(ComponentName, $"Rental expired & stash confiscated for '{ev.InteriorId}'.");
                         break;
                 }

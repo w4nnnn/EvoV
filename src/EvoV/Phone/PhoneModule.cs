@@ -11,6 +11,7 @@ using EvoV.Survival;
 using GTA;
 using GTA.Math;
 using GTA.UI;
+using EvoV.UI;
 
 namespace EvoV.Phone
 {
@@ -191,7 +192,7 @@ namespace EvoV.Phone
 
             if (!_hasPhoneProvider())
             {
-                Notification.PostTicker("~y~EvoV: Kamu tidak punya HP. Beli di toko kelontong.", false);
+                EvoVToast.Post("~y~EvoV: Kamu tidak punya HP. Beli di toko kelontong.", false);
                 return;
             }
 
@@ -385,7 +386,7 @@ namespace EvoV.Phone
                     EvoVNatives.SetNewWaypoint(result.WaypointX, result.WaypointY);
                     PlayUiSound("WAYPOINT_SET", "HUD_FRONTEND_DEFAULT_SOUNDSET");
                     string label = string.IsNullOrWhiteSpace(result.WaypointLabel) ? "lokasi pesan" : result.WaypointLabel;
-                    Notification.PostTicker($"~g~EvoV Mobile: Waypoint ditandai ke {label}.", false);
+                    EvoVToast.Post($"~g~EvoV Mobile: Waypoint ditandai ke {label}.", false);
                     break;
 
                 case PhoneActionKind.PropertyViewOrWaypoint:
@@ -836,7 +837,7 @@ namespace EvoV.Phone
 
             if (_state.Settings.AirplaneMode)
             {
-                Notification.PostTicker("~y~EvoV Mobile: Mode Pesawat aktif, SMS tidak terkirim.", false);
+                EvoVToast.Post("~y~EvoV Mobile: Mode Pesawat aktif, SMS tidak terkirim.", false);
                 return;
             }
 

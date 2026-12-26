@@ -7,6 +7,7 @@ using EvoV.Survival;
 using GTA;
 using GTA.Math;
 using GTA.UI;
+using EvoV.UI;
 
 namespace EvoV.AI
 {
@@ -213,7 +214,7 @@ namespace EvoV.AI
                 EvoVNatives.SetPedMoney(st.PedHandle, 0);
                 EvoVNatives.CreateMoneyPickups(st.X, st.Y, st.Z, amount, amount: 1, modelHash: 0);
                 _cashPickupModule.RegisterExternalCashDrop(nowMs, st.X, st.Y, st.Z, amount, sourcePedHandle: st.PedHandle);
-                Notification.PostTicker($"~g~EvoV: Target dropped ${amount}.", false);
+                EvoVToast.Post($"~g~EvoV: Target dropped ${amount}.", false);
             }
         }
 

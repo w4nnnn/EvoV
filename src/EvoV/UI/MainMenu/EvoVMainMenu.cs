@@ -126,6 +126,8 @@ namespace EvoV.UI
 
         internal bool ShowDebugOverlay => _config.ShowDebugOverlay;
 
+        internal bool SmartHudEnabled => _config.SmartHudEnabled;
+
         internal string ToggleMenuKey => _config.ToggleMenuKey;
 
         internal string InventoryToggleKey => _config.InventoryToggleKey;
@@ -278,7 +280,7 @@ namespace EvoV.UI
             CharacterProfile active = GetActiveProfile();
             if (!CheckSandboxActive() || active == null)
             {
-                Notification.PostTicker("~y~EvoV: Enter Sandbox with a character first.", false);
+                EvoVToast.Post("~y~EvoV: Enter Sandbox with a character first.", false);
                 return;
             }
 
@@ -290,7 +292,7 @@ namespace EvoV.UI
 
             _creatorMenu.OpenForEdit(
                 active,
-                _ => Notification.PostTicker("~g~EvoV: Character appearance updated.", false),
+                _ => EvoVToast.Post("~g~EvoV: Character appearance updated.", false),
                 () =>
                 {
                     if (!_suppressMenuReopenOnDismiss)
@@ -335,7 +337,7 @@ namespace EvoV.UI
                 CharacterProfile active = GetActiveProfile();
                 if (active != null && string.Equals(active.Id, profile.Id, StringComparison.OrdinalIgnoreCase))
                 {
-                    Notification.PostTicker("~y~EvoV: Exit Sandbox or switch profiles before deleting the active character.", false);
+                    EvoVToast.Post("~y~EvoV: Exit Sandbox or switch profiles before deleting the active character.", false);
                     return false;
                 }
             }
@@ -353,14 +355,14 @@ namespace EvoV.UI
                     }
 
                     _logger?.Info(ComponentName, $"Deleted character profile '{profile.Id}' ({profile.Name}).");
-                    Notification.PostTicker($"~y~EvoV: Deleted character '{profile.Name}'.", false);
+                    EvoVToast.Post($"~y~EvoV: Deleted character '{profile.Name}'.", false);
                     return true;
                 }
             }
             catch (Exception ex)
             {
                 _logger?.Error(ComponentName, $"Failed to delete profile '{profile.Id}'.", ex);
-                Notification.PostTicker("~r~EvoV: Failed to delete profile.", true);
+                EvoVToast.Post("~r~EvoV: Failed to delete profile.", true);
             }
 
             return false;
@@ -420,6 +422,17 @@ namespace EvoV.UI
             }
 
             _config.ShowDebugOverlay = enabled;
+            SaveConfigSafely();
+        }
+
+        internal void SetSmartHudEnabled(bool enabled)
+        {
+            if (_config.SmartHudEnabled == enabled)
+            {
+                return;
+            }
+
+            _config.SmartHudEnabled = enabled;
             SaveConfigSafely();
         }
 
@@ -801,6 +814,7 @@ namespace EvoV.UI
             _config.CarryDistanceMeters = def.CarryDistanceMeters;
             _config.EnableDebugLog = def.EnableDebugLog;
             _config.ShowDebugOverlay = def.ShowDebugOverlay;
+            _config.SmartHudEnabled = def.SmartHudEnabled;
             _config.MaxLogFileSizeKb = def.MaxLogFileSizeKb;
             _config.EnableAiNpcChat = def.EnableAiNpcChat;
             _config.AiProvider = def.AiProvider;
@@ -872,7 +886,7 @@ namespace EvoV.UI
                     pos.X, pos.Y, pos.Z, heading, interiorId);
 
                 _logger?.Info(ComponentName, logText);
-                Notification.PostTicker("~g~Koordinat:~s~ " + shortText, false);
+                EvoVToast.Post("~g~Koordinat:~s~ " + shortText, false);
                 return shortText;
             }
             catch (Exception ex)
@@ -984,7 +998,7 @@ namespace EvoV.UI
                 }
 
                 _logger.Info(ComponentName, sb.ToString().TrimEnd());
-                Notification.PostTicker("~g~EvoV: State snapshot written to evov.log.", false);
+                EvoVToast.Post("~g~EvoV: State snapshot written to evov.log.", false);
             }
             catch (Exception ex)
             {

@@ -10,6 +10,7 @@ using EvoV.Phone;
 using GTA;
 using GTA.Math;
 using GTA.UI;
+using EvoV.UI;
 
 namespace EvoV.AI
 {
@@ -156,7 +157,7 @@ namespace EvoV.AI
                 bool cashAdded = _inventoryService != null && _inventoryService.ApplyCashDelta(completed.RewardCash, "npc-quest-reward");
                 if (!cashAdded)
                 {
-                    Notification.PostTicker("~y~Tas penuh — hadiah tunai misi tidak bisa masuk ke tas!", false);
+                    EvoVToast.Post("~y~Tas penuh — hadiah tunai misi tidak bisa masuk ke tas!", false);
                 }
             }
 

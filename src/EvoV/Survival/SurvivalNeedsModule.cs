@@ -4,6 +4,7 @@ using EvoV.Diagnostics;
 using EvoV.GameBridge;
 using GTA;
 using GTA.UI;
+using EvoV.UI;
 
 namespace EvoV.Survival
 {
@@ -213,32 +214,32 @@ namespace EvoV.Survival
         {
             if (result.EnteredHungerCritical)
             {
-                Notification.PostTicker("~r~Kelaparan!~s~ Segera makan sebelum kesehatan menurun.", isImportant: true);
+                EvoVToast.Post("~r~Kelaparan!~s~ Segera makan sebelum kesehatan menurun.", isImportant: true);
                 _logger?.Info(ComponentName, "Player entered critical hunger.");
             }
             else if (result.EnteredHungerWarning)
             {
-                Notification.PostTicker("~o~Perut mulai lapar.~s~ Cari makanan.", isImportant: false);
+                EvoVToast.Post("~o~Perut mulai lapar.~s~ Cari makanan.", isImportant: false);
             }
 
             if (result.EnteredThirstCritical)
             {
-                Notification.PostTicker("~r~Dehidrasi berat!~s~ Segera minum air.", isImportant: true);
+                EvoVToast.Post("~r~Dehidrasi berat!~s~ Segera minum air.", isImportant: true);
                 _logger?.Info(ComponentName, "Player entered critical thirst.");
             }
             else if (result.EnteredThirstWarning)
             {
-                Notification.PostTicker("~o~Tenggorokan kering.~s~ Minum air.", isImportant: false);
+                EvoVToast.Post("~o~Tenggorokan kering.~s~ Minum air.", isImportant: false);
             }
 
             if (result.EnteredEnergyCritical)
             {
-                Notification.PostTicker("~r~Kelelahan!~s~ Tidak bisa berlari kencang. Minum kopi atau energy drink.", isImportant: true);
+                EvoVToast.Post("~r~Kelelahan!~s~ Tidak bisa berlari kencang. Minum kopi atau energy drink.", isImportant: true);
                 _logger?.Info(ComponentName, "Player entered critical energy.");
             }
             else if (result.EnteredEnergyWarning)
             {
-                Notification.PostTicker("~o~Energi mulai menipis.~s~ Istirahat atau minum kopi.", isImportant: false);
+                EvoVToast.Post("~o~Energi mulai menipis.~s~ Istirahat atau minum kopi.", isImportant: false);
             }
         }
     }

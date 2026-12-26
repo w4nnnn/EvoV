@@ -532,13 +532,13 @@ namespace EvoV.Shops
                 {
                     if (!hasLockpick)
                     {
-                        GTA.UI.Notification.PostTicker("~y~EvoV: Butuh Lockpick untuk membobol mesin kasir (cari dari loot gang).", false);
+                        EvoVToast.Post("~y~EvoV: Butuh Lockpick untuk membobol mesin kasir (cari dari loot gang).", false);
                         return;
                     }
 
                     if (!CanFitDirtyMoney(store.RegisterPayoutMax))
                     {
-                        GTA.UI.Notification.PostTicker("~y~EvoV: Tas penuh — tidak ada ruang untuk uang kotor kasir.", false);
+                        EvoVToast.Post("~y~EvoV: Tas penuh — tidak ada ruang untuk uang kotor kasir.", false);
                         return;
                     }
 
@@ -722,7 +722,7 @@ namespace EvoV.Shops
             if (!added)
             {
                 _robberyRegisterPayoutBlocked = true;
-                GTA.UI.Notification.PostTicker("~y~EvoV: Tas penuh — uang kotor kasir tidak muat.", false);
+                EvoVToast.Post("~y~EvoV: Tas penuh — uang kotor kasir tidak muat.", false);
                 _logger?.Warn(ModuleName, $"Register payout skipped at '{_activeRobbery.Store.Id}': inventory full (+${payout} dirty_money).");
                 return;
             }
@@ -778,7 +778,7 @@ namespace EvoV.Shops
                 if (lockpickBroke && _inventory.Inventory.TryRemoveAmount(ActiveRobberySession.LockpickItemName, 1))
                 {
                     _inventory.SaveNow("lockpick-break");
-                    GTA.UI.Notification.PostTicker("~r~EvoV: Lockpick patah saat membobol kasir!", false);
+                    EvoVToast.Post("~r~EvoV: Lockpick patah saat membobol kasir!", false);
                     if (_catalog.TryGet(ActiveRobberySession.LockpickItemName, out ItemDef lockpickDef))
                     {
                         _inventory.NotifyItemToast(lockpickDef, ItemToastKind.Dropped, "LOCKPICK PATAH", "-1 Lockpick");
@@ -786,7 +786,7 @@ namespace EvoV.Shops
                 }
                 else
                 {
-                    GTA.UI.Notification.PostTicker("~y~EvoV: Gagal membobol kasir — lockpick masih utuh.", false);
+                    EvoVToast.Post("~y~EvoV: Gagal membobol kasir — lockpick masih utuh.", false);
                 }
 
                 _onReportRobberyAlarm?.Invoke(nowMs, playerPos, _activeRobbery.LethalEscalation);
@@ -815,7 +815,7 @@ namespace EvoV.Shops
                 bool added = _inventory.AddItem(ActiveRobberySession.RobberyRewardItemName, payout);
                 if (!added)
                 {
-                    GTA.UI.Notification.PostTicker("~y~EvoV: Tas penuh — uang kotor brankas tidak muat.", false);
+                    EvoVToast.Post("~y~EvoV: Tas penuh — uang kotor brankas tidak muat.", false);
                     _logger?.Warn(ModuleName, $"Safe payout skipped at '{store.Id}': inventory full (+${payout} dirty_money).");
                     return;
                 }

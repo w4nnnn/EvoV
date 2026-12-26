@@ -84,5 +84,68 @@ namespace EvoV.Tests.UI
                 Assert.Equal(100f, profile.Energy);
             }
         }
+
+        [Theory]
+        [InlineData(1000f, 1.0f)]
+        [InlineData(500f, 0.5f)]
+        [InlineData(0f, 0.0f)]
+        [InlineData(-250f, 0.0f)]
+        [InlineData(float.NaN, 0.0f)]
+        public void NormalizeEngineHealth_MapsGtaEngineHealthToZeroOne(float engineHealth, float expected)
+        {
+            Assert.Equal(expected, VehicleHudSnapshot.NormalizeEngineHealth(engineHealth), 3);
+        }
+
+        [Theory]
+        [InlineData(65f, 65f, 1.0f)]
+        [InlineData(32.5f, 65f, 0.5f)]
+        [InlineData(0f, 65f, 0.0f)]
+        [InlineData(100f, 100f, 1.0f)]
+        [InlineData(float.NaN, 65f, 0.0f)]
+        public void NormalizeFuel_MapsFuelAgainstCapacity(float fuel, float capacity, float expected)
+        {
+            Assert.Equal(expected, VehicleHudSnapshot.NormalizeFuel(fuel, capacity), 3);
+        }
+
+        [Theory]
+        [InlineData(0f, "N")]
+        [InlineData(45f, "NW")]
+        [InlineData(90f, "W")]
+        [InlineData(135f, "SW")]
+        [InlineData(180f, "S")]
+        [InlineData(225f, "SE")]
+        [InlineData(270f, "E")]
+        [InlineData(315f, "NE")]
+        [InlineData(359f, "N")]
+        public void FormatCompassHeading_MapsGtaCounterClockwiseAngles(float heading, string expected)
+        {
+            Assert.Equal(expected, VehicleHudSnapshot.FormatCompassHeading(heading));
+        }
+
+        [Theory]
+        [InlineData(0, 0f, "N")]
+        [InlineData(0, 5f, "R")]
+        [InlineData(3, 25f, "3")]
+        public void FormatGearLabel_FormatsNeutralReverseAndForwardGears(int gear, float speedMps, string expected)
+        {
+            Assert.Equal(expected, VehicleHudSnapshot.FormatGearLabel(gear, speedMps));
+        }
+
+        [Fact]
+        public void SurvivalRadialHudLayout_PlacesVitalsTopLeftAndVehicleAboveStreetStrip()
+        {
+            SurvivalRadialHudLayout layout = SurvivalRadialHudLayout.Compute(28f, 28f, 28f, 1052f, 16f / 9f);
+
+            // Top-left 5 circular gauges left-to-right without overlap
+            Assert.True(layout.Health.CenterX + layout.Health.Radius < layout.Armor.CenterX - layout.Armor.Radius);
+            Assert.True(layout.Armor.CenterX + layout.Armor.Radius < layout.DividerX);
+            Assert.True(layout.DividerX < layout.Hunger.CenterX - layout.Hunger.Radius);
+            Assert.True(layout.Hunger.CenterX + layout.Hunger.Radius < layout.Thirst.CenterX - layout.Thirst.Radius);
+            Assert.True(layout.Thirst.CenterX + layout.Thirst.Radius < layout.Energy.CenterX - layout.Energy.Radius);
+
+            // Engine & Fuel pills sit cleanly above the street strip
+            Assert.True(layout.EnginePill.Y + layout.EnginePill.H < layout.StreetStrip.Y);
+            Assert.True(layout.EnginePill.X + layout.EnginePill.W < layout.FuelPill.X);
+        }
     }
 }

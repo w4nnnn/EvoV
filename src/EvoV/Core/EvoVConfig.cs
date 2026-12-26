@@ -81,6 +81,9 @@ namespace EvoV.Core
         public bool ShowDebugOverlay { get; set; }
 
         [DataMember]
+        public bool SmartHudEnabled { get; set; }
+
+        [DataMember]
         public int MaxLogFileSizeKb { get; set; }
 
         [DataMember]
@@ -154,6 +157,7 @@ namespace EvoV.Core
             CarryDistanceMeters = 1.8f;
             EnableDebugLog = false;
             ShowDebugOverlay = false;
+            SmartHudEnabled = true;
             MaxLogFileSizeKb = 1024;
             LastActiveProfileId = string.Empty;
             EnableAiNpcChat = true;

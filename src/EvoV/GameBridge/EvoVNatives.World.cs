@@ -47,6 +47,7 @@ namespace EvoV.GameBridge
         private const ulong HashSetPauseMenuActive = 0xDF47FC56C71569CFUL;
         private const ulong HashDisplayHud = 0xA6294919E56FF02AUL;
         private const ulong HashDisplayRadar = 0xA0EBB943C300E693UL;
+        private const ulong HashSetBigmapActive = 0x231C8F89D0539D8FUL;
         private const ulong HashSetMinimapHideFow = 0xF8DEE0A5600CBB93UL;
         private const ulong HashHasCollisionLoadedAroundEntity = 0xE9676F61BC0B3321UL;
         private const ulong HashStatGetInt = 0x767FBC2AC802EF3DUL;
@@ -333,6 +334,16 @@ namespace EvoV.GameBridge
         public static void DisplayRadar(bool toggle)
         {
             Function.Call((Hash)HashDisplayRadar, toggle);
+        }
+
+        /// <summary>
+        /// Toggles the expanded GTA V minimap (<c>HUD::SET_BIGMAP_ACTIVE</c>). Calling
+        /// <c>(true, false)</c> followed by <c>(false, false)</c> forces RAGE to refresh
+        /// blank/dark radar tiles after applying <c>SETUP_HEALTH_ARMOUR(3)</c> on Sandbox entry.
+        /// </summary>
+        public static void SetBigmapActive(bool toggleBigMap, bool showFullMap)
+        {
+            Function.Call((Hash)HashSetBigmapActive, toggleBigMap, showFullMap);
         }
 
         public static void SetMinimapHideFow(bool toggle)

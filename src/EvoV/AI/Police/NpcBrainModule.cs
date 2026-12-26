@@ -7,6 +7,7 @@ using EvoV.Survival;
 using GTA;
 using GTA.Math;
 using GTA.UI;
+using EvoV.UI;
 
 namespace EvoV.AI
 {
@@ -377,11 +378,11 @@ namespace EvoV.AI
                 int targetStars = Math.Max(boloResult.DesiredInitialWantedLevel, EvoVNatives.GetPlayerWantedLevel(playerId));
                 EvoVNatives.SetPlayerWantedLevel(playerId, targetStars, disableNoMission: false);
                 EvoVNatives.SetPlayerWantedLevelNow(playerId);
-                Notification.PostTicker("~r~EvoV: Police identified you! Wanted active.", false);
+                EvoVToast.Post("~r~EvoV: Police identified you! Wanted active.", false);
             }
             else if (boloResult.PoliceDidNotRecognizeThisTick)
             {
-                Notification.PostTicker("~b~EvoV: Patrol passed without recognizing you.", false);
+                EvoVToast.Post("~b~EvoV: Patrol passed without recognizing you.", false);
             }
 
             bool dpoMaintainedThisTick = false;

@@ -732,7 +732,7 @@ namespace EvoV.AI
                 storedSuccessfully = true;
 
                 ScheduleDoorClose(vehicle.Handle, TrunkDoorIndex, nowMs + 750L);
-                GTA.UI.Notification.PostTicker("~g~EvoV:~s~ Tubuh dimasukkan ke bagasi.", false);
+                EvoVToast.Post("~g~EvoV:~s~ Tubuh dimasukkan ke bagasi.", false);
                 _logger?.Debug(ModuleName, $"Stowed ped {body.Handle} into trunk of vehicle {vehicle.Handle}.");
             }
             catch (Exception ex)
@@ -849,7 +849,7 @@ namespace EvoV.AI
                     ScheduleDoorClose(vehicle.Handle, doorIndex, nowMs + 650L);
                 }
 
-                GTA.UI.Notification.PostTicker("~g~EvoV:~s~ Tubuh dimasukkan ke kursi penumpang.", false);
+                EvoVToast.Post("~g~EvoV:~s~ Tubuh dimasukkan ke kursi penumpang.", false);
                 _logger?.Debug(ModuleName, $"Placed ped {body.Handle} into passenger seat {seat} of vehicle {vehicle.Handle}.");
             }
             catch (Exception ex)
@@ -1305,7 +1305,7 @@ namespace EvoV.AI
                     }
                 }
 
-                GTA.UI.Notification.PostTicker("~r~EvoV: Body animation failed to load.", false);
+                EvoVToast.Post("~r~EvoV: Body animation failed to load.", false);
                 Drop(player, nowMs);
             }
         }

@@ -4,6 +4,7 @@ using EvoV.GameBridge;
 using GTA;
 using GTA.Math;
 using GTA.UI;
+using EvoV.UI;
 
 namespace EvoV.AI
 {
@@ -442,7 +443,7 @@ namespace EvoV.AI
             state.PendingPostSurrenderReport = false;
             state.HasBeenExtorted = true;
             state.WitnessIntimidateGraceUntilMs = nowMs + ThreatWitnessGraceMs;
-            Notification.PostTicker("~g~EvoV: Witness intimidated!", false);
+            EvoVToast.Post("~g~EvoV: Witness intimidated!", false);
         }
     }
 }

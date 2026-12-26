@@ -96,7 +96,7 @@ namespace EvoV.Shops
             _wasEndKeyDown = Game.IsKeyPressed(Keys.X);
 
             EvoVNatives.PlaySoundFrontend(-1, "SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET", true);
-            GTA.UI.Notification.PostTicker(
+            EvoVToast.Post(
                 $"~g~EvoV:~s~ Shift kasir dimulai di ~b~{store.Name}~s~. Tunggu pelanggan datang ke konter.",
                 false);
             _logger?.Info(ModuleName, $"Cashier shift started at '{store.Id}'.");
@@ -144,20 +144,20 @@ namespace EvoV.Shops
                 if (paid)
                 {
                     string dest = deposited ? "Maze Bank" : "uang tunai";
-                    GTA.UI.Notification.PostTicker(
+                    EvoVToast.Post(
                         $"~g~EvoV:~s~ Shift selesai! {finished.CustomersServed} pelanggan ({finished.AccurateCount} pas). Gaji ~g~${finished.TotalEarned:N0}~s~ masuk ke {dest}.",
                         false);
                 }
                 else
                 {
-                    GTA.UI.Notification.PostTicker(
+                    EvoVToast.Post(
                         $"~r~EvoV:~s~ Shift selesai, tetapi gaji ~y~${finished.TotalEarned:N0}~s~ gagal dicairkan (bank/tas penuh).",
                         false);
                 }
             }
             else if (payWages)
             {
-                GTA.UI.Notification.PostTicker("~y~EvoV:~s~ Shift kasir diakhiri.", false);
+                EvoVToast.Post("~y~EvoV:~s~ Shift kasir diakhiri.", false);
             }
 
             _logger?.Info(

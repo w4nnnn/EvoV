@@ -314,7 +314,7 @@ namespace EvoV.UI
         {
             switch (cat)
             {
-                case SettingsCategory.General: return 4;
+                case SettingsCategory.General: return 5;
                 case SettingsCategory.WorldAi: return 12;
                 case SettingsCategory.Mechanics: return 6;
                 case SettingsCategory.DataDiagnostics: return 5;
@@ -379,6 +379,13 @@ namespace EvoV.UI
                     if (nextAuto >= 0)
                     {
                         _host.SetAutoSaveIntervalSeconds(AutoSaveValues[nextAuto]);
+                    }
+                    break;
+                case 4:
+                    if (DrawSettingToggleRow(x, y, w, h, "Smart HUD (Auto-Hide)", "Sembunyikan ring vital dan uang saat santai (minimap & strip jalan tetap tampil). Tekan Z untuk mengintip 5 detik.", _host.SmartHudEnabled))
+                    {
+                        _host.SetSmartHudEnabled(!_host.SmartHudEnabled);
+                        ShowToast("DISIMPAN", UiColors.Success);
                     }
                     break;
             }

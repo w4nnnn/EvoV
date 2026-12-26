@@ -18,23 +18,30 @@ namespace EvoV.AI
     /// </summary>
     internal sealed class NpcInteractionUi
     {
-        private const float CardWidth = 330f;
+        private const float CardWidth = 340f;
+        private const float TradeCardWidth = 370f;
         private const float CardRightMargin = 48f;
         private const float CardBottomMargin = 96f;
-        private const float HeaderHeight = 46f;
-        private const float RowHeight = 40f;
-        private const float RowGap = 6f;
-        private const float CardPad = 12f;
+        private const float ShardHeaderHeight = 36f;
+        private const float ShardSubHeaderHeight = 24f;
+        private const float ShardIdleRowHeight = 28f;
+        private const float ShardActiveRowHeight = 33f;
+        private const float ShardRowStep = 34f;
+        private const float ShardIdleKeyWidth = 28f;
+        private const float ShardActiveKeyWidth = 32f;
+        private const float ShardFooterHeight = 20f;
 
         private const float ChatBoxWidth = 660f;
         private const float ChatBoxBottomY = 930f;
-        private const float ChatHeaderHeight = 38f;
-        private const float ChatInputHeight = 42f;
-        private const float ChatHistoryLineHeight = 24f;
+        private const float ChatHeaderHeight = 32f;
+        private const float ChatInputHeight = 38f;
+        private const float ChatHistoryLineHeight = 23f;
 
         private const float ToastWidth = 660f;
         private const float ToastBottomY = 900f;
         private const long DefaultToastDurationMs = 4800;
+
+        private static readonly Color ChatPlaceholderOnLight = Color.FromArgb(205, 72, 90, 80);
 
         private readonly EvoVUiCanvas _canvas = new EvoVUiCanvas();
         private readonly ContextActionMenuUi _contextMenuUi = new ContextActionMenuUi();
@@ -252,6 +259,49 @@ namespace EvoV.AI
                 usePersona3Style: true);
         }
 
+        private void DrawShardPickerHeader(
+            float x,
+            float y,
+            float width,
+            string title,
+            string badgeText,
+            Color badgeTextColor)
+        {
+            float badgeW = string.IsNullOrWhiteSpace(badgeText)
+                ? 0f
+                : (_canvas.MeasureTextWidth(badgeText, UiType.Caption, Font.ChaletLondon) + 14f);
+
+            UiKit.HeaderStrip(
+                _canvas,
+                x,
+                y,
+                width,
+                title,
+                new UiHeaderProps(
+                    height: ShardHeaderHeight,
+                    background: UiColors.ShardHeaderBg,
+                    textColor: UiColors.Text,
+                    textScale: UiType.Title,
+                    font: Font.ChaletComprimeCologne,
+                    padLeft: 10f,
+                    bottomRuleColor: UiColors.Accent,
+                    bottomRuleHeight: 2.5f,
+                    badgeText: badgeText,
+                    badgeWidth: badgeW,
+                    badgeHeight: 21f,
+                    badgeProps: new UiBadgeProps(
+                        background: UiColors.ShardBadgeBg,
+                        textColor: badgeTextColor,
+                        textScale: UiType.Caption)));
+        }
+
+        private void DrawShardSubHeader(float x, float y, float width, string text, Color textColor)
+        {
+            _canvas.DrawRect(x, y, width, ShardSubHeaderHeight, UiColors.ShardKeyBg);
+            string fitted = _canvas.FitTextWithEllipsis(text, width - 20f, UiType.Small, Font.ChaletLondon);
+            _canvas.DrawTextCenteredY(fitted, x + 10f, y, ShardSubHeaderHeight, UiType.Small, textColor, Alignment.Left, Font.ChaletLondon);
+        }
+
         private void DrawGivePickerCard(
             float screenW,
             NpcContextSnapshot snapshot,
@@ -259,78 +309,50 @@ namespace EvoV.AI
             int selectedIndex)
         {
             int count = choices.Count;
-            float rowsHeight = count * RowHeight + Math.Max(0, count - 1) * RowGap;
-            float footerH = 22f;
-            float cardH = HeaderHeight + CardPad + rowsHeight + CardPad + footerH;
+            int clampedSelected = Math.Max(0, Math.Min(count - 1, selectedIndex));
+            float rowsHeight = Math.Max(0, count - 1) * ShardRowStep + ShardActiveRowHeight;
+            float totalH = ShardHeaderHeight + UiSpace.Sm + rowsHeight + 10f + ShardFooterHeight;
             float x = screenW - CardWidth - CardRightMargin;
-            float y = 1080f - cardH - CardBottomMargin;
-
-            UiKit.Card(
-                _canvas,
-                x,
-                y,
-                CardWidth,
-                cardH,
-                new UiCardProps(
-                    background: UiColors.Bg,
-                    borderColor: UiColors.OutlineVariant,
-                    borderThickness: 1.5f,
-                    topAccentColor: UiColors.Accent,
-                    topAccentHeight: 2.5f));
+            float y = 1080f - totalH - CardBottomMargin;
 
             string npcTitle = !string.IsNullOrWhiteSpace(snapshot.NpcName)
                 ? snapshot.NpcName.ToUpperInvariant()
                 : NpcInteractionLabels.ArchetypeName(snapshot.Archetype).ToUpperInvariant();
-            string header = _canvas.FitTextWithEllipsis("BERI KE " + npcTitle, CardWidth - CardPad * 2f - 64f, 0.32f, Font.ChaletLondon);
-            _canvas.DrawTextCenteredY(header, x + CardPad, y + 3f, HeaderHeight - 3f, 0.32f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
+            DrawShardPickerHeader(x, y, CardWidth, "BERI KE " + npcTitle, "TAS", UiColors.Success);
 
-            const float pillW = 46f;
-            const float pillH = 22f;
-            float pillX = x + CardWidth - CardPad - pillW;
-            float pillY = y + (HeaderHeight - pillH) * 0.5f + 1f;
-            UiKit.Badge(
-                _canvas,
-                pillX,
-                pillY,
-                pillW,
-                pillH,
-                "TAS",
-                new UiBadgeProps(
-                    background: UiColors.Surface,
-                    textColor: UiColors.Success,
-                    borderColor: UiColors.Matcha,
-                    outlineThickness: 1f,
-                    textScale: 0.22f));
-
-            UiKit.Divider(_canvas, x + CardPad, y + HeaderHeight, CardWidth - CardPad * 2f, 1f, UiColors.Divider);
-
-            float rowY = y + HeaderHeight + CardPad;
-            float rowW = CardWidth - CardPad * 2f;
+            float baseRowY = y + ShardHeaderHeight + UiSpace.Sm;
             for (int i = 0; i < count; i++)
             {
                 NpcGiveChoice ch = choices[i];
-                bool selected = i == selectedIndex;
-                UiKit.ListRow(
+                bool selected = i == clampedSelected;
+                float rowH = selected ? ShardActiveRowHeight : ShardIdleRowHeight;
+                float rx = x + (i * -4.5f) + (selected ? 10f : 0f);
+                float ry = baseRowY + i * ShardRowStep - (selected ? (ShardActiveRowHeight - ShardIdleRowHeight) * 0.5f : 0f);
+
+                UiKit.ShardRow(
                     _canvas,
-                    x + CardPad,
-                    rowY,
-                    rowW,
-                    RowHeight,
+                    rx,
+                    ry,
+                    CardWidth,
+                    rowH,
                     (i + 1).ToString(),
                     ch.Label,
-                    new UiListRowProps(selected, UiColors.Accent, keySize: 24f));
-
-                rowY += RowHeight + RowGap;
+                    new UiShardRowProps(
+                        selected: selected,
+                        accentColor: UiColors.Accent,
+                        keyWidth: selected ? ShardActiveKeyWidth : ShardIdleKeyWidth,
+                        keyBodyGap: 3f));
             }
 
+            float hintX = x + (count - 1) * -4.5f;
             _canvas.DrawTextCenteredY(
-                "ENTER Beri   |   ESC Kembali",
-                x + CardWidth * 0.5f,
-                rowY + 2f,
-                footerH,
-                0.22f,
+                "ENTER Beri  |  ESC Kembali",
+                hintX + 4f,
+                baseRowY + rowsHeight + 6f,
+                ShardFooterHeight,
+                UiType.Caption,
                 UiColors.TextMuted,
-                Alignment.Center,
+                Alignment.Left,
                 Font.ChaletLondon);
         }
 
@@ -340,132 +362,57 @@ namespace EvoV.AI
             IReadOnlyList<NpcTradeChoice> choices,
             int selectedIndex)
         {
-            const float tradeCardW = 370f;
             int count = choices.Count;
-            float rowsHeight = count * RowHeight + Math.Max(0, count - 1) * RowGap;
-            float footerH = 22f;
-            float cardH = HeaderHeight + CardPad + rowsHeight + CardPad + footerH;
-            float x = screenW - tradeCardW - CardRightMargin;
-            float y = 1080f - cardH - CardBottomMargin;
-
-            UiKit.Card(
-                _canvas,
-                x,
-                y,
-                tradeCardW,
-                cardH,
-                new UiCardProps(
-                    background: UiColors.Bg,
-                    borderColor: UiColors.OutlineVariant,
-                    borderThickness: 1.5f,
-                    topAccentColor: UiColors.Accent,
-                    topAccentHeight: 2.5f));
+            int clampedSelected = Math.Max(0, Math.Min(count - 1, selectedIndex));
+            float rowsHeight = Math.Max(0, count - 1) * ShardRowStep + ShardActiveRowHeight;
+            float totalH = ShardHeaderHeight + UiSpace.Sm + rowsHeight + 10f + ShardFooterHeight;
+            float x = screenW - TradeCardWidth - CardRightMargin;
+            float y = 1080f - totalH - CardBottomMargin;
 
             string npcTitle = !string.IsNullOrWhiteSpace(snapshot.NpcName)
                 ? snapshot.NpcName.ToUpperInvariant()
                 : NpcInteractionLabels.ArchetypeName(snapshot.Archetype).ToUpperInvariant();
-            string header = _canvas.FitTextWithEllipsis("DAGANG - " + npcTitle, tradeCardW - CardPad * 2f - 80f, 0.32f, Font.ChaletLondon);
-            _canvas.DrawTextCenteredY(header, x + CardPad, y + 3f, HeaderHeight - 3f, 0.32f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
-
             string cashPill = "$" + Math.Max(0, snapshot.NpcPocketCash).ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
-            float pillW = _canvas.MeasureTextWidth(cashPill, 0.22f, Font.ChaletLondon) + 14f;
-            const float pillH = 22f;
-            float pillX = x + tradeCardW - CardPad - pillW;
-            float pillY = y + (HeaderHeight - pillH) * 0.5f + 1f;
-            UiKit.Badge(
-                _canvas,
-                pillX,
-                pillY,
-                pillW,
-                pillH,
-                cashPill,
-                new UiBadgeProps(
-                    background: UiColors.Surface,
-                    textColor: UiColors.Success,
-                    borderColor: UiColors.Matcha,
-                    outlineThickness: 1f,
-                    textScale: 0.22f));
+            DrawShardPickerHeader(x, y, TradeCardWidth, "DAGANG - " + npcTitle, cashPill, UiColors.Success);
 
-            UiKit.Divider(_canvas, x + CardPad, y + HeaderHeight, tradeCardW - CardPad * 2f, 1f, UiColors.Divider);
-
-            float rowY = y + HeaderHeight + CardPad;
-            float rowW = tradeCardW - CardPad * 2f;
+            float baseRowY = y + ShardHeaderHeight + UiSpace.Sm;
             for (int i = 0; i < count; i++)
             {
                 NpcTradeChoice ch = choices[i];
-                bool selected = i == selectedIndex;
+                bool selected = i == clampedSelected;
                 bool isBuy = ch.Direction == NpcTradeDirection.PlayerBuysFromNpc;
+                float rowH = selected ? ShardActiveRowHeight : ShardIdleRowHeight;
+                float rx = x + (i * -4.5f) + (selected ? 10f : 0f);
+                float ry = baseRowY + i * ShardRowStep - (selected ? (ShardActiveRowHeight - ShardIdleRowHeight) * 0.5f : 0f);
 
-                Color rowBg = selected ? UiColors.SlotActive : UiColors.Surface;
-                Color borderCol = selected ? UiColors.Accent : UiColors.OutlineVariant;
-                Color labelCol = selected ? UiColors.Text : UiColors.TextSecondary;
-
-                UiKit.Card(
-                    _canvas,
-                    x + CardPad,
-                    rowY,
-                    rowW,
-                    RowHeight,
-                    new UiCardProps(
-                        background: rowBg,
-                        borderColor: borderCol,
-                        borderThickness: selected ? 1.5f : 1f,
-                        leftAccentColor: selected ? UiColors.Accent : (Color?)null,
-                        leftAccentWidth: selected ? 3.5f : 0f));
-
-                string keyText = (i + 1).ToString();
-                const float keyBoxSize = 24f;
-                float keyX = x + CardPad + 10f;
-                float keyY = rowY + (RowHeight - keyBoxSize) * 0.5f;
-                UiKit.Keycap(
-                    _canvas,
-                    keyX,
-                    keyY,
-                    keyBoxSize,
-                    keyBoxSize,
-                    keyText,
-                    new UiKeycapProps(
-                        background: selected ? UiColors.Accent : UiColors.BgSolid,
-                        textColor: selected ? UiColors.OnAccent : UiColors.TextMuted,
-                        textScale: 0.26f));
-
-                string priceTag = (isBuy ? "BELI $" : "JUAL $") + ch.OpeningPrice.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
-                Color tagCol = isBuy ? UiColors.Accent : UiColors.Success;
-                float tagW = _canvas.MeasureTextWidth(priceTag, 0.21f, Font.ChaletLondon) + 12f;
-                const float tagH = 20f;
-                float tagX = x + CardPad + rowW - tagW - 8f;
-                float tagY = rowY + (RowHeight - tagH) * 0.5f;
-                UiKit.Badge(
-                    _canvas,
-                    tagX,
-                    tagY,
-                    tagW,
-                    tagH,
-                    priceTag,
-                    new UiBadgeProps(
-                        background: UiColors.BgSolid,
-                        textColor: tagCol,
-                        borderColor: UiColors.OutlineVariant,
-                        outlineThickness: 1f,
-                        textScale: 0.21f));
-
-                float labelX = keyX + keyBoxSize + 10f;
-                float maxLabelW = Math.Max(40f, tagX - labelX - 8f);
                 string itemText = ch.AvailableQty > 1 ? $"{ch.ItemLabel} (x{ch.AvailableQty})" : ch.ItemLabel;
-                string fittedLabel = _canvas.FitTextWithEllipsis(itemText, maxLabelW, 0.27f, Font.ChaletLondon);
-                _canvas.DrawTextCenteredY(fittedLabel, labelX, rowY, RowHeight, 0.27f, labelCol, Alignment.Left, Font.ChaletLondon);
+                string priceTag = (isBuy ? "BELI $" : "JUAL $") + ch.OpeningPrice.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
 
-                rowY += RowHeight + RowGap;
+                UiKit.ShardRow(
+                    _canvas,
+                    rx,
+                    ry,
+                    TradeCardWidth,
+                    rowH,
+                    (i + 1).ToString(),
+                    itemText,
+                    new UiShardRowProps(
+                        selected: selected,
+                        accentColor: isBuy ? UiColors.Accent : UiColors.Matcha,
+                        rightTag: priceTag,
+                        keyWidth: selected ? ShardActiveKeyWidth : ShardIdleKeyWidth,
+                        keyBodyGap: 3f));
             }
 
+            float hintX = x + (count - 1) * -4.5f;
             _canvas.DrawTextCenteredY(
-                "ENTER Tawar   |   ESC Kembali",
-                x + tradeCardW * 0.5f,
-                rowY + 2f,
-                footerH,
-                0.22f,
+                "ENTER Tawar  |  ESC Kembali",
+                hintX + 4f,
+                baseRowY + rowsHeight + 6f,
+                ShardFooterHeight,
+                UiType.Caption,
                 UiColors.TextMuted,
-                Alignment.Center,
+                Alignment.Left,
                 Font.ChaletLondon);
         }
 
@@ -477,7 +424,6 @@ namespace EvoV.AI
             int patienceRemaining,
             int selectedIndex)
         {
-            const float tradeCardW = 370f;
             bool isBuy = choice.Direction == NpcTradeDirection.PlayerBuysFromNpc;
             int gentleOffer = isBuy
                 ? Math.Max(1, (int)Math.Round(currentPrice * 0.88))
@@ -494,86 +440,58 @@ namespace EvoV.AI
                 "Lanjut Tawar di Chat AI"
             };
 
-            float subHeaderH = 26f;
-            float rowsHeight = options.Length * RowHeight + (options.Length - 1) * RowGap;
-            float footerH = 22f;
-            float cardH = HeaderHeight + subHeaderH + CardPad + rowsHeight + CardPad + footerH;
-            float x = screenW - tradeCardW - CardRightMargin;
-            float y = 1080f - cardH - CardBottomMargin;
-
-            UiKit.Card(
-                _canvas,
-                x,
-                y,
-                tradeCardW,
-                cardH,
-                new UiCardProps(
-                    background: UiColors.Bg,
-                    borderColor: UiColors.OutlineVariant,
-                    borderThickness: 1.5f,
-                    topAccentColor: UiColors.Accent,
-                    topAccentHeight: 2.5f));
+            int count = options.Length;
+            int clampedSelected = Math.Max(0, Math.Min(count - 1, selectedIndex));
+            float rowsHeight = (count - 1) * ShardRowStep + ShardActiveRowHeight;
+            float totalH = ShardHeaderHeight + 3f + ShardSubHeaderHeight + UiSpace.Sm + rowsHeight + 10f + ShardFooterHeight;
+            float x = screenW - TradeCardWidth - CardRightMargin;
+            float y = 1080f - totalH - CardBottomMargin;
 
             string title = (isBuy ? "BELI: " : "JUAL: ") + choice.ItemLabel.ToUpperInvariant();
             string patPill = $"SABAR {patienceRemaining}/{choice.MaxPatience}";
-            float pillW = _canvas.MeasureTextWidth(patPill, 0.22f, Font.ChaletLondon) + 14f;
-            const float pillH = 22f;
-            float pillX = x + tradeCardW - CardPad - pillW;
-            float pillY = y + (HeaderHeight - pillH) * 0.5f + 1f;
-
-            string fittedTitle = _canvas.FitTextWithEllipsis(title, tradeCardW - CardPad * 2f - pillW - 10f, 0.30f, Font.ChaletLondon);
-            _canvas.DrawTextCenteredY(fittedTitle, x + CardPad, y + 3f, HeaderHeight - 3f, 0.30f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
-
             Color patCol = patienceRemaining <= 1 ? UiColors.Warning : UiColors.Success;
-            UiKit.Badge(
-                _canvas,
-                pillX,
-                pillY,
-                pillW,
-                pillH,
-                patPill,
-                new UiBadgeProps(
-                    background: UiColors.Surface,
-                    textColor: patCol,
-                    borderColor: patienceRemaining <= 1 ? UiColors.Warning : UiColors.Matcha,
-                    outlineThickness: 1f,
-                    textScale: 0.22f));
-
-            UiKit.Divider(_canvas, x + CardPad, y + HeaderHeight, tradeCardW - CardPad * 2f, 1f, UiColors.Divider);
+            DrawShardPickerHeader(x, y, TradeCardWidth, title, patPill, patCol);
 
             bool haggleTransfer = snapshot != null &&
                 ((isBuy && currentPrice > snapshot.PlayerCash) || (!isBuy && currentPrice > snapshot.NpcPocketCash));
             string paySuffix = haggleTransfer ? " [TRANSFER]" : " [TUNAI]";
             string subLine = $"Harga NPC saat ini: ${currentPrice.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)}{paySuffix}";
-            _canvas.DrawTextCenteredY(subLine, x + CardPad, y + HeaderHeight + 2f, subHeaderH, 0.24f, haggleTransfer ? UiColors.Success : UiColors.TextSecondary, Alignment.Left, Font.ChaletLondon);
+            DrawShardSubHeader(x - 2f, y + ShardHeaderHeight + 3f, TradeCardWidth, subLine, haggleTransfer ? UiColors.Success : UiColors.TextSecondary);
 
-            float rowY = y + HeaderHeight + subHeaderH + CardPad;
-            float rowW = tradeCardW - CardPad * 2f;
-            for (int i = 0; i < options.Length; i++)
+            float baseRowY = y + ShardHeaderHeight + 3f + ShardSubHeaderHeight + UiSpace.Sm;
+            for (int i = 0; i < count; i++)
             {
-                bool selected = i == selectedIndex;
+                bool selected = i == clampedSelected;
                 bool isRisky = i == 2;
-                UiKit.ListRow(
+                float rowH = selected ? ShardActiveRowHeight : ShardIdleRowHeight;
+                float rx = x + (i * -4.5f) + (selected ? 10f : 0f);
+                float ry = baseRowY + i * ShardRowStep - (selected ? (ShardActiveRowHeight - ShardIdleRowHeight) * 0.5f : 0f);
+
+                UiKit.ShardRow(
                     _canvas,
-                    x + CardPad,
-                    rowY,
-                    rowW,
-                    RowHeight,
+                    rx,
+                    ry,
+                    TradeCardWidth,
+                    rowH,
                     (i + 1).ToString(),
                     options[i],
-                    new UiListRowProps(selected, isRisky ? UiColors.Warning : UiColors.Accent, isWarning: isRisky, keySize: 24f));
-
-                rowY += RowHeight + RowGap;
+                    new UiShardRowProps(
+                        selected: selected,
+                        accentColor: isRisky ? UiColors.Warning : UiColors.Accent,
+                        isWarning: isRisky,
+                        keyWidth: selected ? ShardActiveKeyWidth : ShardIdleKeyWidth,
+                        keyBodyGap: 3f));
             }
 
+            float hintX = x + (count - 1) * -4.5f;
             _canvas.DrawTextCenteredY(
-                "1-4 / ENTER Pilih   |   ESC Kembali",
-                x + tradeCardW * 0.5f,
-                rowY + 2f,
-                footerH,
-                0.22f,
+                "1-4 / ENTER Pilih  |  ESC Kembali",
+                hintX + 4f,
+                baseRowY + rowsHeight + 6f,
+                ShardFooterHeight,
+                UiType.Caption,
                 UiColors.TextMuted,
-                Alignment.Center,
+                Alignment.Left,
                 Font.ChaletLondon);
         }
 
@@ -583,7 +501,6 @@ namespace EvoV.AI
             NpcTradeProposal proposal,
             int selectedIndex)
         {
-            const float tradeCardW = 370f;
             bool isBuy = proposal.Direction == NpcTradeDirection.PlayerBuysFromNpc;
             string[] options =
             {
@@ -591,85 +508,56 @@ namespace EvoV.AI
                 "Tawar Lagi di Chat AI"
             };
 
-            float subHeaderH = 26f;
-            float rowsHeight = options.Length * RowHeight + (options.Length - 1) * RowGap;
-            float footerH = 22f;
-            float cardH = HeaderHeight + subHeaderH + CardPad + rowsHeight + CardPad + footerH;
-            float x = screenW - tradeCardW - CardRightMargin;
-            float y = 1080f - cardH - CardBottomMargin;
-
-            UiKit.Card(
-                _canvas,
-                x,
-                y,
-                tradeCardW,
-                cardH,
-                new UiCardProps(
-                    background: UiColors.Bg,
-                    borderColor: UiColors.OutlineVariant,
-                    borderThickness: 1.5f,
-                    topAccentColor: UiColors.Accent,
-                    topAccentHeight: 2.5f));
+            int count = options.Length;
+            int clampedSelected = Math.Max(0, Math.Min(count - 1, selectedIndex));
+            float rowsHeight = (count - 1) * ShardRowStep + ShardActiveRowHeight;
+            float totalH = ShardHeaderHeight + 3f + ShardSubHeaderHeight + UiSpace.Sm + rowsHeight + 10f + ShardFooterHeight;
+            float x = screenW - TradeCardWidth - CardRightMargin;
+            float y = 1080f - totalH - CardBottomMargin;
 
             string pill = proposal.Status == NpcTradeStatus.Accepted ? "DEAL AI" : "TAWARAN AI";
-            float pillW = _canvas.MeasureTextWidth(pill, 0.22f, Font.ChaletLondon) + 14f;
-            const float pillH = 22f;
-            float pillX = x + tradeCardW - CardPad - pillW;
-            float pillY = y + (HeaderHeight - pillH) * 0.5f + 1f;
-
             string title = (isBuy ? "BELI " : "JUAL ") + $"{proposal.Quantity}x {proposal.ItemLabel}".ToUpperInvariant();
-            string fittedTitle = _canvas.FitTextWithEllipsis(title, tradeCardW - CardPad * 2f - pillW - 10f, 0.29f, Font.ChaletLondon);
-            _canvas.DrawTextCenteredY(fittedTitle, x + CardPad, y + 3f, HeaderHeight - 3f, 0.29f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
-
-            UiKit.Badge(
-                _canvas,
-                pillX,
-                pillY,
-                pillW,
-                pillH,
-                pill,
-                new UiBadgeProps(
-                    background: UiColors.Surface,
-                    textColor: UiColors.Success,
-                    borderColor: UiColors.Matcha,
-                    outlineThickness: 1f,
-                    textScale: 0.22f));
-
-            UiKit.Divider(_canvas, x + CardPad, y + HeaderHeight, tradeCardW - CardPad * 2f, 1f, UiColors.Divider);
+            DrawShardPickerHeader(x, y, TradeCardWidth, title, pill, UiColors.Success);
 
             string npcName = snapshot != null && !string.IsNullOrWhiteSpace(snapshot.NpcName) ? snapshot.NpcName : "NPC";
             bool aiTransfer = snapshot != null &&
                 ((isBuy && proposal.Price > snapshot.PlayerCash) || (!isBuy && proposal.Price > snapshot.NpcPocketCash));
             string aiPaySuffix = aiTransfer ? " [TRANSFER]" : " [TUNAI]";
             string subLine = $"{npcName} menawarkan ${(proposal.Price.ToString("N0", System.Globalization.CultureInfo.InvariantCulture))}{aiPaySuffix}";
-            _canvas.DrawTextCenteredY(subLine, x + CardPad, y + HeaderHeight + 2f, subHeaderH, 0.24f, aiTransfer ? UiColors.Success : UiColors.TextSecondary, Alignment.Left, Font.ChaletLondon);
+            DrawShardSubHeader(x - 2f, y + ShardHeaderHeight + 3f, TradeCardWidth, subLine, aiTransfer ? UiColors.Success : UiColors.TextSecondary);
 
-            float rowY = y + HeaderHeight + subHeaderH + CardPad;
-            float rowW = tradeCardW - CardPad * 2f;
-            for (int i = 0; i < options.Length; i++)
+            float baseRowY = y + ShardHeaderHeight + 3f + ShardSubHeaderHeight + UiSpace.Sm;
+            for (int i = 0; i < count; i++)
             {
-                bool selected = i == selectedIndex;
-                UiKit.ListRow(
+                bool selected = i == clampedSelected;
+                float rowH = selected ? ShardActiveRowHeight : ShardIdleRowHeight;
+                float rx = x + (i * -4.5f) + (selected ? 10f : 0f);
+                float ry = baseRowY + i * ShardRowStep - (selected ? (ShardActiveRowHeight - ShardIdleRowHeight) * 0.5f : 0f);
+
+                UiKit.ShardRow(
                     _canvas,
-                    x + CardPad,
-                    rowY,
-                    rowW,
-                    RowHeight,
+                    rx,
+                    ry,
+                    TradeCardWidth,
+                    rowH,
                     (i + 1).ToString(),
                     options[i],
-                    new UiListRowProps(selected, UiColors.Accent, keySize: 24f));
-
-                rowY += RowHeight + RowGap;
+                    new UiShardRowProps(
+                        selected: selected,
+                        accentColor: UiColors.Accent,
+                        keyWidth: selected ? ShardActiveKeyWidth : ShardIdleKeyWidth,
+                        keyBodyGap: 3f));
             }
 
+            float hintX = x + (count - 1) * -4.5f;
             _canvas.DrawTextCenteredY(
-                "ENTER Setuju   |   ESC Batalkan",
-                x + tradeCardW * 0.5f,
-                rowY + 2f,
-                footerH,
-                0.22f,
+                "ENTER Setuju  |  ESC Batalkan",
+                hintX + 4f,
+                baseRowY + rowsHeight + 6f,
+                ShardFooterHeight,
+                UiType.Caption,
                 UiColors.TextMuted,
-                Alignment.Center,
+                Alignment.Left,
                 Font.ChaletLondon);
         }
 
@@ -682,92 +570,77 @@ namespace EvoV.AI
             IReadOnlyList<NpcChatTurn> recentHistory)
         {
             int histCount = recentHistory != null ? Math.Min(2, recentHistory.Count) : 0;
-            float histBlockH = histCount > 0 ? (histCount * ChatHistoryLineHeight + 10f) : 0f;
-            float totalH = ChatHeaderHeight + histBlockH + CardPad + ChatInputHeight + CardPad;
+            float histShardH = histCount > 0 ? (histCount * ChatHistoryLineHeight + 10f) : 0f;
+            float histGap = histCount > 0 ? 3f : 0f;
+            float totalH = ChatHeaderHeight + histGap + histShardH + 3f + ChatInputHeight;
             float x = (screenW - ChatBoxWidth) * 0.5f;
             float y = ChatBoxBottomY - totalH;
 
-            UiKit.Card(
-                _canvas,
-                x,
-                y,
-                ChatBoxWidth,
-                totalH,
-                new UiCardProps(
-                    background: UiColors.BgSolid,
-                    borderColor: UiColors.OutlineVariant,
-                    borderThickness: 1.5f,
-                    topAccentColor: UiColors.Accent,
-                    topAccentHeight: 2.5f));
-
-            // Header: speaker identity + trust/mood + provider badge
+            // Borderless Sharp Shard header strip
             string trustSign = snapshot.TrustScore > 0 ? "+" : string.Empty;
             string title = "CHAT - "
                 + NpcInteractionLabels.FormatSpeakerTitle(snapshot)
                 + " | " + NpcInteractionLabels.MoodName(snapshot.Mood).ToUpperInvariant()
                 + " (" + trustSign + snapshot.TrustScore + ")";
-            string fittedChatTitle = _canvas.FitTextWithEllipsis(title, ChatBoxWidth - 170f, 0.27f, Font.ChaletLondon);
-            _canvas.DrawTextCenteredY(fittedChatTitle, x + 14f, y + 3f, ChatHeaderHeight - 3f, 0.27f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
-
             string badge = string.IsNullOrWhiteSpace(providerBadge) ? "OFFLINE" : providerBadge;
             bool isLiveAi = badge.StartsWith("AI:", StringComparison.OrdinalIgnoreCase);
-            float badgeW = _canvas.MeasureTextWidth(badge, 0.22f, Font.ChaletLondon) + 14f;
-            const float badgeH = 20f;
-            float badgeX = x + ChatBoxWidth - 14f - badgeW;
-            float badgeY = y + (ChatHeaderHeight - badgeH) * 0.5f + 1f;
-            UiKit.Badge(
+            float badgeW = _canvas.MeasureTextWidth(badge, UiType.Caption, Font.ChaletLondon) + 14f;
+
+            UiKit.HeaderStrip(
                 _canvas,
-                badgeX,
-                badgeY,
-                badgeW,
-                badgeH,
-                badge,
-                new UiBadgeProps(
-                    background: UiColors.Surface,
-                    textColor: isLiveAi ? UiColors.Success : UiColors.TextMuted,
-                    borderColor: isLiveAi ? UiColors.Matcha : UiColors.OutlineVariant,
-                    outlineThickness: 1f,
-                    textScale: 0.22f));
+                x,
+                y,
+                ChatBoxWidth,
+                title,
+                new UiHeaderProps(
+                    height: ChatHeaderHeight,
+                    background: UiColors.ShardHeaderBg,
+                    textColor: UiColors.Text,
+                    textScale: 0.34f,
+                    font: Font.ChaletComprimeCologne,
+                    padLeft: 12f,
+                    bottomRuleColor: UiColors.Accent,
+                    bottomRuleHeight: 2f,
+                    badgeText: badge,
+                    badgeWidth: badgeW,
+                    badgeHeight: 20f,
+                    badgeProps: new UiBadgeProps(
+                        background: UiColors.ShardBadgeBg,
+                        textColor: isLiveAi ? UiColors.Success : UiColors.TextMuted,
+                        textScale: UiType.Caption)));
 
-            UiKit.Divider(_canvas, x + 14f, y + ChatHeaderHeight, ChatBoxWidth - 28f, 1f, UiColors.Divider);
+            float cursorY = y + ChatHeaderHeight + 3f;
 
-            float cursorY = y + ChatHeaderHeight + 6f;
-
-            // Optional last 2 chat turns for conversational context
+            // Optional detached dark history shard (zero outer border)
             if (histCount > 0)
             {
+                _canvas.DrawRect(x - 2f, cursorY, ChatBoxWidth, histShardH, UiColors.ShardBodyBg);
+                float lineY = cursorY + 5f;
                 int start = recentHistory.Count - histCount;
                 for (int i = start; i < recentHistory.Count; i++)
                 {
                     NpcChatTurn turn = recentHistory[i];
                     string prefix = turn.IsPlayer ? "Kamu: " : "NPC: ";
                     Color lineCol = turn.IsPlayer ? UiColors.TextSecondary : UiColors.TextMuted;
-                    string fitted = _canvas.FitTextWithEllipsis(prefix + turn.Text, ChatBoxWidth - 32f, 0.25f, Font.ChaletLondon);
-                    _canvas.DrawText(fitted, x + 16f, cursorY, 0.25f, lineCol, Alignment.Left, Font.ChaletLondon);
-                    cursorY += ChatHistoryLineHeight;
+                    string fitted = _canvas.FitTextWithEllipsis(prefix + turn.Text, ChatBoxWidth - 28f, 0.25f, Font.ChaletLondon);
+                    _canvas.DrawText(fitted, x + 12f, lineY, 0.25f, lineCol, Alignment.Left, Font.ChaletLondon);
+                    lineY += ChatHistoryLineHeight;
                 }
 
-                cursorY += 4f;
+                cursorY += histShardH + 3f;
             }
 
-            // Input field with Hot Pink focus border + blinking 2px Hot Pink caret
-            float inputX = x + 14f;
-            float inputY = cursorY + 4f;
-            float inputW = ChatBoxWidth - 28f;
-            UiKit.Card(
-                _canvas,
-                inputX,
-                inputY,
-                inputW,
-                ChatInputHeight,
-                new UiCardProps(background: UiColors.Surface, borderColor: UiColors.Accent, borderThickness: 1.5f));
+            // High-contrast active light input shard staggered -4px + blinking 2px Hot Pink caret
+            float inputX = x - 4f;
+            float inputY = cursorY;
+            _canvas.DrawRect(inputX, inputY, ChatBoxWidth, ChatInputHeight, UiColors.ShardActiveBg);
 
             float textX = inputX + 12f;
-            float maxTextW = inputW - 28f;
+            float maxTextW = ChatBoxWidth - 28f;
             if (string.IsNullOrEmpty(chatBuffer))
             {
-                _canvas.DrawTextCenteredY("Ketik pesan untuk NPC...", textX, inputY, ChatInputHeight, 0.30f, UiColors.TextMuted, Alignment.Left, Font.ChaletLondon);
-                DrawBlinkingCaret(textX, inputY + 9f, ChatInputHeight - 18f, nowMs);
+                _canvas.DrawTextCenteredY("Ketik pesan untuk NPC...", textX, inputY, ChatInputHeight, 0.30f, ChatPlaceholderOnLight, Alignment.Left, Font.ChaletLondon);
+                DrawBlinkingCaret(textX, inputY + 8f, ChatInputHeight - 16f, nowMs);
             }
             else
             {
@@ -777,9 +650,9 @@ namespace EvoV.AI
                     visibleText = visibleText.Substring(1);
                 }
 
-                _canvas.DrawTextCenteredY(visibleText, textX, inputY, ChatInputHeight, 0.30f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
+                _canvas.DrawTextCenteredY(visibleText, textX, inputY, ChatInputHeight, 0.30f, UiColors.ShardActiveText, Alignment.Left, Font.ChaletLondon);
                 float measuredW = _canvas.MeasureTextWidth(visibleText, 0.30f, Font.ChaletLondon);
-                DrawBlinkingCaret(textX + measuredW + 2f, inputY + 9f, ChatInputHeight - 18f, nowMs);
+                DrawBlinkingCaret(textX + measuredW + 2f, inputY + 8f, ChatInputHeight - 16f, nowMs);
             }
         }
 
@@ -793,36 +666,41 @@ namespace EvoV.AI
 
         private void DrawDialogueToastInternal(float screenW, string speaker, string bodyText, string rightTag, bool isHostile)
         {
-            float toastH = bodyText.Length > 68 ? 86f : 68f;
+            const float speakerH = 26f;
+            const float shardGap = 3f;
+            float bodyH = bodyText.Length > 68 ? 64f : 46f;
+            float totalH = speakerH + shardGap + bodyH;
             float x = (screenW - ToastWidth) * 0.5f;
-            float y = ToastBottomY - toastH;
+            float y = ToastBottomY - totalH;
 
             Color accent = isHostile ? UiColors.DestructiveHover : UiColors.Accent;
-            UiKit.Card(
-                _canvas,
-                x,
-                y,
-                ToastWidth,
-                toastH,
-                new UiCardProps(
-                    background: UiColors.BgSolid,
-                    borderColor: UiColors.OutlineVariant,
-                    borderThickness: 1.2f,
-                    leftAccentColor: accent,
-                    leftAccentWidth: 4f));
+            string safeSpeaker = string.IsNullOrWhiteSpace(speaker) ? "WARGA" : speaker.Trim().ToUpperInvariant();
+            float maxSpeakerW = string.IsNullOrEmpty(rightTag) ? ToastWidth : (ToastWidth - 130f);
+            float speakerW = Math.Max(90f, Math.Min(maxSpeakerW, _canvas.MeasureTextWidth(safeSpeaker, 0.30f, Font.ChaletComprimeCologne) + 22f));
+            string fittedSpeaker = _canvas.FitTextWithEllipsis(safeSpeaker, speakerW - 18f, 0.30f, Font.ChaletComprimeCologne);
 
-            _canvas.DrawText(speaker, x + 18f, y + 8f, 0.25f, isHostile ? UiColors.Warning : UiColors.Accent, Alignment.Left, Font.ChaletLondon);
+            // Detached speaker accent shard
+            _canvas.DrawRect(x, y, speakerW, speakerH, accent);
+            _canvas.DrawTextCenteredY(fittedSpeaker, x + 10f, y, speakerH, 0.30f, UiColors.OnAccent, Alignment.Left, Font.ChaletComprimeCologne);
 
+            // Optional detached dark tag shard
             if (!string.IsNullOrEmpty(rightTag))
             {
-                _canvas.DrawText(rightTag, x + ToastWidth - 16f, y + 8f, 0.25f, UiColors.Success, Alignment.Right, Font.ChaletLondon);
+                float tagW = _canvas.MeasureTextWidth(rightTag, UiType.Caption, Font.ChaletLondon) + 16f;
+                float tagX = x + speakerW + shardGap;
+                _canvas.DrawRect(tagX, y, tagW, speakerH, UiColors.ShardKeyBg);
+                _canvas.DrawTextCenteredY(rightTag, tagX + tagW * 0.5f, y, speakerH, UiType.Caption, UiColors.Success, Alignment.Center, Font.ChaletLondon);
             }
 
+            // Staggered borderless dark body shard (zero outer border, zero thick left bar)
+            float bodyX = x - 4f;
+            float bodyY = y + speakerH + shardGap;
+            _canvas.DrawRect(bodyX, bodyY, ToastWidth, bodyH, UiColors.ShardBodyBg);
             _canvas.DrawWrappedText(
                 bodyText,
-                x + 18f,
-                y + 30f,
-                ToastWidth - 36f,
+                bodyX + 14f,
+                bodyY + 9f,
+                ToastWidth - 28f,
                 0.30f,
                 UiColors.Text,
                 Alignment.Left,
@@ -832,34 +710,49 @@ namespace EvoV.AI
         private void DrawActiveQuestCard(float screenW, ActiveNpcQuest quest, float distanceMeters)
         {
             const float cardW = 320f;
-            const float cardH = 76f;
+            const float headerH = 28f;
+            const float shardGap = 3f;
+            const float bodyH = 48f;
             float x = screenW - cardW - 36f;
             float y = 148f;
 
-            UiKit.Card(
+            string giver = string.IsNullOrWhiteSpace(quest.GiverName) ? "WARGA" : quest.GiverName.Trim().ToUpperInvariant();
+            string rewardTag = quest.RewardCash > 0
+                ? "+$" + quest.RewardCash.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)
+                : "TRUST +30";
+            float rewardW = _canvas.MeasureTextWidth(rewardTag, 0.21f, Font.ChaletLondon) + 14f;
+
+            // Borderless Sharp Shard quest header strip
+            UiKit.HeaderStrip(
                 _canvas,
                 x,
                 y,
                 cardW,
-                cardH,
-                new UiCardProps(
-                    background: UiColors.Bg,
-                    borderColor: UiColors.OutlineVariant,
-                    borderThickness: 1.2f,
-                    leftAccentColor: UiColors.Accent,
-                    leftAccentWidth: 3.5f));
+                "MISI - " + giver,
+                new UiHeaderProps(
+                    height: headerH,
+                    background: UiColors.ShardHeaderBg,
+                    textColor: UiColors.Text,
+                    textScale: 0.30f,
+                    font: Font.ChaletComprimeCologne,
+                    padLeft: 10f,
+                    bottomRuleColor: UiColors.Accent,
+                    bottomRuleHeight: 2f,
+                    badgeText: rewardTag,
+                    badgeWidth: rewardW,
+                    badgeHeight: 19f,
+                    badgeProps: new UiBadgeProps(
+                        background: UiColors.ShardBadgeBg,
+                        textColor: UiColors.Success,
+                        textScale: 0.21f)));
 
-            string giver = string.IsNullOrWhiteSpace(quest.GiverName) ? "WARGA" : quest.GiverName.ToUpperInvariant();
-            string header = _canvas.FitTextWithEllipsis("MISI - " + giver, cardW - 105f, 0.24f, Font.ChaletLondon);
-            _canvas.DrawText(header, x + 12f, y + 7f, 0.24f, UiColors.Accent, Alignment.Left, Font.ChaletLondon);
+            // Staggered borderless dark quest body shard
+            float bodyX = x - 3f;
+            float bodyY = y + headerH + shardGap;
+            _canvas.DrawRect(bodyX, bodyY, cardW, bodyH, UiColors.ShardBodyBg);
 
-            string rewardTag = quest.RewardCash > 0
-                ? "+$" + quest.RewardCash.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)
-                : "TRUST +30";
-            _canvas.DrawText(rewardTag, x + cardW - 12f, y + 7f, 0.24f, UiColors.Success, Alignment.Right, Font.ChaletLondon);
-
-            string desc = _canvas.FitTextWithEllipsis(quest.Description ?? string.Empty, cardW - 24f, 0.26f, Font.ChaletLondon);
-            _canvas.DrawText(desc, x + 12f, y + 28f, 0.26f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
+            string desc = _canvas.FitTextWithEllipsis(quest.Description ?? string.Empty, cardW - 20f, 0.26f, Font.ChaletLondon);
+            _canvas.DrawText(desc, bodyX + 10f, bodyY + 6f, 0.26f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
 
             string sub;
             if (quest.Type == NpcQuestType.EscortToZone)
@@ -878,8 +771,8 @@ namespace EvoV.AI
                 sub = "Target: " + quest.TargetAmount + "x " + quest.TargetLabel + " (Menu [E] -> Beri)";
             }
 
-            string fittedSub = _canvas.FitTextWithEllipsis(sub, cardW - 24f, 0.22f, Font.ChaletLondon);
-            _canvas.DrawText(fittedSub, x + 12f, y + 51f, 0.22f, UiColors.TextSecondary, Alignment.Left, Font.ChaletLondon);
+            string fittedSub = _canvas.FitTextWithEllipsis(sub, cardW - 20f, 0.22f, Font.ChaletLondon);
+            _canvas.DrawText(fittedSub, bodyX + 10f, bodyY + 27f, 0.22f, UiColors.TextSecondary, Alignment.Left, Font.ChaletLondon);
         }
     }
 }

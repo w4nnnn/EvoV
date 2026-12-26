@@ -98,6 +98,11 @@ if [[ -n "$TARGET_SCRIPTS_DIR" ]]; then
   mkdir -p "$TARGET_SCRIPTS_DIR/EvoV/phone/icons"
   cp "$REPO_ROOT"/src/EvoV/Phone/icons/*.png "$TARGET_SCRIPTS_DIR/EvoV/phone/icons/"
   echo "[EvoV] Deployed phone app icon PNGs to $TARGET_SCRIPTS_DIR/EvoV/phone/icons/"
+
+  # Refresh HUD radial ring and icon PNG sprites (EvoV/hud/icons/*.png).
+  mkdir -p "$TARGET_SCRIPTS_DIR/EvoV/hud/icons"
+  cp "$REPO_ROOT"/src/EvoV/UI/Hud/assets/*.png "$TARGET_SCRIPTS_DIR/EvoV/hud/icons/"
+  echo "[EvoV] Deployed HUD radial icon PNGs to $TARGET_SCRIPTS_DIR/EvoV/hud/icons/"
 else
   echo "[EvoV] Skipping deploy (pass a scripts directory as second arg, or set GTA5_ENHANCED_SCRIPTS_DIR / GTA5_LEGACY_SCRIPTS_DIR)."
 fi
