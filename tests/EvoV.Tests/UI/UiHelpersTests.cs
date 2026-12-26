@@ -427,6 +427,10 @@ namespace EvoV.Tests.UI
             Assert.True(sw.LeftPanel.Right < sw.Inspector.X);
             Assert.True(sw.GridArea.Right < sw.ScrollTrack.X);
             Assert.True(sw.ScrollTrack.Right < sw.LeftPanel.Right);
+            Assert.Equal(2, MainMenuLayout.SwitchGridCols);
+            Assert.Equal(3, MainMenuLayout.SwitchVisibleRows);
+            Assert.True(sw.TileW > sw.TileH);
+            Assert.True(sw.Header.X >= sw.Card.X && sw.Header.Right <= sw.Card.Right);
 
             Assert.True(st.Header.Bottom < st.Sidebar.Y);
             Assert.True(st.Sidebar.Right < st.ContentPanel.X);

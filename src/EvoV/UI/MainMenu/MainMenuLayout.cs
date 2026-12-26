@@ -5,12 +5,13 @@ namespace EvoV.UI
 {
     /// <summary>
     /// Pure-C# layout geometry and keybind/option cycling helpers for the F7 Character
-    /// Switch &amp; Mod Settings UI (<see cref="MainMenuHubUi"/>).
+    /// Switch &amp; Mod Settings UI (<see cref="MainMenuHubUi"/>), aligned to the
+    /// Dark Glass · Floating Dock geometry.
     /// </summary>
     public static class MainMenuLayout
     {
-        public const int SwitchGridCols = 4;
-        public const int SwitchVisibleRows = 2;
+        public const int SwitchGridCols = 2;
+        public const int SwitchVisibleRows = 3;
 
         public readonly struct SwitchBounds
         {
@@ -21,6 +22,8 @@ namespace EvoV.UI
             public readonly InventoryUiLayout.RectF GridArea;
             public readonly InventoryUiLayout.RectF ScrollTrack;
             public readonly InventoryUiLayout.RectF Inspector;
+            public readonly float TileW;
+            public readonly float TileH;
             public readonly float TileSize;
             public readonly float TileGap;
 
@@ -32,7 +35,8 @@ namespace EvoV.UI
                 InventoryUiLayout.RectF gridArea,
                 InventoryUiLayout.RectF scrollTrack,
                 InventoryUiLayout.RectF inspector,
-                float tileSize,
+                float tileW,
+                float tileH,
                 float tileGap)
             {
                 ScreenW = screenW;
@@ -42,7 +46,9 @@ namespace EvoV.UI
                 GridArea = gridArea;
                 ScrollTrack = scrollTrack;
                 Inspector = inspector;
-                TileSize = tileSize;
+                TileW = tileW;
+                TileH = tileH;
+                TileSize = tileH;
                 TileGap = tileGap;
             }
         }
@@ -80,32 +86,32 @@ namespace EvoV.UI
         {
             InventoryUiLayout.InventoryBounds baseBounds = InventoryUiLayout.ComputeInventoryBounds(aspectRatio);
             InventoryUiLayout.RectF card = baseBounds.Card;
-            InventoryUiLayout.RectF header = baseBounds.Header;
 
-            const float pad = 24f;
-            const float colGap = 18f;
+            const float pad = 16f;
+            const float headerH = 50f;
+            const float colGap = 14f;
             const float panelPad = 16f;
             const float panelTopBarH = 34f;
             const float tileGap = 10f;
-            const float scrollGap = 6f;
-            const float scrollW = 6f;
+            const float scrollGap = 8f;
+            const float scrollW = 5f;
 
             float innerW = card.W - pad * 2f;
-            float bodyY = header.Bottom + 16f;
+            var header = new InventoryUiLayout.RectF(card.X + pad, card.Y + pad, innerW, headerH);
+            float bodyY = header.Bottom + 14f;
             float bodyH = card.Bottom - pad - bodyY;
 
-            // 1.4fr left grid panel : 0.9fr right inspector panel (matching reference HTML).
-            float leftW = (float)Math.Floor((innerW - colGap) * (1.4f / 2.3f));
+            // Opsi B: 58% 2-column glass grid panel : 42% right inspector panel.
+            float leftW = (float)Math.Floor((innerW - colGap) * 0.58f);
             float rightW = innerW - colGap - leftW;
 
             float availGridW = leftW - panelPad * 2f - scrollGap - scrollW;
             float availGridH = bodyH - panelPad * 2f - panelTopBarH - 12f;
-            float tileByW = (float)Math.Floor((availGridW - (SwitchGridCols - 1) * tileGap) / SwitchGridCols);
-            float tileByH = (float)Math.Floor((availGridH - (SwitchVisibleRows - 1) * tileGap) / SwitchVisibleRows);
-            float tileSize = Math.Max(72f, Math.Min(tileByW, tileByH));
+            float tileW = Math.Max(140f, (float)Math.Floor((availGridW - (SwitchGridCols - 1) * tileGap) / SwitchGridCols));
+            float tileH = Math.Max(110f, (float)Math.Floor((availGridH - (SwitchVisibleRows - 1) * tileGap) / SwitchVisibleRows));
 
-            float gridW = tileSize * SwitchGridCols + (SwitchGridCols - 1) * tileGap;
-            float gridH = tileSize * SwitchVisibleRows + (SwitchVisibleRows - 1) * tileGap;
+            float gridW = tileW * SwitchGridCols + (SwitchGridCols - 1) * tileGap;
+            float gridH = tileH * SwitchVisibleRows + (SwitchVisibleRows - 1) * tileGap;
             float gridX = card.X + pad + panelPad;
             float gridY = bodyY + panelPad + panelTopBarH + 12f;
 
@@ -122,7 +128,8 @@ namespace EvoV.UI
                 gridArea,
                 scrollTrack,
                 inspector,
-                tileSize,
+                tileW,
+                tileH,
                 tileGap);
         }
 
@@ -130,18 +137,19 @@ namespace EvoV.UI
         {
             InventoryUiLayout.InventoryBounds baseBounds = InventoryUiLayout.ComputeInventoryBounds(aspectRatio);
             InventoryUiLayout.RectF card = baseBounds.Card;
-            InventoryUiLayout.RectF header = baseBounds.Header;
 
-            const float pad = 24f;
-            const float colGap = 18f;
-            const float sidebarW = 244f;
+            const float pad = 16f;
+            const float headerH = 50f;
+            const float colGap = 14f;
+            const float sidebarW = 240f;
             const float panelPad = 18f;
-            const float panelHeaderH = 56f;
-            const float scrollGap = 6f;
-            const float scrollW = 6f;
+            const float panelHeaderH = 54f;
+            const float scrollGap = 8f;
+            const float scrollW = 5f;
 
             float innerW = card.W - pad * 2f;
-            float bodyY = header.Bottom + 16f;
+            var header = new InventoryUiLayout.RectF(card.X + pad, card.Y + pad, innerW, headerH);
+            float bodyY = header.Bottom + 14f;
             float bodyH = card.Bottom - pad - bodyY;
 
             var sidebar = new InventoryUiLayout.RectF(card.X + pad, bodyY, sidebarW, bodyH);
@@ -150,7 +158,7 @@ namespace EvoV.UI
             var contentPanel = new InventoryUiLayout.RectF(contentX, bodyY, contentW, bodyH);
 
             float rowsX = contentX + panelPad;
-            float rowsY = bodyY + panelPad + panelHeaderH + 12f;
+            float rowsY = bodyY + panelPad + panelHeaderH + 10f;
             float rowsW = contentW - panelPad * 2f - scrollGap - scrollW;
             float rowsH = contentPanel.Bottom - panelPad - rowsY;
             var rowsViewport = new InventoryUiLayout.RectF(rowsX, rowsY, rowsW, rowsH);

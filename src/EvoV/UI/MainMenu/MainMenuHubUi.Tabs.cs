@@ -1,7 +1,7 @@
 using System;
-using EvoV.Core;
 using System.Drawing;
 using System.Globalization;
+using EvoV.Core;
 using EvoV.Inventory;
 using EvoV.UI.Kit;
 using GTA;
@@ -13,6 +13,10 @@ namespace EvoV.UI
 {
     internal sealed partial class MainMenuHubUi
     {
+        private static readonly Color SettingsRowHoverBg = Color.FromArgb(42, 232, 238, 232);
+        private static readonly Color ToggleOnBg = Color.FromArgb(38, 124, 232, 117);
+        private static readonly Color ToggleOnBorder = Color.FromArgb(140, 124, 232, 117);
+
         private static readonly string[] SettingsCategoryTitles =
         {
             "Umum & Tombol",
@@ -99,15 +103,8 @@ namespace EvoV.UI
             MainMenuLayout.SettingsBounds layout = MainMenuLayout.ComputeSettingsBounds(GameScreen.AspectRatio);
 
             UiKit.Backdrop(_ui, layout.ScreenW);
-            UiKit.Card(
-                _ui,
-                layout.Card.X,
-                layout.Card.Y,
-                layout.Card.W,
-                layout.Card.H,
-                new UiCardProps(background: UiColors.Bg, borderColor: UiColors.OutlineVariant, borderThickness: 1f));
 
-            if (DrawSettingsHeader(layout.Header))
+            if (DrawHubHeader(layout.Header, inSettings: true))
             {
                 return;
             }
@@ -116,127 +113,56 @@ namespace EvoV.UI
             DrawSettingsPanel(layout);
         }
 
-        private bool DrawSettingsHeader(InventoryUiLayout.RectF header)
-        {
-            const float btnH = 34f;
-            float btnY = header.Y + (header.H - btnH) * 0.5f;
-
-            // Left: "< Kembali" + Gear + "PENGATURAN MOD".
-            float kembaliW = _ui.MeasureTextWidth("Kembali", 0.27f, Font.ChaletComprimeCologne);
-            float backW = 14f + 10f + kembaliW + 14f;
-            bool backHover = _ui.Hit(header.X, btnY, backW, btnH);
-            Color backFg = backHover ? UiColors.Accent : UiColors.Text;
-            UiKit.Card(
-                _ui,
-                header.X,
-                btnY,
-                backW,
-                btnH,
-                new UiCardProps(
-                    background: backHover ? UiColors.SlotHover : UiColors.Surface,
-                    borderColor: backHover ? UiColors.Accent : UiColors.OutlineVariant,
-                    borderThickness: 1f));
-            UiKit.ChevronLeft(_ui, header.X + 8f, btnY + (btnH - 11f) * 0.5f, backFg);
-            _ui.DrawTextCenteredY("Kembali", header.X + 22f, btnY, btnH, 0.27f, backFg, Alignment.Left, Font.ChaletComprimeCologne);
-            if (backHover && _ui.LeftJustPressed)
-            {
-                _inSettingsView = false;
-                _pendingResetConfirm = false;
-                _settingsScrollOffset = 0;
-                return true;
-            }
-
-            float titleX = header.X + backW + 16f;
-            DrawGearGlyph(titleX, header.Y + (header.H - 12f) * 0.5f, UiColors.Accent);
-            _ui.DrawTextCenteredY("PENGATURAN MOD", titleX + 18f, header.Y, header.H, 0.36f, UiColors.Text, Alignment.Left, Font.ChaletComprimeCologne);
-
-            // Right: Save CTA + optional saved status pill.
-            const string saveLabel = "SIMPAN PENGATURAN";
-            float saveW = _ui.MeasureTextWidth(saveLabel, 0.21f, Font.ChaletLondon) + 28f;
-            float saveX = header.Right - saveW;
-            if (DrawMenuButton(saveLabel, saveX, btnY, saveW, btnH, UiColors.Success, Color.FromArgb(255, 150, 244, 144), Color.FromArgb(255, 1, 58, 0), true))
-            {
-                if (_host.SaveConfigNow())
-                {
-                    ShowToast("TERSIMPAN", UiColors.Success);
-                }
-                else
-                {
-                    ShowToast("GAGAL SIMPAN", UiColors.Warning);
-                }
-            }
-
-            if (!string.IsNullOrEmpty(_statusToast) && Game.GameTime <= _statusToastUntilMs)
-            {
-                float toastW = _ui.MeasureTextWidth(_statusToast, 0.19f, Font.ChaletLondon) + 20f;
-                float toastX = saveX - 10f - toastW;
-                UiKit.Badge(
-                    _ui,
-                    toastX,
-                    btnY + 3f,
-                    toastW,
-                    btnH - 6f,
-                    _statusToast,
-                    new UiBadgeProps(
-                        background: UiColors.Surface,
-                        textColor: _statusToastColor,
-                        borderColor: _statusToastColor,
-                        outlineThickness: 1f,
-                        textScale: 0.19f));
-            }
-
-            return false;
-        }
-
         private void DrawSettingsSidebar(InventoryUiLayout.RectF sidebar)
         {
-            UiKit.Card(
-                _ui,
-                sidebar.X,
-                sidebar.Y,
-                sidebar.W,
-                sidebar.H,
-                new UiCardProps(background: UiColors.Surface, borderColor: UiColors.OutlineVariant, borderThickness: 1f));
+            InventoryPalette.DrawGlassPanel(_ui, sidebar.X, sidebar.Y, sidebar.W, sidebar.H);
 
-            // Top LemonUI Pink Banner ("KATEGORI" + "1 / 4").
-            const float bannerH = 38f;
-            _ui.DrawRect(sidebar.X, sidebar.Y, sidebar.W, bannerH, UiColors.Accent);
-            _ui.DrawTextCenteredY("KATEGORI", sidebar.X + 14f, sidebar.Y, bannerH, 0.25f, UiColors.OnAccent, Alignment.Left, Font.ChaletComprimeCologne);
+            const float pad = 12f;
+            float headerY = sidebar.Y + 14f;
+            _ui.DrawText("KATEGORI", sidebar.X + pad + 4f, headerY, 0.19f, UiColors.TextMuted, Alignment.Left, Font.ChaletLondon);
             string counter = $"{(int)_activeCategory + 1} / {SettingsCategoryTitles.Length}";
-            _ui.DrawTextCenteredY(counter, sidebar.Right - 14f, sidebar.Y, bannerH, 0.20f, UiColors.OnAccent, Alignment.Right, Font.ChaletLondon);
+            _ui.DrawText(counter, sidebar.Right - pad - 4f, headerY, 0.18f, UiColors.TextMuted, Alignment.Right, Font.ChaletLondon);
+            UiKit.Divider(_ui, sidebar.X + pad, headerY + 24f, sidebar.W - pad * 2f, 1f, UiColors.Divider);
 
-            const float itemPad = 8f;
-            const float itemH = 46f;
+            const float itemH = 44f;
             const float itemGap = 6f;
-            float itemW = sidebar.W - itemPad * 2f;
-            float itemY = sidebar.Y + bannerH + 10f;
+            float itemW = sidebar.W - pad * 2f;
+            float itemY = headerY + 34f;
 
             for (int i = 0; i < SettingsCategoryTitles.Length; i++)
             {
                 float ry = itemY + i * (itemH + itemGap);
                 bool active = (int)_activeCategory == i;
-                bool hover = _ui.Hit(sidebar.X + itemPad, ry, itemW, itemH);
+                bool hover = _ui.Hit(sidebar.X + pad, ry, itemW, itemH);
 
-                Color bg = active
-                    ? UiColors.SlotActive
-                    : (hover ? UiColors.SlotHover : UiColors.Surface);
-                Color border = active
-                    ? UiColors.Success
-                    : (hover ? UiColors.Outline : UiColors.OutlineVariant);
-                Color fg = active ? UiColors.Text : (hover ? UiColors.Text : UiColors.TextSecondary);
-
-                UiKit.Card(_ui, sidebar.X + itemPad, ry, itemW, itemH, new UiCardProps(background: bg, borderColor: border, borderThickness: 1f));
-
-                _ui.DrawTextCenteredY(SettingsCategoryTitles[i], sidebar.X + itemPad + 12f, ry, itemH, 0.23f, fg, Alignment.Left, Font.ChaletLondon);
                 if (active)
                 {
-                    _ui.DrawTextCenteredY(">", sidebar.Right - itemPad - 12f, ry, itemH, 0.24f, UiColors.Success, Alignment.Right, Font.ChaletLondon);
+                    _ui.DrawRect(sidebar.X + pad, ry, itemW, itemH, UiColors.AccentSoft);
+                    _ui.DrawRect(sidebar.X + pad, ry, 3f, itemH, UiColors.Accent);
                 }
+                else if (hover)
+                {
+                    _ui.DrawRect(sidebar.X + pad, ry, itemW, itemH, SettingsRowHoverBg);
+                }
+
+                Color fg = active ? UiColors.Text : (hover ? UiColors.Text : UiColors.TextSecondary);
+                _ui.DrawTextCenteredY(SettingsCategoryTitles[i], sidebar.X + pad + 14f, ry, itemH, 0.22f, fg, Alignment.Left, Font.ChaletLondon);
+
+                int count = GetCategoryOptionCount((SettingsCategory)i);
+                _ui.DrawTextCenteredY(
+                    count.ToString(CultureInfo.InvariantCulture),
+                    sidebar.Right - pad - 10f,
+                    ry,
+                    itemH,
+                    0.18f,
+                    active ? UiColors.Accent : UiColors.TextMuted,
+                    Alignment.Right,
+                    Font.ChaletLondon);
 
                 if (hover && _ui.LeftJustPressed && !active)
                 {
                     _activeCategory = (SettingsCategory)i;
-                    _settingsScrollOffset = 0;
+                    ResetSettingsScroll();
                     _pendingResetConfirm = false;
                     _pendingClearInvConfirm = false;
                 }
@@ -246,13 +172,7 @@ namespace EvoV.UI
         private void DrawSettingsPanel(MainMenuLayout.SettingsBounds layout)
         {
             InventoryUiLayout.RectF panel = layout.ContentPanel;
-            UiKit.Card(
-                _ui,
-                panel.X,
-                panel.Y,
-                panel.W,
-                panel.H,
-                new UiCardProps(background: UiColors.Surface, borderColor: UiColors.OutlineVariant, borderThickness: 1f));
+            InventoryPalette.DrawGlassPanel(_ui, panel.X, panel.Y, panel.W, panel.H);
 
             const float pad = 18f;
             float innerX = panel.X + pad;
@@ -261,53 +181,69 @@ namespace EvoV.UI
             int catIdx = (int)_activeCategory;
 
             int totalOptions = GetCategoryOptionCount(_activeCategory);
-            _ui.DrawText(SettingsCategoryTitles[catIdx].ToUpperInvariant(), innerX, headerY, 0.36f, UiColors.Text, Alignment.Left, Font.ChaletComprimeCologne);
-            _ui.DrawText($"{totalOptions} Opsi", innerX + innerW, headerY + 4f, 0.19f, UiColors.TextMuted, Alignment.Right, Font.ChaletLondon);
-            string sub = _ui.FitTextWithEllipsis(SettingsCategorySubtitles[catIdx], innerW, 0.20f, Font.ChaletLondon);
-            _ui.DrawText(sub, innerX, headerY + 30f, 0.20f, UiColors.TextSecondary, Alignment.Left, Font.ChaletLondon);
-            UiKit.Divider(_ui, innerX, headerY + 54f, innerW, 1f, UiColors.OutlineVariant);
+            _ui.DrawText(SettingsCategoryTitles[catIdx].ToUpperInvariant(), innerX, headerY, 0.35f, UiColors.Text, Alignment.Left, Font.ChaletComprimeCologne);
+            _ui.DrawText($"{totalOptions} Opsi", innerX + innerW, headerY + 4f, 0.18f, UiColors.TextMuted, Alignment.Right, Font.ChaletLondon);
+            string sub = _ui.FitTextWithEllipsis(SettingsCategorySubtitles[catIdx], innerW, 0.19f, Font.ChaletLondon);
+            _ui.DrawText(sub, innerX, headerY + 28f, 0.19f, UiColors.TextSecondary, Alignment.Left, Font.ChaletLondon);
+            UiKit.Divider(_ui, innerX, headerY + 52f, innerW, 1f, UiColors.Divider);
 
             InventoryUiLayout.RectF vp = layout.RowsViewport;
-            const float rowH = 72f;
-            const float rowStep = 80f;
-            int visibleRows = Math.Max(1, (int)Math.Floor((vp.H + 8f) / rowStep));
+            const float rowH = 68f;
+            const float rowStep = 70f;
+            int visibleRows = Math.Max(1, (int)Math.Floor(vp.H / rowStep));
             int maxScroll = Math.Max(0, totalOptions - visibleRows);
 
             if (maxScroll > 0 && _ui.Hit(vp.X, vp.Y, layout.ScrollTrack.Right - vp.X, vp.H))
             {
                 if (_ui.ScrollUp)
                 {
-                    _settingsScrollOffset = Math.Max(0, _settingsScrollOffset - 1);
+                    _targetSettingsScroll = Math.Max(0f, _targetSettingsScroll - 1.0f);
                 }
                 else if (_ui.ScrollDown)
                 {
-                    _settingsScrollOffset = Math.Min(maxScroll, _settingsScrollOffset + 1);
+                    _targetSettingsScroll = Math.Min(maxScroll, _targetSettingsScroll + 1.0f);
                 }
             }
 
-            if (_settingsScrollOffset > maxScroll)
-            {
-                _settingsScrollOffset = maxScroll;
-            }
+            _targetSettingsScroll = EvoVMath.ClampFloat(_targetSettingsScroll, 0f, maxScroll);
+            int nowMs = Game.GameTime;
+            float dt = _lastSettingsScrollMs > 0 ? (nowMs - _lastSettingsScrollMs) / 1000f : 0.016f;
+            _lastSettingsScrollMs = nowMs;
+            _currentSettingsScroll = _draggingSettingsScroll
+                ? _targetSettingsScroll
+                : InventoryUiLayout.StepSmoothScroll(_currentSettingsScroll, _targetSettingsScroll, dt, ScrollDampingRate);
 
-            if (_settingsScrollOffset < 0)
-            {
-                _settingsScrollOffset = 0;
-            }
+            int firstIdx = Math.Max(0, (int)Math.Floor(_currentSettingsScroll));
+            int lastIdx = Math.Min(totalOptions - 1, (int)Math.Ceiling(_currentSettingsScroll + visibleRows));
 
-            for (int v = 0; v < visibleRows; v++)
+            for (int optionIdx = firstIdx; optionIdx <= lastIdx; optionIdx++)
             {
-                int optionIdx = _settingsScrollOffset + v;
-                if (optionIdx >= totalOptions)
+                float naturalY = vp.Y + (optionIdx - _currentSettingsScroll) * rowStep;
+                InventoryUiLayout.ComputeClippedRowVisuals(
+                    naturalY,
+                    rowH,
+                    vp.Y,
+                    vp.Bottom,
+                    out float clippedY,
+                    out float clippedH,
+                    out float alpha,
+                    out bool drawContent);
+
+                if (!drawContent || clippedH <= 4f || alpha <= 0.02f)
                 {
-                    break;
+                    continue;
                 }
 
-                float ry = vp.Y + v * rowStep;
-                DrawCategoryOptionRow(_activeCategory, optionIdx, vp.X, ry, vp.W, rowH);
+                DrawCategoryOptionRow(_activeCategory, optionIdx, vp.X, naturalY, vp.W, rowH, optionIdx < totalOptions - 1);
             }
 
-            DrawPinkScrollbar(layout.ScrollTrack, ref _settingsScrollOffset, totalOptions, visibleRows, ref _draggingSettingsScroll);
+            DrawSmoothScrollbar(
+                layout.ScrollTrack,
+                ref _targetSettingsScroll,
+                ref _currentSettingsScroll,
+                totalOptions,
+                visibleRows,
+                ref _draggingSettingsScroll);
         }
 
         private static int GetCategoryOptionCount(SettingsCategory cat)
@@ -323,7 +259,7 @@ namespace EvoV.UI
             }
         }
 
-        private void DrawCategoryOptionRow(SettingsCategory cat, int idx, float x, float y, float w, float h)
+        private void DrawCategoryOptionRow(SettingsCategory cat, int idx, float x, float y, float w, float h, bool drawDivider)
         {
             switch (cat)
             {
@@ -342,6 +278,11 @@ namespace EvoV.UI
                 case SettingsCategory.DevInventory:
                     DrawDevInventoryOption(idx, x, y, w, h);
                     break;
+            }
+
+            if (drawDivider)
+            {
+                UiKit.Divider(_ui, x + 8f, y + h, w - 16f, 1f, UiColors.Divider);
             }
         }
 
@@ -820,39 +761,23 @@ namespace EvoV.UI
         private bool DrawKeybindRow(float x, float y, float w, float h, string title, string subtitle, string keyValue)
         {
             bool rowHover = _ui.Hit(x, y, w, h);
-            UiKit.Card(
-                _ui,
-                x,
-                y,
-                w,
-                h,
-                new UiCardProps(
-                    background: rowHover ? UiColors.SlotHover : UiColors.BgSolid,
-                    borderColor: rowHover ? UiColors.Outline : UiColors.OutlineVariant,
-                    borderThickness: 1f));
+            if (rowHover)
+            {
+                _ui.DrawRect(x, y, w, h, SettingsRowHoverBg);
+            }
 
-            const float btnW = 92f;
-            const float btnH = 34f;
-            float btnX = x + w - 14f - btnW;
+            const float btnW = 86f;
+            const float btnH = 30f;
+            float btnX = x + w - 10f - btnW;
             float btnY = y + (h - btnH) * 0.5f;
 
-            DrawRowText(x + 14f, y, btnX - x - 24f, h, title, subtitle, UiColors.Text);
+            DrawRowText(x + 10f, y, btnX - x - 20f, h, title, subtitle, UiColors.Text);
 
             bool btnHover = _ui.Hit(btnX, btnY, btnW, btnH);
             string safeKey = string.IsNullOrWhiteSpace(keyValue) ? "-" : keyValue.Trim().ToUpperInvariant();
-            UiKit.Badge(
-                _ui,
-                btnX,
-                btnY,
-                btnW,
-                btnH,
-                safeKey,
-                new UiBadgeProps(
-                    background: btnHover ? UiColors.SlotActive : UiColors.Slot,
-                    textColor: UiColors.Success,
-                    borderColor: btnHover ? UiColors.Accent : UiColors.Success,
-                    outlineThickness: 1f,
-                    textScale: 0.21f));
+            _ui.DrawRect(btnX, btnY, btnW, btnH, btnHover ? UiColors.SlotActive : UiColors.GlassSlotBg);
+            _ui.DrawOutline(btnX, btnY, btnW, btnH, 1f, btnHover ? UiColors.Accent : ToggleOnBorder);
+            _ui.DrawTextCenteredY(safeKey, btnX + btnW * 0.5f, btnY, btnH, 0.20f, UiColors.Success, Alignment.Center, Font.ChaletLondon);
 
             return btnHover && _ui.LeftJustPressed;
         }
@@ -860,61 +785,43 @@ namespace EvoV.UI
         private bool DrawSettingToggleRow(float x, float y, float w, float h, string title, string subtitle, bool value)
         {
             bool rowHover = _ui.Hit(x, y, w, h);
-            UiKit.Card(
-                _ui,
-                x,
-                y,
-                w,
-                h,
-                new UiCardProps(
-                    background: rowHover ? UiColors.SlotHover : UiColors.BgSolid,
-                    borderColor: rowHover ? UiColors.Outline : UiColors.OutlineVariant,
-                    borderThickness: 1f));
+            if (rowHover)
+            {
+                _ui.DrawRect(x, y, w, h, SettingsRowHoverBg);
+            }
 
-            const float pillW = 84f;
-            const float pillH = 32f;
-            float pillX = x + w - 14f - pillW;
+            const float pillW = 80f;
+            const float pillH = 28f;
+            float pillX = x + w - 10f - pillW;
             float pillY = y + (h - pillH) * 0.5f;
 
-            DrawRowText(x + 14f, y, pillX - x - 24f, h, title, subtitle, UiColors.Text);
+            DrawRowText(x + 10f, y, pillX - x - 20f, h, title, subtitle, UiColors.Text);
 
             bool pillHover = _ui.Hit(pillX, pillY, pillW, pillH);
             Color bg = value
-                ? (pillHover ? Color.FromArgb(255, 150, 244, 144) : UiColors.Success)
-                : (pillHover ? UiColors.SlotActive : UiColors.Slot);
-            Color fg = value ? Color.FromArgb(255, 1, 58, 0) : UiColors.TextSecondary;
+                ? ToggleOnBg
+                : (pillHover ? UiColors.SlotHover : UiColors.GlassSlotBg);
+            Color border = value
+                ? (pillHover ? UiColors.Accent : ToggleOnBorder)
+                : (pillHover ? UiColors.GlassBorderHover : UiColors.GlassBorder);
+            Color fg = value ? UiColors.Success : UiColors.TextMuted;
 
-            UiKit.Badge(
-                _ui,
-                pillX,
-                pillY,
-                pillW,
-                pillH,
-                value ? "AKTIF" : "MATI",
-                new UiBadgeProps(
-                    background: bg,
-                    textColor: fg,
-                    borderColor: pillHover ? UiColors.Accent : UiColors.OutlineVariant,
-                    outlineThickness: value ? 0f : 1f,
-                    textScale: 0.20f));
+            _ui.DrawRect(pillX, pillY, pillW, pillH, bg);
+            _ui.DrawOutline(pillX, pillY, pillW, pillH, 1f, border);
+            _ui.DrawTextCenteredY(value ? "AKTIF" : "MATI", pillX + pillW * 0.5f, pillY, pillH, 0.19f, fg, Alignment.Center, Font.ChaletLondon);
+
             return rowHover && _ui.LeftJustPressed;
         }
 
         private int DrawSegmentedRow(float x, float y, float w, float h, string title, string subtitle, string[] labels, int activeIdx)
         {
             bool rowHover = _ui.Hit(x, y, w, h);
-            UiKit.Card(
-                _ui,
-                x,
-                y,
-                w,
-                h,
-                new UiCardProps(
-                    background: rowHover ? UiColors.SlotHover : UiColors.BgSolid,
-                    borderColor: rowHover ? UiColors.Outline : UiColors.OutlineVariant,
-                    borderThickness: 1f));
+            if (rowHover)
+            {
+                _ui.DrawRect(x, y, w, h, SettingsRowHoverBg);
+            }
 
-            const float segH = 30f;
+            const float segH = 28f;
             const float segGap = 4f;
             float segY = y + (h - segH) * 0.5f;
 
@@ -925,9 +832,9 @@ namespace EvoV.UI
                 totalSegW += sw + (i > 0 ? segGap : 0f);
             }
 
-            DrawRowText(x + 14f, y, w - 28f - totalSegW - 12f, h, title, subtitle, UiColors.Text);
+            DrawRowText(x + 10f, y, w - 20f - totalSegW - 12f, h, title, subtitle, UiColors.Text);
 
-            float sx = x + w - 14f - totalSegW;
+            float sx = x + w - 10f - totalSegW;
             int clicked = -1;
             for (int i = 0; i < labels.Length; i++)
             {
@@ -936,23 +843,17 @@ namespace EvoV.UI
                 bool hover = _ui.Hit(sx, segY, sw, segH);
 
                 Color bg = active
-                    ? UiColors.Success
-                    : (hover ? UiColors.SlotActive : UiColors.Slot);
-                Color fg = active ? Color.FromArgb(255, 1, 58, 0) : UiColors.TextSecondary;
+                    ? ToggleOnBg
+                    : (hover ? UiColors.SlotHover : UiColors.GlassSlotBg);
+                Color border = active
+                    ? ToggleOnBorder
+                    : (hover ? UiColors.Accent : UiColors.GlassBorder);
+                Color fg = active ? UiColors.Success : (hover ? UiColors.Text : UiColors.TextSecondary);
 
-                UiKit.Badge(
-                    _ui,
-                    sx,
-                    segY,
-                    sw,
-                    segH,
-                    labels[i],
-                    new UiBadgeProps(
-                        background: bg,
-                        textColor: fg,
-                        borderColor: hover ? UiColors.Accent : UiColors.OutlineVariant,
-                        outlineThickness: active ? 0f : 1f,
-                        textScale: 0.18f));
+                _ui.DrawRect(sx, segY, sw, segH, bg);
+                _ui.DrawOutline(sx, segY, sw, segH, 1f, border);
+                _ui.DrawTextCenteredY(labels[i], sx + sw * 0.5f, segY, segH, 0.18f, fg, Alignment.Center, Font.ChaletLondon);
+
                 if (hover && _ui.LeftJustPressed && !active)
                 {
                     clicked = i;
@@ -970,30 +871,24 @@ namespace EvoV.UI
             bool rowHover = _ui.Hit(x, y, w, h);
             bool active = string.Equals(_ui.ActiveSliderId, sliderId, StringComparison.Ordinal);
 
-            UiKit.Card(
-                _ui,
-                x,
-                y,
-                w,
-                h,
-                new UiCardProps(
-                    background: (rowHover || active) ? UiColors.SlotHover : UiColors.BgSolid,
-                    borderColor: active ? UiColors.Accent : (rowHover ? UiColors.Outline : UiColors.OutlineVariant),
-                    borderThickness: 1f));
+            if (rowHover || active)
+            {
+                _ui.DrawRect(x, y, w, h, SettingsRowHoverBg);
+            }
 
-            _ui.DrawText(title, x + 14f, y + 10f, 0.23f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
-            _ui.DrawText(valueText, x + w - 14f, y + 10f, 0.23f, UiColors.Success, Alignment.Right, Font.ChaletLondon);
+            _ui.DrawText(title, x + 10f, y + 10f, 0.22f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawText(valueText, x + w - 10f, y + 10f, 0.22f, UiColors.Success, Alignment.Right, Font.ChaletLondon);
 
-            float trackX = x + 14f;
-            float trackW = w - 28f;
-            float trackY = y + 46f;
-            const float trackH = 8f;
+            float trackX = x + 10f;
+            float trackW = w - 20f;
+            float trackY = y + 44f;
+            const float trackH = 7f;
 
             float norm = EvoVMath.ClampFloat(currentNorm, 0f, 1f);
-            UiKit.ProgressBar(_ui, trackX, trackY, trackW, trackH, norm, fillColor: UiColors.Success, trackColor: UiColors.Slot);
+            UiKit.ProgressBar(_ui, trackX, trackY, trackW, trackH, norm, fillColor: UiColors.Success, trackColor: UiColors.GlassSlotBg);
 
-            float thumbX = trackX + trackW * norm - 6f;
-            _ui.DrawRect(thumbX, trackY - 3f, 12f, trackH + 6f, (active || rowHover) ? UiColors.Accent : UiColors.Text);
+            float thumbX = trackX + trackW * norm - 5f;
+            _ui.DrawRect(thumbX, trackY - 3f, 10f, trackH + 6f, (active || rowHover) ? UiColors.Accent : UiColors.Text);
 
             if (_ui.LeftJustPressed && _ui.Hit(trackX - 6f, trackY - 10f, trackW + 12f, trackH + 20f))
             {
@@ -1017,39 +912,30 @@ namespace EvoV.UI
         private bool DrawActionOptionRow(float x, float y, float w, float h, string title, string subtitle, string btnLabel, bool isDanger)
         {
             bool rowHover = _ui.Hit(x, y, w, h);
-            Color rowBorder = isDanger
-                ? Color.FromArgb(160, 255, 180, 171)
-                : (rowHover ? UiColors.Outline : UiColors.OutlineVariant);
-            UiKit.Card(
-                _ui,
-                x,
-                y,
-                w,
-                h,
-                new UiCardProps(
-                    background: rowHover ? UiColors.SlotHover : UiColors.BgSolid,
-                    borderColor: rowBorder,
-                    borderThickness: 1f));
+            if (rowHover)
+            {
+                _ui.DrawRect(x, y, w, h, SettingsRowHoverBg);
+            }
 
-            const float btnW = 148f;
-            const float btnH = 34f;
-            float btnX = x + w - 14f - btnW;
+            const float btnW = 140f;
+            const float btnH = 30f;
+            float btnX = x + w - 10f - btnW;
             float btnY = y + (h - btnH) * 0.5f;
 
-            DrawRowText(x + 14f, y, btnX - x - 24f, h, title, subtitle, isDanger ? UiColors.Warning : UiColors.Text);
+            DrawRowText(x + 10f, y, btnX - x - 20f, h, title, subtitle, isDanger ? UiColors.Warning : UiColors.Text);
 
-            Color normalBg = isDanger ? UiColors.Destructive : UiColors.Slot;
-            Color hoverBg = isDanger ? UiColors.DestructiveHover : UiColors.SlotActive;
+            Color normalBg = isDanger ? UiColors.Destructive : UiColors.GlassSlotBg;
+            Color hoverBg = isDanger ? UiColors.DestructiveHover : UiColors.SlotHover;
             Color fg = isDanger ? UiColors.OnDestructive : UiColors.Text;
             return DrawMenuButton(btnLabel, btnX, btnY, btnW, btnH, normalBg, hoverBg, fg, true);
         }
 
         private void DrawRowText(float x, float y, float maxW, float h, string title, string subtitle, Color titleColor)
         {
-            string fittedTitle = _ui.FitTextWithEllipsis(title, maxW, 0.23f, Font.ChaletLondon);
-            string fittedSub = _ui.FitTextWithEllipsis(subtitle, maxW, 0.18f, Font.ChaletLondon);
-            _ui.DrawText(fittedTitle, x, y + 12f, 0.23f, titleColor, Alignment.Left, Font.ChaletLondon);
-            _ui.DrawText(fittedSub, x, y + 39f, 0.18f, UiColors.TextSecondary, Alignment.Left, Font.ChaletLondon);
+            string fittedTitle = _ui.FitTextWithEllipsis(title, maxW, 0.22f, Font.ChaletLondon);
+            string fittedSub = _ui.FitTextWithEllipsis(subtitle, maxW, 0.17f, Font.ChaletLondon);
+            _ui.DrawText(fittedTitle, x, y + 11f, 0.22f, titleColor, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawText(fittedSub, x, y + 36f, 0.17f, UiColors.TextMuted, Alignment.Left, Font.ChaletLondon);
         }
 
         private static int FindClosestIntIndex(int value, int[] options)
