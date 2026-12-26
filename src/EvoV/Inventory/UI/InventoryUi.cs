@@ -27,6 +27,7 @@ namespace EvoV.Inventory
         private const float DragThresholdPx = 6f;
         private const int DoubleClickMs = 350;
         private const int AutoScrollIntervalMs = 260;
+        private const float ScrollDampingRate = 16f;
 
         private static readonly string[] CategoryTabs = { "SEMUA", "SENJATA", "KONSUMSI", "LAINNYA" };
 
@@ -47,7 +48,9 @@ namespace EvoV.Inventory
         private bool _autoSelectPending = true;
         private float _splitFraction = 0.5f;
         private int _activeTab;
-        private int _scrollRow;
+        private float _targetScrollRow;
+        private float _currentScrollRow;
+        private int _lastScrollFrameMs;
         private bool _draggingScrollbar;
 
         // Press/drag gesture state.
@@ -84,7 +87,9 @@ namespace EvoV.Inventory
             _lastClickSlot = -1;
             _lastClickMs = 0;
             _lastAutoScrollMs = 0;
-            _scrollRow = 0;
+            _targetScrollRow = 0f;
+            _currentScrollRow = 0f;
+            _lastScrollFrameMs = 0;
             _draggingScrollbar = false;
             _autoSelectPending = true;
             _waitAcceptRelease = true;
@@ -100,12 +105,14 @@ namespace EvoV.Inventory
 
             if (EvoVNatives.IsDisabledControlJustPressed(0, (int)Control.FrontendPauseAlternate))
             {
+                _ui.FlushAllTrackedSprites();
                 _service.Close();
                 return;
             }
 
             if (_isBlocked != null && _isBlocked())
             {
+                _ui.FlushAllTrackedSprites();
                 _service.Close();
                 return;
             }
@@ -131,6 +138,7 @@ namespace EvoV.Inventory
 
             if (DrawHeader(layout.Header))
             {
+                _ui.FlushAllTrackedSprites();
                 return;
             }
 
@@ -142,6 +150,7 @@ namespace EvoV.Inventory
             HandlePointerGestures(layout);
             DrawDragGhost();
             _ui.DrawCursorOverlay(InventorySlotPainter.GetCursorIconPath(_catalog?.CatalogPath));
+            _ui.FlushStaleSprites();
         }
 
         private void RefreshHotbarMap()
@@ -377,7 +386,9 @@ namespace EvoV.Inventory
                     if (_activeTab != i)
                     {
                         _activeTab = i;
-                        _scrollRow = 0;
+                        _targetScrollRow = 0f;
+                        _currentScrollRow = 0f;
+                        _lastScrollFrameMs = 0;
                     }
                 }
 
@@ -429,6 +440,7 @@ namespace EvoV.Inventory
                     ((_filteredSlots.Count + InventoryUiLayout.GridColumns - 1) / InventoryUiLayout.GridColumns) * InventoryUiLayout.GridColumns);
             int totalRows = Math.Max(InventoryUiLayout.VisibleInventoryRows, (totalCells + InventoryUiLayout.GridColumns - 1) / InventoryUiLayout.GridColumns);
             int maxScroll = Math.Max(0, totalRows - InventoryUiLayout.VisibleInventoryRows);
+            int nowMs = Game.GameTime;
 
             // Handle mouse wheel over grid or while actively dragging an item.
             bool pointerOverGridArea = _ui.Hit(layout.GridBox.X, layout.GridBox.Y, layout.ScrollTrack.Right - layout.GridBox.X, layout.GridBox.H);
@@ -436,58 +448,84 @@ namespace EvoV.Inventory
             {
                 if (_ui.ScrollUp)
                 {
-                    _scrollRow = Math.Max(0, _scrollRow - 1);
+                    _targetScrollRow = EvoVMath.ClampFloat(_targetScrollRow - 1f, 0f, maxScroll);
                 }
                 else if (_ui.ScrollDown)
                 {
-                    _scrollRow = Math.Min(maxScroll, _scrollRow + 1);
+                    _targetScrollRow = EvoVMath.ClampFloat(_targetScrollRow + 1f, 0f, maxScroll);
                 }
             }
 
             // Auto-scroll when dragging near top/bottom edge of visible grid.
             if (_dragSlot >= 0 && maxScroll > 0 && pointerOverGridArea)
             {
-                int nowMs = Game.GameTime;
                 if (nowMs - _lastAutoScrollMs >= AutoScrollIntervalMs)
                 {
-                    if (_ui.Cursor.Y <= layout.GridBox.Y + 24f && _scrollRow > 0)
+                    if (_ui.Cursor.Y <= layout.GridBox.Y + 24f && _targetScrollRow > 0f)
                     {
-                        _scrollRow--;
+                        _targetScrollRow = EvoVMath.ClampFloat(_targetScrollRow - 1f, 0f, maxScroll);
                         _lastAutoScrollMs = nowMs;
                     }
-                    else if (_ui.Cursor.Y >= layout.GridBox.Bottom - 24f && _scrollRow < maxScroll)
+                    else if (_ui.Cursor.Y >= layout.GridBox.Bottom - 24f && _targetScrollRow < maxScroll)
                     {
-                        _scrollRow++;
+                        _targetScrollRow = EvoVMath.ClampFloat(_targetScrollRow + 1f, 0f, maxScroll);
                         _lastAutoScrollMs = nowMs;
                     }
                 }
             }
 
-            _scrollRow = InventoryUiLayout.ClampScrollRow(_scrollRow, totalCells, InventoryUiLayout.GridColumns, InventoryUiLayout.VisibleInventoryRows);
+            _targetScrollRow = EvoVMath.ClampFloat(_targetScrollRow, 0f, maxScroll);
+            float dtSeconds = _lastScrollFrameMs > 0
+                ? EvoVMath.ClampFloat((nowMs - _lastScrollFrameMs) / 1000f, 0.001f, 0.05f)
+                : (1f / 60f);
+            _lastScrollFrameMs = nowMs;
+            _currentScrollRow = EvoVMath.ClampFloat(
+                InventoryUiLayout.StepSmoothScroll(_currentScrollRow, _targetScrollRow, dtSeconds, ScrollDampingRate),
+                0f,
+                maxScroll);
 
             // Grid shell.
             InventoryUiLayout.RectF box = layout.GridBox;
             float cellSize = layout.GridCellSize;
+            float clipTop = box.Y + 1f;
+            float clipBottom = box.Y + box.H - 1f;
             _ui.DrawRect(box.X, box.Y, box.W, box.H, InventoryPalette.SurfaceElevated);
 
             // Reset grid hover before scanning visible cells (note: hotbar may already have set _hoverSlot).
             int hoverSlotThisFrame = _hoverSlot;
             _hoverCellSlot = -1;
 
-            for (int vRow = 0; vRow < InventoryUiLayout.VisibleInventoryRows; vRow++)
+            int firstRow = Math.Max(0, (int)Math.Floor(_currentScrollRow));
+            int lastRow = Math.Min(totalRows - 1, (int)Math.Ceiling(_currentScrollRow + InventoryUiLayout.VisibleInventoryRows));
+
+            for (int row = firstRow; row <= lastRow; row++)
             {
+                float sy = clipTop + (row - _currentScrollRow) * cellSize;
+                InventoryUiLayout.ComputeClippedRowVisuals(
+                    sy,
+                    cellSize,
+                    clipTop,
+                    clipBottom,
+                    out float cy,
+                    out float ch,
+                    out float rowAlpha,
+                    out bool drawContent);
+                if (ch <= 0.5f || rowAlpha <= 0.02f)
+                {
+                    continue;
+                }
+
                 for (int col = 0; col < InventoryUiLayout.GridColumns; col++)
                 {
-                    int cellIdx = (_scrollRow + vRow) * InventoryUiLayout.GridColumns + col;
+                    int cellIdx = row * InventoryUiLayout.GridColumns + col;
                     int realSlot = unfiltered
                         ? (cellIdx < maxSlots ? cellIdx : -1)
                         : (cellIdx < _filteredSlots.Count ? _filteredSlots[cellIdx] : -1);
 
                     float sx = box.X + 1f + col * cellSize;
-                    float sy = box.Y + 1f + vRow * cellSize;
 
                     InventoryItem item = realSlot >= 0 ? _service.Inventory.GetSlot(realSlot) : null;
-                    bool hovered = _ui.Hit(sx, sy, cellSize, cellSize);
+                    bool hovered = drawContent && _ui.Hit(sx, cy, cellSize, ch);
 
                     if (hovered && realSlot >= 0)
                     {
@@ -505,77 +543,103 @@ namespace EvoV.Inventory
 
                     if (item == null)
                     {
-                        Color emptyFill = isDropTarget ? InventoryPalette.SlotHover : InventoryPalette.EmptySlot;
-                        _ui.DrawRect(sx, sy, cellSize, cellSize, emptyFill);
-                        DrawCellHairlines(sx, sy, cellSize, col, vRow);
-                        if (isDropTarget)
+                        Color emptyFill = ScaleAlpha(isDropTarget ? InventoryPalette.SlotHover : InventoryPalette.EmptySlot, rowAlpha);
+                        _ui.DrawRect(sx, cy, cellSize, ch, emptyFill);
+                        DrawClippedCellHairlines(sx, sy, cy, ch, cellSize, col, clipTop, clipBottom, rowAlpha);
+                        if (isDropTarget && ch > 4f)
                         {
-                            _ui.DrawOutline(sx + 1f, sy + 1f, cellSize - 2f, cellSize - 2f, 1.5f, InventoryPalette.Accent);
+                            _ui.DrawOutline(sx + 1f, cy + 1f, cellSize - 2f, ch - 2f, 1.5f, ScaleAlpha(InventoryPalette.Accent, rowAlpha));
                         }
                         continue;
                     }
 
-                    Color cellFill = isSelected
-                        ? InventoryPalette.SlotActive
-                        : (hovered ? InventoryPalette.SlotHover : InventoryPalette.Slot);
-                    _ui.DrawRect(sx, sy, cellSize, cellSize, cellFill);
-                    DrawCellHairlines(sx, sy, cellSize, col, vRow);
+                    Color cellFill = ScaleAlpha(
+                        isSelected
+                            ? InventoryPalette.SlotActive
+                            : (hovered ? InventoryPalette.SlotHover : InventoryPalette.Slot),
+                        rowAlpha);
+                    _ui.DrawRect(sx, cy, cellSize, ch, cellFill);
+                    DrawClippedCellHairlines(sx, sy, cy, ch, cellSize, col, clipTop, clipBottom, rowAlpha);
 
-                    if (isSelected)
+                    if (ch > 4f)
                     {
-                        _ui.DrawOutline(sx, sy, cellSize, cellSize, 2f, InventoryPalette.Accent);
+                        if (isSelected)
+                        {
+                            _ui.DrawOutline(sx, cy, cellSize, ch, 2f, ScaleAlpha(InventoryPalette.Accent, rowAlpha));
+                        }
+                        else if (isDropTarget)
+                        {
+                            _ui.DrawOutline(sx, cy, cellSize, ch, 2f, ScaleAlpha(InventoryPalette.AccentHover, rowAlpha));
+                        }
+                        else if (isEquipped)
+                        {
+                            _ui.DrawOutline(sx, cy, cellSize, ch, 2f, ScaleAlpha(InventoryPalette.Success, rowAlpha));
+                        }
+                        else if (hovered)
+                        {
+                            _ui.DrawOutline(sx, cy, cellSize, ch, 1f, ScaleAlpha(InventoryPalette.Outline, rowAlpha));
+                        }
                     }
-                    else if (isDropTarget)
+
+                    if (!drawContent)
                     {
-                        _ui.DrawOutline(sx, sy, cellSize, cellSize, 2f, InventoryPalette.AccentHover);
-                    }
-                    else if (isEquipped)
-                    {
-                        _ui.DrawOutline(sx, sy, cellSize, cellSize, 2f, InventoryPalette.Success);
-                    }
-                    else if (hovered)
-                    {
-                        _ui.DrawOutline(sx, sy, cellSize, cellSize, 1f, InventoryPalette.Outline);
+                        continue;
                     }
 
                     if (!_catalog.TryGet(item.DefName, out ItemDef def))
                     {
-                        _ui.DrawTextCenteredY("?", sx + cellSize * 0.5f, sy, cellSize, 0.36f, InventoryPalette.TextSecondary, Alignment.Center, Font.ChaletLondon);
+                        _ui.DrawTextCenteredY("?", sx + cellSize * 0.5f, sy, cellSize, 0.36f, ScaleAlpha(InventoryPalette.TextSecondary, rowAlpha), Alignment.Center, Font.ChaletLondon);
                         continue;
                     }
 
-                    Color iconTint = isDragged ? Color.FromArgb(90, 255, 255, 255) : InventoryPalette.White;
-                    float iconSize = cellSize * 0.60f;
-                    float iconInset = (cellSize - iconSize) * 0.5f;
-                    DrawItemIcon(def, sx + iconInset, sy + iconInset - 2f, iconSize, iconTint);
+                    if (InventoryUiLayout.ComputeClippedIconBox(
+                        sx,
+                        sy,
+                        cellSize,
+                        cy,
+                        ch,
+                        0.60f,
+                        out float iconX,
+                        out float iconY,
+                        out float iconSize,
+                        out float iconAlpha))
+                    {
+                        Color iconTint = ScaleAlpha(
+                            isDragged ? Color.FromArgb(90, 255, 255, 255) : InventoryPalette.White,
+                            rowAlpha * iconAlpha);
+                        DrawItemIcon(def, iconX, iconY, iconSize, iconTint);
+                    }
 
                     // Top-left hotbar indicator chip if bound to slot 1..5.
                     int hotbarIdx = FindHotbarIndex(realSlot);
-                    if (hotbarIdx >= 0)
+                    if (hotbarIdx >= 0 && sy + 4f >= clipTop && sy + 21f <= clipBottom)
                     {
                         const float hbSize = 17f;
-                        _ui.DrawRect(sx + 4f, sy + 4f, hbSize, hbSize, InventoryPalette.BadgeBg);
-                        _ui.DrawOutline(sx + 4f, sy + 4f, hbSize, hbSize, 1f, InventoryPalette.OutlineVariant);
-                        _ui.DrawTextCenteredY((hotbarIdx + 1).ToString(), sx + 4f + hbSize * 0.5f, sy + 4f, hbSize, 0.17f, InventoryPalette.Accent, Alignment.Center, Font.ChaletLondon);
+                        _ui.DrawRect(sx + 4f, sy + 4f, hbSize, hbSize, ScaleAlpha(InventoryPalette.BadgeBg, rowAlpha));
+                        _ui.DrawOutline(sx + 4f, sy + 4f, hbSize, hbSize, 1f, ScaleAlpha(InventoryPalette.OutlineVariant, rowAlpha));
+                        _ui.DrawTextCenteredY((hotbarIdx + 1).ToString(), sx + 4f + hbSize * 0.5f, sy + 4f, hbSize, 0.17f, ScaleAlpha(InventoryPalette.Accent, rowAlpha), Alignment.Center, Font.ChaletLondon);
                     }
 
                     // Top-right equipped indicator chip for active weapon slot.
-                    if (isEquipped)
+                    if (isEquipped && sy + 4f >= clipTop && sy + 20f <= clipBottom)
                     {
-                        DrawEquippedBadge(sx, sy, cellSize);
+                        DrawEquippedBadge(sx, sy, cellSize, rowAlpha);
                     }
 
                     // Bottom-right quantity badge ($500/$12.5K for currency, x1/x12 for items).
-                    DrawCellQtyBadge(def, item.Amount, sx, sy, cellSize);
+                    if (sy + cellSize - 23f >= clipTop && sy + cellSize - 4f <= clipBottom)
+                    {
+                        DrawCellQtyBadge(def, item.Amount, sx, sy, cellSize, rowAlpha);
+                    }
 
                     // Bottom-left weapon ammo count if applicable.
-                    if (def.IsWeaponType && item.Ammo > 0)
+                    if (def.IsWeaponType && item.Ammo > 0 && sy + cellSize - 22f >= clipTop && sy + cellSize - 4f <= clipBottom)
                     {
                         string ammoText = item.Ammo.ToString();
                         float aw = Math.Max(22f, _ui.MeasureTextWidth(ammoText, 0.18f, Font.ChaletLondon) + 10f);
                         const float ah = 18f;
-                        _ui.DrawRect(sx + 4f, sy + cellSize - ah - 4f, aw, ah, InventoryPalette.BadgeBg);
-                        _ui.DrawTextCenteredY(ammoText, sx + 4f + aw * 0.5f, sy + cellSize - ah - 4f, ah, 0.18f, InventoryPalette.Accent, Alignment.Center, Font.ChaletLondon);
+                        _ui.DrawRect(sx + 4f, sy + cellSize - ah - 4f, aw, ah, ScaleAlpha(InventoryPalette.BadgeBg, rowAlpha));
+                        _ui.DrawTextCenteredY(ammoText, sx + 4f + aw * 0.5f, sy + cellSize - ah - 4f, ah, 0.18f, ScaleAlpha(InventoryPalette.Accent, rowAlpha), Alignment.Center, Font.ChaletLondon);
                     }
                 }
             }
@@ -583,37 +647,48 @@ namespace EvoV.Inventory
             _ui.DrawOutline(box.X, box.Y, box.W, box.H, 1f, InventoryPalette.OutlineVariant);
             _hoverSlot = hoverSlotThisFrame;
 
-            DrawScrollbar(layout.ScrollTrack, _scrollRow, totalRows, maxScroll);
+            DrawScrollbar(layout.ScrollTrack, _currentScrollRow, totalRows, maxScroll);
         }
 
-        private void DrawCellHairlines(float sx, float sy, float cellSize, int col, int vRow)
+        private void DrawClippedCellHairlines(
+            float sx,
+            float sy,
+            float cy,
+            float ch,
+            float cellSize,
+            int col,
+            float clipTop,
+            float clipBottom,
+            float alpha)
         {
-            if (col < InventoryUiLayout.GridColumns - 1)
+            Color divider = ScaleAlpha(InventoryPalette.Divider, alpha);
+            if (col < InventoryUiLayout.GridColumns - 1 && ch > 0.5f)
             {
-                _ui.DrawRect(sx + cellSize - 1f, sy, 1f, cellSize, InventoryPalette.Divider);
+                _ui.DrawRect(sx + cellSize - 1f, cy, 1f, ch, divider);
             }
 
-            if (vRow < InventoryUiLayout.VisibleInventoryRows - 1)
+            float bottomLineY = sy + cellSize - 1f;
+            if (bottomLineY >= clipTop && bottomLineY + 1f <= clipBottom)
             {
-                _ui.DrawRect(sx, sy + cellSize - 1f, cellSize, 1f, InventoryPalette.Divider);
+                _ui.DrawRect(sx, bottomLineY, cellSize, 1f, divider);
             }
         }
 
-        private void DrawCellQtyBadge(ItemDef def, int amount, float sx, float sy, float cellSize)
+        private void DrawCellQtyBadge(ItemDef def, int amount, float sx, float sy, float cellSize, float alpha = 1f)
         {
             string label = InventoryPalette.FormatCellBadge(def, amount);
-            Color fg = def != null && def.IsMoneyItem ? InventoryPalette.Success : InventoryPalette.Text;
+            Color fg = ScaleAlpha(def != null && def.IsMoneyItem ? InventoryPalette.Success : InventoryPalette.Text, alpha);
             float textW = _ui.MeasureTextWidth(label, 0.19f, Font.ChaletLondon);
             float bW = Math.Max(24f, textW + 10f);
             const float bH = 19f;
             float bx = sx + cellSize - bW - 4f;
             float by = sy + cellSize - bH - 4f;
 
-            _ui.DrawRect(bx, by, bW, bH, InventoryPalette.BadgeBg);
+            _ui.DrawRect(bx, by, bW, bH, ScaleAlpha(InventoryPalette.BadgeBg, alpha));
             _ui.DrawTextCenteredY(label, bx + bW * 0.5f, by, bH, 0.19f, fg, Alignment.Center, Font.ChaletLondon);
         }
 
-        private void DrawEquippedBadge(float sx, float sy, float cellSize)
+        private void DrawEquippedBadge(float sx, float sy, float cellSize, float alpha = 1f)
         {
             const string label = "AKTIF";
             float textW = _ui.MeasureTextWidth(label, 0.16f, Font.ChaletLondon);
@@ -622,12 +697,12 @@ namespace EvoV.Inventory
             float bx = sx + cellSize - bW - 4f;
             float by = sy + 4f;
 
-            _ui.DrawRect(bx, by, bW, bH, InventoryPalette.BadgeBg);
-            _ui.DrawOutline(bx, by, bW, bH, 1f, InventoryPalette.Success);
-            _ui.DrawTextCenteredY(label, bx + bW * 0.5f, by, bH, 0.16f, InventoryPalette.Success, Alignment.Center, Font.ChaletLondon);
+            _ui.DrawRect(bx, by, bW, bH, ScaleAlpha(InventoryPalette.BadgeBg, alpha));
+            _ui.DrawOutline(bx, by, bW, bH, 1f, ScaleAlpha(InventoryPalette.Success, alpha));
+            _ui.DrawTextCenteredY(label, bx + bW * 0.5f, by, bH, 0.16f, ScaleAlpha(InventoryPalette.Success, alpha), Alignment.Center, Font.ChaletLondon);
         }
 
-        private void DrawScrollbar(InventoryUiLayout.RectF track, int scrollRow, int totalRows, int maxScroll)
+        private void DrawScrollbar(InventoryUiLayout.RectF track, float scrollRow, int totalRows, int maxScroll)
         {
             _ui.DrawRect(track.X, track.Y, track.W, track.H, InventoryPalette.SlotHover);
 
@@ -638,7 +713,7 @@ namespace EvoV.Inventory
                 return;
             }
 
-            var (thumbY, thumbH) = InventoryUiLayout.ComputeScrollThumb(
+            var (thumbY, thumbH) = InventoryUiLayout.ComputeScrollThumbSmooth(
                 track.Y,
                 track.H,
                 scrollRow,
@@ -660,17 +735,28 @@ namespace EvoV.Inventory
             {
                 float usableH = Math.Max(1f, track.H - thumbH);
                 float norm = EvoVMath.ClampFloat((_ui.Cursor.Y - track.Y - thumbH * 0.5f) / usableH, 0f, 1f);
-                _scrollRow = (int)Math.Round(norm * maxScroll);
-                (thumbY, thumbH) = InventoryUiLayout.ComputeScrollThumb(
+                _targetScrollRow = norm * maxScroll;
+                (thumbY, thumbH) = InventoryUiLayout.ComputeScrollThumbSmooth(
                     track.Y,
                     track.H,
-                    _scrollRow,
+                    _currentScrollRow,
                     totalRows,
                     InventoryUiLayout.VisibleInventoryRows);
             }
 
             Color thumbColor = (_draggingScrollbar || trackHit) ? InventoryPalette.AccentHover : InventoryPalette.Accent;
             _ui.DrawRect(track.X, thumbY, track.W, thumbH, thumbColor);
+        }
+
+        private static Color ScaleAlpha(Color color, float factor)
+        {
+            if (factor >= 0.999f)
+            {
+                return color;
+            }
+
+            int a = (int)Math.Round(color.A * EvoVMath.ClampFloat(factor, 0f, 1f));
+            return Color.FromArgb(a, color.R, color.G, color.B);
         }
 
         private void HandlePointerGestures(InventoryUiLayout.InventoryBounds layout)

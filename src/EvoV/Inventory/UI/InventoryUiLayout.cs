@@ -292,6 +292,11 @@ namespace EvoV.Inventory
 
         public static (float ThumbY, float ThumbH) ComputeScrollThumb(float trackY, float trackH, int scrollRow, int totalRows, int visibleRows)
         {
+            return ComputeScrollThumbSmooth(trackY, trackH, scrollRow, totalRows, visibleRows);
+        }
+
+        public static (float ThumbY, float ThumbH) ComputeScrollThumbSmooth(float trackY, float trackH, float scrollRow, int totalRows, int visibleRows)
+        {
             if (totalRows <= visibleRows || visibleRows <= 0 || trackH <= 0f)
             {
                 return (trackY, trackH);
@@ -300,9 +305,99 @@ namespace EvoV.Inventory
             float ratio = (float)visibleRows / totalRows;
             float thumbH = Math.Max(32f, trackH * ratio);
             int maxScroll = totalRows - visibleRows;
-            float progress = maxScroll > 0 ? Math.Max(0f, Math.Min(1f, (float)scrollRow / maxScroll)) : 0f;
+            float clampedRow = (float.IsNaN(scrollRow) || float.IsInfinity(scrollRow)) ? 0f : scrollRow;
+            float progress = maxScroll > 0 ? Math.Max(0f, Math.Min(1f, clampedRow / maxScroll)) : 0f;
             float thumbY = trackY + (trackH - thumbH) * progress;
             return (thumbY, thumbH);
+        }
+
+        public static float StepSmoothScroll(float current, float target, float dtSeconds, float damping = 16f)
+        {
+            if (float.IsNaN(target) || float.IsInfinity(target))
+            {
+                return 0f;
+            }
+
+            if (float.IsNaN(current) || float.IsInfinity(current))
+            {
+                return target;
+            }
+
+            float dt = (float.IsNaN(dtSeconds) || float.IsInfinity(dtSeconds) || dtSeconds <= 0f)
+                ? 0f
+                : Math.Min(0.05f, dtSeconds);
+            float rate = (float.IsNaN(damping) || float.IsInfinity(damping) || damping <= 0f) ? 16f : damping;
+            float alpha = 1f - (float)Math.Exp(-rate * dt);
+            float next = current + (target - current) * alpha;
+            return Math.Abs(target - next) < 0.002f ? target : next;
+        }
+
+        public static void ComputeClippedRowVisuals(
+            float rowTopY,
+            float cellSize,
+            float clipTop,
+            float clipBottom,
+            out float clippedY,
+            out float clippedH,
+            out float alpha,
+            out bool drawContent)
+        {
+            float visTop = Math.Max(rowTopY, clipTop);
+            float visBot = Math.Min(rowTopY + cellSize, clipBottom);
+            clippedY = visTop;
+            clippedH = Math.Max(0f, visBot - visTop);
+            float visRatio = cellSize > 0f ? clippedH / cellSize : 0f;
+            alpha = Math.Max(0f, Math.Min(1f, visRatio * 1.45f));
+            drawContent = visRatio >= 0.62f;
+        }
+
+        public static bool ComputeClippedIconBox(
+            float cellX,
+            float cellY,
+            float cellSize,
+            float clippedY,
+            float clippedH,
+            float baseIconRatio,
+            out float iconX,
+            out float iconY,
+            out float iconSize,
+            out float iconAlpha)
+        {
+            const float minVisRatio = 0.62f;
+            const float fullVisRatio = 0.86f;
+            const float edgePad = 4f;
+
+            float visRatio = cellSize > 0f ? clippedH / cellSize : 0f;
+            float maxFit = clippedH - edgePad * 2f;
+            if (visRatio < minVisRatio || maxFit <= 4f || baseIconRatio <= 0f)
+            {
+                iconX = 0f;
+                iconY = 0f;
+                iconSize = 0f;
+                iconAlpha = 0f;
+                return false;
+            }
+
+            float baseSize = cellSize * baseIconRatio;
+            if (visRatio >= fullVisRatio)
+            {
+                iconSize = Math.Min(baseSize, maxFit);
+                iconAlpha = 1f;
+                iconX = cellX + (cellSize - iconSize) * 0.5f;
+                float naturalY = cellY + (cellSize - iconSize) * 0.5f - 2f;
+                float minY = clippedY + edgePad;
+                float maxY = clippedY + clippedH - iconSize - edgePad;
+                iconY = Math.Max(minY, Math.Min(maxY, naturalY));
+                return true;
+            }
+
+            float t = (visRatio - minVisRatio) / (fullVisRatio - minVisRatio);
+            float scale = 0.35f + 0.65f * t;
+            iconSize = Math.Min(baseSize * scale, maxFit);
+            iconAlpha = t;
+            iconX = cellX + (cellSize - iconSize) * 0.5f;
+            iconY = clippedY + (clippedH - iconSize) * 0.5f;
+            return iconSize > 2f && iconAlpha > 0.02f;
         }
     }
 }

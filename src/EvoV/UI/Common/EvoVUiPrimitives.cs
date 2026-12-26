@@ -61,6 +61,10 @@ namespace EvoV.UI
 
         private readonly ScaledRectangle _rect = new ScaledRectangle(PointF.Empty, SizeF.Empty);
         private readonly ScaledText _text = new ScaledText(PointF.Empty, string.Empty, 0.34f, Font.ChaletLondon);
+        private readonly Dictionary<string, int> _prevFrameSpriteCounts =
+            new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, int> _currFrameSpriteCounts =
+            new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private const float VirtualCursorSpeed = 240f;
         private PointF _virtualCursor;
         private bool _virtualCursorInitialized;
@@ -138,6 +142,76 @@ namespace EvoV.UI
             ScrollUp = false;
             ScrollDown = false;
             _virtualCursorInitialized = false;
+            FlushAllTrackedSprites();
+        }
+
+        /// <summary>
+        /// Clears SHVDN3 CustomSprite drawTexture slots (which persist for ~100 ms in ScriptHookV)
+        /// for any texture whose per-frame draw count decreased since the previous frame. Call once
+        /// at the end of a UI frame after all textures and cursor overlays have been drawn.
+        /// </summary>
+        public void FlushStaleSprites()
+        {
+            foreach (KeyValuePair<string, int> kv in _prevFrameSpriteCounts)
+            {
+                int currCount = _currFrameSpriteCounts.TryGetValue(kv.Key, out int c) ? c : 0;
+                int excess = kv.Value - currCount;
+                if (excess <= 0)
+                {
+                    continue;
+                }
+
+                if (_spriteCache.TryGetValue(kv.Key, out CustomSprite sprite) && sprite != null)
+                {
+                    sprite.Centered = false;
+                    sprite.Rotation = 0f;
+                    sprite.Position = new PointF(-1000f, -1000f);
+                    sprite.Size = SizeF.Empty;
+                    sprite.Color = Color.Transparent;
+                    for (int i = 0; i < excess; i++)
+                    {
+                        sprite.Draw();
+                    }
+                }
+            }
+
+            _prevFrameSpriteCounts.Clear();
+            foreach (KeyValuePair<string, int> kv in _currFrameSpriteCounts)
+            {
+                _prevFrameSpriteCounts[kv.Key] = kv.Value;
+            }
+
+            _currFrameSpriteCounts.Clear();
+        }
+
+        /// <summary>
+        /// Immediately overwrites every sprite slot drawn on the previous or current frame
+        /// with a transparent off-screen draw so closing a UI never leaves 100 ms ghost icons.
+        /// </summary>
+        public void FlushAllTrackedSprites()
+        {
+            foreach (KeyValuePair<string, int> kv in _currFrameSpriteCounts)
+            {
+                if (!_prevFrameSpriteCounts.TryGetValue(kv.Key, out int prev) || kv.Value > prev)
+                {
+                    _prevFrameSpriteCounts[kv.Key] = kv.Value;
+                }
+            }
+
+            _currFrameSpriteCounts.Clear();
+            FlushStaleSprites();
+        }
+
+        private void RecordSpriteDraw(string path)
+        {
+            if (_currFrameSpriteCounts.TryGetValue(path, out int count))
+            {
+                _currFrameSpriteCounts[path] = count + 1;
+            }
+            else
+            {
+                _currFrameSpriteCounts[path] = 1;
+            }
         }
 
         /// <summary>
@@ -204,6 +278,7 @@ namespace EvoV.UI
             sprite.Size = new SizeF(w * xScale, h * yScale);
             sprite.Color = color;
             sprite.Draw();
+            RecordSpriteDraw(path);
         }
 
         /// <summary>
@@ -240,6 +315,7 @@ namespace EvoV.UI
             sprite.Size = new SizeF(w * xScale, h * yScale);
             sprite.Color = color;
             sprite.Draw();
+            RecordSpriteDraw(path);
         }
 
         private static CustomSprite TryResolveSprite(string path, Color initialColor, bool bypassThrottle)

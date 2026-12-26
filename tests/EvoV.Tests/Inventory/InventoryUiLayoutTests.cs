@@ -85,5 +85,69 @@ namespace EvoV.Tests.Inventory
             Assert.Equal(th0, th2);
             Assert.Equal(500f, ty2 + th2, 3);
         }
+
+        [Fact]
+        public void SmoothScroll_DampsTowardTargetAndClipsEdgeRowsCleanly()
+        {
+            float mid = InventoryUiLayout.StepSmoothScroll(0f, 2f, 1f / 60f, 16f);
+            Assert.True(mid > 0f && mid < 2f);
+
+            float snapped = InventoryUiLayout.StepSmoothScroll(1.999f, 2f, 1f / 60f, 16f);
+            Assert.Equal(2f, snapped);
+
+            var (tyHalf, thHalf) = InventoryUiLayout.ComputeScrollThumbSmooth(100f, 400f, 1.0f, 6, 4);
+            var (tyZero, _) = InventoryUiLayout.ComputeScrollThumbSmooth(100f, 400f, 0.0f, 6, 4);
+            var (tyMax, _) = InventoryUiLayout.ComputeScrollThumbSmooth(100f, 400f, 2.0f, 6, 4);
+            Assert.Equal((tyZero + tyMax) * 0.5f, tyHalf, 3);
+            Assert.True(thHalf >= 32f);
+
+            // Row mostly inside clip bounds draws full content.
+            InventoryUiLayout.ComputeClippedRowVisuals(100f, 90f, 100f, 460f, out float cyFull, out float chFull, out float aFull, out bool drawFull);
+            Assert.Equal(100f, cyFull);
+            Assert.Equal(90f, chFull);
+            Assert.Equal(1f, aFull);
+            Assert.True(drawFull);
+
+            // Row mostly clipped past top edge fades and suppresses icons/text so nothing bleeds over tabs.
+            InventoryUiLayout.ComputeClippedRowVisuals(40f, 90f, 100f, 460f, out float cyPart, out float chPart, out float aPart, out bool drawPart);
+            Assert.Equal(100f, cyPart);
+            Assert.Equal(30f, chPart);
+            Assert.InRange(aPart, 0.1f, 0.9f);
+            Assert.False(drawPart);
+        }
+
+        [Fact]
+        public void ComputeClippedIconBox_ShrinksInsideVisibleSliceAndNeverBleedsPastClipEdges()
+        {
+            const float clipTop = 100f;
+            const float clipBottom = 460f;
+            const float cellSize = 100f;
+
+            // Fully visible cell renders full icon inside bounds.
+            bool drawnFull = InventoryUiLayout.ComputeClippedIconBox(
+                50f, 100f, cellSize, 100f, 100f, 0.60f,
+                out _, out float yFull, out float sFull, out float aFull);
+            Assert.True(drawnFull);
+            Assert.Equal(60f, sFull, 3);
+            Assert.Equal(1f, aFull, 3);
+            Assert.True(yFull >= clipTop + 4f && yFull + sFull <= clipBottom - 4f);
+
+            // Partially clipped cell (74% visible) shrinks icon and keeps it strictly inside [clipTop, clipBottom].
+            bool drawnPartial = InventoryUiLayout.ComputeClippedIconBox(
+                50f, 386f, cellSize, 386f, 74f, 0.60f,
+                out _, out float yPart, out float sPart, out float aPart);
+            Assert.True(drawnPartial);
+            Assert.True(sPart < 60f && sPart > 10f);
+            Assert.InRange(aPart, 0.1f, 0.9f);
+            Assert.True(yPart >= 386f + 4f && yPart + sPart <= clipBottom - 4f);
+
+            // Heavily clipped cell (< 62% visible) hides icon cleanly.
+            bool drawnHidden = InventoryUiLayout.ComputeClippedIconBox(
+                50f, 410f, cellSize, 410f, 50f, 0.60f,
+                out _, out _, out float sHidden, out float aHidden);
+            Assert.False(drawnHidden);
+            Assert.Equal(0f, sHidden);
+            Assert.Equal(0f, aHidden);
+        }
     }
 }
