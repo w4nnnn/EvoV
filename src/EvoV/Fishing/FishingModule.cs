@@ -52,6 +52,7 @@ namespace EvoV.Fishing
         private readonly FishingStatsStore _statsStore;
         private readonly Func<bool> _isBlocked;
         private readonly Action<long, Vector3, bool> _onReportIllegalSale;
+        private readonly Action<string, int> _onRecordBankTransaction;
         private readonly EvoVLogger _logger;
         private readonly TensionRingMinigameUi _tensionRingUi;
         private readonly FishingShopUi _shopUi = new FishingShopUi();
@@ -109,7 +110,8 @@ namespace EvoV.Fishing
             Func<bool> isBlocked = null,
             Action<long, Vector3, bool> onReportIllegalSale = null,
             EvoVLogger logger = null,
-            string storageRoot = null)
+            string storageRoot = null,
+            Action<string, int> onRecordBankTransaction = null)
         {
             _inventory = inventory ?? throw new ArgumentNullException(nameof(inventory));
             _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
@@ -117,6 +119,7 @@ namespace EvoV.Fishing
             _statsStore = statsStore;
             _isBlocked = isBlocked;
             _onReportIllegalSale = onReportIllegalSale;
+            _onRecordBankTransaction = onRecordBankTransaction;
             _logger = logger;
             _tensionRingUi = new TensionRingMinigameUi(storageRoot);
             _shopCommandHandler = OnShopCommand;
@@ -244,7 +247,7 @@ namespace EvoV.Fishing
 
                 _shopFramePlayerPos = pos;
                 _shopFrameNowMs = nowMs;
-                _shopUi.UpdateAndDraw(_inventory, _catalog, _stats, nowMs, _shopCommandHandler);
+                _shopUi.UpdateAndDraw(_inventory, _catalog, _stats, nowMs, _shopCommandHandler, GetBankBalance());
                 if (!_shopUi.IsOpen)
                 {
                     EvoVUiCanvas.SuppressCombatControls();

@@ -72,6 +72,7 @@ namespace EvoV.Shops
         private readonly EvoVUiCanvas _robberyHud = new EvoVUiCanvas();
         private readonly Random _rng = new Random();
         private readonly DevDoorLockRegistry _devDoorLocks;
+        private readonly Action<string, int> _onRecordBankTransaction;
 
         private ShopRobberyPersistenceData _robberyState = new ShopRobberyPersistenceData();
         private string _boundProfileId;
@@ -109,7 +110,8 @@ namespace EvoV.Shops
             IReadOnlyList<ShopLocation> locations = null,
             string storageRoot = null,
             Func<int, string, bool> onDepositBankWage = null,
-            DevDoorLockRegistry devDoorLocks = null)
+            DevDoorLockRegistry devDoorLocks = null,
+            Action<string, int> onRecordBankTransaction = null)
         {
             _inventory = inventory ?? throw new ArgumentNullException(nameof(inventory));
             _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
@@ -120,6 +122,7 @@ namespace EvoV.Shops
             _logger = logger;
             _locations = locations ?? ShopCatalog.AllLocationsWithMlo;
             _devDoorLocks = devDoorLocks;
+            _onRecordBankTransaction = onRecordBankTransaction;
 
             _safeDialUi = new SafeDialMinigameUi(storageRoot);
             _registerMinigameUi = new CircleClickMinigameUi(storageRoot);
@@ -132,6 +135,7 @@ namespace EvoV.Shops
                 isBlocked: () => _isBlocked != null && _isBlocked(),
                 onPurchase: HandlePurchase,
                 onClose: CloseShopUi,
+                getBankBalance: GetBankBalance,
                 logger: _logger);
         }
 
@@ -1197,7 +1201,38 @@ namespace EvoV.Shops
             }
         }
 
-        private ShopPurchaseResult HandlePurchase(ShopOffer offer, int quantity)
+        private int GetBankBalance()
+        {
+            CharacterProfile profile = _survivalState?.ActiveProfile;
+            return profile != null ? Math.Max(0, profile.BankBalance) : 0;
+        }
+
+        private bool ApplyBankDelta(int delta, string txTitle)
+        {
+            CharacterProfile profile = _survivalState?.ActiveProfile;
+            if (profile == null)
+            {
+                return false;
+            }
+
+            long current = Math.Max(0, profile.BankBalance);
+            long next = current + delta;
+            if (next < 0L || next > int.MaxValue)
+            {
+                return false;
+            }
+
+            profile.BankBalance = (int)next;
+            _survivalState.ForceAutoSave("shop-bank-tx");
+            if (!string.IsNullOrWhiteSpace(txTitle))
+            {
+                _onRecordBankTransaction?.Invoke(txTitle, delta);
+            }
+
+            return true;
+        }
+
+        private ShopPurchaseResult HandlePurchase(ShopOffer offer, int quantity, ShopPaymentMethod paymentMethod)
         {
             if (offer == null)
             {
@@ -1205,26 +1240,37 @@ namespace EvoV.Shops
             }
 
             _catalog.TryGet(offer.ItemName, out ItemDef def);
+            bool useTransfer = paymentMethod == ShopPaymentMethod.BankTransfer;
+            string storeName = _activeStore?.Name ?? "Toko";
+            string itemLabel = def?.Label ?? offer.ItemName;
+
             ShopPurchaseResult result = ShopPurchaseEvaluator.Execute(
                 _inventory.Inventory,
                 def,
                 offer,
                 quantity,
-                getAvailableCash: () => _inventory.GetCashTotal(),
-                applyCashDelta: (delta, reason) => _inventory.ApplyCashDelta(delta, reason),
-                addItem: (itemName, amount) => _inventory.AddItem(itemName, amount));
+                getAvailableCash: useTransfer
+                    ? (Func<int>)GetBankBalance
+                    : () => _inventory.GetCashTotal(),
+                applyCashDelta: useTransfer
+                    ? (Func<int, string, bool>)((delta, reason) =>
+                        ApplyBankDelta(delta, delta < 0 ? $"Belanja {storeName} ({quantity}x {itemLabel})" : $"Refund {storeName}"))
+                    : (delta, reason) => _inventory.ApplyCashDelta(delta, reason),
+                addItem: (itemName, amount) => _inventory.AddItem(itemName, amount),
+                paymentMethod: paymentMethod);
 
             if (result.Success)
             {
-                _inventory.SaveNow("shop-buy");
+                _inventory.SaveNow(useTransfer ? "shop-buy-bank" : "shop-buy");
+                string methodSuffix = useTransfer ? " Transfer" : string.Empty;
                 _inventory.NotifyItemToast(
                     result.ItemDef,
                     ItemToastKind.Received,
                     "+BELI",
-                    $"{result.Quantity}x (-${result.TotalCost:N0})");
+                    $"{result.Quantity}x (-${result.TotalCost:N0}{methodSuffix})");
                 _logger?.Info(
                     ModuleName,
-                    $"Purchased {result.Quantity}x '{result.ItemDef.Name}' for ${result.TotalCost} at '{_activeStore?.Id ?? "shop"}'.");
+                    $"Purchased {result.Quantity}x '{result.ItemDef.Name}' for ${result.TotalCost} ({paymentMethod}) at '{_activeStore?.Id ?? "shop"}'.");
             }
 
             return result;

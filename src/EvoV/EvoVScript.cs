@@ -300,7 +300,14 @@ namespace EvoV
 
                     return true;
                 },
-                devDoorLocks: _devDoorLocks);
+                devDoorLocks: _devDoorLocks,
+                onRecordBankTransaction: (txTitle, delta) =>
+                {
+                    if (_phoneModule?.Service != null && !string.IsNullOrWhiteSpace(txTitle))
+                    {
+                        _phoneModule.Service.RecordTransaction(txTitle, delta, isBankAccount: true);
+                    }
+                });
             _scheduler.Register(_shopModule);
 
             var fishingStatsStore = new FishingStatsStore(profilesDir, _logger);
@@ -320,7 +327,14 @@ namespace EvoV
                 onReportIllegalSale: (nowMs, pos, lethal) =>
                     _npcBrainModule?.ReportStoreRobberyAlarm(nowMs, pos, lethal),
                 logger: _logger,
-                storageRoot: storageRoot);
+                storageRoot: storageRoot,
+                onRecordBankTransaction: (txTitle, delta) =>
+                {
+                    if (_phoneModule?.Service != null && !string.IsNullOrWhiteSpace(txTitle))
+                    {
+                        _phoneModule.Service.RecordTransaction(txTitle, delta, isBankAccount: true);
+                    }
+                });
             _scheduler.Register(_fishingModule);
 
             var phoneStore = new PhoneStore(profilesDir, _logger);

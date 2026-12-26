@@ -1,7 +1,8 @@
 using System;
-using EvoV.Core;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
+using EvoV.Core;
 using EvoV.Diagnostics;
 using EvoV.GameBridge;
 using EvoV.UI;
@@ -14,13 +15,11 @@ using Font = GTA.UI.Font;
 namespace EvoV.Inventory
 {
     /// <summary>
-    /// Canvas-driven player inventory HUD following the Los Santos Tactical HUD design
-    /// system (docs/referensi-ui/lemonui_inventory_hud_pink_black.html):
-    /// top status header, 5 square Quick Access slots aligned 1:1 with a 5x4 scrollable
-    /// tactical grid (30 slots total) + synced pink scrollbar on the left, and an item
-    /// inspector panel on the right.
-    /// Input model: click = sticky select, drag past threshold = move/swap/stack,
-    /// double-click = use/equip, split/use/drop actions live in the right-side inspector, Esc = close.
+    /// Dark Glass · Floating Dock player inventory HUD rendered through <see cref="EvoVUiCanvas"/>:
+    /// split floating top header (back + title + inline category pills on left, Muatan + Tunai on right),
+    /// floating 6x3 spaced glass tile grid with smooth sub-pixel scrolling on the left,
+    /// floating item inspector with hero showcase and split/drop presets on the right,
+    /// and a centered floating Quick Access hotbar dock (1-5) at the bottom.
     /// </summary>
     internal sealed class InventoryUi
     {
@@ -117,35 +116,23 @@ namespace EvoV.Inventory
                 return;
             }
 
-            InventoryUiLayout.InventoryBounds layout = InventoryUiLayout.ComputeInventoryBounds(GameScreen.AspectRatio);
+            InventoryUiLayout.FloatingDockBounds layout = InventoryUiLayout.ComputeFloatingDockBounds(GameScreen.AspectRatio);
 
-            // Semi-transparent backdrop + main HUD card shell.
+            // Subtle dark backdrop so floating glass panels pop cleanly against the world.
             UiKit.Backdrop(_ui, layout.ScreenW);
-            UiKit.Card(
-                _ui,
-                layout.Card.X,
-                layout.Card.Y,
-                layout.Card.W,
-                layout.Card.H,
-                new UiCardProps(
-                    background: UiColors.Bg,
-                    borderColor: UiColors.OutlineVariant,
-                    borderThickness: 1f,
-                    topAccentHeight: 0f));
 
             RefreshHotbarMap();
             EnsureInitialSelection();
 
-            if (DrawHeader(layout.Header))
+            if (DrawHeader(layout.HeaderLeft, layout.HeaderRight))
             {
                 _ui.FlushAllTrackedSprites();
                 return;
             }
 
-            DrawHotbar(layout);
-            DrawCategoryTabs(layout.TabsRow);
+            DrawHotbarDock(layout);
             DrawGridAndScrollbar(layout);
-            DrawInspector(layout.Inspector);
+            DrawInspector(layout.InspectorPanel);
 
             HandlePointerGestures(layout);
             DrawDragGhost();
@@ -207,90 +194,115 @@ namespace EvoV.Inventory
             }
         }
 
-        private bool DrawHeader(InventoryUiLayout.RectF header)
+        private bool DrawHeader(InventoryUiLayout.RectF left, InventoryUiLayout.RectF right)
         {
-            // Left: "< Kembali" button.
-            const float btnH = 34f;
-            float btnY = header.Y + (header.H - btnH) * 0.5f;
-            if (UiKit.BackButton(_ui, header.X, btnY, btnH, out _))
+            // Left floating glass header: Back + Title + inline Category Pills.
+            InventoryPalette.DrawGlassPanel(_ui, left.X, left.Y, left.W, left.H);
+
+            const float btnH = 32f;
+            float btnY = left.Y + (left.H - btnH) * 0.5f;
+            if (UiKit.BackButton(_ui, left.X + 10f, btnY, btnH, out float backW, allowClick: !_waitAcceptRelease))
             {
                 _service.Close();
                 return true;
             }
 
-            // Right: Cash box + Muatan weight bar (laid out right-to-left using measured widths).
-            const float pillH = 34f;
-            float pillY = header.Y + (header.H - pillH) * 0.5f;
+            float divX = left.X + 10f + backW + 6f;
+            _ui.DrawRect(divX, left.Y + (left.H - 22f) * 0.5f, 1f, 22f, UiColors.Divider);
+
+            float titleX = divX + 12f;
+            const string titleText = "INVENTARIS";
+            _ui.DrawTextCenteredY(titleText, titleX, left.Y, left.H, 0.36f, UiColors.Text, Alignment.Left, Font.ChaletComprimeCologne);
+
+            // Inline category pills aligned to the right side of HeaderLeft.
+            const float pillH = 28f;
+            const float pillGap = 6f;
+            float pillY = left.Y + (left.H - pillH) * 0.5f;
+            float totalTabsW = 0f;
+            float[] tabWidths = new float[CategoryTabs.Length];
+            for (int i = 0; i < CategoryTabs.Length; i++)
+            {
+                float tw = _ui.MeasureTextWidth(CategoryTabs[i], 0.21f, Font.ChaletLondon);
+                tabWidths[i] = Math.Max(54f, tw + 20f);
+                totalTabsW += tabWidths[i] + (i > 0 ? pillGap : 0f);
+            }
+
+            float tabX = Math.Max(titleX + 112f, left.Right - 14f - totalTabsW);
+            for (int i = 0; i < CategoryTabs.Length; i++)
+            {
+                float tw = tabWidths[i];
+                bool active = i == _activeTab;
+                bool hovered = _ui.Hit(tabX, pillY, tw, pillH);
+
+                Color pillBg = active
+                    ? UiColors.AccentSoft
+                    : (hovered ? UiColors.SlotHover : UiColors.Slot);
+                Color pillBorder = active
+                    ? UiColors.Accent
+                    : (hovered ? UiColors.GlassBorderHover : UiColors.GlassBorder);
+                Color pillFg = active
+                    ? UiColors.Accent
+                    : (hovered ? UiColors.Text : UiColors.TextSecondary);
+
+                _ui.DrawRect(tabX, pillY, tw, pillH, pillBg);
+                _ui.DrawOutline(tabX, pillY, tw, pillH, 1f, pillBorder);
+                _ui.DrawTextCenteredY(CategoryTabs[i], tabX + tw * 0.5f, pillY, pillH, 0.21f, pillFg, Alignment.Center, Font.ChaletLondon);
+
+                if (hovered && _ui.LeftJustPressed && _activeTab != i)
+                {
+                    _activeTab = i;
+                    _targetScrollRow = 0f;
+                    _currentScrollRow = 0f;
+                    _lastScrollFrameMs = 0;
+                }
+
+                tabX += tw + pillGap;
+            }
+
+            // Right floating glass header: Muatan bar + Cash.
+            InventoryPalette.DrawGlassPanel(_ui, right.X, right.Y, right.W, right.H);
 
             string cashText = InventoryPalette.Cash(_service.GetCashTotal());
-            float cashTextW = _ui.MeasureTextWidth(cashText, UiType.Small, Font.ChaletLondon);
-            float cashW = Math.Max(88f, cashTextW + 24f);
-            float cashX = header.Right - cashW;
+            float cashTextW = _ui.MeasureTextWidth(cashText, 0.26f, Font.ChaletLondon);
+            float cashX = right.Right - 14f;
+            _ui.DrawTextCenteredY(cashText, cashX, right.Y, right.H, 0.26f, UiColors.Success, Alignment.Right, Font.ChaletLondon);
 
-            UiKit.Badge(
-                _ui,
-                cashX,
-                pillY,
-                cashW,
-                pillH,
-                cashText,
-                new UiBadgeProps(
-                    background: UiColors.Surface,
-                    textColor: UiColors.Success,
-                    borderColor: UiColors.OutlineVariant,
-                    outlineThickness: 1f,
-                    textScale: UiType.Small));
+            float rightDivX = cashX - cashTextW - 12f;
+            _ui.DrawRect(rightDivX, right.Y + (right.H - 22f) * 0.5f, 1f, 22f, UiColors.Divider);
 
-            // Muatan pill.
             bool devInfinite = _service.Inventory.InfiniteMode;
             float totalKg = _service.Inventory.TotalWeightGrams() / 1000f;
             float fraction = devInfinite ? 0f : Math.Max(0f, Math.Min(1f, totalKg / InventoryData.MaxWeightKg));
-            string weightText = devInfinite ? "DEV · ∞" : InventoryPalette.Weight(totalKg, InventoryData.MaxWeightKg);
-            float muatanLabelW = _ui.MeasureTextWidth("MUATAN", 0.19f, Font.ChaletLondon);
-            float weightTextW = _ui.MeasureTextWidth(weightText, UiType.Caption, Font.ChaletLondon);
-            const float barW = 90f;
-            const float innerGap = 10f;
-            float muatanW = 12f + muatanLabelW + innerGap + barW + innerGap + weightTextW + 12f;
-            float muatanX = cashX - 10f - muatanW;
+            string weightText = devInfinite
+                ? "DEV - INF"
+                : string.Format(CultureInfo.InvariantCulture, "{0:0.0}/{1:0} kg", totalKg, InventoryData.MaxWeightKg);
 
             bool nearCap = fraction >= 0.85f;
             Color barFill = nearCap ? UiColors.Warning : UiColors.Success;
 
-            UiKit.Card(
-                _ui,
-                muatanX,
-                pillY,
-                muatanW,
-                pillH,
-                new UiCardProps(
-                    background: UiColors.Surface,
-                    borderColor: UiColors.OutlineVariant,
-                    borderThickness: 1f,
-                    topAccentHeight: 0f));
-            _ui.DrawTextCenteredY("MUATAN", muatanX + 12f, pillY, pillH, 0.19f, UiColors.TextSecondary, Alignment.Left, Font.ChaletLondon);
+            float weightX = right.X + 14f;
+            float weightAreaW = Math.Max(100f, rightDivX - 12f - weightX);
+            _ui.DrawText("MUATAN", weightX, right.Y + 8f, 0.17f, UiColors.TextMuted, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawText(weightText, weightX + weightAreaW, right.Y + 8f, 0.19f, nearCap ? UiColors.Warning : UiColors.TextSecondary, Alignment.Right, Font.ChaletLondon);
 
-            float barX = muatanX + 12f + muatanLabelW + innerGap;
-            float barY = pillY + (pillH - 8f) * 0.5f;
-            UiKit.ProgressBar(_ui, barX, barY, barW, 8f, fraction, fillColor: barFill);
-
-            _ui.DrawTextCenteredY(weightText, muatanX + muatanW - 12f, pillY, pillH, UiType.Caption, barFill, Alignment.Right, Font.ChaletLondon);
+            float barY = right.Y + 30f;
+            UiKit.ProgressBar(_ui, weightX, barY, weightAreaW, 7f, fraction, fillColor: barFill);
 
             return false;
         }
 
-        private void DrawHotbar(InventoryUiLayout.InventoryBounds layout)
+        private void DrawHotbarDock(InventoryUiLayout.FloatingDockBounds layout)
         {
-            _ui.DrawText("Akses Cepat", layout.LeftColumn.X, layout.LeftColumn.Y, 0.23f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
+            InventoryUiLayout.RectF dock = layout.HotbarDock;
+            InventoryPalette.DrawGlassPanel(_ui, dock.X, dock.Y, dock.W, dock.H);
 
-            InventoryUiLayout.RectF strip = layout.HotbarRow;
             float slotSize = layout.HotbarSlotSize;
-
-            _ui.DrawRect(strip.X, strip.Y, strip.W, strip.H, InventoryPalette.Surface);
+            float gap = layout.SlotGap;
 
             for (int i = 0; i < InventoryUiLayout.HotbarCount; i++)
             {
-                float sx = strip.X + 1f + i * slotSize;
-                float sy = strip.Y + 1f;
+                float sx = layout.HotbarSlotsArea.X + i * (slotSize + gap);
+                float sy = layout.HotbarSlotsArea.Y;
                 int realSlot = _hotbarSlotMap[i];
                 InventoryItem item = realSlot >= 0 ? _service.Inventory.GetSlot(realSlot) : null;
 
@@ -305,12 +317,13 @@ namespace EvoV.Inventory
 
                 Color fill = selected
                     ? InventoryPalette.SlotActive
-                    : (hovered && item != null ? InventoryPalette.SlotHover : InventoryPalette.Surface);
+                    : (hovered && item != null ? InventoryPalette.SlotHover : (item != null ? UiColors.GlassSlotBg : InventoryPalette.EmptySlot));
                 _ui.DrawRect(sx, sy, slotSize, slotSize, fill);
 
-                if (i < InventoryUiLayout.HotbarCount - 1)
+                // Subtle matcha-green wash behind equipped items (Style C).
+                if (isEquipped)
                 {
-                    _ui.DrawRect(sx + slotSize - 1f, sy, 1f, slotSize, InventoryPalette.OutlineVariant);
+                    _ui.DrawRect(sx, sy, slotSize, slotSize, Color.FromArgb(30, UiColors.Success.R, UiColors.Success.G, UiColors.Success.B));
                 }
 
                 if (selected)
@@ -323,76 +336,51 @@ namespace EvoV.Inventory
                 }
                 else if (hovered && item != null)
                 {
-                    _ui.DrawOutline(sx, sy, slotSize, slotSize, 1f, InventoryPalette.Outline);
+                    _ui.DrawOutline(sx, sy, slotSize, slotSize, 1f, UiColors.GlassBorderHover);
+                }
+                else
+                {
+                    _ui.DrawOutline(sx, sy, slotSize, slotSize, 1f, item != null ? UiColors.GlassBorder : UiColors.Divider);
                 }
 
                 if (item != null && _catalog.TryGet(item.DefName, out ItemDef def))
                 {
-                    float iconSize = slotSize * 0.62f;
-                    float iconInset = (slotSize - iconSize) * 0.5f;
-                    DrawItemIcon(def, sx + iconInset, sy + iconInset, iconSize, InventoryPalette.White);
+                    // Keycap number top-left: solid Hot Pink pill when selected, clean borderless number when idle.
+                    if (selected)
+                    {
+                        const float badgeSize = 18f;
+                        float bx = sx + 4f;
+                        float by = sy + 4f;
+                        _ui.DrawRect(bx, by, badgeSize, badgeSize, InventoryPalette.Accent);
+                        _ui.DrawTextCenteredY((i + 1).ToString(), bx + badgeSize * 0.5f, by, badgeSize, 0.17f, InventoryPalette.OnAccent, Alignment.Center, Font.ChaletLondon);
+                    }
+                    else
+                    {
+                        Color numCol = hovered ? InventoryPalette.TextSecondary : InventoryPalette.TextMuted;
+                        _ui.DrawText((i + 1).ToString(), sx + 7f, sy + 4f, 0.17f, numCol, Alignment.Left, Font.ChaletLondon);
+                    }
 
-                    // Number badge top-left: pink when selected, dark container-highest otherwise.
-                    const float badgeSize = 19f;
-                    float bx = sx + 5f;
-                    float by = sy + 5f;
-                    Color badgeBg = selected ? InventoryPalette.Accent : InventoryPalette.SlotActive;
-                    Color badgeFg = selected ? InventoryPalette.OnAccent : InventoryPalette.Text;
-                    _ui.DrawRect(bx, by, badgeSize, badgeSize, badgeBg);
-                    _ui.DrawTextCenteredY((i + 1).ToString(), bx + badgeSize * 0.5f, by, badgeSize, 0.19f, badgeFg, Alignment.Center, Font.ChaletLondon);
-
+                    // Minimalist green status dot top-right when equipped (behind foreground icon).
                     if (isEquipped)
                     {
-                        DrawEquippedBadge(sx, sy, slotSize);
+                        const float haloSize = 12f;
+                        const float dotSize = 6f;
+                        float hx = sx + slotSize - haloSize - 5f;
+                        float hy = sy + 5f;
+                        _ui.DrawRect(hx, hy, haloSize, haloSize, Color.FromArgb(56, UiColors.Success.R, UiColors.Success.G, UiColors.Success.B));
+                        _ui.DrawRect(hx + (haloSize - dotSize) * 0.5f, hy + (haloSize - dotSize) * 0.5f, dotSize, dotSize, UiColors.Success);
                     }
+
+                    // Render item icon last (foreground layer) and slightly enlarge when active/selected.
+                    float iconRatio = (isEquipped || selected) ? 0.72f : 0.62f;
+                    float iconSize = slotSize * iconRatio;
+                    float iconInset = (slotSize - iconSize) * 0.5f;
+                    DrawItemIcon(def, sx + iconInset, sy + iconInset, iconSize, InventoryPalette.White);
                 }
                 else
                 {
                     _ui.DrawTextCenteredY((i + 1).ToString(), sx + slotSize * 0.5f, sy, slotSize, 0.23f, InventoryPalette.TextMuted, Alignment.Center, Font.ChaletLondon);
                 }
-            }
-
-            _ui.DrawOutline(strip.X, strip.Y, strip.W, strip.H, 1f, InventoryPalette.OutlineVariant);
-        }
-
-        private void DrawCategoryTabs(InventoryUiLayout.RectF tabsRow)
-        {
-            float tabX = tabsRow.X;
-            for (int i = 0; i < CategoryTabs.Length; i++)
-            {
-                bool active = i == _activeTab;
-                string label = CategoryTabs[i];
-                float textW = _ui.MeasureTextWidth(label, 0.24f, Font.ChaletLondon);
-                float dotArea = active ? 14f : 0f;
-                float tabW = dotArea + textW + 12f;
-                bool hovered = _ui.Hit(tabX, tabsRow.Y, tabW, tabsRow.H);
-
-                Color fg = active
-                    ? InventoryPalette.Accent
-                    : (hovered ? InventoryPalette.Text : InventoryPalette.TextSecondary);
-
-                float labelX = tabX + 4f;
-                if (active)
-                {
-                    float dotY = tabsRow.Y + (tabsRow.H - 6f) * 0.5f;
-                    _ui.DrawRect(labelX, dotY, 6f, 6f, InventoryPalette.Accent);
-                    labelX += 12f;
-                }
-
-                _ui.DrawTextCenteredY(label, labelX, tabsRow.Y, tabsRow.H, 0.24f, fg, Alignment.Left, Font.ChaletLondon);
-
-                if (hovered && _ui.LeftJustPressed)
-                {
-                    if (_activeTab != i)
-                    {
-                        _activeTab = i;
-                        _targetScrollRow = 0f;
-                        _currentScrollRow = 0f;
-                        _lastScrollFrameMs = 0;
-                    }
-                }
-
-                tabX += tabW + 16f;
             }
         }
 
@@ -417,9 +405,30 @@ namespace EvoV.Inventory
             return !def.IsWeaponType && !def.IsConsumableType;
         }
 
-        private void DrawGridAndScrollbar(InventoryUiLayout.InventoryBounds layout)
+        private void DrawGridAndScrollbar(InventoryUiLayout.FloatingDockBounds layout)
         {
+            InventoryPalette.DrawGlassPanel(_ui, layout.GridPanel.X, layout.GridPanel.Y, layout.GridPanel.W, layout.GridPanel.H);
+
             int maxSlots = _service.Inventory.EffectiveMaxSlots;
+            int occupiedCount = 0;
+            for (int slot = 0; slot < maxSlots; slot++)
+            {
+                if (_service.Inventory.GetSlot(slot) != null)
+                {
+                    occupiedCount++;
+                }
+            }
+
+            // Crisp sub-header inside GridPanel eliminating top dead space.
+            float subHeaderY = layout.GridPanel.Y + 13f;
+            float subHeaderLeft = layout.GridViewport.X;
+            float subHeaderRight = layout.ScrollTrack.Right;
+            string subTitle = _activeTab == 0 ? "TAS PENYIMPANAN" : "FILTER: " + CategoryTabs[_activeTab];
+            _ui.DrawText(subTitle, subHeaderLeft, subHeaderY, 0.19f, UiColors.TextMuted, Alignment.Left, Font.ChaletLondon);
+            string slotSummary = string.Format(CultureInfo.InvariantCulture, "{0} / {1} SLOT", occupiedCount, maxSlots);
+            _ui.DrawText(slotSummary, subHeaderRight, subHeaderY, 0.19f, UiColors.TextSecondary, Alignment.Right, Font.ChaletLondon);
+            _ui.DrawRect(subHeaderLeft, layout.GridViewport.Y - 9f, subHeaderRight - subHeaderLeft, 1f, UiColors.Divider);
+
             bool unfiltered = _activeTab == 0;
             _filteredSlots.Clear();
             if (!unfiltered)
@@ -434,16 +443,16 @@ namespace EvoV.Inventory
                 }
             }
 
+            const int cols = InventoryUiLayout.DockGridColumns;
+            const int visRows = InventoryUiLayout.DockVisibleRows;
             int totalCells = unfiltered
                 ? maxSlots
-                : Math.Max(InventoryUiLayout.GridColumns * InventoryUiLayout.VisibleInventoryRows,
-                    ((_filteredSlots.Count + InventoryUiLayout.GridColumns - 1) / InventoryUiLayout.GridColumns) * InventoryUiLayout.GridColumns);
-            int totalRows = Math.Max(InventoryUiLayout.VisibleInventoryRows, (totalCells + InventoryUiLayout.GridColumns - 1) / InventoryUiLayout.GridColumns);
-            int maxScroll = Math.Max(0, totalRows - InventoryUiLayout.VisibleInventoryRows);
+                : Math.Max(cols * visRows, ((_filteredSlots.Count + cols - 1) / cols) * cols);
+            int totalRows = Math.Max(visRows, (totalCells + cols - 1) / cols);
+            int maxScroll = Math.Max(0, totalRows - visRows);
             int nowMs = Game.GameTime;
 
-            // Handle mouse wheel over grid or while actively dragging an item.
-            bool pointerOverGridArea = _ui.Hit(layout.GridBox.X, layout.GridBox.Y, layout.ScrollTrack.Right - layout.GridBox.X, layout.GridBox.H);
+            bool pointerOverGridArea = _ui.Hit(layout.GridPanel.X, layout.GridPanel.Y, layout.GridPanel.W, layout.GridPanel.H);
             if (maxScroll > 0 && (pointerOverGridArea || _dragSlot >= 0))
             {
                 if (_ui.ScrollUp)
@@ -461,12 +470,12 @@ namespace EvoV.Inventory
             {
                 if (nowMs - _lastAutoScrollMs >= AutoScrollIntervalMs)
                 {
-                    if (_ui.Cursor.Y <= layout.GridBox.Y + 24f && _targetScrollRow > 0f)
+                    if (_ui.Cursor.Y <= layout.GridViewport.Y + 28f && _targetScrollRow > 0f)
                     {
                         _targetScrollRow = EvoVMath.ClampFloat(_targetScrollRow - 1f, 0f, maxScroll);
                         _lastAutoScrollMs = nowMs;
                     }
-                    else if (_ui.Cursor.Y >= layout.GridBox.Bottom - 24f && _targetScrollRow < maxScroll)
+                    else if (_ui.Cursor.Y >= layout.GridViewport.Bottom - 28f && _targetScrollRow < maxScroll)
                     {
                         _targetScrollRow = EvoVMath.ClampFloat(_targetScrollRow + 1f, 0f, maxScroll);
                         _lastAutoScrollMs = nowMs;
@@ -484,23 +493,22 @@ namespace EvoV.Inventory
                 0f,
                 maxScroll);
 
-            // Grid shell.
-            InventoryUiLayout.RectF box = layout.GridBox;
+            InventoryUiLayout.RectF viewport = layout.GridViewport;
             float cellSize = layout.GridCellSize;
-            float clipTop = box.Y + 1f;
-            float clipBottom = box.Y + box.H - 1f;
-            _ui.DrawRect(box.X, box.Y, box.W, box.H, InventoryPalette.SurfaceElevated);
+            float slotGap = layout.SlotGap;
+            float rowPitch = cellSize + slotGap;
+            float clipTop = viewport.Y;
+            float clipBottom = viewport.Bottom;
 
-            // Reset grid hover before scanning visible cells (note: hotbar may already have set _hoverSlot).
             int hoverSlotThisFrame = _hoverSlot;
             _hoverCellSlot = -1;
 
             int firstRow = Math.Max(0, (int)Math.Floor(_currentScrollRow));
-            int lastRow = Math.Min(totalRows - 1, (int)Math.Ceiling(_currentScrollRow + InventoryUiLayout.VisibleInventoryRows));
+            int lastRow = Math.Min(totalRows - 1, (int)Math.Ceiling(_currentScrollRow + visRows));
 
             for (int row = firstRow; row <= lastRow; row++)
             {
-                float sy = clipTop + (row - _currentScrollRow) * cellSize;
+                float sy = clipTop + (row - _currentScrollRow) * rowPitch;
                 InventoryUiLayout.ComputeClippedRowVisuals(
                     sy,
                     cellSize,
@@ -515,14 +523,14 @@ namespace EvoV.Inventory
                     continue;
                 }
 
-                for (int col = 0; col < InventoryUiLayout.GridColumns; col++)
+                for (int col = 0; col < cols; col++)
                 {
-                    int cellIdx = row * InventoryUiLayout.GridColumns + col;
+                    int cellIdx = row * cols + col;
                     int realSlot = unfiltered
                         ? (cellIdx < maxSlots ? cellIdx : -1)
                         : (cellIdx < _filteredSlots.Count ? _filteredSlots[cellIdx] : -1);
 
-                    float sx = box.X + 1f + col * cellSize;
+                    float sx = viewport.X + col * (cellSize + slotGap);
 
                     InventoryItem item = realSlot >= 0 ? _service.Inventory.GetSlot(realSlot) : null;
                     bool hovered = drawContent && _ui.Hit(sx, cy, cellSize, ch);
@@ -545,10 +553,10 @@ namespace EvoV.Inventory
                     {
                         Color emptyFill = ScaleAlpha(isDropTarget ? InventoryPalette.SlotHover : InventoryPalette.EmptySlot, rowAlpha);
                         _ui.DrawRect(sx, cy, cellSize, ch, emptyFill);
-                        DrawClippedCellHairlines(sx, sy, cy, ch, cellSize, col, clipTop, clipBottom, rowAlpha);
-                        if (isDropTarget && ch > 4f)
+                        if (ch > 3f)
                         {
-                            _ui.DrawOutline(sx + 1f, cy + 1f, cellSize - 2f, ch - 2f, 1.5f, ScaleAlpha(InventoryPalette.Accent, rowAlpha));
+                            Color emptyBorder = isDropTarget ? InventoryPalette.Accent : UiColors.Divider;
+                            _ui.DrawOutline(sx, cy, cellSize, ch, isDropTarget ? 1.5f : 1f, ScaleAlpha(emptyBorder, rowAlpha));
                         }
                         continue;
                     }
@@ -556,10 +564,9 @@ namespace EvoV.Inventory
                     Color cellFill = ScaleAlpha(
                         isSelected
                             ? InventoryPalette.SlotActive
-                            : (hovered ? InventoryPalette.SlotHover : InventoryPalette.Slot),
+                            : (hovered ? InventoryPalette.SlotHover : UiColors.GlassSlotBg),
                         rowAlpha);
                     _ui.DrawRect(sx, cy, cellSize, ch, cellFill);
-                    DrawClippedCellHairlines(sx, sy, cy, ch, cellSize, col, clipTop, clipBottom, rowAlpha);
 
                     if (ch > 4f)
                     {
@@ -577,18 +584,25 @@ namespace EvoV.Inventory
                         }
                         else if (hovered)
                         {
-                            _ui.DrawOutline(sx, cy, cellSize, ch, 1f, ScaleAlpha(InventoryPalette.Outline, rowAlpha));
+                            _ui.DrawOutline(sx, cy, cellSize, ch, 1f, ScaleAlpha(UiColors.GlassBorderHover, rowAlpha));
                         }
-                    }
-
-                    if (!drawContent)
-                    {
-                        continue;
+                        else
+                        {
+                            _ui.DrawOutline(sx, cy, cellSize, ch, 1f, ScaleAlpha(UiColors.GlassBorder, rowAlpha));
+                        }
                     }
 
                     if (!_catalog.TryGet(item.DefName, out ItemDef def))
                     {
-                        _ui.DrawTextCenteredY("?", sx + cellSize * 0.5f, sy, cellSize, 0.36f, ScaleAlpha(InventoryPalette.TextSecondary, rowAlpha), Alignment.Center, Font.ChaletLondon);
+                        if (drawContent)
+                        {
+                            _ui.DrawTextCenteredY("?", sx + cellSize * 0.5f, sy, cellSize, 0.34f, ScaleAlpha(InventoryPalette.TextSecondary, rowAlpha), Alignment.Center, Font.ChaletLondon);
+                        }
+                        continue;
+                    }
+
+                    if (!drawContent)
+                    {
                         continue;
                     }
 
@@ -598,7 +612,7 @@ namespace EvoV.Inventory
                         cellSize,
                         cy,
                         ch,
-                        0.60f,
+                        0.58f,
                         out float iconX,
                         out float iconY,
                         out float iconSize,
@@ -612,21 +626,21 @@ namespace EvoV.Inventory
 
                     // Top-left hotbar indicator chip if bound to slot 1..5.
                     int hotbarIdx = FindHotbarIndex(realSlot);
-                    if (hotbarIdx >= 0 && sy + 4f >= clipTop && sy + 21f <= clipBottom)
+                    if (hotbarIdx >= 0 && sy + 5f >= clipTop && sy + 22f <= clipBottom)
                     {
                         const float hbSize = 17f;
-                        _ui.DrawRect(sx + 4f, sy + 4f, hbSize, hbSize, ScaleAlpha(InventoryPalette.BadgeBg, rowAlpha));
-                        _ui.DrawOutline(sx + 4f, sy + 4f, hbSize, hbSize, 1f, ScaleAlpha(InventoryPalette.OutlineVariant, rowAlpha));
-                        _ui.DrawTextCenteredY((hotbarIdx + 1).ToString(), sx + 4f + hbSize * 0.5f, sy + 4f, hbSize, 0.17f, ScaleAlpha(InventoryPalette.Accent, rowAlpha), Alignment.Center, Font.ChaletLondon);
+                        _ui.DrawRect(sx + 5f, sy + 5f, hbSize, hbSize, ScaleAlpha(InventoryPalette.BadgeBg, rowAlpha));
+                        _ui.DrawOutline(sx + 5f, sy + 5f, hbSize, hbSize, 1f, ScaleAlpha(UiColors.GlassBorder, rowAlpha));
+                        _ui.DrawTextCenteredY((hotbarIdx + 1).ToString(), sx + 5f + hbSize * 0.5f, sy + 5f, hbSize, 0.16f, ScaleAlpha(InventoryPalette.Accent, rowAlpha), Alignment.Center, Font.ChaletLondon);
                     }
 
                     // Top-right equipped indicator chip for active weapon slot.
-                    if (isEquipped && sy + 4f >= clipTop && sy + 20f <= clipBottom)
+                    if (isEquipped && sy + 5f >= clipTop && sy + 21f <= clipBottom)
                     {
-                        DrawEquippedBadge(sx, sy, cellSize, rowAlpha);
+                        DrawEquippedBadge(sx, sy + 1f, cellSize, rowAlpha);
                     }
 
-                    // Bottom-right quantity badge ($500/$12.5K for currency, x1/x12 for items).
+                    // Bottom-right quantity badge.
                     if (sy + cellSize - 23f >= clipTop && sy + cellSize - 4f <= clipBottom)
                     {
                         DrawCellQtyBadge(def, item.Amount, sx, sy, cellSize, rowAlpha);
@@ -636,62 +650,36 @@ namespace EvoV.Inventory
                     if (def.IsWeaponType && item.Ammo > 0 && sy + cellSize - 22f >= clipTop && sy + cellSize - 4f <= clipBottom)
                     {
                         string ammoText = item.Ammo.ToString();
-                        float aw = Math.Max(22f, _ui.MeasureTextWidth(ammoText, 0.18f, Font.ChaletLondon) + 10f);
+                        float aw = Math.Max(22f, _ui.MeasureTextWidth(ammoText, 0.17f, Font.ChaletLondon) + 10f);
                         const float ah = 18f;
                         _ui.DrawRect(sx + 4f, sy + cellSize - ah - 4f, aw, ah, ScaleAlpha(InventoryPalette.BadgeBg, rowAlpha));
-                        _ui.DrawTextCenteredY(ammoText, sx + 4f + aw * 0.5f, sy + cellSize - ah - 4f, ah, 0.18f, ScaleAlpha(InventoryPalette.Accent, rowAlpha), Alignment.Center, Font.ChaletLondon);
+                        _ui.DrawTextCenteredY(ammoText, sx + 4f + aw * 0.5f, sy + cellSize - ah - 4f, ah, 0.17f, ScaleAlpha(InventoryPalette.Accent, rowAlpha), Alignment.Center, Font.ChaletLondon);
                     }
                 }
             }
 
-            _ui.DrawOutline(box.X, box.Y, box.W, box.H, 1f, InventoryPalette.OutlineVariant);
             _hoverSlot = hoverSlotThisFrame;
-
-            DrawScrollbar(layout.ScrollTrack, _currentScrollRow, totalRows, maxScroll);
-        }
-
-        private void DrawClippedCellHairlines(
-            float sx,
-            float sy,
-            float cy,
-            float ch,
-            float cellSize,
-            int col,
-            float clipTop,
-            float clipBottom,
-            float alpha)
-        {
-            Color divider = ScaleAlpha(InventoryPalette.Divider, alpha);
-            if (col < InventoryUiLayout.GridColumns - 1 && ch > 0.5f)
-            {
-                _ui.DrawRect(sx + cellSize - 1f, cy, 1f, ch, divider);
-            }
-
-            float bottomLineY = sy + cellSize - 1f;
-            if (bottomLineY >= clipTop && bottomLineY + 1f <= clipBottom)
-            {
-                _ui.DrawRect(sx, bottomLineY, cellSize, 1f, divider);
-            }
+            DrawScrollbar(layout.ScrollTrack, _currentScrollRow, totalRows, maxScroll, visRows);
         }
 
         private void DrawCellQtyBadge(ItemDef def, int amount, float sx, float sy, float cellSize, float alpha = 1f)
         {
             string label = InventoryPalette.FormatCellBadge(def, amount);
             Color fg = ScaleAlpha(def != null && def.IsMoneyItem ? InventoryPalette.Success : InventoryPalette.Text, alpha);
-            float textW = _ui.MeasureTextWidth(label, 0.19f, Font.ChaletLondon);
+            float textW = _ui.MeasureTextWidth(label, 0.18f, Font.ChaletLondon);
             float bW = Math.Max(24f, textW + 10f);
-            const float bH = 19f;
+            const float bH = 18f;
             float bx = sx + cellSize - bW - 4f;
             float by = sy + cellSize - bH - 4f;
 
             _ui.DrawRect(bx, by, bW, bH, ScaleAlpha(InventoryPalette.BadgeBg, alpha));
-            _ui.DrawTextCenteredY(label, bx + bW * 0.5f, by, bH, 0.19f, fg, Alignment.Center, Font.ChaletLondon);
+            _ui.DrawTextCenteredY(label, bx + bW * 0.5f, by, bH, 0.18f, fg, Alignment.Center, Font.ChaletLondon);
         }
 
         private void DrawEquippedBadge(float sx, float sy, float cellSize, float alpha = 1f)
         {
             const string label = "AKTIF";
-            float textW = _ui.MeasureTextWidth(label, 0.16f, Font.ChaletLondon);
+            float textW = _ui.MeasureTextWidth(label, 0.15f, Font.ChaletLondon);
             float bW = Math.Max(34f, textW + 8f);
             const float bH = 16f;
             float bx = sx + cellSize - bW - 4f;
@@ -699,16 +687,16 @@ namespace EvoV.Inventory
 
             _ui.DrawRect(bx, by, bW, bH, ScaleAlpha(InventoryPalette.BadgeBg, alpha));
             _ui.DrawOutline(bx, by, bW, bH, 1f, ScaleAlpha(InventoryPalette.Success, alpha));
-            _ui.DrawTextCenteredY(label, bx + bW * 0.5f, by, bH, 0.16f, ScaleAlpha(InventoryPalette.Success, alpha), Alignment.Center, Font.ChaletLondon);
+            _ui.DrawTextCenteredY(label, bx + bW * 0.5f, by, bH, 0.15f, ScaleAlpha(InventoryPalette.Success, alpha), Alignment.Center, Font.ChaletLondon);
         }
 
-        private void DrawScrollbar(InventoryUiLayout.RectF track, float scrollRow, int totalRows, int maxScroll)
+        private void DrawScrollbar(InventoryUiLayout.RectF track, float scrollRow, int totalRows, int maxScroll, int visibleRows)
         {
-            _ui.DrawRect(track.X, track.Y, track.W, track.H, InventoryPalette.SlotHover);
+            _ui.DrawRect(track.X, track.Y, track.W, track.H, UiColors.EmptySlot);
 
             if (maxScroll <= 0)
             {
-                _ui.DrawRect(track.X, track.Y, track.W, track.H, InventoryPalette.SlotActive);
+                _ui.DrawRect(track.X, track.Y, track.W, track.H, UiColors.GlassBorder);
                 _draggingScrollbar = false;
                 return;
             }
@@ -718,9 +706,9 @@ namespace EvoV.Inventory
                 track.H,
                 scrollRow,
                 totalRows,
-                InventoryUiLayout.VisibleInventoryRows);
+                visibleRows);
 
-            bool trackHit = _ui.Hit(track.X - 4f, track.Y, track.W + 8f, track.H);
+            bool trackHit = _ui.Hit(track.X - 5f, track.Y, track.W + 10f, track.H);
             if (trackHit && _ui.LeftJustPressed)
             {
                 _draggingScrollbar = true;
@@ -741,7 +729,7 @@ namespace EvoV.Inventory
                     track.H,
                     _currentScrollRow,
                     totalRows,
-                    InventoryUiLayout.VisibleInventoryRows);
+                    visibleRows);
             }
 
             Color thumbColor = (_draggingScrollbar || trackHit) ? InventoryPalette.AccentHover : InventoryPalette.Accent;
@@ -759,10 +747,8 @@ namespace EvoV.Inventory
             return Color.FromArgb(a, color.R, color.G, color.B);
         }
 
-        private void HandlePointerGestures(InventoryUiLayout.InventoryBounds layout)
+        private void HandlePointerGestures(InventoryUiLayout.FloatingDockBounds layout)
         {
-            // Reset frame-level hotbar/grid hover for next frame's Hotbar pass; note that
-            // _hoverSlot currently holds this frame's combined hotbar+grid hover!
             int nowMs = Game.GameTime;
             PointF cursor = _ui.Cursor;
 
@@ -805,7 +791,7 @@ namespace EvoV.Inventory
                 _pressSlot = -1;
             }
 
-            // 3. Release: commit drag move/swap/merge into hovered cell (including empty slots!).
+            // 3. Release: commit drag move/swap/merge into hovered cell (including empty slots).
             if (!_ui.LeftPressed && _leftHeldPrev)
             {
                 if (_dragSlot >= 0)
@@ -826,10 +812,15 @@ namespace EvoV.Inventory
                 _pressSlot = -1;
             }
 
-            // 4. Clicking outside card/interactive areas clears selection.
-            if (_ui.LeftJustPressed &&
-                _hoverSlot < 0 &&
-                !layout.Card.Contains(cursor.X, cursor.Y))
+            // 4. Clicking outside all floating glass panels clears selection.
+            bool insideAnyPanel =
+                layout.HeaderLeft.Contains(cursor.X, cursor.Y) ||
+                layout.HeaderRight.Contains(cursor.X, cursor.Y) ||
+                layout.GridPanel.Contains(cursor.X, cursor.Y) ||
+                layout.InspectorPanel.Contains(cursor.X, cursor.Y) ||
+                layout.HotbarDock.Contains(cursor.X, cursor.Y);
+
+            if (_ui.LeftJustPressed && _hoverSlot < 0 && !insideAnyPanel)
             {
                 _selectedSlot = -1;
                 _dragSlot = -1;
@@ -843,10 +834,9 @@ namespace EvoV.Inventory
 
         private void DrawInspector(InventoryUiLayout.RectF insp)
         {
-            _ui.DrawRect(insp.X, insp.Y, insp.W, insp.H, InventoryPalette.Surface);
-            _ui.DrawOutline(insp.X, insp.Y, insp.W, insp.H, 1f, InventoryPalette.OutlineVariant);
+            InventoryPalette.DrawGlassPanel(_ui, insp.X, insp.Y, insp.W, insp.H);
 
-            const float pad = 18f;
+            const float pad = 16f;
             float innerX = insp.X + pad;
             float innerW = insp.W - pad * 2f;
             float curY = insp.Y + pad;
@@ -855,10 +845,10 @@ namespace EvoV.Inventory
             InventoryItem item = displaySlot >= 0 ? _service.Inventory.GetSlot(displaySlot) : null;
             if (item == null || !_catalog.TryGet(item.DefName, out ItemDef def))
             {
-                _ui.DrawText("PILIH ITEM", innerX, curY + 4f, 0.21f, InventoryPalette.Accent, Alignment.Left, Font.ChaletLondon);
-                _ui.DrawText("Detail Item", innerX, curY + 24f, 0.42f, InventoryPalette.Text, Alignment.Left, Font.ChaletComprimeCologne);
-                _ui.DrawRect(innerX, curY + 62f, innerW, 1f, InventoryPalette.OutlineVariant);
-                _ui.DrawWrappedText("Pilih slot item di sebelah kiri untuk melihat pratinjau, statistik, dan aksi cepat.", innerX, curY + 80f, innerW, 0.25f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
+                _ui.DrawText("INSPEKTOR", innerX, curY + 4f, 0.19f, InventoryPalette.Accent, Alignment.Left, Font.ChaletLondon);
+                _ui.DrawText("Pilih Item", innerX, curY + 24f, 0.40f, InventoryPalette.Text, Alignment.Left, Font.ChaletComprimeCologne);
+                _ui.DrawRect(innerX, curY + 60f, innerW, 1f, UiColors.Divider);
+                _ui.DrawWrappedText("Pilih slot item di sebelah kiri untuk melihat pratinjau, statistik, dan aksi cepat.", innerX, curY + 76f, innerW, 0.24f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
                 return;
             }
 
@@ -871,59 +861,71 @@ namespace EvoV.Inventory
 
             bool canSplit = item.Amount > 1;
 
-            // Header: Category tag + qty pill + fitted title + bottom divider.
+            // Header: clean uppercase category label + subtle qty pill + fitted item title.
             string catLabel = InventoryPalette.CategoryLabel(def.Type);
-            _ui.DrawText(catLabel, innerX, curY, 0.20f, InventoryPalette.Accent, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawText(catLabel, innerX, curY + 2f, 0.19f, InventoryPalette.Accent, Alignment.Left, Font.ChaletLondon);
 
             string qtyBadge = InventoryPalette.FormatDetailQuantity(def, item.Amount);
-            Color qtyBadgeFg = def.IsMoneyItem ? InventoryPalette.Success : InventoryPalette.Accent;
-            float qtyTextW = _ui.MeasureTextWidth(qtyBadge, 0.21f, Font.ChaletLondon);
-            float badgeW = Math.Max(34f, qtyTextW + 16f);
-            const float badgeH = 24f;
+            Color qtyBadgeFg = def.IsMoneyItem ? InventoryPalette.Success : InventoryPalette.Text;
+            float qtyTextW = _ui.MeasureTextWidth(qtyBadge, 0.20f, Font.ChaletLondon);
+            float badgeW = Math.Max(36f, qtyTextW + 16f);
+            const float badgeH = 22f;
             float badgeX = innerX + innerW - badgeW;
-            float badgeY = curY + 14f;
-            _ui.DrawRect(badgeX, badgeY, badgeW, badgeH, InventoryPalette.BgSolid);
-            _ui.DrawOutline(badgeX, badgeY, badgeW, badgeH, 1f, InventoryPalette.OutlineVariant);
-            _ui.DrawTextCenteredY(qtyBadge, badgeX + badgeW * 0.5f, badgeY, badgeH, 0.21f, qtyBadgeFg, Alignment.Center, Font.ChaletLondon);
+            _ui.DrawRect(badgeX, curY, badgeW, badgeH, UiColors.BgSolid);
+            _ui.DrawTextCenteredY(qtyBadge, badgeX + badgeW * 0.5f, curY, badgeH, 0.20f, qtyBadgeFg, Alignment.Center, Font.ChaletLondon);
 
-            string fittedTitle = _ui.FitTextWithEllipsis(def.Label, innerW - badgeW - 12f, 0.42f, Font.ChaletComprimeCologne);
-            _ui.DrawText(fittedTitle, innerX, curY + 16f, 0.42f, InventoryPalette.Text, Alignment.Left, Font.ChaletComprimeCologne);
+            string fittedTitle = _ui.FitTextWithEllipsis(def.Label, innerW - badgeW - 10f, 0.40f, Font.ChaletComprimeCologne);
+            _ui.DrawText(fittedTitle, innerX, curY + 22f, 0.40f, InventoryPalette.Text, Alignment.Left, Font.ChaletComprimeCologne);
 
-            float headerBottomY = curY + 54f;
-            _ui.DrawRect(innerX, headerBottomY, innerW, 1f, InventoryPalette.OutlineVariant);
-
-            // Preview box (slightly more compact when split controls are shown).
-            float previewY = headerBottomY + 14f;
-            float previewH = canSplit ? 128f : 200f;
-            _ui.DrawRect(innerX, previewY, innerW, previewH, InventoryPalette.BgSolid);
-            _ui.DrawOutline(innerX, previewY, innerW, previewH, 1f, InventoryPalette.OutlineVariant);
-            float previewIconSize = canSplit ? 86f : 124f;
+            // Hero Showcase Card (clean recessed dark surface, no neon strip).
+            float previewY = curY + 58f;
+            float previewH = canSplit ? 120f : 172f;
+            _ui.DrawRect(innerX, previewY, innerW, previewH, UiColors.BgSolid);
+            float previewIconSize = canSplit ? 84f : 114f;
             DrawItemIcon(def, innerX + (innerW - previewIconSize) * 0.5f, previewY + (previewH - previewIconSize) * 0.5f, previewIconSize, InventoryPalette.White);
 
-            // Description (true wrapped text).
-            float descY = previewY + previewH + 10f;
-            _ui.DrawWrappedText(def.Description, innerX, descY, innerW, 0.24f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
-
-            // Anchor stats, split block (when stack > 1), and action buttons at the bottom of the inspector.
-            const float btnH = 38f;
+            // Anchor stats, split block (when stack > 1), and primary/drop buttons at bottom.
+            const float btnH = 36f;
             float btnY = insp.Bottom - pad - btnH;
-            const float statsH = 56f;
-            const float splitBtnH = 32f;
+            const float statsH = 48f;
+            const float splitBtnH = 30f;
             const float sliderH = 54f;
-            float splitBtnY = btnY - 12f - splitBtnH;
+            float splitBtnY = btnY - 10f - splitBtnH;
             float sliderY = splitBtnY - 6f - sliderH;
-            float statsY = canSplit ? (sliderY - 12f - statsH) : (btnY - 16f - statsH);
+            float statsY = canSplit ? (sliderY - 10f - statsH) : (btnY - 14f - statsH);
 
-            if (!string.IsNullOrEmpty(_toastMsg) && Game.GameTime <= _toastUntilMs)
+            bool hasActiveToast = !string.IsNullOrEmpty(_toastMsg) && Game.GameTime <= _toastUntilMs;
+            if (hasActiveToast)
             {
-                string fittedToast = _ui.FitTextWithEllipsis(_toastMsg, innerW, 0.20f, Font.ChaletLondon);
-                _ui.DrawText(fittedToast, innerX, statsY - 22f, 0.20f, InventoryPalette.Accent, Alignment.Left, Font.ChaletLondon);
+                string fittedToast = _ui.FitTextWithEllipsis(_toastMsg, innerW, 0.19f, Font.ChaletLondon);
+                _ui.DrawText(fittedToast, innerX, statsY - 20f, 0.19f, InventoryPalette.Accent, Alignment.Left, Font.ChaletLondon);
             }
 
-            _ui.DrawRect(innerX, statsY, innerW, 1f, InventoryPalette.OutlineVariant);
-            _ui.DrawRect(innerX, statsY + statsH, innerW, 1f, InventoryPalette.OutlineVariant);
+            // Borderless recessed description zone with slot + usage status metadata.
+            float descCardY = previewY + previewH + 10f;
+            float descCardBottom = hasActiveToast ? (statsY - 26f) : (statsY - 10f);
+            float descCardH = Math.Max(46f, descCardBottom - descCardY);
+            _ui.DrawRect(innerX, descCardY, innerW, descCardH, Color.FromArgb(145, 11, 15, 12));
 
-            float colW = innerW / 3f;
+            bool isEquippedHeader = _service.IsSlotEquipped(displaySlot);
+            string slotTag = string.Format(CultureInfo.InvariantCulture, "SLOT #{0}", displaySlot + 1);
+            string statusTag = isEquippedHeader
+                ? "TERPASANG"
+                : (def.Useable ? "DAPAT DIPAKAI" : "PASIF");
+            Color statusTagCol = isEquippedHeader
+                ? UiColors.Success
+                : (def.Useable ? UiColors.TextSecondary : UiColors.TextMuted);
+
+            _ui.DrawText(slotTag, innerX + 10f, descCardY + 7f, 0.17f, UiColors.TextMuted, Alignment.Left, Font.ChaletLondon);
+            _ui.DrawText(statusTag, innerX + innerW - 10f, descCardY + 7f, 0.17f, statusTagCol, Alignment.Right, Font.ChaletLondon);
+            _ui.DrawRect(innerX + 10f, descCardY + 24f, innerW - 20f, 1f, UiColors.Divider);
+
+            string descText = string.IsNullOrWhiteSpace(def.Description) ? "Tidak ada deskripsi." : def.Description;
+            _ui.DrawWrappedText(descText, innerX + 10f, descCardY + 30f, innerW - 20f, 0.21f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
+
+            // Single clean 3-column stat strip with subtle vertical hairlines (no box-in-box outlines).
+            _ui.DrawRect(innerX, statsY, innerW, statsH, UiColors.BgSolid);
+            float statW = innerW / 3f;
             string effectVal = InventoryPalette.Effect(def);
             string[] statLabels = { def.IsMoneyItem ? "NOMINAL" : "STOK", "BERAT", "EFEK" };
             string[] statValues =
@@ -935,23 +937,28 @@ namespace EvoV.Inventory
 
             for (int i = 0; i < 3; i++)
             {
-                float cx = innerX + i * colW + 4f;
-                _ui.DrawText(statLabels[i], cx, statsY + 8f, 0.18f, InventoryPalette.TextMuted, Alignment.Left, Font.ChaletLondon);
+                float cx = innerX + i * statW;
+                if (i > 0)
+                {
+                    _ui.DrawRect(cx, statsY + 10f, 1f, statsH - 20f, UiColors.Divider);
+                }
+                _ui.DrawText(statLabels[i], cx + 10f, statsY + 7f, 0.16f, InventoryPalette.TextMuted, Alignment.Left, Font.ChaletLondon);
                 Color valCol = i == 2 && effectVal != "-" ? InventoryPalette.Success : InventoryPalette.Text;
-                string fittedVal = _ui.FitTextWithEllipsis(statValues[i], colW - 8f, 0.23f, Font.ChaletLondon);
-                _ui.DrawText(fittedVal, cx, statsY + 28f, 0.23f, valCol, Alignment.Left, Font.ChaletLondon);
+                string fittedVal = _ui.FitTextWithEllipsis(statValues[i], statW - 16f, 0.22f, Font.ChaletLondon);
+                _ui.DrawText(fittedVal, cx + 10f, statsY + 24f, 0.22f, valCol, Alignment.Left, Font.ChaletLondon);
             }
 
-            // Inline quantity slider in the right-side inspector when stack > 1 (applies to both PECAH and JATUHKAN).
+            // Inline quantity slider + 1 / ½ / MAX quick presets when stack > 1.
             int selectedQty = item.Amount;
             string selectedDisplay = def.IsMoneyItem ? InventoryPalette.Cash(selectedQty) : selectedQty.ToString();
             if (canSplit)
             {
                 selectedQty = Math.Max(1, Math.Min(item.Amount, 1 + (int)Math.Round(_splitFraction * (item.Amount - 1))));
                 selectedDisplay = def.IsMoneyItem ? InventoryPalette.Cash(selectedQty) : selectedQty.ToString();
-                DrawPinkSlider(
+                DrawQuantitySlider(
                     "inv-split",
                     selectedDisplay,
+                    item.Amount,
                     innerX,
                     sliderY,
                     innerW,
@@ -962,7 +969,7 @@ namespace EvoV.Inventory
                 selectedDisplay = def.IsMoneyItem ? InventoryPalette.Cash(selectedQty) : selectedQty.ToString();
                 bool canSplitSelected = selectedQty < item.Amount;
                 string splitBtnLabel = canSplitSelected ? $"PECAH {selectedDisplay}" : "PECAH";
-                if (DrawSplitButton(splitBtnLabel, innerX, splitBtnY, innerW, splitBtnH, enabled: canSplitSelected))
+                if (DrawSecondaryButton(splitBtnLabel, innerX, splitBtnY, innerW, splitBtnH, enabled: canSplitSelected))
                 {
                     if (_service.SplitSlot(displaySlot, selectedQty))
                     {
@@ -985,7 +992,7 @@ namespace EvoV.Inventory
             string primaryLabel = isEquipped
                 ? "SIMPAN"
                 : (def.Useable ? InventoryPalette.ActionLabel(def) : "PAKAI");
-            if (DrawPinkButton(primaryLabel, innerX, btnY, btnW, btnH, InventoryPalette.Accent, InventoryPalette.AccentHover, InventoryPalette.OnAccent, def.Useable))
+            if (DrawActionButton(primaryLabel, innerX, btnY, btnW, btnH, InventoryPalette.Accent, InventoryPalette.AccentHover, InventoryPalette.OnAccent, def.Useable))
             {
                 TriggerUseSlot(displaySlot);
             }
@@ -993,7 +1000,7 @@ namespace EvoV.Inventory
             string dropBtnLabel = !canSplit
                 ? "JATUHKAN"
                 : (selectedQty >= item.Amount ? "JATUHKAN SEMUA" : $"JATUHKAN {selectedDisplay}");
-            if (DrawPinkButton(dropBtnLabel, innerX + btnW + 8f, btnY, btnW, btnH, InventoryPalette.Destructive, InventoryPalette.DestructiveHover, InventoryPalette.OnDestructive, true))
+            if (DrawActionButton(dropBtnLabel, innerX + btnW + 8f, btnY, btnW, btnH, InventoryPalette.Destructive, InventoryPalette.DestructiveHover, InventoryPalette.OnDestructive, true))
             {
                 int dropQty = canSplit ? selectedQty : item.Amount;
                 string droppedLabel = def.Label;
@@ -1051,15 +1058,20 @@ namespace EvoV.Inventory
             _toastUntilMs = Game.GameTime + 2400;
         }
 
-        private bool DrawPinkButton(string label, float x, float y, float w, float h, Color normal, Color hover, Color fg, bool enabled)
+        private bool DrawActionButton(string label, float x, float y, float w, float h, Color normal, Color hover, Color fg, bool enabled)
         {
             bool hovered = enabled && _ui.Hit(x, y, w, h);
             Color bg = !enabled ? InventoryPalette.ActionDisabledBg : (hovered ? hover : normal);
             Color textCol = !enabled ? InventoryPalette.ActionDisabledFg : fg;
 
             _ui.DrawRect(x, y, w, h, bg);
-            string fitted = _ui.FitTextWithEllipsis(label, w - 12f, 0.23f, Font.ChaletLondon);
-            _ui.DrawTextCenteredY(fitted, x + w * 0.5f, y, h, 0.23f, textCol, Alignment.Center, Font.ChaletLondon);
+            if (!enabled)
+            {
+                _ui.DrawOutline(x, y, w, h, 1f, UiColors.Divider);
+            }
+
+            string fitted = _ui.FitTextWithEllipsis(label, w - 12f, 0.22f, Font.ChaletLondon);
+            _ui.DrawTextCenteredY(fitted, x + w * 0.5f, y, h, 0.22f, textCol, Alignment.Center, Font.ChaletLondon);
             return hovered && _ui.LeftJustPressed;
         }
 
@@ -1079,46 +1091,74 @@ namespace EvoV.Inventory
             const float ghostSize = 64f;
             float gx = _ui.Cursor.X - ghostSize * 0.5f;
             float gy = _ui.Cursor.Y - ghostSize * 0.5f;
-            _ui.DrawRect(gx, gy, ghostSize, ghostSize, Color.FromArgb(205, InventoryPalette.Surface.R, InventoryPalette.Surface.G, InventoryPalette.Surface.B));
+            _ui.DrawRect(gx, gy, ghostSize, ghostSize, Color.FromArgb(215, UiColors.SurfaceElevated.R, UiColors.SurfaceElevated.G, UiColors.SurfaceElevated.B));
             _ui.DrawOutline(gx, gy, ghostSize, ghostSize, 1.5f, InventoryPalette.Accent);
-            DrawItemIcon(def, gx + 6f, gy + 6f, ghostSize - 12f, Color.FromArgb(230, 255, 255, 255));
+            DrawItemIcon(def, gx + 6f, gy + 6f, ghostSize - 12f, Color.FromArgb(235, 255, 255, 255));
         }
 
-        private bool DrawSplitButton(string label, float x, float y, float w, float h, bool enabled = true)
+        private bool DrawSecondaryButton(string label, float x, float y, float w, float h, bool enabled = true)
         {
             bool hovered = enabled && _ui.Hit(x, y, w, h);
             Color bg = !enabled
                 ? InventoryPalette.ActionDisabledBg
                 : (hovered ? InventoryPalette.SlotActive : InventoryPalette.Slot);
             Color border = !enabled
-                ? InventoryPalette.OutlineVariant
-                : (hovered ? InventoryPalette.Accent : InventoryPalette.OutlineVariant);
+                ? UiColors.Divider
+                : (hovered ? InventoryPalette.Accent : UiColors.GlassBorder);
             Color fg = !enabled ? InventoryPalette.ActionDisabledFg : InventoryPalette.Text;
 
             _ui.DrawRect(x, y, w, h, bg);
             _ui.DrawOutline(x, y, w, h, 1f, border);
 
-            string fitted = _ui.FitTextWithEllipsis(label, w - 12f, 0.22f, Font.ChaletLondon);
-            _ui.DrawTextCenteredY(fitted, x + w * 0.5f, y, h, 0.22f, fg, Alignment.Center, Font.ChaletLondon);
+            string fitted = _ui.FitTextWithEllipsis(label, w - 12f, 0.21f, Font.ChaletLondon);
+            _ui.DrawTextCenteredY(fitted, x + w * 0.5f, y, h, 0.21f, fg, Alignment.Center, Font.ChaletLondon);
             return enabled && hovered && _ui.LeftJustPressed;
         }
 
-        private void DrawPinkSlider(string sliderId, string valueText, float x, float y, float w, float h, ref float fraction)
+        private void DrawQuantitySlider(string sliderId, string valueText, int maxAmount, float x, float y, float w, float h, ref float fraction)
         {
             bool hovered = _ui.Hit(x, y, w, h);
             bool active = string.Equals(_ui.ActiveSliderId, sliderId, StringComparison.Ordinal);
 
             _ui.DrawRect(x, y, w, h, (hovered || active) ? InventoryPalette.SlotHover : InventoryPalette.Slot);
-            _ui.DrawOutline(x, y, w, h, 1f, active ? InventoryPalette.Accent : InventoryPalette.OutlineVariant);
-            _ui.DrawText("Pilih jumlah", x + 10f, y + 6f, 0.21f, InventoryPalette.TextSecondary, Alignment.Left, Font.ChaletLondon);
-            _ui.DrawText(valueText, x + w - 10f, y + 6f, 0.22f, InventoryPalette.Accent, Alignment.Right, Font.ChaletLondon);
+            _ui.DrawOutline(x, y, w, h, 1f, active ? InventoryPalette.Accent : UiColors.GlassBorder);
+
+            // Top row: value label on left, quick presets (1 / 1/2 / MAX) on right.
+            _ui.DrawText("Jumlah: " + valueText, x + 10f, y + 6f, 0.20f, InventoryPalette.Accent, Alignment.Left, Font.ChaletLondon);
+
+            const float presetH = 19f;
+            const float presetGap = 4f;
+            float presetY = y + 5f;
+            float maxBtnW = 34f;
+            float halfBtnW = 28f;
+            float oneBtnW = 24f;
+            float maxBtnX = x + w - 8f - maxBtnW;
+            float halfBtnX = maxBtnX - presetGap - halfBtnW;
+            float oneBtnX = halfBtnX - presetGap - oneBtnW;
+
+            if (DrawMiniPreset("1", oneBtnX, presetY, oneBtnW, presetH))
+            {
+                fraction = 0f;
+                _ui.ActiveSliderId = null;
+            }
+            if (DrawMiniPreset("1/2", halfBtnX, presetY, halfBtnW, presetH))
+            {
+                int halfQty = Math.Max(1, maxAmount / 2);
+                fraction = maxAmount > 1 ? EvoVMath.ClampFloat((float)(halfQty - 1) / (maxAmount - 1), 0f, 1f) : 0f;
+                _ui.ActiveSliderId = null;
+            }
+            if (DrawMiniPreset("MAX", maxBtnX, presetY, maxBtnW, presetH))
+            {
+                fraction = 1f;
+                _ui.ActiveSliderId = null;
+            }
 
             float trackX = x + 10f;
             float trackW = w - 20f;
-            float trackY = y + 34f;
+            float trackY = y + 36f;
             const float trackH = 6f;
 
-            _ui.DrawRect(trackX, trackY, trackW, trackH, InventoryPalette.BgSolid);
+            _ui.DrawRect(trackX, trackY, trackW, trackH, UiColors.BgSolid);
             float norm = EvoVMath.ClampFloat(fraction, 0f, 1f);
             _ui.DrawRect(trackX, trackY, trackW * norm, trackH, InventoryPalette.Accent);
 
@@ -1135,6 +1175,15 @@ namespace EvoV.Inventory
             {
                 fraction = EvoVMath.ClampFloat((_ui.Cursor.X - trackX) / trackW, 0f, 1f);
             }
+        }
+
+        private bool DrawMiniPreset(string label, float x, float y, float w, float h)
+        {
+            bool hovered = _ui.Hit(x, y, w, h);
+            _ui.DrawRect(x, y, w, h, hovered ? UiColors.AccentSoft : UiColors.BgSolid);
+            _ui.DrawOutline(x, y, w, h, 1f, hovered ? UiColors.Accent : UiColors.GlassBorder);
+            _ui.DrawTextCenteredY(label, x + w * 0.5f, y, h, 0.16f, hovered ? UiColors.Accent : UiColors.TextSecondary, Alignment.Center, Font.ChaletLondon);
+            return hovered && _ui.LeftJustPressed;
         }
 
         private void DrawItemIcon(ItemDef def, float x, float y, float size, Color tint)

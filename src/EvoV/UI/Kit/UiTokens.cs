@@ -29,7 +29,7 @@ namespace EvoV.UI.Kit
     }
 
     /// <summary>
-    /// Centralized Matcha Noir &amp; Hot Pink color tokens shared across EvoV HUDs and menus.
+    /// Centralized Matcha Noir &amp; Hot Pink color tokens (per DESIGN.md §2.4) shared across EvoV HUDs and menus.
     /// </summary>
     public static class UiColors
     {
@@ -43,7 +43,13 @@ namespace EvoV.UI.Kit
         public static readonly Color SlotActive = Color.FromArgb(230, 52, 67, 57);       // #344339
         public static readonly Color EmptySlot = Color.FromArgb(75, 16, 20, 17);         // #101411 (~29%)
         public static readonly Color BadgeBg = Color.FromArgb(215, 14, 18, 15);          // #0E120F (~84%)
-        public static readonly Color Backdrop = Color.FromArgb(70, 8, 12, 9);
+        public static readonly Color Backdrop = Color.FromArgb(70, 8, 12, 9);            // #080C09
+        public static readonly Color GlassPanelBg = Color.FromArgb(214, 15, 20, 16);     // #0F1410 (~84%) crisp floating panel
+        public static readonly Color GlassSlotBg = Color.FromArgb(212, 27, 35, 29);      // #1B231D (~83%) crisp glass tile
+        public static readonly Color GlassSheen = Color.FromArgb(16, 232, 238, 232);     // Subtle 1px top-edge sheen
+        public static readonly Color GlassBorder = Color.FromArgb(115, 68, 89, 73);      // Understated moss glass stroke
+        public static readonly Color GlassBorderHover = Color.FromArgb(205, 103, 156, 63); // Matcha hover stroke
+        public static readonly Color AccentSoft = Color.FromArgb(46, 255, 75, 136);      // Soft Hot Pink tint
 
         // Borderless Persona-inspired shard tokens (Matcha Noir & high-contrast white active)
         public static readonly Color ShardHeaderBg = Color.FromArgb(195, 9, 16, 13);
@@ -68,9 +74,16 @@ namespace EvoV.UI.Kit
         public static readonly Color Success = Color.FromArgb(255, 124, 232, 117);       // #7CE875
         public static readonly Color Matcha = Color.FromArgb(255, 103, 156, 63);         // #679C3F
         public static readonly Color Destructive = Color.FromArgb(255, 147, 0, 10);      // #93000A
-        public static readonly Color DestructiveHover = Color.FromArgb(255, 185, 28, 28);
+        public static readonly Color DestructiveHover = Color.FromArgb(255, 185, 28, 28); // #B91C1C
         public static readonly Color OnDestructive = Color.FromArgb(255, 255, 218, 214); // #FFDAD6
         public static readonly Color Warning = Color.FromArgb(255, 255, 180, 171);       // #FFB4AB
+
+        // Category accent strips (harmonized with Matcha Noir & Hot Pink)
+        public static readonly Color CatWeapon = Color.FromArgb(255, 255, 75, 136);      // #FF4B88 (Hot Pink)
+        public static readonly Color CatMedical = Color.FromArgb(255, 124, 232, 117);    // #7CE875 (Mint Success)
+        public static readonly Color CatConsumable = Color.FromArgb(255, 137, 212, 207); // #89D4CF (Soft Aqua)
+        public static readonly Color CatMoney = Color.FromArgb(255, 103, 156, 63);       // #679C3F (Matcha)
+        public static readonly Color CatGear = Color.FromArgb(255, 191, 214, 190);       // #BFD6BE (Sage)
 
         // Disabled & neutral
         public static readonly Color DisabledBg = Color.FromArgb(255, 34, 42, 36);

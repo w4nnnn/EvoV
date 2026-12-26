@@ -40,15 +40,29 @@ namespace EvoV.Fishing
         private void HandleShopCommand(FishBuyerDef buyer, FishingShopCommand cmd, Vector3 playerPos, long nowMs)
         {
             bool isIllegalFence = buyer.Kind == FishingBuyerKind.IllegalFence;
-            FishingPaymentMethod payMethod = isIllegalFence ? cmd.PaymentMethod : FishingPaymentMethod.Cash;
+            // Black Market Fence cannot use bank transfers (cash or dirty money only).
+            // Legal Fish Market accepts Cash or BankTransfer (never dirty money).
+            FishingPaymentMethod payMethod;
+            if (isIllegalFence)
+            {
+                payMethod = cmd.PaymentMethod == FishingPaymentMethod.DirtyMoney
+                    ? FishingPaymentMethod.DirtyMoney
+                    : FishingPaymentMethod.Cash;
+            }
+            else
+            {
+                payMethod = cmd.PaymentMethod == FishingPaymentMethod.BankTransfer
+                    ? FishingPaymentMethod.BankTransfer
+                    : FishingPaymentMethod.Cash;
+            }
 
             switch (cmd.Kind)
             {
                 case FishingShopActionKind.SellAllFish:
-                    ExecuteBuyerSale(buyer, playerPos, nowMs);
+                    ExecuteBuyerSale(buyer, payMethod, playerPos, nowMs);
                     break;
                 case FishingShopActionKind.SellSingleSpecies:
-                    ExecuteSingleSpeciesSale(buyer, cmd.ItemName, playerPos, nowMs);
+                    ExecuteSingleSpeciesSale(buyer, cmd.ItemName, payMethod, playerPos, nowMs);
                     break;
                 case FishingShopActionKind.BuyBait:
                     int qty = Math.Max(1, Math.Min(20, cmd.Quantity));
@@ -61,7 +75,43 @@ namespace EvoV.Fishing
             }
         }
 
-        private void ExecuteSingleSpeciesSale(FishBuyerDef buyer, string itemName, Vector3 playerPos, long nowMs)
+        private int GetBankBalance()
+        {
+            CharacterProfile profile = _survivalState?.ActiveProfile;
+            return profile != null ? Math.Max(0, profile.BankBalance) : 0;
+        }
+
+        private bool TryApplyBankDelta(int delta, string txTitle)
+        {
+            CharacterProfile profile = _survivalState?.ActiveProfile;
+            if (profile == null)
+            {
+                return false;
+            }
+
+            long current = Math.Max(0, profile.BankBalance);
+            long next = current + delta;
+            if (next < 0L || next > int.MaxValue)
+            {
+                return false;
+            }
+
+            profile.BankBalance = (int)next;
+            _survivalState.ForceAutoSave("fishing-bank-tx");
+            if (!string.IsNullOrWhiteSpace(txTitle))
+            {
+                _onRecordBankTransaction?.Invoke(txTitle, delta);
+            }
+
+            return true;
+        }
+
+        private void ExecuteSingleSpeciesSale(
+            FishBuyerDef buyer,
+            string itemName,
+            FishingPaymentMethod paymentMethod,
+            Vector3 playerPos,
+            long nowMs)
         {
             FishSpeciesDef sp = FishingCatalog.FindSpecies(itemName);
             bool wantIllegal = buyer.Kind == FishingBuyerKind.IllegalFence;
@@ -82,6 +132,7 @@ namespace EvoV.Fishing
 
             int trophies = _stats.ConsumeTrophies(sp.ItemName, qty);
             int payout = qty * sp.SellPrice + trophies * FishingSaleCalculator.GetTrophyUnitBonus(sp);
+            bool useTransfer = !wantIllegal && paymentMethod == FishingPaymentMethod.BankTransfer;
             bool paid;
             if (wantIllegal)
             {
@@ -96,6 +147,14 @@ namespace EvoV.Fishing
                     _inventory.SaveNow("fishing-illegal-sale");
                 }
             }
+            else if (useTransfer)
+            {
+                paid = TryApplyBankDelta(payout, $"Jual {qty}x {sp.Label} ({buyer.Name})");
+                if (paid)
+                {
+                    _inventory.SaveNow("fishing-legal-sale-bank");
+                }
+            }
             else
             {
                 // ApplyCashDelta already persists the inventory via SaveNow.
@@ -107,8 +166,11 @@ namespace EvoV.Fishing
                 _inventory.AddItem(sp.ItemName, qty);
                 _inventory.SaveNow("fishing-sale-rollback");
                 MinigameAudio.PlayFailBuzz();
-                _shopUi.SetFeedback("Tas penuh — tidak cukup slot untuk menerima pembayaran.", isError: true, nowMs);
-                _logger?.Warn(ModuleName, $"Fishing single sale rollback: failed crediting ${payout} (illegal={wantIllegal}).");
+                _shopUi.SetFeedback(
+                    useTransfer ? "Transfer bank gagal — saldo bank tidak dapat diperbarui." : "Tas penuh — tidak cukup slot untuk menerima pembayaran.",
+                    isError: true,
+                    nowMs);
+                _logger?.Warn(ModuleName, $"Fishing single sale rollback: failed crediting ${payout} (illegal={wantIllegal}, transfer={useTransfer}).");
                 return;
             }
 
@@ -123,7 +185,7 @@ namespace EvoV.Fishing
                 _onReportIllegalSale?.Invoke(nowMs, playerPos, false);
             }
 
-            string currency = wantIllegal ? "Dirty Money" : "Tunai";
+            string currency = wantIllegal ? "Dirty Money" : (useTransfer ? "Transfer Bank" : "Tunai");
             string msg = alertedPolice
                 ? $"Terjual {qty}x {sp.Label} (+${payout:N0} {currency}). Waspada: polisi dilaporkan!"
                 : $"Terjual {qty}x {sp.Label} (+${payout:N0} {currency}).";
@@ -134,11 +196,12 @@ namespace EvoV.Fishing
         {
             bool dirtyOnly = FishingUpgradeCatalog.RequiresDirtyMoneyForBait(itemName);
             FishingPaymentMethod effectiveMethod = dirtyOnly ? FishingPaymentMethod.DirtyMoney : paymentMethod;
+            string buyerLabel = _shopUi.ActiveBuyer?.Name ?? "Fish Market";
 
-            if (!TryDebitPayment(cost, effectiveMethod, out string paidWith))
+            if (!TryDebitPayment(cost, effectiveMethod, $"Beli {quantity}x {label} ({buyerLabel})", out string paidWith))
             {
                 MinigameAudio.PlayFailBuzz();
-                string needed = effectiveMethod == FishingPaymentMethod.DirtyMoney ? "Dirty Money" : "Tunai";
+                string needed = PaymentMethodDisplayName(effectiveMethod);
                 _shopUi.SetFeedback($"{needed} tidak cukup (butuh ${cost:N0}).", isError: true, nowMs);
                 return;
             }
@@ -146,7 +209,7 @@ namespace EvoV.Fishing
             if (!_inventory.AddItem(itemName, quantity))
             {
                 // Refund on full inventory
-                RefundPayment(cost, paidWith);
+                RefundPayment(cost, effectiveMethod, $"Refund {label}");
                 MinigameAudio.PlayFailBuzz();
                 _shopUi.SetFeedback("Tas penuh! Pembelian umpan dibatalkan.", isError: true, nowMs);
                 return;
@@ -171,32 +234,44 @@ namespace EvoV.Fishing
             int cost = FishingUpgradeCatalog.GetUpgradeCost(kind, curLv);
             bool dirtyOnly = FishingUpgradeCatalog.RequiresDirtyMoneyForUpgrade(curLv);
             FishingPaymentMethod effectiveMethod = dirtyOnly ? FishingPaymentMethod.DirtyMoney : paymentMethod;
+            int nextLv = curLv + 1;
+            string tierName = FishingUpgradeCatalog.TierName(kind, nextLv);
 
-            if (!TryDebitPayment(cost, effectiveMethod, out string paidWith))
+            if (!TryDebitPayment(cost, effectiveMethod, $"Upgrade {tierName} (Lv.{nextLv})", out string paidWith))
             {
                 MinigameAudio.PlayFailBuzz();
-                string needed = effectiveMethod == FishingPaymentMethod.DirtyMoney ? "Dirty Money" : "Tunai";
+                string needed = PaymentMethodDisplayName(effectiveMethod);
                 _shopUi.SetFeedback($"{needed} tidak cukup untuk upgrade (butuh ${cost:N0} {needed}).", isError: true, nowMs);
                 return;
             }
 
-            int nextLv = curLv + 1;
             _stats.SetUpgradeLevel(kind, nextLv);
             SaveStats();
-            if (string.Equals(paidWith, "Dirty Money", StringComparison.Ordinal))
+            if (effectiveMethod == FishingPaymentMethod.DirtyMoney)
             {
                 _inventory.SaveNow("fishing-upgrade-gear");
             }
 
             MinigameAudio.PlayUnlockSuccess();
-            string tierName = FishingUpgradeCatalog.TierName(kind, nextLv);
             _shopUi.SetFeedback($"Upgrade berhasil! {tierName} (Lv.{nextLv}) aktif (-${cost:N0} {paidWith}).", isError: false, nowMs);
             _logger?.Info(ModuleName, $"Upgraded {kind} to Lv.{nextLv} for ${cost} ({paidWith}).");
         }
 
-        private bool TryDebitPayment(int cost, FishingPaymentMethod paymentMethod, out string paidWith)
+        private static string PaymentMethodDisplayName(FishingPaymentMethod method)
         {
-            paidWith = paymentMethod == FishingPaymentMethod.DirtyMoney ? "Dirty Money" : "Tunai";
+            switch (method)
+            {
+                case FishingPaymentMethod.DirtyMoney: return "Dirty Money";
+                case FishingPaymentMethod.BankTransfer: return "Saldo Bank";
+                default: return "Tunai";
+            }
+        }
+
+        private bool TryDebitPayment(int cost, FishingPaymentMethod paymentMethod, string bankTxTitle, out string paidWith)
+        {
+            paidWith = paymentMethod == FishingPaymentMethod.DirtyMoney
+                ? "Dirty Money"
+                : (paymentMethod == FishingPaymentMethod.BankTransfer ? "Transfer Bank" : "Tunai");
             if (cost <= 0)
             {
                 return true;
@@ -214,6 +289,17 @@ namespace EvoV.Fishing
                 return false;
             }
 
+            if (paymentMethod == FishingPaymentMethod.BankTransfer)
+            {
+                if (GetBankBalance() >= cost && TryApplyBankDelta(-cost, bankTxTitle))
+                {
+                    paidWith = "Transfer Bank";
+                    return true;
+                }
+
+                return false;
+            }
+
             if (_inventory.GetCashTotal() >= cost && _inventory.ApplyCashDelta(-cost, "fishing-shop-purchase"))
             {
                 paidWith = "Tunai";
@@ -223,23 +309,34 @@ namespace EvoV.Fishing
             return false;
         }
 
-        private void RefundPayment(int cost, string paidWith)
+        private void RefundPayment(int cost, FishingPaymentMethod paymentMethod, string bankTxTitle)
         {
             if (cost <= 0)
             {
                 return;
             }
 
-            bool refunded = string.Equals(paidWith, "Dirty Money", StringComparison.Ordinal)
-                ? _inventory.AddItem(FishingCatalog.ItemDirtyMoney, cost)
-                : _inventory.ApplyCashDelta(cost, "fishing-shop-refund");
+            bool refunded;
+            if (paymentMethod == FishingPaymentMethod.DirtyMoney)
+            {
+                refunded = _inventory.AddItem(FishingCatalog.ItemDirtyMoney, cost);
+            }
+            else if (paymentMethod == FishingPaymentMethod.BankTransfer)
+            {
+                refunded = TryApplyBankDelta(cost, bankTxTitle);
+            }
+            else
+            {
+                refunded = _inventory.ApplyCashDelta(cost, "fishing-shop-refund");
+            }
+
             if (!refunded)
             {
-                _logger?.Warn(ModuleName, $"Fishing shop refund failed: could not credit ${cost} ({paidWith}).");
+                _logger?.Warn(ModuleName, $"Fishing shop refund failed: could not credit ${cost} ({paymentMethod}).");
             }
         }
 
-        private void ExecuteBuyerSale(FishBuyerDef buyer, Vector3 playerPos, long nowMs)
+        private void ExecuteBuyerSale(FishBuyerDef buyer, FishingPaymentMethod paymentMethod, Vector3 playerPos, long nowMs)
         {
             FishingSaleResult result = FishingSaleCalculator.ExecuteSale(_inventory.Inventory, buyer.Kind, _stats);
             if (!result.Success)
@@ -249,6 +346,7 @@ namespace EvoV.Fishing
                 return;
             }
 
+            bool useTransfer = !result.IsDirtyMoney && paymentMethod == FishingPaymentMethod.BankTransfer;
             bool paid;
             if (result.IsDirtyMoney)
             {
@@ -263,6 +361,14 @@ namespace EvoV.Fishing
                     _inventory.SaveNow("fishing-illegal-sale");
                 }
             }
+            else if (useTransfer)
+            {
+                paid = TryApplyBankDelta(result.TotalPayout, $"Jual {result.FishSoldCount} Ikan ({buyer.Name})");
+                if (paid)
+                {
+                    _inventory.SaveNow("fishing-legal-sale-bank");
+                }
+            }
             else
             {
                 // ApplyCashDelta already persists the inventory via SaveNow.
@@ -272,8 +378,11 @@ namespace EvoV.Fishing
             if (!paid)
             {
                 MinigameAudio.PlayFailBuzz();
-                _shopUi.SetFeedback("Tas penuh — pembayaran gagal masuk ke tas.", isError: true, nowMs);
-                _logger?.Warn(ModuleName, $"Fishing bulk sale credit failed: ${result.TotalPayout} (dirty={result.IsDirtyMoney}).");
+                _shopUi.SetFeedback(
+                    useTransfer ? "Transfer bank gagal — pembayaran tidak dapat masuk ke rekening." : "Tas penuh — pembayaran gagal masuk ke tas.",
+                    isError: true,
+                    nowMs);
+                _logger?.Warn(ModuleName, $"Fishing bulk sale credit failed: ${result.TotalPayout} (dirty={result.IsDirtyMoney}, transfer={useTransfer}).");
                 return;
             }
 
@@ -291,11 +400,14 @@ namespace EvoV.Fishing
                 }
             }
 
-            string msg = alertedPolice
-                ? $"{result.Summary} Waspada: transaksi ilegal dilaporkan ke polisi!"
+            string summary = useTransfer
+                ? $"Terjual {result.FishSoldCount} ekor ikan (+${result.TotalPayout:N0} Transfer Bank)."
                 : result.Summary;
+            string msg = alertedPolice
+                ? $"{summary} Waspada: transaksi ilegal dilaporkan ke polisi!"
+                : summary;
             _shopUi.SetFeedback(msg, isError: alertedPolice, nowMs);
-            _logger?.Info(ModuleName, $"Sold {result.FishSoldCount} fish at '{buyer.Id}' for ${result.TotalPayout} (dirty={result.IsDirtyMoney}, policeAlert={alertedPolice}).");
+            _logger?.Info(ModuleName, $"Sold {result.FishSoldCount} fish at '{buyer.Id}' for ${result.TotalPayout} (dirty={result.IsDirtyMoney}, transfer={useTransfer}, policeAlert={alertedPolice}).");
         }
 
     }

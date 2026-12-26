@@ -48,6 +48,53 @@ namespace EvoV.Inventory
         /// <summary>Subtle fullscreen tint behind the centered translucent HUD card.</summary>
         public static readonly Color Backdrop = UiColors.Backdrop;
 
+        /// <summary>Category color strip for Dark Glass item tiles.</summary>
+        public static Color CategoryAccent(ItemDef def)
+        {
+            if (def == null)
+            {
+                return UiColors.CatGear;
+            }
+
+            if (def.IsMoneyItem)
+            {
+                return UiColors.CatMoney;
+            }
+
+            if (def.IsWeaponType)
+            {
+                return UiColors.CatWeapon;
+            }
+
+            if (def.HealAmount > 0)
+            {
+                return UiColors.CatMedical;
+            }
+
+            if (string.Equals(def.Type, ItemDef.TypeConsumable, System.StringComparison.OrdinalIgnoreCase))
+            {
+                return UiColors.CatConsumable;
+            }
+
+            return UiColors.CatGear;
+        }
+
+        /// <summary>Draws a floating Dark Glass surface with subtle border and luminous 1px top-edge sheen.</summary>
+        public static void DrawGlassPanel(EvoVUiCanvas ui, float x, float y, float w, float h, Color? fill = null, Color? border = null)
+        {
+            if (ui == null || w <= 0f || h <= 0f)
+            {
+                return;
+            }
+
+            ui.DrawRect(x, y, w, h, fill ?? UiColors.GlassPanelBg);
+            ui.DrawOutline(x, y, w, h, 1f, border ?? UiColors.GlassBorder);
+            if (w > 4f && h > 2f)
+            {
+                ui.DrawRect(x + 1f, y + 1f, w - 2f, 1f, UiColors.GlassSheen);
+            }
+        }
+
         /// <summary>Plain uppercase type label matching the reference category chrome.</summary>
         public static string CategoryLabel(string type)
         {
@@ -110,6 +157,11 @@ namespace EvoV.Inventory
                 if (safe >= 1000000)
                 {
                     return string.Format(System.Globalization.CultureInfo.InvariantCulture, "${0:0.#}M", safe / 1000000.0);
+                }
+
+                if (safe >= 999950)
+                {
+                    return "$999.9K";
                 }
 
                 if (safe >= 1000)

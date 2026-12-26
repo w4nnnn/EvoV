@@ -28,6 +28,15 @@ namespace EvoV.Shops
     }
 
     /// <summary>
+    /// Payment method accepted at legal convenience stores and hospital pharmacies.
+    /// </summary>
+    public enum ShopPaymentMethod
+    {
+        Cash = 0,
+        BankTransfer = 1
+    }
+
+    /// <summary>
     /// Reason a shop purchase attempt was rejected before or during execution.
     /// </summary>
     public enum ShopPurchaseFailure
@@ -778,7 +787,8 @@ namespace EvoV.Shops
             ItemDef itemDef,
             ShopOffer offer,
             int quantity,
-            int availableCash)
+            int availableCash,
+            ShopPaymentMethod paymentMethod = ShopPaymentMethod.Cash)
         {
             if (offer == null || !offer.IsValid())
             {
@@ -808,9 +818,12 @@ namespace EvoV.Shops
             int totalCost = (int)totalCostLong;
             if (availableCash < totalCost)
             {
+                string fundsLabel = paymentMethod == ShopPaymentMethod.BankTransfer
+                    ? "Saldo bank tidak cukup"
+                    : "Uang tunai tidak cukup";
                 return ShopPurchaseResult.Fail(
                     ShopPurchaseFailure.InsufficientCash,
-                    $"Uang tunai tidak cukup (butuh ${totalCost:N0}).",
+                    $"{fundsLabel} (butuh ${totalCost:N0}).",
                     totalCost: totalCost,
                     quantity: quantity,
                     def: itemDef);
@@ -836,10 +849,11 @@ namespace EvoV.Shops
             int quantity,
             Func<int> getAvailableCash,
             Func<int, string, bool> applyCashDelta,
-            Func<string, int, bool> addItem)
+            Func<string, int, bool> addItem,
+            ShopPaymentMethod paymentMethod = ShopPaymentMethod.Cash)
         {
             int availableCash = getAvailableCash != null ? getAvailableCash() : 0;
-            ShopPurchaseResult validation = Validate(inventory, itemDef, offer, quantity, availableCash);
+            ShopPurchaseResult validation = Validate(inventory, itemDef, offer, quantity, availableCash, paymentMethod);
             if (!validation.Success)
             {
                 return validation;
@@ -848,9 +862,12 @@ namespace EvoV.Shops
             int totalCost = validation.TotalCost;
             if (applyCashDelta == null || !applyCashDelta(-totalCost, "shop-buy:" + itemDef.Name))
             {
+                string debitErr = paymentMethod == ShopPaymentMethod.BankTransfer
+                    ? "Gagal memotong saldo bank."
+                    : "Gagal memotong uang tunai.";
                 return ShopPurchaseResult.Fail(
                     ShopPurchaseFailure.CashDebitFailed,
-                    "Gagal memotong uang tunai.",
+                    debitErr,
                     totalCost: totalCost,
                     quantity: quantity,
                     def: itemDef);
@@ -858,11 +875,11 @@ namespace EvoV.Shops
 
             if (addItem == null || !addItem(itemDef.Name, quantity))
             {
-                // Roll back the cash deduction if adding the item unexpectedly failed.
+                // Roll back the deduction if adding the item unexpectedly failed.
                 applyCashDelta(totalCost, "shop-refund:" + itemDef.Name);
                 return ShopPurchaseResult.Fail(
                     ShopPurchaseFailure.ItemAddFailed,
-                    "Gagal memasukkan item ke tas. Uang dikembalikan.",
+                    "Gagal memasukkan item ke tas. Dana dikembalikan.",
                     totalCost: totalCost,
                     quantity: quantity,
                     def: itemDef);

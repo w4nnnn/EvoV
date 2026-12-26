@@ -149,5 +149,41 @@ namespace EvoV.Tests.Inventory
             Assert.Equal(0f, sHidden);
             Assert.Equal(0f, aHidden);
         }
+
+        [Theory]
+        [InlineData(4f / 3f)]
+        [InlineData(16f / 9f)]
+        [InlineData(21f / 9f)]
+        [InlineData(float.NaN)]
+        public void ComputeFloatingDockBounds_FitsWithinScreenAndSeparatesFloatingPanels(float aspectRatio)
+        {
+            InventoryUiLayout.FloatingDockBounds b = InventoryUiLayout.ComputeFloatingDockBounds(aspectRatio);
+
+            Assert.True(b.HeaderLeft.X >= 0f);
+            Assert.True(b.HeaderLeft.Y >= 0f);
+            Assert.True(b.HeaderRight.Right <= b.ScreenW + 0.01f);
+            Assert.True(b.HotbarDock.Bottom <= 1080f + 0.01f);
+
+            // Split top bar sits strictly above main panels with a visible gap.
+            Assert.True(b.HeaderLeft.Right < b.HeaderRight.X);
+            Assert.True(b.HeaderLeft.Bottom < b.GridPanel.Y);
+            Assert.True(b.HeaderRight.Bottom < b.InspectorPanel.Y);
+
+            // GridPanel and InspectorPanel sit side-by-side without overlapping.
+            Assert.True(b.GridPanel.Right < b.InspectorPanel.X);
+            Assert.Equal(b.GridPanel.Y, b.InspectorPanel.Y);
+            Assert.Equal(b.GridPanel.H, b.InspectorPanel.H);
+
+            // Grid viewport and scrollbar fit cleanly inside GridPanel.
+            Assert.True(b.GridViewport.X >= b.GridPanel.X);
+            Assert.True(b.GridViewport.Right < b.ScrollTrack.X);
+            Assert.True(b.ScrollTrack.Right <= b.GridPanel.Right);
+
+            // Floating hotbar dock sits strictly below main panels and fits 5 symmetrically padded slots.
+            Assert.True(b.HotbarDock.Y > b.GridPanel.Bottom);
+            Assert.True(b.HotbarSlotsArea.Right <= b.HotbarDock.Right);
+            Assert.Equal(b.HotbarSlotsArea.X - b.HotbarDock.X, b.HotbarDock.Right - b.HotbarSlotsArea.Right, 2);
+            Assert.True(b.HotbarSlotSize >= 62f);
+        }
     }
 }

@@ -437,6 +437,48 @@ namespace EvoV.Tests.Shops
         }
 
         [Fact]
+        public void ExecutePurchase_BankTransfer_DebitsBankAndReportsBankInsufficientMessage()
+        {
+            ItemDef burger = MakeItem("burger", "Burger", 300f);
+            InventoryData.SetWeightResolver(name => name == "burger" ? 300f : 0f);
+
+            var inv = new InventoryData();
+            int bankBalance = 50;
+            var offer = new ShopOffer("burger", 18, ShopCategory.FoodAndDrink, maxPerPurchase: 10);
+
+            ShopPurchaseResult ok = ShopPurchaseEvaluator.Execute(
+                inv,
+                burger,
+                offer,
+                quantity: 2,
+                getAvailableCash: () => bankBalance,
+                applyCashDelta: (delta, _) =>
+                {
+                    if (bankBalance + delta < 0) return false;
+                    bankBalance += delta;
+                    return true;
+                },
+                addItem: (_, amount) => inv.AddItem(burger, amount),
+                paymentMethod: ShopPaymentMethod.BankTransfer);
+
+            Assert.True(ok.Success);
+            Assert.Equal(14, bankBalance);
+            Assert.Equal(2, inv.GetTotalAmount("burger"));
+
+            ShopPurchaseResult fail = ShopPurchaseEvaluator.Validate(
+                inv,
+                burger,
+                offer,
+                quantity: 1,
+                availableCash: bankBalance,
+                paymentMethod: ShopPaymentMethod.BankTransfer);
+
+            Assert.False(fail.Success);
+            Assert.Equal(ShopPurchaseFailure.InsufficientCash, fail.Failure);
+            Assert.Contains("bank", fail.Message, StringComparison.OrdinalIgnoreCase);
+        }
+
+        [Fact]
         public void CrimeEngine_ReportStoreAlarm_StartsInvestigationWithZeroWitnessesAndRespectsLethalEscalation()
         {
             var engine = new CrimeWitnessAndBoloEngine();

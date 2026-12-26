@@ -652,13 +652,24 @@ namespace EvoV.UI.Kit
             }
 
             string safeLabel = string.IsNullOrWhiteSpace(label) ? "Kembali" : label;
-            float labelW = canvas.MeasureTextWidth(safeLabel, UiType.BodyActive, Font.ChaletComprimeCologne);
-            totalWidth = 14f + 10f + labelW + 14f;
+            const float keyW = 34f;
+            const float keyH = 20f;
+            const float gap = 8f;
+            float labelW = canvas.MeasureTextWidth(safeLabel, UiType.Small, Font.ChaletLondon);
+            totalWidth = 4f + keyW + gap + labelW + 10f;
             bool hovered = canvas.Hit(x, y, totalWidth, h);
-            Color fg = hovered ? UiColors.Accent : UiColors.TextSecondary;
 
-            ChevronLeft(canvas, x + 4f, y + (h - 11f) * 0.5f, fg);
-            canvas.DrawTextCenteredY(safeLabel, x + 18f, y, h, UiType.BodyActive, fg, Alignment.Left, Font.ChaletComprimeCologne);
+            float keyX = x + 4f;
+            float keyY = y + (h - keyH) * 0.5f;
+            Color keyBg = hovered ? UiColors.AccentSoft : UiColors.BadgeBg;
+            Color keyBorder = hovered ? UiColors.Accent : UiColors.OutlineVariant;
+            Color keyFg = hovered ? UiColors.Accent : UiColors.TextMuted;
+            Color labelFg = hovered ? UiColors.Text : UiColors.TextSecondary;
+
+            canvas.DrawRect(keyX, keyY, keyW, keyH, keyBg);
+            canvas.DrawOutline(keyX, keyY, keyW, keyH, 1f, keyBorder);
+            canvas.DrawTextCenteredY("ESC", keyX + keyW * 0.5f, keyY, keyH, 0.16f, keyFg, Alignment.Center, Font.ChaletLondon);
+            canvas.DrawTextCenteredY(safeLabel, keyX + keyW + gap, y, h, UiType.Small, labelFg, Alignment.Left, Font.ChaletLondon);
             return allowClick && hovered && canvas.LeftJustPressed;
         }
 

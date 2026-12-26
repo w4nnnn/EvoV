@@ -11,10 +11,58 @@ namespace EvoV.Inventory
     {
         public const float DefaultAspectRatio = 16f / 9f;
         public const int GridColumns = 5;
+        public const int DockGridColumns = 6;
+        public const int DockVisibleRows = 4;
+        public const float DockSlotGap = 10f;
+        public const float DockGridHeaderHeight = 32f;
         public const int HotbarCount = 5;
         public const int VisibleInventoryRows = 4;
         public const int TotalInventoryRows = 6;
         public const int LootVisibleRows = 5;
+
+        public readonly struct FloatingDockBounds
+        {
+            public readonly float ScreenW;
+            public readonly RectF HeaderLeft;
+            public readonly RectF HeaderRight;
+            public readonly RectF GridPanel;
+            public readonly RectF GridViewport;
+            public readonly RectF ScrollTrack;
+            public readonly float GridCellSize;
+            public readonly float SlotGap;
+            public readonly RectF InspectorPanel;
+            public readonly RectF HotbarDock;
+            public readonly RectF HotbarSlotsArea;
+            public readonly float HotbarSlotSize;
+
+            public FloatingDockBounds(
+                float screenW,
+                RectF headerLeft,
+                RectF headerRight,
+                RectF gridPanel,
+                RectF gridViewport,
+                RectF scrollTrack,
+                float gridCellSize,
+                float slotGap,
+                RectF inspectorPanel,
+                RectF hotbarDock,
+                RectF hotbarSlotsArea,
+                float hotbarSlotSize)
+            {
+                ScreenW = screenW;
+                HeaderLeft = headerLeft;
+                HeaderRight = headerRight;
+                GridPanel = gridPanel;
+                GridViewport = gridViewport;
+                ScrollTrack = scrollTrack;
+                GridCellSize = gridCellSize;
+                SlotGap = slotGap;
+                InspectorPanel = inspectorPanel;
+                HotbarDock = hotbarDock;
+                HotbarSlotsArea = hotbarSlotsArea;
+                HotbarSlotSize = hotbarSlotSize;
+            }
+        }
 
         public readonly struct RectF
         {
@@ -398,6 +446,71 @@ namespace EvoV.Inventory
             iconX = cellX + (cellSize - iconSize) * 0.5f;
             iconY = clippedY + (clippedH - iconSize) * 0.5f;
             return iconSize > 2f && iconAlpha > 0.02f;
+        }
+
+        public static FloatingDockBounds ComputeFloatingDockBounds(float aspectRatio)
+        {
+            float screenW = NormalizeScreenWidth(aspectRatio);
+
+            const float headerH = 50f;
+            const float panelGap = 14f;
+            const float panelPad = 16f;
+            const float scrollGap = 8f;
+            const float scrollW = 5f;
+            const float slotGap = DockSlotGap;
+            const float gridHeaderH = DockGridHeaderHeight;
+            const float dockPadX = 12f;
+            const float dockPadY = 10f;
+
+            float totalW = Math.Min(1160f, Math.Max(780f, screenW - 64f));
+            float leftPanelW = (float)Math.Floor((totalW - panelGap) * 0.655f);
+            float rightPanelW = totalW - panelGap - leftPanelW;
+
+            float availGridW = leftPanelW - panelPad * 2f - scrollGap - scrollW;
+            float cellSize = Math.Max(56f, (float)Math.Floor((availGridW - slotGap * (DockGridColumns - 1)) / DockGridColumns));
+            float gridViewportW = cellSize * DockGridColumns + slotGap * (DockGridColumns - 1);
+            float gridViewportH = cellSize * DockVisibleRows + slotGap * (DockVisibleRows - 1);
+            float mainPanelH = gridHeaderH + gridViewportH + panelPad * 2f;
+
+            float hotbarSlotSize = Math.Min(80f, Math.Max(62f, (float)Math.Floor(cellSize * 0.76f)));
+            float hotbarSlotsW = hotbarSlotSize * HotbarCount + slotGap * (HotbarCount - 1);
+            float dockW = dockPadX * 2f + hotbarSlotsW;
+            float dockH = hotbarSlotSize + dockPadY * 2f;
+
+            float totalH = headerH + panelGap + mainPanelH + panelGap + dockH;
+            float startX = Math.Max(20f, (float)Math.Floor((screenW - totalW) * 0.5f));
+            float startY = Math.Max(20f, (float)Math.Floor((1080f - totalH) * 0.5f));
+
+            RectF headerLeft = new RectF(startX, startY, leftPanelW, headerH);
+            RectF headerRight = new RectF(startX + leftPanelW + panelGap, startY, rightPanelW, headerH);
+
+            float mainY = startY + headerH + panelGap;
+            RectF gridPanel = new RectF(startX, mainY, leftPanelW, mainPanelH);
+            float gridOffsetX = startX + Math.Max(panelPad, (float)Math.Floor((leftPanelW - scrollGap - scrollW - gridViewportW) * 0.5f));
+            float gridOffsetY = mainY + panelPad + gridHeaderH;
+            RectF gridViewport = new RectF(gridOffsetX, gridOffsetY, gridViewportW, gridViewportH);
+            RectF scrollTrack = new RectF(gridViewport.Right + scrollGap, gridViewport.Y, scrollW, gridViewport.H);
+
+            RectF inspectorPanel = new RectF(startX + leftPanelW + panelGap, mainY, rightPanelW, mainPanelH);
+
+            float dockY = mainY + mainPanelH + panelGap;
+            float dockX = Math.Max(startX, (float)Math.Floor(startX + (totalW - dockW) * 0.5f));
+            RectF hotbarDock = new RectF(dockX, dockY, dockW, dockH);
+            RectF hotbarSlotsArea = new RectF(dockX + dockPadX, dockY + dockPadY, hotbarSlotsW, hotbarSlotSize);
+
+            return new FloatingDockBounds(
+                screenW,
+                headerLeft,
+                headerRight,
+                gridPanel,
+                gridViewport,
+                scrollTrack,
+                cellSize,
+                slotGap,
+                inspectorPanel,
+                hotbarDock,
+                hotbarSlotsArea,
+                hotbarSlotSize);
         }
     }
 }
