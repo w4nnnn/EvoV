@@ -29,6 +29,7 @@ namespace EvoV.Survival
         private string _lastProfileId;
         private bool _sprintDisabled;
         private bool _healthRegenDisabled;
+        private bool _devInvincibilityApplied;
 
         public SurvivalNeedsModule(
             EvoVConfig config,
@@ -60,11 +61,40 @@ namespace EvoV.Survival
             _lastProfileId = null;
             _evaluator.Reset();
             ResetRuntimeOverrides();
+            ClearDevInvincibility();
+        }
+
+        /// <summary>
+        /// Immediately applies or clears Dev Mode invincibility and full vitals when toggled in settings.
+        /// </summary>
+        public void SyncDevModeImmediate()
+        {
+            if (_config.DevModeEnabled)
+            {
+                ApplyDevModeVitalsAndGodMode(_survivalState.ActiveProfile);
+            }
+            else
+            {
+                ClearDevInvincibility();
+            }
         }
 
         public void Update(long nowMs)
         {
             CharacterProfile profile = _survivalState.ActiveProfile;
+
+            if (_config.DevModeEnabled)
+            {
+                ApplyDevModeVitalsAndGodMode(profile);
+                _lastTickMs = nowMs;
+                ResetRuntimeOverrides();
+                return;
+            }
+
+            if (_devInvincibilityApplied)
+            {
+                ClearDevInvincibility();
+            }
 
             if (!_config.EnableSurvivalNeeds || profile == null || _isBlocked())
             {
@@ -151,6 +181,67 @@ namespace EvoV.Survival
             {
                 _sprintDisabled = false;
                 _healthRegenDisabled = false;
+            }
+        }
+
+        private void ApplyDevModeVitalsAndGodMode(CharacterProfile profile)
+        {
+            if (profile != null)
+            {
+                profile.Hunger = 100f;
+                profile.Thirst = 100f;
+                profile.Energy = 100f;
+            }
+
+            try
+            {
+                Player player = Game.Player;
+                Ped ped = player?.Character;
+                if (ped != null && ped.Exists() && !ped.IsDead)
+                {
+                    ped.IsInvincible = true;
+                    if (ped.Health < ped.MaxHealth)
+                    {
+                        ped.Health = ped.MaxHealth;
+                    }
+
+                    int maxArmor = Math.Max(100, player.MaxArmor);
+                    if (ped.Armor < maxArmor)
+                    {
+                        ped.Armor = maxArmor;
+                    }
+
+                    _devInvincibilityApplied = true;
+                }
+            }
+            catch
+            {
+                // Best-effort runtime sync.
+            }
+        }
+
+        private void ClearDevInvincibility()
+        {
+            if (!_devInvincibilityApplied)
+            {
+                return;
+            }
+
+            try
+            {
+                Ped ped = Game.Player?.Character;
+                if (ped != null && ped.Exists())
+                {
+                    ped.IsInvincible = false;
+                }
+            }
+            catch
+            {
+                // Best-effort cleanup.
+            }
+            finally
+            {
+                _devInvincibilityApplied = false;
             }
         }
 

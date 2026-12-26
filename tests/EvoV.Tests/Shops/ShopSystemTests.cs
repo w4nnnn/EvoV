@@ -138,6 +138,38 @@ namespace EvoV.Tests.Shops
         }
 
         [Fact]
+        public void DefaultMloPharmacyLocations_LittleSeoulValidWithFrontOpenAndBackroomsLocked()
+        {
+            Assert.NotEmpty(ShopCatalog.DefaultMloPharmacyLocations);
+            Assert.Equal(
+                ShopCatalog.AllDefaultLocations.Count + ShopCatalog.DefaultMloPharmacyLocations.Count,
+                ShopCatalog.AllLocationsWithMlo.Count);
+
+            ShopLocation littleSeoul = null;
+            for (int i = 0; i < ShopCatalog.DefaultMloPharmacyLocations.Count; i++)
+            {
+                ShopLocation loc = ShopCatalog.DefaultMloPharmacyLocations[i];
+                Assert.True(loc.IsValid(), $"Invalid MLO pharmacy: {loc.Id}");
+                Assert.Equal(ShopBrand.HospitalPharmacy, loc.Brand);
+                Assert.True(loc.RequiresInteriorLoaded);
+                Assert.False(loc.CanBeRobbed);
+                if (loc.Id == "mlo_pharmacy_little_seoul")
+                {
+                    littleSeoul = loc;
+                }
+            }
+
+            Assert.NotNull(littleSeoul);
+            Assert.NotNull(littleSeoul.DoorLocks);
+            Assert.Equal(5, littleSeoul.DoorLocks.Count);
+            Assert.False(littleSeoul.DoorLocks[0].Locked); // Front entrance stays open
+            for (int i = 1; i < littleSeoul.DoorLocks.Count; i++)
+            {
+                Assert.True(littleSeoul.DoorLocks[i].Locked); // Staff/backroom doors locked
+            }
+        }
+
+        [Fact]
         public void FindStoreAndSafeInRange_ReturnsNearestInsideRadiusAndNullOutside()
         {
             ShopLocation innocence = ShopCatalog.DefaultLocations[0];

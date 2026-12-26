@@ -188,7 +188,7 @@ namespace EvoV.Inventory
                 return;
             }
 
-            for (int slot = 0; slot < InventoryData.MaxSlots; slot++)
+            for (int slot = 0; slot < _service.Inventory.EffectiveMaxSlots; slot++)
             {
                 if (_service.Inventory.GetSlot(slot) != null)
                 {
@@ -233,9 +233,10 @@ namespace EvoV.Inventory
                     textScale: UiType.Small));
 
             // Muatan pill.
+            bool devInfinite = _service.Inventory.InfiniteMode;
             float totalKg = _service.Inventory.TotalWeightGrams() / 1000f;
-            float fraction = Math.Max(0f, Math.Min(1f, totalKg / InventoryData.MaxWeightKg));
-            string weightText = InventoryPalette.Weight(totalKg, InventoryData.MaxWeightKg);
+            float fraction = devInfinite ? 0f : Math.Max(0f, Math.Min(1f, totalKg / InventoryData.MaxWeightKg));
+            string weightText = devInfinite ? "DEV · ∞" : InventoryPalette.Weight(totalKg, InventoryData.MaxWeightKg);
             float muatanLabelW = _ui.MeasureTextWidth("MUATAN", 0.19f, Font.ChaletLondon);
             float weightTextW = _ui.MeasureTextWidth(weightText, UiType.Caption, Font.ChaletLondon);
             const float barW = 90f;
@@ -407,11 +408,12 @@ namespace EvoV.Inventory
 
         private void DrawGridAndScrollbar(InventoryUiLayout.InventoryBounds layout)
         {
+            int maxSlots = _service.Inventory.EffectiveMaxSlots;
             bool unfiltered = _activeTab == 0;
             _filteredSlots.Clear();
             if (!unfiltered)
             {
-                for (int slot = 0; slot < InventoryData.MaxSlots; slot++)
+                for (int slot = 0; slot < maxSlots; slot++)
                 {
                     InventoryItem it = _service.Inventory.GetSlot(slot);
                     if (it != null && _catalog.TryGet(it.DefName, out ItemDef vd) && MatchesCategory(vd))
@@ -422,7 +424,7 @@ namespace EvoV.Inventory
             }
 
             int totalCells = unfiltered
-                ? InventoryData.MaxSlots
+                ? maxSlots
                 : Math.Max(InventoryUiLayout.GridColumns * InventoryUiLayout.VisibleInventoryRows,
                     ((_filteredSlots.Count + InventoryUiLayout.GridColumns - 1) / InventoryUiLayout.GridColumns) * InventoryUiLayout.GridColumns);
             int totalRows = Math.Max(InventoryUiLayout.VisibleInventoryRows, (totalCells + InventoryUiLayout.GridColumns - 1) / InventoryUiLayout.GridColumns);
@@ -478,7 +480,7 @@ namespace EvoV.Inventory
                 {
                     int cellIdx = (_scrollRow + vRow) * InventoryUiLayout.GridColumns + col;
                     int realSlot = unfiltered
-                        ? (cellIdx < InventoryData.MaxSlots ? cellIdx : -1)
+                        ? (cellIdx < maxSlots ? cellIdx : -1)
                         : (cellIdx < _filteredSlots.Count ? _filteredSlots[cellIdx] : -1);
 
                     float sx = box.X + 1f + col * cellSize;

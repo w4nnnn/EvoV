@@ -12,8 +12,20 @@ namespace EvoV.Inventory
     public sealed class InventoryData
     {
         public const int MaxSlots = 30;
+        public const int DevMaxSlots = 120;
         public const float MaxWeightKg = 45f;
         public const float MaxWeightGrams = MaxWeightKg * 1000f;
+
+        /// <summary>
+        /// When true (Dev Mode), ignores weight limits, expands slot capacity to <see cref="DevMaxSlots"/>,
+        /// and prevents item removal/consumption from decrementing quantities.
+        /// </summary>
+        public bool InfiniteMode { get; set; }
+
+        /// <summary>
+        /// Active slot capacity: <see cref="DevMaxSlots"/> in Dev Infinite Mode, otherwise <see cref="MaxSlots"/>.
+        /// </summary>
+        public int EffectiveMaxSlots => InfiniteMode ? DevMaxSlots : MaxSlots;
 
         /// <summary>
         /// Sparse list of occupied slots; unlisted slots are free. Sorted by Slot on mutation.
@@ -52,6 +64,11 @@ namespace EvoV.Inventory
             if (slotsNeeded < 0 || slotsNeeded > FreeSlotCount())
             {
                 return false;
+            }
+
+            if (InfiniteMode)
+            {
+                return true;
             }
 
             float weightAfter = TotalWeightGrams() + amount * def.WeightGrams;
@@ -150,15 +167,18 @@ namespace EvoV.Inventory
         /// </summary>
         public bool TryAddToSlot(ItemDef def, int slot, int amount, string serial = null, int ammo = 0)
         {
-            if (def == null || amount <= 0 || slot < 0 || slot >= MaxSlots)
+            if (def == null || amount <= 0 || slot < 0 || slot >= EffectiveMaxSlots)
             {
                 return false;
             }
 
-            float weightAfter = TotalWeightGrams() + amount * def.WeightGrams;
-            if (weightAfter > MaxWeightGrams + 0.0001f)
+            if (!InfiniteMode)
             {
-                return false;
+                float weightAfter = TotalWeightGrams() + amount * def.WeightGrams;
+                if (weightAfter > MaxWeightGrams + 0.0001f)
+                {
+                    return false;
+                }
             }
 
             InventoryItem existing = GetSlot(slot);
@@ -218,6 +238,11 @@ namespace EvoV.Inventory
             }
 
             int removed = Math.Min(amount, item.Amount);
+            if (InfiniteMode)
+            {
+                return removed;
+            }
+
             item.Amount -= removed;
             if (item.Amount <= 0)
             {
@@ -238,7 +263,8 @@ namespace EvoV.Inventory
         /// </summary>
         public bool MoveSlot(int from, int to, Func<string, ItemDef> resolveDef = null)
         {
-            if (from < 0 || from >= MaxSlots || to < 0 || to >= MaxSlots || from == to)
+            int maxSlots = EffectiveMaxSlots;
+            if (from < 0 || from >= maxSlots || to < 0 || to >= maxSlots || from == to)
             {
                 return false;
             }
@@ -361,7 +387,8 @@ namespace EvoV.Inventory
         /// <summary>Index of the lowest free slot, or -1 when full.</summary>
         public int FirstFreeSlot()
         {
-            for (int slot = 0; slot < MaxSlots; slot++)
+            int maxSlots = EffectiveMaxSlots;
+            for (int slot = 0; slot < maxSlots; slot++)
             {
                 if (GetSlot(slot) == null)
                 {
@@ -374,13 +401,13 @@ namespace EvoV.Inventory
 
         public int FreeSlotCount()
         {
-            return MaxSlots - Items.Count(item => item != null && !string.IsNullOrEmpty(item.DefName));
+            return EffectiveMaxSlots - Items.Count(item => item != null && !string.IsNullOrEmpty(item.DefName));
         }
 
         /// <summary>Gets the stack occupying <paramref name="slot"/>, or null.</summary>
         public InventoryItem GetSlot(int slot)
         {
-            if (slot < 0 || slot >= MaxSlots)
+            if (slot < 0 || slot >= EffectiveMaxSlots)
             {
                 return null;
             }
@@ -450,6 +477,11 @@ namespace EvoV.Inventory
                 return false;
             }
 
+            if (InfiniteMode)
+            {
+                return true;
+            }
+
             int remaining = amount;
             bool removedAnySlot = false;
             for (int i = Items.Count - 1; i >= 0 && remaining > 0; i--)
@@ -488,6 +520,11 @@ namespace EvoV.Inventory
             if (string.IsNullOrWhiteSpace(defName))
             {
                 return 0;
+            }
+
+            if (InfiniteMode)
+            {
+                return GetTotalAmount(defName);
             }
 
             long removed = 0;
@@ -591,6 +628,125 @@ namespace EvoV.Inventory
         public static void SetWeightResolver(Func<string, float> resolver)
         {
             _weightResolver = resolver;
+        }
+
+        /// <summary>
+        /// Creates a deep copy of the current <see cref="Items"/> list (used to preserve the
+        /// player's real inventory while Dev Mode infinite inventory is active).
+        /// </summary>
+        public List<InventoryItem> CloneItems()
+        {
+            var copy = new List<InventoryItem>(Items.Count);
+            for (int i = 0; i < Items.Count; i++)
+            {
+                InventoryItem item = Items[i];
+                if (item == null || string.IsNullOrEmpty(item.DefName))
+                {
+                    continue;
+                }
+
+                copy.Add(new InventoryItem
+                {
+                    DefName = item.DefName,
+                    Slot = item.Slot,
+                    Amount = item.Amount,
+                    Serial = item.Serial ?? string.Empty,
+                    Ammo = item.Ammo
+                });
+            }
+
+            return copy;
+        }
+
+        /// <summary>
+        /// Replaces this inventory with one stack of every definition in <paramref name="defs"/>
+        /// in Dev Infinite Mode (weapons with generous magazine ammo, cash at $999,999,
+        /// stackable items filled to their stack cap or <paramref name="defaultStackAmount"/>).
+        /// </summary>
+        public int PopulateAllCatalogItems(IEnumerable<ItemDef> defs, int defaultStackAmount = 999)
+        {
+            InfiniteMode = true;
+            Items.Clear();
+
+            if (defs == null)
+            {
+                return 0;
+            }
+
+            var ordered = defs
+                .Where(d => d != null && !string.IsNullOrWhiteSpace(d.Name))
+                .OrderBy(GetDevCatalogSortOrder)
+                .ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            int added = 0;
+            int slot = 0;
+            for (int i = 0; i < ordered.Count && slot < DevMaxSlots; i++)
+            {
+                ItemDef def = ordered[i];
+                int amount;
+                int ammo = 0;
+
+                if (string.Equals(def.Name, ItemDef.NameCash, StringComparison.OrdinalIgnoreCase))
+                {
+                    amount = 999999;
+                }
+                else if (def.Unique)
+                {
+                    amount = 1;
+                    if (def.IsWeaponType && !string.IsNullOrWhiteSpace(WeaponAmmoSync.ResolveAmmoDefName(def)))
+                    {
+                        ammo = 60;
+                    }
+                }
+                else
+                {
+                    int target = defaultStackAmount > 0 ? defaultStackAmount : 999;
+                    amount = def.MaxStack > 0 ? Math.Min(def.MaxStack, target) : target;
+                    if (amount <= 0)
+                    {
+                        amount = 1;
+                    }
+                }
+
+                Items.Add(new InventoryItem
+                {
+                    DefName = def.Name,
+                    Slot = slot++,
+                    Amount = amount,
+                    Serial = def.Unique ? ("DEV-" + def.Name.ToUpperInvariant()) : string.Empty,
+                    Ammo = ammo
+                });
+                added++;
+            }
+
+            SortItems();
+            return added;
+        }
+
+        private static int GetDevCatalogSortOrder(ItemDef def)
+        {
+            if (string.Equals(def.Name, ItemDef.NameCash, StringComparison.OrdinalIgnoreCase))
+            {
+                return 0;
+            }
+
+            if (def.IsWeaponType)
+            {
+                return 1;
+            }
+
+            if (def.Name.StartsWith("ammo_", StringComparison.OrdinalIgnoreCase))
+            {
+                return 2;
+            }
+
+            if (def.IsConsumableType)
+            {
+                return 3;
+            }
+
+            return 4;
         }
 
         private void SortItems()

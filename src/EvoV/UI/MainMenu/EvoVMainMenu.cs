@@ -45,6 +45,8 @@ namespace EvoV.UI
         private readonly Func<string, string, int, bool> _devGiveWeapon;
         private readonly Func<bool> _devRefillVitals;
         private readonly Func<bool> _devClearInventory;
+        private readonly Action<bool> _onDevModeChanged;
+        private readonly DevDoorLockRegistry _devDoorLocks;
 
         private readonly MainMenuHubUi _hubUi;
         private bool _suppressMenuReopenOnDismiss;
@@ -74,7 +76,9 @@ namespace EvoV.UI
             Func<string, int, bool> devGiveItem = null,
             Func<string, string, int, bool> devGiveWeapon = null,
             Func<bool> devRefillVitals = null,
-            Func<bool> devClearInventory = null)
+            Func<bool> devClearInventory = null,
+            Action<bool> onDevModeChanged = null,
+            DevDoorLockRegistry devDoorLocks = null)
         {
             _pool = pool ?? throw new ArgumentNullException(nameof(pool));
             _config = config ?? throw new ArgumentNullException(nameof(config));
@@ -92,6 +96,8 @@ namespace EvoV.UI
             _devGiveWeapon = devGiveWeapon;
             _devRefillVitals = devRefillVitals;
             _devClearInventory = devClearInventory;
+            _onDevModeChanged = onDevModeChanged;
+            _devDoorLocks = devDoorLocks ?? new DevDoorLockRegistry();
 
             _isSandboxActive = isSandboxActive;
             _getActiveProfile = getActiveProfile;
@@ -127,6 +133,8 @@ namespace EvoV.UI
         internal bool ShowDebugOverlay => _config.ShowDebugOverlay;
 
         internal bool SmartHudEnabled => _config.SmartHudEnabled;
+
+        internal bool DevModeEnabled => _config.DevModeEnabled;
 
         internal string ToggleMenuKey => _config.ToggleMenuKey;
 
@@ -434,6 +442,18 @@ namespace EvoV.UI
 
             _config.SmartHudEnabled = enabled;
             SaveConfigSafely();
+        }
+
+        internal void SetDevModeEnabled(bool enabled)
+        {
+            if (_config.DevModeEnabled == enabled)
+            {
+                return;
+            }
+
+            _config.DevModeEnabled = enabled;
+            SaveConfigSafely();
+            _onDevModeChanged?.Invoke(enabled);
         }
 
 
@@ -813,8 +833,10 @@ namespace EvoV.UI
             _config.InventoryToggleKey = def.InventoryToggleKey;
             _config.CarryDistanceMeters = def.CarryDistanceMeters;
             _config.EnableDebugLog = def.EnableDebugLog;
+            bool prevDevMode = _config.DevModeEnabled;
             _config.ShowDebugOverlay = def.ShowDebugOverlay;
             _config.SmartHudEnabled = def.SmartHudEnabled;
+            _config.DevModeEnabled = def.DevModeEnabled;
             _config.MaxLogFileSizeKb = def.MaxLogFileSizeKb;
             _config.EnableAiNpcChat = def.EnableAiNpcChat;
             _config.AiProvider = def.AiProvider;
@@ -826,6 +848,10 @@ namespace EvoV.UI
             _config.LastActiveProfileId = keepProfileId;
 
             SaveConfigSafely();
+            if (prevDevMode != _config.DevModeEnabled)
+            {
+                _onDevModeChanged?.Invoke(_config.DevModeEnabled);
+            }
         }
 
         internal bool DevAddCash(int delta)
@@ -894,6 +920,244 @@ namespace EvoV.UI
                 _logger?.Error(ComponentName, "Failed to log player coordinates.", ex);
                 return null;
             }
+        }
+
+        internal string DevScanNearbyDoors()
+        {
+            try
+            {
+                Ped ped = Game.Player?.Character;
+                if (ped == null || !ped.Exists())
+                {
+                    return null;
+                }
+
+                Vector3 playerPos = ped.Position;
+                int playerInterior = EvoV.GameBridge.EvoVNatives.GetInteriorAtCoords(playerPos.X, playerPos.Y, playerPos.Z);
+                var candidates = new List<DoorScanCandidate>();
+                var seenHandles = new HashSet<int>();
+
+                // 1. Check prop directly aimed at by the camera (up to 12m).
+                int aimedHandle = 0;
+                try
+                {
+                    RaycastResult ray = World.Raycast(
+                        GameplayCamera.Position,
+                        GameplayCamera.Direction,
+                        12.0f,
+                        IntersectFlags.Objects,
+                        ped);
+                    if (ray.DidHit && ray.HitEntity is Prop aimedProp && aimedProp.Exists())
+                    {
+                        aimedHandle = aimedProp.Handle;
+                        if (seenHandles.Add(aimedHandle))
+                        {
+                            candidates.Add(BuildDoorScanCandidate(aimedProp, playerPos, isAimed: true));
+                        }
+                    }
+                }
+                catch
+                {
+                    // Raycast is optional; fall through to radius scan.
+                }
+
+                // 2. Scan all props within 5m around the player (catches double doors & close entries).
+                Prop[] nearbyProps = World.GetNearbyProps(playerPos, 5.0f);
+                if (nearbyProps != null)
+                {
+                    for (int i = 0; i < nearbyProps.Length; i++)
+                    {
+                        Prop prop = nearbyProps[i];
+                        if (prop == null || !prop.Exists())
+                        {
+                            continue;
+                        }
+
+                        if (!seenHandles.Add(prop.Handle))
+                        {
+                            continue;
+                        }
+
+                        candidates.Add(BuildDoorScanCandidate(prop, playerPos, isAimed: prop.Handle == aimedHandle));
+                    }
+                }
+
+                List<DoorScanCandidate> top = DoorScanFormatter.SelectTopCandidates(candidates, DoorScanFormatter.DefaultMaxResults);
+                List<string> logLines = DoorScanFormatter.FormatLogLines(
+                    playerPos.X, playerPos.Y, playerPos.Z, playerInterior, top, candidates.Count);
+
+                for (int i = 0; i < logLines.Count; i++)
+                {
+                    _logger?.Info(ComponentName, logLines[i]);
+                }
+
+                string shortText = DoorScanFormatter.FormatShortSummary(top, candidates.Count);
+                if (!string.IsNullOrEmpty(shortText))
+                {
+                    EvoVToast.Post("~g~Scan Pintu:~s~ " + shortText, false);
+                }
+                else
+                {
+                    EvoVToast.Post("~y~Scan Pintu:~s~ Tidak ada prop/pintu dalam radius 5m.", false);
+                }
+
+                return shortText;
+            }
+            catch (Exception ex)
+            {
+                _logger?.Error(ComponentName, "Failed to scan nearby doors.", ex);
+                return null;
+            }
+        }
+
+        internal string DevToggleNearestDoorLock()
+        {
+            try
+            {
+                Ped ped = Game.Player?.Character;
+                if (ped == null || !ped.Exists())
+                {
+                    return null;
+                }
+
+                Vector3 playerPos = ped.Position;
+                Prop targetProp = null;
+
+                // 1. Prefer prop directly aimed at by the camera (up to 10m).
+                try
+                {
+                    RaycastResult ray = World.Raycast(
+                        GameplayCamera.Position,
+                        GameplayCamera.Direction,
+                        10.0f,
+                        IntersectFlags.Objects,
+                        ped);
+                    if (ray.DidHit && ray.HitEntity is Prop aimedProp && aimedProp.Exists())
+                    {
+                        targetProp = aimedProp;
+                    }
+                }
+                catch
+                {
+                    // Fall back to radius scan.
+                }
+
+                // 2. Otherwise pick the closest likely door within 4.5m (or closest prop within 2.5m).
+                if (targetProp == null)
+                {
+                    Prop[] nearbyProps = World.GetNearbyProps(playerPos, 4.5f);
+                    if (nearbyProps != null && nearbyProps.Length > 0)
+                    {
+                        Prop bestDoor = null;
+                        float bestDoorDist = float.MaxValue;
+                        Prop bestAny = null;
+                        float bestAnyDist = 2.5f;
+
+                        for (int i = 0; i < nearbyProps.Length; i++)
+                        {
+                            Prop prop = nearbyProps[i];
+                            if (prop == null || !prop.Exists())
+                            {
+                                continue;
+                            }
+
+                            DoorScanCandidate cand = BuildDoorScanCandidate(prop, playerPos, isAimed: false);
+                            if (cand.IsLikelyDoor && cand.Distance < bestDoorDist)
+                            {
+                                bestDoorDist = cand.Distance;
+                                bestDoor = prop;
+                            }
+
+                            if (cand.Distance < bestAnyDist)
+                            {
+                                bestAnyDist = cand.Distance;
+                                bestAny = prop;
+                            }
+                        }
+
+                        targetProp = bestDoor ?? bestAny;
+                    }
+                }
+
+                if (targetProp == null || !targetProp.Exists())
+                {
+                    EvoVToast.Post("~y~Dev Pintu:~s~ Tidak ada pintu dalam jangkauan.", false);
+                    return null;
+                }
+
+                int modelHash = targetProp.Model.Hash;
+                Vector3 pos = targetProp.Position;
+                bool nativeLocked = false;
+                try
+                {
+                    EvoV.GameBridge.EvoVNatives.GetStateOfClosestDoorOfType(
+                        modelHash, pos.X, pos.Y, pos.Z, out nativeLocked, out _);
+                }
+                catch
+                {
+                    // Default false if native query fails.
+                }
+
+                bool nextLocked = _devDoorLocks.Toggle(modelHash, pos.X, pos.Y, pos.Z, nativeLocked);
+                EvoV.GameBridge.EvoVNatives.SetStateOfClosestDoorOfType(modelHash, pos.X, pos.Y, pos.Z, nextLocked, 0.0f, false);
+                EvoV.GameBridge.EvoVNatives.SetLockedUnstreamedInDoorOfType(modelHash, pos.X, pos.Y, pos.Z, nextLocked);
+
+                string doorName = EvoV.Shops.ShopCatalog.ResolveDoorDisplayName(modelHash, pos.X, pos.Y, pos.Z);
+                string statusLabel = nextLocked ? "DIKUNCI" : "DIBUKA";
+                string toastAction = nextLocked ? "dikunci" : "dibuka";
+                EvoVToastTone toastTone = nextLocked ? EvoVToastTone.Info : EvoVToastTone.Success;
+                EvoVToast.Post($"{doorName} {toastAction}.", toastTone, false);
+                _logger?.Info(
+                    ComponentName,
+                    string.Format(
+                        CultureInfo.InvariantCulture,
+                        "DevToggleNearestDoorLock: {0} ({1}) hash={2} ({3}) pos=({4:F2}, {5:F2}, {6:F2})",
+                        doorName,
+                        statusLabel,
+                        modelHash,
+                        DoorScanFormatter.FormatHashHex(modelHash),
+                        pos.X,
+                        pos.Y,
+                        pos.Z));
+
+                return $"{doorName.ToUpperInvariant()} {statusLabel}";
+            }
+            catch (Exception ex)
+            {
+                _logger?.Error(ComponentName, "Failed to toggle nearby door lock.", ex);
+                return null;
+            }
+        }
+
+        private static DoorScanCandidate BuildDoorScanCandidate(Prop prop, Vector3 playerPos, bool isAimed)
+        {
+            Vector3 pos = prop.Position;
+            float dist = pos.DistanceTo(playerPos);
+            float width = 0f;
+            float depth = 0f;
+            float height = 0f;
+
+            try
+            {
+                prop.Model.GetDimensions(out Vector3 min, out Vector3 max);
+                width = Math.Abs(max.X - min.X);
+                depth = Math.Abs(max.Y - min.Y);
+                height = Math.Abs(max.Z - min.Z);
+            }
+            catch
+            {
+                // Some custom MLO props may not report model dimensions cleanly.
+            }
+
+            int interiorId = EvoV.GameBridge.EvoVNatives.GetInteriorAtCoords(pos.X, pos.Y, pos.Z);
+            return new DoorScanCandidate(
+                prop.Model.Hash,
+                pos.X, pos.Y, pos.Z,
+                prop.Heading,
+                dist,
+                width, depth, height,
+                interiorId,
+                isAimed);
         }
 
         private void SaveConfigSafely()

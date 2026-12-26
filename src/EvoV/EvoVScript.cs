@@ -66,6 +66,7 @@ namespace EvoV
         private readonly CharacterCreatorMenu _creatorMenu;
         private readonly SurvivalHud _survivalHud;
         private readonly EvoVMainMenu _mainMenu;
+        private readonly DevDoorLockRegistry _devDoorLocks = new DevDoorLockRegistry();
         private readonly Stopwatch _sessionStopwatch;
 
         private bool _isSandboxActive;
@@ -298,7 +299,8 @@ namespace EvoV
                     }
 
                     return true;
-                });
+                },
+                devDoorLocks: _devDoorLocks);
             _scheduler.Register(_shopModule);
 
             var fishingStatsStore = new FishingStatsStore(profilesDir, _logger);
@@ -523,7 +525,9 @@ namespace EvoV
                 devGiveItem: HandleDevGiveItem,
                 devGiveWeapon: HandleDevGiveWeapon,
                 devRefillVitals: HandleDevRefillVitals,
-                devClearInventory: HandleDevClearInventory);
+                devClearInventory: HandleDevClearInventory,
+                onDevModeChanged: HandleDevModeChanged,
+                devDoorLocks: _devDoorLocks);
 
             _sessionStopwatch = Stopwatch.StartNew();
 
@@ -899,6 +903,27 @@ namespace EvoV
 
                     return;
                 }
+
+                if (_isSandboxActive && _config.DevModeEnabled && e.KeyCode == Keys.L)
+                {
+                    if (!_creatorMenu.IsOpen
+                        && !_mainMenu.IsOpen
+                        && (_inventoryService == null || !_inventoryService.IsOpen)
+                        && (_npcLootModule == null || (!_npcLootModule.IsOpen && !_npcLootModule.IsSearching))
+                        && (_shopModule == null || !_shopModule.IsOpen)
+                        && (_stashModule == null || !_stashModule.IsOpen)
+                        && (_bankingModule == null || !_bankingModule.IsOpen)
+                        && (_phoneModule == null || !_phoneModule.IsOpen)
+                        && (_fishingModule == null || !_fishingModule.IsActive)
+                        && (_interiorModule == null || !_interiorModule.IsUnitPickerOpen)
+                        && (_npcInteractionModule == null || !_npcInteractionModule.IsOpen)
+                        && (_npcCarryModule == null || !_npcCarryModule.IsMenuOpen))
+                    {
+                        _mainMenu?.DevToggleNearestDoorLock();
+                    }
+
+                    return;
+                }
             }
             catch (Exception ex)
             {
@@ -1206,6 +1231,24 @@ namespace EvoV
             _inventoryService.SaveNow("dev-clear-inventory");
             _survivalState?.ForceAutoSave("dev-clear-inventory");
             return true;
+        }
+
+        private void HandleDevModeChanged(bool enabled)
+        {
+            if (_isSandboxActive)
+            {
+                _survivalNeedsModule?.SyncDevModeImmediate();
+                _inventoryService?.SyncDevModeInventory(enabled);
+            }
+
+            if (enabled)
+            {
+                EvoVToast.Post("~g~Dev Mode AKTIF:~s~ Kebal, bebas lapar/haus, semua item tak terbatas, [L] kunci/buka pintu.", false);
+            }
+            else
+            {
+                EvoVToast.Post("~y~Dev Mode NONAKTIF:~s~ Status normal & tas asli dipulihkan.", false);
+            }
         }
 
 

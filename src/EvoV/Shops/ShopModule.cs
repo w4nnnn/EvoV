@@ -41,6 +41,8 @@ namespace EvoV.Shops
         private const float CashRegisterMaxVerticalDeltaMeters = 1.60f;
         private const long CashRegisterProbeIntervalMs = 250L;
 
+        private const uint MloPharmacyMonitorModelHash = 0x876DEB81u;
+
         private static readonly string[] CashRegisterModelNames =
         {
             "prop_till_01",
@@ -69,6 +71,7 @@ namespace EvoV.Shops
         private readonly ShopRegisterMenuUi _registerMenuUi = new ShopRegisterMenuUi();
         private readonly EvoVUiCanvas _robberyHud = new EvoVUiCanvas();
         private readonly Random _rng = new Random();
+        private readonly DevDoorLockRegistry _devDoorLocks;
 
         private ShopRobberyPersistenceData _robberyState = new ShopRobberyPersistenceData();
         private string _boundProfileId;
@@ -105,7 +108,8 @@ namespace EvoV.Shops
             EvoVLogger logger = null,
             IReadOnlyList<ShopLocation> locations = null,
             string storageRoot = null,
-            Func<int, string, bool> onDepositBankWage = null)
+            Func<int, string, bool> onDepositBankWage = null,
+            DevDoorLockRegistry devDoorLocks = null)
         {
             _inventory = inventory ?? throw new ArgumentNullException(nameof(inventory));
             _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
@@ -114,7 +118,8 @@ namespace EvoV.Shops
             _isBlocked = isBlocked;
             _onReportRobberyAlarm = onReportRobberyAlarm;
             _logger = logger;
-            _locations = locations ?? ShopCatalog.AllDefaultLocations;
+            _locations = locations ?? ShopCatalog.AllLocationsWithMlo;
+            _devDoorLocks = devDoorLocks;
 
             _safeDialUi = new SafeDialMinigameUi(storageRoot);
             _registerMinigameUi = new CircleClickMinigameUi(storageRoot);
@@ -236,6 +241,7 @@ namespace EvoV.Shops
             {
                 _nextClerkSyncMs = nowMs + ClerkSyncIntervalMs;
                 SyncNearbyClerks(playerPos);
+                SyncMloDoorLocks(playerPos);
             }
 
             // Handle active Safe Dial Ring minigame (Tahap 2).
@@ -397,7 +403,7 @@ namespace EvoV.Shops
                 playerPos.Z,
                 CashRegisterProbeRadiusMeters,
                 _locations);
-            if (nearby == null)
+            if (nearby == null || !IsLocationAvailable(nearby))
             {
                 return;
             }
@@ -645,10 +651,14 @@ namespace EvoV.Shops
             out bool hasTillProp,
             out Vector3 tillWorldPos)
         {
-            Vector3 fallback = new Vector3(store.CounterX, store.CounterY, store.CounterZ + 0.95f);
+            bool isMloPharmacy = store != null && store.Brand == ShopBrand.HospitalPharmacy && store.RequiresInteriorLoaded;
+            float promptZOffset = isMloPharmacy ? 0.42f : 0.35f;
+            Vector3 fallback = store == null
+                ? Vector3.Zero
+                : new Vector3(store.CounterX, store.CounterY, store.CounterZ + (isMloPharmacy ? promptZOffset : 0.95f));
             hasTillProp = false;
-            tillWorldPos = new Vector3(store.CounterX, store.CounterY, store.CounterZ);
-            if (store == null || store.Brand == ShopBrand.HospitalPharmacy)
+            tillWorldPos = store == null ? Vector3.Zero : new Vector3(store.CounterX, store.CounterY, store.CounterZ);
+            if (store == null || (store.Brand == ShopBrand.HospitalPharmacy && !isMloPharmacy))
             {
                 return fallback;
             }
@@ -659,7 +669,7 @@ namespace EvoV.Shops
                 if (_hasCachedTill)
                 {
                     hasTillProp = true;
-                    tillWorldPos = _cachedTillPos - new Vector3(0f, 0f, 0.35f);
+                    tillWorldPos = _cachedTillPos - new Vector3(0f, 0f, promptZOffset);
                     return _cachedTillPos;
                 }
 
@@ -669,6 +679,30 @@ namespace EvoV.Shops
             _cachedTillStoreId = store.Id;
             _lastTillProbeMs = nowMs;
             _hasCachedTill = false;
+
+            if (isMloPharmacy)
+            {
+                int monitorObj = EvoVNatives.GetClosestObjectOfType(
+                    store.CounterX,
+                    store.CounterY,
+                    store.CounterZ,
+                    CashRegisterProbeRadiusMeters,
+                    MloPharmacyMonitorModelHash);
+                if (monitorObj != 0)
+                {
+                    Entity monitorEnt = Entity.FromHandle(monitorObj);
+                    if (monitorEnt != null && monitorEnt.Exists())
+                    {
+                        tillWorldPos = monitorEnt.Position;
+                        _cachedTillPos = tillWorldPos + new Vector3(0f, 0f, promptZOffset);
+                        _hasCachedTill = true;
+                        hasTillProp = true;
+                        return _cachedTillPos;
+                    }
+                }
+
+                return new Vector3(store.CounterX, store.CounterY, store.CounterZ + promptZOffset);
+            }
 
             if (_tillModelHashes == null)
             {
@@ -693,7 +727,7 @@ namespace EvoV.Shops
                     if (tillEnt != null && tillEnt.Exists())
                     {
                         tillWorldPos = tillEnt.Position;
-                        _cachedTillPos = tillWorldPos + new Vector3(0f, 0f, 0.35f);
+                        _cachedTillPos = tillWorldPos + new Vector3(0f, 0f, promptZOffset);
                         _hasCachedTill = true;
                         hasTillProp = true;
                         return _cachedTillPos;
@@ -1106,6 +1140,11 @@ namespace EvoV.Shops
 
             int pedHandle = adopted.Handle;
             EvoVNatives.SetEntityAsMissionEntity(pedHandle, true, true);
+            if (loc.RequiresInteriorLoaded)
+            {
+                EvoVNatives.FreezeEntityPosition(pedHandle, false);
+                adopted.Position = new Vector3(loc.ClerkX, loc.ClerkY, loc.ClerkZ);
+            }
             EvoVNatives.SetEntityHeading(pedHandle, loc.ClerkHeading);
             EvoVNatives.SetBlockingOfNonTemporaryEvents(pedHandle, true);
             EvoVNatives.SetPedDropsWeaponsWhenDead(pedHandle, false);
@@ -1208,6 +1247,75 @@ namespace EvoV.Shops
             }
         }
 
+        private static bool IsLocationAvailable(ShopLocation loc)
+        {
+            if (loc == null || !loc.IsValid())
+            {
+                return false;
+            }
+
+            if (!loc.RequiresInteriorLoaded)
+            {
+                return true;
+            }
+
+            return EvoVNatives.GetInteriorAtCoords(loc.CounterX, loc.CounterY, loc.CounterZ) != 0;
+        }
+
+        private void SyncMloDoorLocks(Vector3 playerPos)
+        {
+            const float doorSyncRadiusSq = 40f * 40f;
+            for (int i = 0; i < _locations.Count; i++)
+            {
+                ShopLocation loc = _locations[i];
+                if (loc == null || loc.DoorLocks == null || loc.DoorLocks.Count == 0)
+                {
+                    continue;
+                }
+
+                if (loc.DistanceSquaredTo(playerPos.X, playerPos.Y, playerPos.Z) > doorSyncRadiusSq)
+                {
+                    continue;
+                }
+
+                if (!IsLocationAvailable(loc))
+                {
+                    continue;
+                }
+
+                for (int d = 0; d < loc.DoorLocks.Count; d++)
+                {
+                    ShopDoorLockSpec door = loc.DoorLocks[d];
+                    bool desiredLocked = (_devDoorLocks != null &&
+                        _devDoorLocks.TryGetOverride(door.ModelHash, door.X, door.Y, door.Z, out bool devLocked))
+                        ? devLocked
+                        : door.Locked;
+                    EvoVNatives.SetStateOfClosestDoorOfType(door.ModelHash, door.X, door.Y, door.Z, desiredLocked, 0.0f, false);
+                    EvoVNatives.SetLockedUnstreamedInDoorOfType(door.ModelHash, door.X, door.Y, door.Z, desiredLocked);
+                }
+            }
+
+            if (_devDoorLocks != null && _devDoorLocks.Count > 0)
+            {
+                const float devSyncRadiusSq = 50f * 50f;
+                IReadOnlyList<DevDoorOverride> overrides = _devDoorLocks.GetAll();
+                for (int i = 0; i < overrides.Count; i++)
+                {
+                    DevDoorOverride entry = overrides[i];
+                    float dx = entry.X - playerPos.X;
+                    float dy = entry.Y - playerPos.Y;
+                    float dz = entry.Z - playerPos.Z;
+                    if (dx * dx + dy * dy + dz * dz > devSyncRadiusSq)
+                    {
+                        continue;
+                    }
+
+                    EvoVNatives.SetStateOfClosestDoorOfType(entry.ModelHash, entry.X, entry.Y, entry.Z, entry.Locked, 0.0f, false);
+                    EvoVNatives.SetLockedUnstreamedInDoorOfType(entry.ModelHash, entry.X, entry.Y, entry.Z, entry.Locked);
+                }
+            }
+        }
+
         private void SyncNearbyClerks(Vector3 playerPos)
         {
             bool anyRetailNeedsSpawn = false;
@@ -1215,7 +1323,7 @@ namespace EvoV.Shops
             for (int i = 0; i < _locations.Count; i++)
             {
                 ShopLocation loc = _locations[i];
-                if (loc == null || !loc.IsValid())
+                if (!IsLocationAvailable(loc))
                 {
                     continue;
                 }
@@ -1439,7 +1547,7 @@ namespace EvoV.Shops
             for (int i = 0; i < _locations.Count; i++)
             {
                 ShopLocation loc = _locations[i];
-                if (loc == null || !loc.IsValid())
+                if (!IsLocationAvailable(loc))
                 {
                     continue;
                 }
@@ -1455,11 +1563,12 @@ namespace EvoV.Shops
                 EvoVNatives.SetBlipColour(blip, onCooldown ? ShopLocation.BlipColorCooldown : loc.BlipColor);
                 EvoVNatives.SetBlipScale(blip, 0.80f);
                 EvoVNatives.SetBlipAsShortRange(blip, loc.BlipShortRange);
+                string blipBaseName = loc.RequiresInteriorLoaded ? loc.Name : ShopCatalog.BrandBlipName(loc.Brand);
                 EvoVNatives.SetBlipName(
                     blip,
                     onCooldown
-                        ? ShopCatalog.BrandBlipName(loc.Brand) + " (Tutup)"
-                        : ShopCatalog.BrandBlipName(loc.Brand));
+                        ? blipBaseName + " (Tutup)"
+                        : blipBaseName);
 
                 _blipByStoreId[loc.Id] = blip;
                 _blipCooldownVisual[loc.Id] = onCooldown;

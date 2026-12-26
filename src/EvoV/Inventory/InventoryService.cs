@@ -68,6 +68,8 @@ namespace EvoV.Inventory
         private readonly Dictionary<string, bool> _animDictExists = new Dictionary<string, bool>(StringComparer.Ordinal);
 
         private InventoryData _inventory = new InventoryData();
+        private List<InventoryItem> _savedNormalInventoryItems;
+        private bool _devInventoryActive;
         private string _boundProfileId;
         private string _equippedAmmoDefName;
         private int _lastSyncedPedReserve;
@@ -320,6 +322,8 @@ namespace EvoV.Inventory
             CharacterProfile profile = _survivalState.ActiveProfile;
             _boundProfileId = profile?.Id ?? string.Empty;
             _inventory = _store.Load(_boundProfileId);
+            _savedNormalInventoryItems = null;
+            _devInventoryActive = false;
             _catalog.Load();
             _equipped.Clear();
             ResetLiveAmmoSyncState();
@@ -330,11 +334,18 @@ namespace EvoV.Inventory
             _reloadHudActive = false;
             _reloadWeaponDef = null;
             StripPedWeaponsAndClearProfile();
-            SyncCashMirror();
+            if (_config.DevModeEnabled)
+            {
+                SyncDevModeInventory(true);
+            }
+            else
+            {
+                SyncCashMirror();
+            }
             _hasSaveBaseline = false;
             _logger?.Info(
                 ComponentName,
-                $"Inventory loaded for profile '{_boundProfileId}' ({_inventory.Items.Count} stacks, {_inventory.TotalWeightGrams() / 1000f:F2} kg, cash=${GetCashTotal()}).");
+                $"Inventory loaded for profile '{_boundProfileId}' ({_inventory.Items.Count} stacks, {_inventory.TotalWeightGrams() / 1000f:F2} kg, cash=${GetCashTotal()}, devMode={_devInventoryActive}).");
         }
 
         public void OnSandboxExit()
@@ -345,12 +356,85 @@ namespace EvoV.Inventory
             _reloadHudActive = false;
             _reloadWeaponDef = null;
             Close();
-            SyncEquippedAmmoToInventory();
+            if (_devInventoryActive)
+            {
+                RestoreNormalInventoryFromBackup();
+            }
+            else
+            {
+                SyncEquippedAmmoToInventory();
+            }
+
             _equipped.Clear();
             ResetLiveAmmoSyncState();
             SaveNow("exit-sandbox");
             _boundProfileId = null;
             _inventory = new InventoryData();
+            _savedNormalInventoryItems = null;
+            _devInventoryActive = false;
+        }
+
+        /// <summary>
+        /// Activates or deactivates Dev Mode all-items infinite inventory without overwriting
+        /// the player's normal persisted inventory on disk.
+        /// </summary>
+        public void SyncDevModeInventory(bool enabled)
+        {
+            if (string.IsNullOrWhiteSpace(_boundProfileId))
+            {
+                return;
+            }
+
+            if (enabled)
+            {
+                if (_devInventoryActive)
+                {
+                    _inventory.InfiniteMode = true;
+                    return;
+                }
+
+                SaveNow("before-dev-mode");
+                _savedNormalInventoryItems = _inventory.CloneItems();
+                if (_catalog.Count == 0)
+                {
+                    _catalog.Load();
+                }
+
+                int populated = _inventory.PopulateAllCatalogItems(_catalog.GetAll());
+                _devInventoryActive = true;
+                SyncCashMirror();
+                _logger?.Info(ComponentName, $"Dev Mode infinite inventory activated ({populated} catalog items; real inventory backed up).");
+            }
+            else
+            {
+                if (!_devInventoryActive)
+                {
+                    _inventory.InfiniteMode = false;
+                    return;
+                }
+
+                ClearEquippedWeaponState();
+                RestoreNormalInventoryFromBackup();
+                SyncCashMirror();
+                SaveNow("dev-mode-off");
+                _logger?.Info(ComponentName, $"Dev Mode infinite inventory deactivated (restored {_inventory.Items.Count} normal stacks).");
+            }
+        }
+
+        private void RestoreNormalInventoryFromBackup()
+        {
+            _inventory.InfiniteMode = false;
+            _inventory.Items.Clear();
+            if (_savedNormalInventoryItems != null)
+            {
+                for (int i = 0; i < _savedNormalInventoryItems.Count; i++)
+                {
+                    _inventory.Items.Add(_savedNormalInventoryItems[i]);
+                }
+            }
+
+            _savedNormalInventoryItems = null;
+            _devInventoryActive = false;
         }
 
         public void Update(long nowMs)
@@ -611,7 +695,8 @@ namespace EvoV.Inventory
             }
 
             int occupied = 0;
-            for (int slot = 0; slot < InventoryData.MaxSlots; slot++)
+            int maxSlots = _inventory.EffectiveMaxSlots;
+            for (int slot = 0; slot < maxSlots; slot++)
             {
                 if (_inventory.GetSlot(slot) != null)
                 {
@@ -632,7 +717,7 @@ namespace EvoV.Inventory
         /// </summary>
         public void SaveNow(string reason)
         {
-            if (string.IsNullOrWhiteSpace(_boundProfileId))
+            if (string.IsNullOrWhiteSpace(_boundProfileId) || _devInventoryActive)
             {
                 return;
             }
@@ -822,6 +907,21 @@ namespace EvoV.Inventory
             {
                 return;
             }
+
+            if (_inventory.InfiniteMode)
+            {
+                weapon.InfiniteAmmoClip = true;
+                int maxClip = weapon.MaxAmmoInClip > 0 ? weapon.MaxAmmoInClip : 30;
+                if (weapon.AmmoInClip < maxClip)
+                {
+                    weapon.AmmoInClip = maxClip;
+                }
+
+                item.Ammo = maxClip;
+                return;
+            }
+
+            weapon.InfiniteAmmoClip = false;
 
             if (!_equipSyncArmed)
             {

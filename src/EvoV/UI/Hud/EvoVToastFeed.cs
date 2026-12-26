@@ -189,7 +189,11 @@ namespace EvoV.UI
             {
                 string prefix = cleanMessage.Substring(0, colonIdx).Trim();
                 string rest = cleanMessage.Substring(colonIdx + 1).Trim();
-                if (prefix.Length >= 2 && rest.Length >= 2 && ContainsLetter(prefix))
+                if (prefix.Length >= 2 &&
+                    rest.Length >= 2 &&
+                    ContainsLetter(prefix) &&
+                    prefix.IndexOf('(') < 0 &&
+                    prefix.IndexOf('[') < 0)
                 {
                     title = prefix.ToUpperInvariant();
                     body = rest;

@@ -780,6 +780,17 @@ namespace EvoV.UI
             return nextY;
         }
 
+        private struct ToastRowLayout
+        {
+            public EvoVToastEntry Entry;
+            public float Alpha;
+            public string Line1;
+            public string Line2;
+            public bool TwoLines;
+            public float TagW;
+            public float RowH;
+        }
+
         private void DrawToastStack(float topY)
         {
             int nowMs = Game.GameTime;
@@ -791,22 +802,28 @@ namespace EvoV.UI
             }
 
             float rightX = SafeZone.TopRight.X - RightMarginPx;
-            const float titleScale = 0.23f;
-            const float badgeScale = 0.20f;
-            const float bodyScale = 0.22f;
             const float headerH = 26f;
-            const float ruleH = 2f;
-            const float panelGap = 3f;
-            const float staggerPx = 4f;
-            const float padX = 10f;
-            const float minBodyW = 216f;
-            const float maxBodyW = 326f;
-            const float maxTextW = maxBodyW - padX * 2f;
-            const float singleBodyH = 26f;
-            const float twoLineBodyH = 40f;
-            const float stackGap = 8f;
+            const float titleScale = 0.21f;
+            const float countScale = 0.19f;
+            const float bodyScale = 0.22f;
+            const float tagScale = 0.19f;
+            const float padX = 11f;
+            const float dotSize = 6f;
+            const float dotGap = 8f;
+            const float tagGap = 8f;
+            const float tagH = 16f;
+            const float progressH = 2f;
+            const float singleRowH = 30f;
+            const float twoLineRowH = 44f;
+            const float minPanelW = 248f;
+            const float maxPanelW = 344f;
 
-            float y = topY;
+            var rows = new ToastRowLayout[entries.Count];
+            int visibleCount = 0;
+            float panelAlpha = 0f;
+            float maxRowContentW = 0f;
+            float totalBodyH = 0f;
+
             for (int i = 0; i < entries.Count; i++)
             {
                 EvoVToastEntry entry = entries[i];
@@ -816,94 +833,190 @@ namespace EvoV.UI
                     continue;
                 }
 
-                Color accentBase = ResolveToastToneColor(entry.Tone);
-                Color headerBg = ScaleAlpha(Color.FromArgb(242, 11, 14, 13), alpha);
-                Color badgeBg = ScaleAlpha(Color.FromArgb(228, 6, 9, 8), alpha);
-                Color bodyBg = ScaleAlpha(UiColors.ShardBodyBg, alpha);
-                Color accentCol = ScaleAlpha(accentBase, alpha);
-                Color ruleTrackCol = ScaleAlpha(Color.FromArgb(46, 255, 255, 255), alpha);
-                Color titleCol = ScaleAlpha(UiColors.Text, alpha);
-                Color bodyCol = ScaleAlpha(UiColors.Text, alpha);
+                string displayMessage = FormatToastRowMessage(entry);
+                float tagTextW = _canvas.MeasureTextWidth(entry.Badge, tagScale, Font.ChaletLondon);
+                float tagW = Math.Max(32f, tagTextW + 12f);
+                float maxMsgW = Math.Max(100f, maxPanelW - padX - dotSize - dotGap - tagGap - tagW - padX);
 
-                SplitToastLines(entry.Message, maxTextW, bodyScale, out string line1, out string line2);
+                SplitToastLines(displayMessage, maxMsgW, bodyScale, out string line1, out string line2);
                 bool twoLines = !string.IsNullOrEmpty(line2);
 
-                float bodyTextW = _canvas.MeasureTextWidth(line1, bodyScale, Font.ChaletLondon);
+                float msgW = _canvas.MeasureTextWidth(line1, bodyScale, Font.ChaletLondon);
                 if (twoLines)
                 {
-                    bodyTextW = Math.Max(bodyTextW, _canvas.MeasureTextWidth(line2, bodyScale, Font.ChaletLondon));
+                    msgW = Math.Max(msgW, _canvas.MeasureTextWidth(line2, bodyScale, Font.ChaletLondon));
                 }
 
-                float titleW = _canvas.MeasureTextWidth(entry.Title, titleScale, Font.ChaletLondon);
-                float badgeTextW = _canvas.MeasureTextWidth(entry.Badge, badgeScale, Font.ChaletLondon);
-                float badgeBoxW = badgeTextW + 14f;
-                float headerContentW = padX + titleW + 14f + badgeBoxW + 8f;
+                float rowW = padX + dotSize + dotGap + msgW + tagGap + tagW + padX;
+                if (rowW > maxRowContentW)
+                {
+                    maxRowContentW = rowW;
+                }
 
-                float bodyW = EvoVMath.ClampFloat(
-                    Math.Max(bodyTextW + padX * 2f, headerContentW + staggerPx),
-                    minBodyW,
-                    maxBodyW);
-                float headerW = bodyW - staggerPx;
-                float headerX = rightX - headerW;
-                float bodyX = rightX - bodyW;
+                float rowH = twoLines ? twoLineRowH : singleRowH;
+                totalBodyH += rowH;
+                if (alpha > panelAlpha)
+                {
+                    panelAlpha = alpha;
+                }
 
-                // Panel 1: Header Strip (flush right, dark obsidian + left title + right inset badge)
-                _canvas.DrawRect(headerX, y, headerW, headerH, headerBg);
+                rows[visibleCount++] = new ToastRowLayout
+                {
+                    Entry = entry,
+                    Alpha = alpha,
+                    Line1 = line1,
+                    Line2 = line2,
+                    TwoLines = twoLines,
+                    TagW = tagW,
+                    RowH = rowH,
+                };
+            }
 
-                float badgeBoxH = 18f;
-                float badgeBoxX = headerX + headerW - 6f - badgeBoxW;
-                float badgeBoxY = y + (headerH - ruleH - badgeBoxH) * 0.5f;
-                _canvas.DrawRect(badgeBoxX, badgeBoxY, badgeBoxW, badgeBoxH, badgeBg);
+            if (visibleCount == 0 || panelAlpha <= 0.01f)
+            {
+                return;
+            }
+
+            string countText = visibleCount.ToString();
+            float countBoxW = Math.Max(20f, _canvas.MeasureTextWidth(countText, countScale, Font.ChaletLondon) + 10f);
+            float headerMinW = padX + _canvas.MeasureTextWidth("NOTIFIKASI", titleScale, Font.ChaletLondon) + 16f + countBoxW + padX;
+
+            float panelW = EvoVMath.ClampFloat(Math.Max(maxRowContentW, headerMinW), minPanelW, maxPanelW);
+            float panelX = rightX - panelW;
+            float totalH = headerH + totalBodyH;
+
+            Color headerBg = ScaleAlpha(Color.FromArgb(240, 11, 13, 17), panelAlpha);
+            Color bodyBg = ScaleAlpha(Color.FromArgb(218, 16, 19, 24), panelAlpha);
+            Color outerBorderCol = ScaleAlpha(Color.FromArgb(30, 255, 255, 255), panelAlpha);
+            Color countBg = ScaleAlpha(Color.FromArgb(20, 255, 255, 255), panelAlpha);
+            Color countTextCol = ScaleAlpha(Color.FromArgb(165, 242, 244, 248), panelAlpha);
+            Color headerTitleCol = ScaleAlpha(UiColors.Text, panelAlpha);
+
+            // Unified Header
+            _canvas.DrawRect(panelX, topY, panelW, headerH, headerBg);
+            _canvas.DrawTextCenteredY(
+                "NOTIFIKASI",
+                panelX + padX,
+                topY,
+                headerH,
+                titleScale,
+                headerTitleCol,
+                Alignment.Left,
+                Font.ChaletLondon);
+
+            float countBoxX = panelX + panelW - padX - countBoxW;
+            float countBoxY = topY + (headerH - tagH) * 0.5f;
+            _canvas.DrawRect(countBoxX, countBoxY, countBoxW, tagH, countBg);
+            _canvas.DrawTextCenteredY(
+                countText,
+                countBoxX + countBoxW * 0.5f,
+                countBoxY,
+                tagH,
+                countScale,
+                countTextCol,
+                Alignment.Center,
+                Font.ChaletLondon);
+
+            // Unified Body
+            float bodyTopY = topY + headerH;
+            _canvas.DrawRect(panelX, bodyTopY, panelW, totalBodyH, bodyBg);
+            _canvas.DrawRect(panelX, bodyTopY - 1f, panelW, 1f, outerBorderCol);
+
+            // Stacked Items Inside Body
+            float rowY = bodyTopY;
+            for (int i = 0; i < visibleCount; i++)
+            {
+                ToastRowLayout row = rows[i];
+                EvoVToastEntry entry = row.Entry;
+                float alpha = row.Alpha;
+                float contentH = row.RowH - progressH;
+
+                Color accentBase = ResolveToastToneColor(entry.Tone);
+                Color accentCol = ScaleAlpha(accentBase, alpha);
+                Color textCol = ScaleAlpha(UiColors.Text, alpha);
+                Color tagBg = ScaleAlpha(Color.FromArgb(18, 255, 255, 255), alpha);
+                Color trackCol = ScaleAlpha(Color.FromArgb(14, 255, 255, 255), alpha);
+                Color progressCol = ScaleAlpha(accentBase, alpha * 0.85f);
+
+                // Left status dot
+                float dotX = panelX + padX;
+                float dotY = rowY + (contentH - dotSize) * 0.5f;
+                _canvas.DrawRect(dotX, dotY, dotSize, dotSize, accentCol);
+
+                // Right status tag pill
+                float tagBoxX = panelX + panelW - padX - row.TagW;
+                float tagBoxY = rowY + (contentH - tagH) * 0.5f;
+                _canvas.DrawRect(tagBoxX, tagBoxY, row.TagW, tagH, tagBg);
                 _canvas.DrawTextCenteredY(
                     entry.Badge,
-                    badgeBoxX + badgeBoxW * 0.5f,
-                    badgeBoxY,
-                    badgeBoxH,
-                    badgeScale,
+                    tagBoxX + row.TagW * 0.5f,
+                    tagBoxY,
+                    tagH,
+                    tagScale,
                     accentCol,
                     Alignment.Center,
                     Font.ChaletLondon);
 
-                float maxTitleW = Math.Max(40f, badgeBoxX - (headerX + padX) - 8f);
-                string fittedTitle = _canvas.FitTextWithEllipsis(entry.Title, maxTitleW, titleScale, Font.ChaletLondon);
-                _canvas.DrawTextCenteredY(
-                    fittedTitle,
-                    headerX + padX,
-                    y,
-                    headerH - ruleH,
-                    titleScale,
-                    titleCol,
-                    Alignment.Left,
-                    Font.ChaletLondon);
-
-                // 2px bottom rule doubles as smooth lifetime progress bar
-                float ruleY = y + headerH - ruleH;
-                _canvas.DrawRect(headerX, ruleY, headerW, ruleH, ruleTrackCol);
-                float remainingFrac = entry.ComputeRemainingFraction(nowMs);
-                float timerW = Math.Max(0f, headerW * remainingFrac);
-                if (timerW > 0.5f)
+                // Message text
+                float msgX = dotX + dotSize + dotGap;
+                if (row.TwoLines)
                 {
-                    _canvas.DrawRect(headerX, ruleY, timerW, ruleH, accentCol);
-                }
-
-                // Panel 2: Staggered Body Shard (4px wider to the left, separated by 3px gap)
-                float bodyY = y + headerH + panelGap;
-                float bodyH = twoLines ? twoLineBodyH : singleBodyH;
-                _canvas.DrawRect(bodyX, bodyY, bodyW, bodyH, bodyBg);
-
-                float bodyTextX = bodyX + padX;
-                if (twoLines)
-                {
-                    _canvas.DrawText(line1, bodyTextX, bodyY + 4f, bodyScale, bodyCol, Alignment.Left, Font.ChaletLondon);
-                    _canvas.DrawText(line2, bodyTextX, bodyY + 19f, bodyScale, bodyCol, Alignment.Left, Font.ChaletLondon);
+                    _canvas.DrawText(row.Line1, msgX, rowY + 5f, bodyScale, textCol, Alignment.Left, Font.ChaletLondon);
+                    _canvas.DrawText(row.Line2, msgX, rowY + 20f, bodyScale, textCol, Alignment.Left, Font.ChaletLondon);
                 }
                 else
                 {
-                    _canvas.DrawTextCenteredY(line1, bodyTextX, bodyY, bodyH, bodyScale, bodyCol, Alignment.Left, Font.ChaletLondon);
+                    _canvas.DrawTextCenteredY(row.Line1, msgX, rowY, contentH, bodyScale, textCol, Alignment.Left, Font.ChaletLondon);
                 }
 
-                y = bodyY + bodyH + stackGap;
+                // Subtle 2px per-item lifetime progress hairline
+                float progressY = rowY + row.RowH - progressH;
+                float innerW = panelW - 2f;
+                _canvas.DrawRect(panelX + 1f, progressY, innerW, progressH, trackCol);
+                float remainingFrac = entry.ComputeRemainingFraction(nowMs);
+                float timerW = Math.Max(0f, innerW * remainingFrac);
+                if (timerW > 0.5f)
+                {
+                    _canvas.DrawRect(panelX + 1f, progressY, timerW, progressH, progressCol);
+                }
+
+                // Subtle 1px divider between stacked items
+                if (i < visibleCount - 1)
+                {
+                    Color dividerCol = ScaleAlpha(Color.FromArgb(20, 255, 255, 255), alpha);
+                    _canvas.DrawRect(panelX + 1f, rowY + row.RowH - 1f, innerW, 1f, dividerCol);
+                }
+
+                rowY += row.RowH;
             }
+
+            // Subtle 1px uniform outer border around the unified panel
+            _canvas.DrawRect(panelX, topY, panelW, 1f, outerBorderCol);
+            _canvas.DrawRect(panelX, topY + totalH - 1f, panelW, 1f, outerBorderCol);
+            _canvas.DrawRect(panelX, topY, 1f, totalH, outerBorderCol);
+            _canvas.DrawRect(panelX + panelW - 1f, topY, 1f, totalH, outerBorderCol);
+        }
+
+        private static string FormatToastRowMessage(EvoVToastEntry entry)
+        {
+            if (string.IsNullOrWhiteSpace(entry.Title))
+            {
+                return entry.Message;
+            }
+
+            string title = entry.Title.Trim();
+            if (string.Equals(title, "EVOV", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(title, "BERHASIL", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(title, "PERINGATAN", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(title, "BAHAYA", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(title, "INFO", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(title, "NOTIFIKASI", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(title, "UPDATE", StringComparison.OrdinalIgnoreCase))
+            {
+                return entry.Message;
+            }
+
+            return $"{title}: {entry.Message}";
         }
 
         private void SplitToastLines(string message, float maxWidth, float scale, out string line1, out string line2)

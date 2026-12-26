@@ -351,7 +351,8 @@ namespace EvoV.Inventory
         private static int FindNthOccupiedSlot(InventoryData inventory, int index)
         {
             int occupied = 0;
-            for (int slot = 0; slot < InventoryData.MaxSlots; slot++)
+            int maxSlots = inventory.EffectiveMaxSlots;
+            for (int slot = 0; slot < maxSlots; slot++)
             {
                 if (inventory.GetSlot(slot) != null)
                 {

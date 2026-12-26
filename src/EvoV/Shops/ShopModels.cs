@@ -68,6 +68,29 @@ namespace EvoV.Shops
     }
 
     /// <summary>
+    /// Physical door lock rule for an optional walk-in MLO shop/pharmacy.
+    /// </summary>
+    public readonly struct ShopDoorLockSpec
+    {
+        public ShopDoorLockSpec(int modelHash, float x, float y, float z, bool locked, string label = null)
+        {
+            ModelHash = modelHash;
+            X = x;
+            Y = y;
+            Z = z;
+            Locked = locked;
+            Label = label ?? string.Empty;
+        }
+
+        public int ModelHash { get; }
+        public float X { get; }
+        public float Y { get; }
+        public float Z { get; }
+        public bool Locked { get; }
+        public string Label { get; }
+    }
+
+    /// <summary>
     /// Immutable descriptor for one convenience store counter, cashier NPC, and back-room safe.
     /// </summary>
     public sealed class ShopLocation
@@ -108,7 +131,9 @@ namespace EvoV.Shops
             int blipSprite = DefaultStoreBlipSprite,
             int? blipColor = null,
             bool blipShortRange = true,
-            bool canBeRobbed = true)
+            bool canBeRobbed = true,
+            bool requiresInteriorLoaded = false,
+            IReadOnlyList<ShopDoorLockSpec> doorLocks = null)
         {
             Id = id ?? string.Empty;
             Name = name ?? string.Empty;
@@ -135,6 +160,8 @@ namespace EvoV.Shops
             BlipColor = blipColor ?? DefaultColorForBrand(brand);
             BlipShortRange = blipShortRange;
             CanBeRobbed = canBeRobbed;
+            RequiresInteriorLoaded = requiresInteriorLoaded;
+            DoorLocks = doorLocks;
         }
 
         public string Id { get; }
@@ -186,6 +213,10 @@ namespace EvoV.Shops
         public bool BlipShortRange { get; }
 
         public bool CanBeRobbed { get; }
+
+        public bool RequiresInteriorLoaded { get; }
+
+        public IReadOnlyList<ShopDoorLockSpec> DoorLocks { get; }
 
         public static int DefaultColorForBrand(ShopBrand brand)
         {
@@ -436,9 +467,100 @@ namespace EvoV.Shops
         };
 
         /// <summary>
+        /// Optional walk-in MLO pharmacy locations (auto-enabled only when the MLO interior is installed).
+        /// </summary>
+        public static readonly IReadOnlyList<ShopLocation> DefaultMloPharmacyLocations = new List<ShopLocation>
+        {
+            new ShopLocation(
+                "mlo_pharmacy_little_seoul",
+                "Apotek Little Seoul",
+                "Little Seoul",
+                ShopBrand.HospitalPharmacy,
+                counterX: -658.37f,
+                counterY: -867.69f,
+                counterZ: 24.58f,
+                clerkX: -659.28f,
+                clerkY: -867.79f,
+                clerkZ: 23.78f,
+                clerkHeading: 271.0f,
+                safeX: 0f,
+                safeY: 0f,
+                safeZ: 0f,
+                registerPayoutMin: 0,
+                registerPayoutMax: 0,
+                safePayoutMin: 0,
+                safePayoutMax: 0,
+                interactRadius: 2.6f,
+                blipSprite: ShopLocation.HospitalBlipSprite,
+                blipColor: ShopLocation.BlipColorHospital,
+                blipShortRange: true,
+                canBeRobbed: false,
+                requiresInteriorLoaded: true,
+                doorLocks: new List<ShopDoorLockSpec>
+                {
+                    new ShopDoorLockSpec(-52575179, -655.5247f, -871.3666f, 24.8427f, locked: false, "Pintu Utama"),
+                    new ShopDoorLockSpec(1939954886, -660.2747f, -873.1987f, 24.9254f, locked: true, "Pintu Gudang"),
+                    new ShopDoorLockSpec(263193286, -660.4904f, -876.7087f, 24.8073f, locked: true, "Pintu Ruang Perawatan"),
+                    new ShopDoorLockSpec(1173348778, -661.7864f, -876.7380f, 24.9411f, locked: true, "Pintu Lorong Belakang"),
+                    new ShopDoorLockSpec(1173348778, -675.5421f, -885.6037f, 24.8489f, locked: true, "Pintu Keluar Belakang")
+                })
+        };
+
+        /// <summary>
         /// Combined list of all 20 convenience stores and 5 hospital pharmacies.
         /// </summary>
         public static readonly IReadOnlyList<ShopLocation> AllDefaultLocations = BuildAllDefaultLocations();
+
+        /// <summary>
+        /// Combined list of all default locations plus optional walk-in MLO pharmacies.
+        /// </summary>
+        public static readonly IReadOnlyList<ShopLocation> AllLocationsWithMlo = BuildAllLocationsWithMlo();
+
+        /// <summary>
+        /// Resolves a human-readable door label for a world door by matching registered MLO door specs
+        /// (hash + spatial proximity). Falls back to "Pintu Terdekat" when not registered.
+        /// </summary>
+        public static string ResolveDoorDisplayName(
+            int modelHash,
+            float x,
+            float y,
+            float z,
+            float maxDistance = 2.0f)
+        {
+            float maxDistSq = maxDistance * maxDistance;
+            string bestLabel = null;
+            float bestDistSq = float.MaxValue;
+
+            for (int i = 0; i < AllLocationsWithMlo.Count; i++)
+            {
+                ShopLocation loc = AllLocationsWithMlo[i];
+                if (loc == null || loc.DoorLocks == null || loc.DoorLocks.Count == 0)
+                {
+                    continue;
+                }
+
+                for (int d = 0; d < loc.DoorLocks.Count; d++)
+                {
+                    ShopDoorLockSpec spec = loc.DoorLocks[d];
+                    if (spec.ModelHash != modelHash || string.IsNullOrWhiteSpace(spec.Label))
+                    {
+                        continue;
+                    }
+
+                    float dx = spec.X - x;
+                    float dy = spec.Y - y;
+                    float dz = spec.Z - z;
+                    float distSq = dx * dx + dy * dy + dz * dz;
+                    if (distSq <= maxDistSq && distSq < bestDistSq)
+                    {
+                        bestDistSq = distSq;
+                        bestLabel = spec.Label.Trim();
+                    }
+                }
+            }
+
+            return !string.IsNullOrEmpty(bestLabel) ? bestLabel : "Pintu Terdekat";
+        }
 
         private static IReadOnlyList<ShopLocation> BuildAllDefaultLocations()
         {
@@ -451,6 +573,22 @@ namespace EvoV.Shops
             for (int i = 0; i < DefaultHospitalLocations.Count; i++)
             {
                 combined.Add(DefaultHospitalLocations[i]);
+            }
+
+            return combined;
+        }
+
+        private static IReadOnlyList<ShopLocation> BuildAllLocationsWithMlo()
+        {
+            var combined = new List<ShopLocation>(AllDefaultLocations.Count + DefaultMloPharmacyLocations.Count);
+            for (int i = 0; i < AllDefaultLocations.Count; i++)
+            {
+                combined.Add(AllDefaultLocations[i]);
+            }
+
+            for (int i = 0; i < DefaultMloPharmacyLocations.Count; i++)
+            {
+                combined.Add(DefaultMloPharmacyLocations[i]);
             }
 
             return combined;

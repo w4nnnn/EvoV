@@ -84,6 +84,9 @@ namespace EvoV.Core
         public bool SmartHudEnabled { get; set; }
 
         [DataMember]
+        public bool DevModeEnabled { get; set; }
+
+        [DataMember]
         public int MaxLogFileSizeKb { get; set; }
 
         [DataMember]
@@ -158,6 +161,7 @@ namespace EvoV.Core
             EnableDebugLog = false;
             ShowDebugOverlay = false;
             SmartHudEnabled = true;
+            DevModeEnabled = false;
             MaxLogFileSizeKb = 1024;
             LastActiveProfileId = string.Empty;
             EnableAiNpcChat = true;

@@ -1,3 +1,4 @@
+using EvoV.Shops;
 using EvoV.UI;
 using Xunit;
 
@@ -78,6 +79,40 @@ namespace EvoV.Tests.UI
 
             Assert.Single(feed.Entries);
             Assert.Equal("Long", feed.Entries[0].Message);
+        }
+
+        [Fact]
+        public void Parser_DoesNotSplitColonInsideParentheses()
+        {
+            EvoVToastParser.ParseStructured(
+                "~g~Dev Pintu DIBUKA (Hash: 1939954886)",
+                out EvoVToastTone tone,
+                out string title,
+                out string body,
+                out string badge);
+
+            Assert.Equal(EvoVToastTone.Success, tone);
+            Assert.Equal("BERHASIL", title);
+            Assert.Equal("Dev Pintu DIBUKA (Hash: 1939954886)", body);
+            Assert.Equal("OK", badge);
+        }
+
+        [Fact]
+        public void ShopCatalog_ResolveDoorDisplayName_ReturnsHumanFriendlyDoorLabel()
+        {
+            string pharmacyStorageDoor = ShopCatalog.ResolveDoorDisplayName(
+                1939954886,
+                -660.2747f,
+                -873.1987f,
+                24.9254f);
+            string unknownDoor = ShopCatalog.ResolveDoorDisplayName(
+                999999,
+                0f,
+                0f,
+                0f);
+
+            Assert.Equal("Pintu Gudang", pharmacyStorageDoor);
+            Assert.Equal("Pintu Terdekat", unknownDoor);
         }
     }
 }
