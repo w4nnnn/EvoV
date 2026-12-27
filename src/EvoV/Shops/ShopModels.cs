@@ -142,7 +142,8 @@ namespace EvoV.Shops
             bool blipShortRange = true,
             bool canBeRobbed = true,
             bool requiresInteriorLoaded = false,
-            IReadOnlyList<ShopDoorLockSpec> doorLocks = null)
+            IReadOnlyList<ShopDoorLockSpec> doorLocks = null,
+            string clerkScenario = null)
         {
             Id = id ?? string.Empty;
             Name = name ?? string.Empty;
@@ -171,6 +172,7 @@ namespace EvoV.Shops
             CanBeRobbed = canBeRobbed;
             RequiresInteriorLoaded = requiresInteriorLoaded;
             DoorLocks = doorLocks;
+            ClerkScenario = clerkScenario;
         }
 
         public string Id { get; }
@@ -226,6 +228,8 @@ namespace EvoV.Shops
         public bool RequiresInteriorLoaded { get; }
 
         public IReadOnlyList<ShopDoorLockSpec> DoorLocks { get; }
+
+        public string ClerkScenario { get; }
 
         public static int DefaultColorForBrand(ShopBrand brand)
         {
@@ -443,39 +447,6 @@ namespace EvoV.Shops
         };
 
         /// <summary>
-        /// 5 hospital pharmacy counters across Los Santos and Blaine County (non-robbable,
-        /// staffed by hospital medical personnel, selling full medical supplies).
-        /// </summary>
-        public static readonly IReadOnlyList<ShopLocation> DefaultHospitalLocations = new List<ShopLocation>
-        {
-            new ShopLocation("hospital_pillbox", "Apotek Pillbox Hill Medical", "Pillbox Hill", ShopBrand.HospitalPharmacy,
-                358.56f, -593.77f, 28.79f, 357.43f, -593.36f, 27.79f, 250.0f,
-                0f, 0f, 0f, 0, 0, 0, 0, interactRadius: 3.0f,
-                blipSprite: ShopLocation.HospitalBlipSprite, blipColor: ShopLocation.BlipColorHospital,
-                blipShortRange: true, canBeRobbed: false),
-            new ShopLocation("hospital_central_ls", "Apotek Central LS Medical", "Davis", ShopBrand.HospitalPharmacy,
-                338.93f, -1394.19f, 32.51f, 339.85f, -1394.96f, 31.51f, 50.0f,
-                0f, 0f, 0f, 0, 0, 0, 0, interactRadius: 3.0f,
-                blipSprite: ShopLocation.HospitalBlipSprite, blipColor: ShopLocation.BlipColorHospital,
-                blipShortRange: true, canBeRobbed: false),
-            new ShopLocation("hospital_mount_zonah", "Apotek Mount Zonah Medical", "Rockford Hills", ShopBrand.HospitalPharmacy,
-                -450.85f, -340.62f, 34.50f, -449.67f, -340.83f, 33.50f, 80.0f,
-                0f, 0f, 0f, 0, 0, 0, 0, interactRadius: 3.0f,
-                blipSprite: ShopLocation.HospitalBlipSprite, blipColor: ShopLocation.BlipColorHospital,
-                blipShortRange: true, canBeRobbed: false),
-            new ShopLocation("hospital_sandy_shores", "Apotek Sandy Shores Medical", "Sandy Shores", ShopBrand.HospitalPharmacy,
-                1840.01f, 3671.86f, 34.28f, 1839.41f, 3672.90f, 33.28f, 210.0f,
-                0f, 0f, 0f, 0, 0, 0, 0, interactRadius: 3.0f,
-                blipSprite: ShopLocation.HospitalBlipSprite, blipColor: ShopLocation.BlipColorHospital,
-                blipShortRange: true, canBeRobbed: false),
-            new ShopLocation("hospital_paleto_bay", "Apotek Paleto Bay Medical", "Paleto Bay", ShopBrand.HospitalPharmacy,
-                -246.91f, 6332.08f, 32.43f, -247.76f, 6331.23f, 31.43f, 315.0f,
-                0f, 0f, 0f, 0, 0, 0, 0, interactRadius: 3.0f,
-                blipSprite: ShopLocation.HospitalBlipSprite, blipColor: ShopLocation.BlipColorHospital,
-                blipShortRange: true, canBeRobbed: false)
-        };
-
-        /// <summary>
         /// Optional walk-in MLO pharmacy locations (auto-enabled only when the MLO interior is installed).
         /// </summary>
         public static readonly IReadOnlyList<ShopLocation> DefaultMloPharmacyLocations = new List<ShopLocation>
@@ -512,11 +483,136 @@ namespace EvoV.Shops
                     new ShopDoorLockSpec(263193286, -660.4904f, -876.7087f, 24.8073f, locked: true, "Pintu Ruang Perawatan"),
                     new ShopDoorLockSpec(1173348778, -661.7864f, -876.7380f, 24.9411f, locked: true, "Pintu Lorong Belakang"),
                     new ShopDoorLockSpec(1173348778, -675.5421f, -885.6037f, 24.8489f, locked: true, "Pintu Keluar Belakang")
-                })
+                }),
+            new ShopLocation(
+                "mlo_pharmacy_grapeseed",
+                "Klinik & Apotek Grapeseed",
+                "Grapeseed",
+                ShopBrand.HospitalPharmacy,
+                counterX: 1651.14f,
+                counterY: 4869.98f,
+                counterZ: 42.05f,
+                clerkX: 1650.25f,
+                clerkY: 4870.28f,
+                clerkZ: 41.10f,
+                clerkHeading: 281.7f,
+                safeX: 0f,
+                safeY: 0f,
+                safeZ: 0f,
+                registerPayoutMin: 0,
+                registerPayoutMax: 0,
+                safePayoutMin: 0,
+                safePayoutMax: 0,
+                interactRadius: 2.6f,
+                blipSprite: ShopLocation.HospitalBlipSprite,
+                blipColor: ShopLocation.BlipColorHospital,
+                blipShortRange: true,
+                canBeRobbed: false,
+                requiresInteriorLoaded: true,
+                doorLocks: new List<ShopDoorLockSpec>
+                {
+                    new ShopDoorLockSpec(481938334, 1654.6840f, 4873.5680f, 42.2630f, locked: false, "Pintu Utama"),
+                    new ShopDoorLockSpec(-1893735662, 1647.3600f, 4871.2820f, 42.6351f, locked: true, "Pintu Ruang Konsultasi"),
+                    new ShopDoorLockSpec(1939954886, 1644.2960f, 4873.4260f, 42.2618f, locked: true, "Pintu Ruang Tindakan"),
+                    new ShopDoorLockSpec(-624865139, 1639.4360f, 4871.3220f, 42.2506f, locked: true, "Pintu WC"),
+                    new ShopDoorLockSpec(1562995625, 1639.8410f, 4874.1240f, 42.2669f, locked: true, "Pintu Ruang Belakang"),
+                    new ShopDoorLockSpec(-316280517, 1638.4550f, 4875.6920f, 42.1286f, locked: true, "Pintu Keluar Belakang")
+                }),
+            new ShopLocation(
+                "mlo_pharmacy_downtown",
+                "Apotek Pop's Pills",
+                "Hawick",
+                ShopBrand.HospitalPharmacy,
+                counterX: 109.51f,
+                counterY: 4.77f,
+                counterZ: 67.45f,
+                clerkX: 110.11f,
+                clerkY: 5.63f,
+                clerkZ: 66.77f,
+                clerkHeading: 170.0f,
+                safeX: 0f,
+                safeY: 0f,
+                safeZ: 0f,
+                registerPayoutMin: 0,
+                registerPayoutMax: 0,
+                safePayoutMin: 0,
+                safePayoutMax: 0,
+                interactRadius: 2.6f,
+                blipSprite: ShopLocation.HospitalBlipSprite,
+                blipColor: ShopLocation.BlipColorHospital,
+                blipShortRange: true,
+                canBeRobbed: false,
+                requiresInteriorLoaded: true,
+                doorLocks: new List<ShopDoorLockSpec>
+                {
+                    new ShopDoorLockSpec(-595689818, 113.2784f, -4.9104f, 68.3425f, locked: false, "Pintu Utama Kiri"),
+                    new ShopDoorLockSpec(-595689818, 115.3203f, -4.1672f, 68.3425f, locked: false, "Pintu Utama Kanan"),
+                    new ShopDoorLockSpec(-184941205, 114.1363f, 6.4773f, 67.9432f, locked: true, "Pintu Ruang Staf"),
+                    new ShopDoorLockSpec(968861972, 106.1614f, 9.4067f, 67.9432f, locked: true, "Pintu Ruang Belakang")
+                },
+                clerkScenario: "amb@prop_human_seat_chair@male@generic@base"),
+            new ShopLocation(
+                "mlo_pharmacy_southside",
+                "Apotek Southside",
+                "Davis",
+                ShopBrand.HospitalPharmacy,
+                counterX: 211.21f,
+                counterY: -1839.00f,
+                counterZ: 27.39f,
+                clerkX: 210.79f,
+                clerkY: -1839.41f,
+                clerkZ: 26.57f,
+                clerkHeading: 329.2f,
+                safeX: 0f,
+                safeY: 0f,
+                safeZ: 0f,
+                registerPayoutMin: 0,
+                registerPayoutMax: 0,
+                safePayoutMin: 0,
+                safePayoutMax: 0,
+                interactRadius: 2.6f,
+                blipSprite: ShopLocation.HospitalBlipSprite,
+                blipColor: ShopLocation.BlipColorHospital,
+                blipShortRange: true,
+                canBeRobbed: false,
+                requiresInteriorLoaded: true,
+                doorLocks: new List<ShopDoorLockSpec>
+                {
+                    new ShopDoorLockSpec(580361003, 214.0652f, -1836.0400f, 27.7838f, locked: false, "Pintu Utama"),
+                    new ShopDoorLockSpec(-1625169788, 208.1532f, -1838.5530f, 27.6450f, locked: true, "Pintu Ruang Staf"),
+                    new ShopDoorLockSpec(-1726331785, 211.5767f, -1841.7430f, 27.7154f, locked: true, "Pintu Ruang Belakang"),
+                    new ShopDoorLockSpec(452874391, 206.4332f, -1850.6710f, 27.5967f, locked: true, "Pintu Keluar Belakang")
+                }),
+            new ShopLocation(
+                "mlo_hospital_paleto_bay",
+                "Rumah Sakit Paleto Bay",
+                "Paleto Bay",
+                ShopBrand.HospitalPharmacy,
+                counterX: -254.70f,
+                counterY: 6331.08f,
+                counterZ: 32.52f,
+                clerkX: -255.73f,
+                clerkY: 6330.35f,
+                clerkZ: 31.43f,
+                clerkHeading: 298.1f,
+                safeX: 0f,
+                safeY: 0f,
+                safeZ: 0f,
+                registerPayoutMin: 0,
+                registerPayoutMax: 0,
+                safePayoutMin: 0,
+                safePayoutMax: 0,
+                interactRadius: 2.6f,
+                blipSprite: ShopLocation.HospitalBlipSprite,
+                blipColor: ShopLocation.BlipColorHospital,
+                blipShortRange: true,
+                canBeRobbed: false,
+                requiresInteriorLoaded: true,
+                doorLocks: null)
         };
 
         /// <summary>
-        /// Combined list of all 20 convenience stores and 5 hospital pharmacies.
+        /// All 20 default retail convenience store locations.
         /// </summary>
         public static readonly IReadOnlyList<ShopLocation> AllDefaultLocations = BuildAllDefaultLocations();
 
@@ -573,15 +669,10 @@ namespace EvoV.Shops
 
         private static IReadOnlyList<ShopLocation> BuildAllDefaultLocations()
         {
-            var combined = new List<ShopLocation>(DefaultLocations.Count + DefaultHospitalLocations.Count);
+            var combined = new List<ShopLocation>(DefaultLocations.Count);
             for (int i = 0; i < DefaultLocations.Count; i++)
             {
                 combined.Add(DefaultLocations[i]);
-            }
-
-            for (int i = 0; i < DefaultHospitalLocations.Count; i++)
-            {
-                combined.Add(DefaultHospitalLocations[i]);
             }
 
             return combined;
@@ -645,7 +736,7 @@ namespace EvoV.Shops
                 case ShopBrand.LtdGasoline: return "LTD Gasoline";
                 case ShopBrand.RobsLiquor: return "Rob's Liquor";
                 case ShopBrand.AceLiquor: return "Ace Liquor";
-                case ShopBrand.HospitalPharmacy: return "Apotek Rumah Sakit";
+                case ShopBrand.HospitalPharmacy: return "Apotek";
                 default: return "24/7 Supermarket";
             }
         }

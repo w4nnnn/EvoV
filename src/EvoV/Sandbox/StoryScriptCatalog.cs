@@ -108,14 +108,15 @@ namespace EvoV.Sandbox
         };
 
         // BlipSprite values preserved from SHVDNE BlipSprite.cs:
-        // 6 = Player, 7 = North, 8 = Waypoint, 61 = Hospital,
+        // 6 = Player, 7 = North, 8 = Waypoint,
         // 162 = PointOfInterest, 185 = PlayerPositon, 425 = PlayerNoColor.
+        // Note: Sprite 61 (Hospital) is intentionally NOT globally protected so vanilla/legacy
+        // hospital blips are suppressed while EvoV's MLO pharmacy blips stay protected by handle.
         private static readonly int[] ProtectedBlipSpriteList =
         {
             6,
             7,
             8,
-            61,
             162,
             185,
             425
@@ -127,6 +128,7 @@ namespace EvoV.Sandbox
             // Safehouses, properties & stores
             40,  // Safehouse
             52,  // Store
+            61,  // Hospital (vanilla/legacy hospital blips; MLO pharmacies use handle protection)
             67,  // ArmoredTruck
             68,  // TowTruck
             71,  // Barber

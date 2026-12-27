@@ -824,6 +824,18 @@ namespace EvoV.UI
             float maxRowContentW = 0f;
             float totalBodyH = 0f;
 
+            // Count active entries first so a single toast can promote its source title to the header cleanly
+            int activeCount = 0;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                if (entries[i].ComputeAlphaFactor(nowMs) > 0.01f)
+                {
+                    activeCount++;
+                }
+            }
+
+            bool singleToastMode = activeCount == 1;
+
             for (int i = 0; i < entries.Count; i++)
             {
                 EvoVToastEntry entry = entries[i];
@@ -833,7 +845,7 @@ namespace EvoV.UI
                     continue;
                 }
 
-                string displayMessage = FormatToastRowMessage(entry);
+                string displayMessage = singleToastMode ? entry.Message : FormatToastRowMessage(entry);
                 float tagTextW = _canvas.MeasureTextWidth(entry.Badge, tagScale, Font.ChaletLondon);
                 float tagW = Math.Max(32f, tagTextW + 12f);
                 float maxMsgW = Math.Max(100f, maxPanelW - padX - dotSize - dotGap - tagGap - tagW - padX);
@@ -877,9 +889,18 @@ namespace EvoV.UI
                 return;
             }
 
+            string headerTitle = "NOTIFIKASI";
+            if (visibleCount == 1 && !string.IsNullOrWhiteSpace(rows[0].Entry.Title))
+            {
+                headerTitle = rows[0].Entry.Title.Trim().ToUpperInvariant();
+            }
+
+            bool showCountBox = visibleCount > 1;
             string countText = visibleCount.ToString();
-            float countBoxW = Math.Max(20f, _canvas.MeasureTextWidth(countText, countScale, Font.ChaletLondon) + 10f);
-            float headerMinW = padX + _canvas.MeasureTextWidth("NOTIFIKASI", titleScale, Font.ChaletLondon) + 16f + countBoxW + padX;
+            float countBoxW = showCountBox
+                ? Math.Max(20f, _canvas.MeasureTextWidth(countText, countScale, Font.ChaletLondon) + 10f)
+                : 0f;
+            float headerMinW = padX + _canvas.MeasureTextWidth(headerTitle, titleScale, Font.ChaletLondon) + (showCountBox ? 16f + countBoxW : 0f) + padX;
 
             float panelW = EvoVMath.ClampFloat(Math.Max(maxRowContentW, headerMinW), minPanelW, maxPanelW);
             float panelX = rightX - panelW;
@@ -895,7 +916,7 @@ namespace EvoV.UI
             // Unified Header
             _canvas.DrawRect(panelX, topY, panelW, headerH, headerBg);
             _canvas.DrawTextCenteredY(
-                "NOTIFIKASI",
+                headerTitle,
                 panelX + padX,
                 topY,
                 headerH,
@@ -904,18 +925,21 @@ namespace EvoV.UI
                 Alignment.Left,
                 Font.ChaletLondon);
 
-            float countBoxX = panelX + panelW - padX - countBoxW;
-            float countBoxY = topY + (headerH - tagH) * 0.5f;
-            _canvas.DrawRect(countBoxX, countBoxY, countBoxW, tagH, countBg);
-            _canvas.DrawTextCenteredY(
-                countText,
-                countBoxX + countBoxW * 0.5f,
-                countBoxY,
-                tagH,
-                countScale,
-                countTextCol,
-                Alignment.Center,
-                Font.ChaletLondon);
+            if (showCountBox)
+            {
+                float countBoxX = panelX + panelW - padX - countBoxW;
+                float countBoxY = topY + (headerH - tagH) * 0.5f;
+                _canvas.DrawRect(countBoxX, countBoxY, countBoxW, tagH, countBg);
+                _canvas.DrawTextCenteredY(
+                    countText,
+                    countBoxX + countBoxW * 0.5f,
+                    countBoxY,
+                    tagH,
+                    countScale,
+                    countTextCol,
+                    Alignment.Center,
+                    Font.ChaletLondon);
+            }
 
             // Unified Body
             float bodyTopY = topY + headerH;

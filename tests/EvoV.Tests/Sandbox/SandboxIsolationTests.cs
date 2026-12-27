@@ -67,7 +67,7 @@ namespace EvoV.Tests.Sandbox
         [InlineData(6, true)]    // Player
         [InlineData(7, true)]    // North
         [InlineData(8, true)]    // Waypoint
-        [InlineData(61, true)]   // Hospital
+        [InlineData(61, false)]  // Hospital (vanilla suppressed; EvoV MLO pharmacies protected by handle)
         [InlineData(162, true)]  // PointOfInterest
         [InlineData(185, true)]  // PlayerPositon
         [InlineData(425, true)]  // PlayerNoColor

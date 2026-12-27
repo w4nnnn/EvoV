@@ -286,11 +286,6 @@ namespace EvoV.Tests.Interiors
                 InteriorCatalog.SimeonDealershipId,
                 InteriorCatalog.VangelicoJewelStoreId,
                 InteriorCatalog.FibLobbyId,
-                InteriorCatalog.LifeinvaderLobbyId,
-                InteriorCatalog.LesterFactoryId,
-                InteriorCatalog.CluckinBellFarmsId,
-                InteriorCatalog.ONeilRanchFarmhouseId,
-                InteriorCatalog.LostMcSafehouseId,
                 InteriorCatalog.MaxRendaShopId,
                 InteriorCatalog.VanillaUnicornStripClubId
             };
@@ -310,9 +305,6 @@ namespace EvoV.Tests.Interiors
                 InteriorCatalog.SimeonDealershipId,
                 InteriorCatalog.VangelicoJewelStoreId,
                 InteriorCatalog.FibLobbyId,
-                InteriorCatalog.LifeinvaderLobbyId,
-                InteriorCatalog.LesterFactoryId,
-                InteriorCatalog.CluckinBellFarmsId,
                 InteriorCatalog.VanillaUnicornStripClubId
             };
 
@@ -325,14 +317,14 @@ namespace EvoV.Tests.Interiors
             }
 
             IReadOnlyList<InteriorSpec> walkIns = InteriorCatalog.GetByEntryMode(InteriorEntryMode.WalkIn);
-            Assert.Equal(21, walkIns.Count); // 10 public walk-ins + 9 Ammu-Nation + 2 Gun Clubs
+            Assert.Equal(16, walkIns.Count); // 5 public walk-ins + 9 Ammu-Nation + 2 Gun Clubs
 
             IReadOnlyList<InteriorSpec> publicSpecs = InteriorCatalog.GetByCategory(InteriorCategory.Public);
-            Assert.Equal(21, publicSpecs.Count); // 21 walk-ins
+            Assert.Equal(16, publicSpecs.Count); // 16 walk-ins
         }
 
         [Fact]
-        public void InteriorCatalog_SimeonAndLester_DefineExpectedEntitySetRules()
+        public void InteriorCatalog_Simeon_DefinesExpectedEntitySetRules()
         {
             InteriorSpec simeon = InteriorCatalog.FindById(InteriorCatalog.SimeonDealershipId);
             Assert.NotNull(simeon);
@@ -340,13 +332,6 @@ namespace EvoV.Tests.Interiors
             Assert.Contains(simeon.DefaultEntitySets, e => e.Name == "csr_beforeMission");
             Assert.Contains(simeon.DefaultEntitySets, e => e.Name == "shutter_open");
             Assert.Contains("shutter_closed", simeon.DisabledEntitySets);
-
-            InteriorSpec lester = InteriorCatalog.FindById(InteriorCatalog.LesterFactoryId);
-            Assert.NotNull(lester);
-            Assert.Contains("id2_14_during_door", lester.RequiredIpls);
-            Assert.Contains("id2_14_during1", lester.RequiredIpls);
-            Assert.Contains("V_53_Agency_Blueprint", lester.DisabledEntitySets);
-            Assert.Contains("v_53_agency _overalls", lester.DisabledEntitySets);
         }
 
         [Fact]
@@ -484,9 +469,9 @@ namespace EvoV.Tests.Interiors
         {
             var tracker = new WalkInInteriorTracker();
             InteriorSpec simeon = InteriorCatalog.FindById(InteriorCatalog.SimeonDealershipId);
-            InteriorSpec farmhouse = InteriorCatalog.FindById(InteriorCatalog.ONeilRanchFarmhouseId);
+            InteriorSpec maxRenda = InteriorCatalog.FindById(InteriorCatalog.MaxRendaShopId);
             Assert.NotNull(simeon);
-            Assert.NotNull(farmhouse);
+            Assert.NotNull(maxRenda);
 
             Assert.True(tracker.ShouldRunDoorUnlock(1000));
             tracker.MarkDoorUnlockRan(1000);
@@ -507,16 +492,15 @@ namespace EvoV.Tests.Interiors
 
             // Interiors without door rules are excluded from door unlock sweep
             Assert.False(tracker.IsWithinDoorUnlockRange(
-                farmhouse,
-                farmhouse.InteriorPosition.X,
-                farmhouse.InteriorPosition.Y,
-                farmhouse.InteriorPosition.Z));
+                maxRenda,
+                maxRenda.InteriorPosition.X,
+                maxRenda.InteriorPosition.Y,
+                maxRenda.InteriorPosition.Z));
 
             // Verify critical fake/shut IPL removals from InteriorsV reference
             Assert.Contains("fakeint", simeon.RemovedIpls);
             Assert.Contains("fakeint_lod", simeon.RemovedIpls);
-            Assert.Contains("facelobbyfake", InteriorCatalog.FindById(InteriorCatalog.LifeinvaderLobbyId).RemovedIpls);
-            Assert.Contains("bh1_16_doors_shut", InteriorCatalog.FindById(InteriorCatalog.MaxRendaShopId).RemovedIpls);
+            Assert.Contains("bh1_16_doors_shut", maxRenda.RemovedIpls);
         }
 
         [Fact]

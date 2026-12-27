@@ -49,11 +49,6 @@ namespace EvoV.Interiors
         public const string SimeonDealershipId = "public_simeon_dealership";
         public const string VangelicoJewelStoreId = "public_vangelico_jewel_store";
         public const string FibLobbyId = "public_fib_lobby";
-        public const string LifeinvaderLobbyId = "public_lifeinvader_lobby";
-        public const string LesterFactoryId = "public_lester_factory";
-        public const string CluckinBellFarmsId = "public_cluckin_bell_farms";
-        public const string ONeilRanchFarmhouseId = "public_oneil_ranch_farmhouse";
-        public const string LostMcSafehouseId = "public_lost_mc_safehouse";
         public const string MaxRendaShopId = "public_max_renda_shop";
         public const string VanillaUnicornStripClubId = "public_vanilla_unicorn_stripclub";
 
@@ -67,14 +62,6 @@ namespace EvoV.Interiors
         private const int DoorHashHeistJewelersR = -1965020851;
         private const int DoorHashFibFrontL = 756894459;
         private const int DoorHashFibFrontR = 476981677;
-        private const int DoorHashLifeInvaderFrontL = -1563127729;
-        private const int DoorHashLifeInvaderFrontR = 759145763;
-        private const int DoorHashLifeInvaderRearL = -84399179;
-        private const int DoorHashLifeInvaderRearR = -461898059;
-        private const int DoorHashLifeInvaderOfficeUp = -1772472848;
-        private const int DoorHashSweatshopL = -826072862;
-        private const int DoorHashSweatshopR = 763780711;
-        private const int DoorHashChickenFactoryExtGate = -1331552374;
         private const int DoorHashStripClubFront = 1840510598;
         private const int DoorHashStripClubRear = 1382825971;
 
@@ -524,113 +511,6 @@ namespace EvoV.Interiors
                 new InteriorDoorLockSpec(1219957182, new InteriorPoint3(139.1689f, -764.4418f, 44.75182f))
             });
 
-        private static readonly InteriorSpec LifeinvaderLobbySpec = CreatePublicWalkIn(
-            id: LifeinvaderLobbyId,
-            name: "Lifeinvader Office",
-            position: new InteriorPoint3(-1050.0f, -235.0f, 40.0f),
-            requiredIpls: new[] { "facelobby", "facelobby_lod" },
-            removedIpls: new[] { "facelobbyfake", "facelobbyfake_lod" },
-            blipSprite: 475,
-            blipColor: 1,
-            showBlip: true,
-            doorUnlockRadiusMeters: 90.0f,
-            unlockedDoorSystemHashes: new[]
-            {
-                DoorHashLifeInvaderFrontL,
-                DoorHashLifeInvaderFrontR,
-                DoorHashLifeInvaderRearL,
-                DoorHashLifeInvaderRearR,
-                DoorHashLifeInvaderOfficeUp
-            },
-            unlockedDoors: new[]
-            {
-                new InteriorDoorLockSpec(969847031, new InteriorPoint3(-1057.767f, -237.484f, 43.021f)),
-                new InteriorDoorLockSpec(969847031, new InteriorPoint3(-1063.842f, -240.6464f, 43.021f))
-            });
-
-        private static readonly InteriorSpec LesterFactorySpec = CreatePublicWalkIn(
-            id: LesterFactoryId,
-            name: "Lester's Garment Factory",
-            position: new InteriorPoint3(717.0f, -975.0f, 25.0f),
-            requiredIpls: new[] { "id2_14_during_door", "id2_14_during1", "id2_14_during1_lod" },
-            removedIpls: new[]
-            {
-                "id2_14_pre_no_int",
-                "id2_14_pre_no_int_lod",
-                "id2_14_post_no_int",
-                "id2_14_post_no_int_lod",
-                "id2_14_during2"
-            },
-            disabledEntitySets: new[]
-            {
-                "V_53_Agency_Blueprint",
-                "V_35_KitBag",
-                "V_35_Fireman",
-                "V_35_Body_Armour",
-                "Jewel_Gasmasks",
-                "v_53_agency _overalls"
-            },
-            blipSprite: 473,
-            blipColor: 47,
-            showBlip: true,
-            unlockedDoorSystemHashes: new[]
-            {
-                DoorHashSweatshopL,
-                DoorHashSweatshopR
-            });
-
-        private static readonly InteriorSpec CluckinBellFarmsSpec = CreatePublicWalkIn(
-            id: CluckinBellFarmsId,
-            name: "Cluckin' Bell Farms",
-            position: new InteriorPoint3(-71.0f, 6266.0f, 32.0f),
-            requiredIpls: new[]
-            {
-                "cs1_02_cf_onmission1",
-                "cs1_02_cf_onmission1_lod",
-                "cs1_02_cf_onmission2",
-                "cs1_02_cf_onmission3",
-                "cs1_02_cf_onmission3_lod",
-                "cs1_02_cf_onmission4",
-                "cs1_02_cf_onmission4_lod"
-            },
-            removedIpls: new[] { "cs1_02_cf_offmission", "cs1_02_cf_offmission_lod" },
-            blipSprite: 473,
-            blipColor: 5,
-            showBlip: true,
-            doorUnlockRadiusMeters: 120.0f,
-            unlockedDoorSystemHashes: new[]
-            {
-                DoorHashChickenFactoryExtGate
-            });
-
-        private static readonly InteriorSpec ONeilRanchFarmhouseSpec = CreatePublicWalkIn(
-            id: ONeilRanchFarmhouseId,
-            name: "O'Neil Ranch Farmhouse",
-            position: new InteriorPoint3(2445.0f, 4976.0f, 50.0f),
-            requiredIpls: new[] { "farm", "farmint", "farm_lod", "farm_props", "des_farmhouse" },
-            removedIpls: new[]
-            {
-                "farm_burnt",
-                "farm_burnt_lod",
-                "farm_burnt_props",
-                "farmint_cap",
-                "farmint_cap_lod",
-                "des_farmhs_endimap"
-            },
-            blipSprite: 40,
-            blipColor: 47,
-            showBlip: true);
-
-        private static readonly InteriorSpec LostMcSafehouseSpec = CreatePublicWalkIn(
-            id: LostMcSafehouseId,
-            name: "Lost MC Safehouse",
-            position: new InteriorPoint3(984.1552f, -95.3662f, 74.50f),
-            requiredIpls: new[] { "bkr_bi_hw1_13_int" },
-            blipSprite: 492,
-            blipColor: 1,
-            showBlip: true,
-            requiresMpMap: false);
-
         private static readonly InteriorSpec MaxRendaShopSpec = CreatePublicWalkIn(
             id: MaxRendaShopId,
             name: "Max Renda Shop",
@@ -683,11 +563,6 @@ namespace EvoV.Interiors
             SimeonDealershipSpec,
             VangelicoJewelStoreSpec,
             FibLobbySpec,
-            LifeinvaderLobbySpec,
-            LesterFactorySpec,
-            CluckinBellFarmsSpec,
-            ONeilRanchFarmhouseSpec,
-            LostMcSafehouseSpec,
             MaxRendaShopSpec,
             VanillaUnicornStripClubSpec,
             // Ammu-Nation weapon display hooks (context/bob74_ipl/gtav/ammunations.lua)

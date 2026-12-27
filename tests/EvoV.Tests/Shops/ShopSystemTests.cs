@@ -106,20 +106,18 @@ namespace EvoV.Tests.Shops
         }
 
         [Fact]
-        public void DefaultHospitalLocationsAndOffers_All5ValidNonRobbableAndSellFullMedicalLineup()
+        public void DefaultHospitalOffers_SellFullMedicalLineup_AndLegacyHospitalKiosksRemoved()
         {
-            var ids = new HashSet<string>();
-            Assert.Equal(5, ShopCatalog.DefaultHospitalLocations.Count);
-            Assert.Equal(25, ShopCatalog.AllDefaultLocations.Count);
-
-            foreach (ShopLocation loc in ShopCatalog.DefaultHospitalLocations)
+            Assert.Equal(20, ShopCatalog.AllDefaultLocations.Count);
+            foreach (ShopLocation loc in ShopCatalog.AllLocationsWithMlo)
             {
-                Assert.True(loc.IsValid(), $"Invalid hospital pharmacy: {loc.Id}");
-                Assert.True(ids.Add(loc.Id), $"Duplicate hospital id: {loc.Id}");
-                Assert.Equal(ShopBrand.HospitalPharmacy, loc.Brand);
-                Assert.Equal(ShopLocation.HospitalBlipSprite, loc.BlipSprite);
-                Assert.Equal(ShopLocation.BlipColorHospital, loc.BlipColor);
-                Assert.False(loc.CanBeRobbed);
+                if (loc.Brand == ShopBrand.HospitalPharmacy)
+                {
+                    Assert.True(loc.RequiresInteriorLoaded, $"Legacy non-MLO hospital kiosk should be removed: {loc.Id}");
+                    Assert.Equal(ShopLocation.HospitalBlipSprite, loc.BlipSprite);
+                    Assert.Equal(ShopLocation.BlipColorHospital, loc.BlipColor);
+                    Assert.False(loc.CanBeRobbed);
+                }
             }
 
             var offerNames = new HashSet<string>();
@@ -146,6 +144,10 @@ namespace EvoV.Tests.Shops
                 ShopCatalog.AllLocationsWithMlo.Count);
 
             ShopLocation littleSeoul = null;
+            ShopLocation grapeseed = null;
+            ShopLocation downtown = null;
+            ShopLocation southside = null;
+            ShopLocation paletoHospital = null;
             for (int i = 0; i < ShopCatalog.DefaultMloPharmacyLocations.Count; i++)
             {
                 ShopLocation loc = ShopCatalog.DefaultMloPharmacyLocations[i];
@@ -157,6 +159,22 @@ namespace EvoV.Tests.Shops
                 {
                     littleSeoul = loc;
                 }
+                else if (loc.Id == "mlo_pharmacy_grapeseed")
+                {
+                    grapeseed = loc;
+                }
+                else if (loc.Id == "mlo_pharmacy_downtown")
+                {
+                    downtown = loc;
+                }
+                else if (loc.Id == "mlo_pharmacy_southside")
+                {
+                    southside = loc;
+                }
+                else if (loc.Id == "mlo_hospital_paleto_bay")
+                {
+                    paletoHospital = loc;
+                }
             }
 
             Assert.NotNull(littleSeoul);
@@ -167,6 +185,36 @@ namespace EvoV.Tests.Shops
             {
                 Assert.True(littleSeoul.DoorLocks[i].Locked); // Staff/backroom doors locked
             }
+
+            Assert.NotNull(grapeseed);
+            Assert.NotNull(grapeseed.DoorLocks);
+            Assert.Equal(6, grapeseed.DoorLocks.Count);
+            Assert.False(grapeseed.DoorLocks[0].Locked); // Front entrance stays open
+            for (int i = 1; i < grapeseed.DoorLocks.Count; i++)
+            {
+                Assert.True(grapeseed.DoorLocks[i].Locked); // Consultation/backroom doors locked
+            }
+
+            Assert.NotNull(downtown);
+            Assert.NotNull(downtown.DoorLocks);
+            Assert.Equal(4, downtown.DoorLocks.Count);
+            Assert.False(downtown.DoorLocks[0].Locked); // Double front entrance left
+            Assert.False(downtown.DoorLocks[1].Locked); // Double front entrance right
+            Assert.True(downtown.DoorLocks[2].Locked);  // Staff room door
+            Assert.True(downtown.DoorLocks[3].Locked);  // Backroom door
+
+            Assert.NotNull(southside);
+            Assert.NotNull(southside.DoorLocks);
+            Assert.Equal(4, southside.DoorLocks.Count);
+            Assert.False(southside.DoorLocks[0].Locked); // Front entrance stays open
+            for (int i = 1; i < southside.DoorLocks.Count; i++)
+            {
+                Assert.True(southside.DoorLocks[i].Locked); // Staff/backroom/rear exit doors locked
+            }
+
+            Assert.NotNull(paletoHospital);
+            Assert.Equal("Rumah Sakit Paleto Bay", paletoHospital.Name);
+            Assert.True(paletoHospital.DoorLocks == null || paletoHospital.DoorLocks.Count == 0); // Public hospital: no locked doors
         }
 
         [Fact]

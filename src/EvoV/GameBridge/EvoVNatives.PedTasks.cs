@@ -28,11 +28,14 @@ namespace EvoV.GameBridge
         private const ulong HashTaskHandsUp = 0xF2EAB31979A7F910UL;
         private const ulong HashTaskSmartFleePed = 0x22B0D0E37CCB840DUL;
         private const ulong HashTaskFollowNavMeshToCoord = 0x15D3A79D4E44B913UL;
+        private const ulong HashTaskGoStraightToCoord = 0xD76B57B44F1E6F8BUL;
+        private const ulong HashSetEntityNoCollisionEntity = 0xA53ED5520C07654AUL;
         private const ulong HashTaskCombatPed = 0xF166E48407BAC484UL;
         private const ulong HashTaskTurnPedToFaceEntity = 0x5AD23D40115353ACUL;
         private const ulong HashPlayPedAmbientSpeechNative = 0x8E04FEDD28D42462UL;
         private const ulong HashTaskPlayAnim = 0xEA47FE3719165B94UL;
         private const ulong HashTaskStandStill = 0x919BE13EED931959UL;
+        private const ulong HashTaskStartScenarioAtPosition = 0xFA4EFC79F69D4F07UL;
         private const ulong HashSetPedFleeAttributes = 0x70A2D1137C8ED7C9UL;
         private const ulong HashSetPedCombatAbility = 0xC7622C0D36B2FDA8UL;
         private const ulong HashSetPedAsEnemy = 0x02A0C9720B854BFAUL;
@@ -210,6 +213,43 @@ namespace EvoV.GameBridge
             }
 
             Function.Call((Hash)HashTaskFollowNavMeshToCoord, pedHandle, x, y, z, moveBlendRatio, timeBeforeWarp, 0.25f, 0, 40000.0f);
+        }
+
+        public static void TaskGoStraightToCoord(
+            int pedHandle,
+            float x,
+            float y,
+            float z,
+            float speed = 1.15f,
+            int timeoutMs = -1,
+            float targetHeading = 0f,
+            float distanceToSlide = 0.5f)
+        {
+            if (pedHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call(
+                (Hash)HashTaskGoStraightToCoord,
+                pedHandle,
+                x,
+                y,
+                z,
+                speed,
+                timeoutMs,
+                targetHeading,
+                distanceToSlide);
+        }
+
+        public static void SetEntityNoCollisionEntity(int entity1, int entity2, bool thisFrameOnly = false)
+        {
+            if (entity1 == 0 || entity2 == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashSetEntityNoCollisionEntity, entity1, entity2, thisFrameOnly);
         }
 
         public static void TaskCombatPed(int pedHandle, int targetPedHandle)
@@ -473,6 +513,33 @@ namespace EvoV.GameBridge
             if (pedHandle != 0)
             {
                 Function.Call((Hash)HashTaskStandStill, pedHandle, durationMs);
+            }
+        }
+
+        public static void TaskStartScenarioAtPosition(
+            int pedHandle,
+            string scenarioName,
+            float x,
+            float y,
+            float z,
+            float heading,
+            int timeToLeave = -1,
+            bool playIntro = false,
+            bool warp = true)
+        {
+            if (pedHandle != 0 && !string.IsNullOrWhiteSpace(scenarioName))
+            {
+                Function.Call(
+                    (Hash)HashTaskStartScenarioAtPosition,
+                    pedHandle,
+                    scenarioName,
+                    x,
+                    y,
+                    z,
+                    heading,
+                    timeToLeave,
+                    playIntro,
+                    warp);
             }
         }
 

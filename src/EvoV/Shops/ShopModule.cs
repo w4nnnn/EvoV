@@ -148,7 +148,7 @@ namespace EvoV.Shops
             _robberyStore?.Delete(profileId);
         }
 
-        public bool IsOpen => _isShopUiOpen || _safeDialUi.IsActive || _registerMinigameUi.IsActive || _shiftController.IsCheckoutUiOpen || _registerMenuUi.IsOpen;
+        public bool IsOpen => _isShopUiOpen || _safeDialUi.IsActive || _registerMinigameUi.IsActive || _shiftController.IsCheckoutUiOpen || _shiftController.IsSummaryUiOpen || _registerMenuUi.IsOpen;
 
         public bool IsShiftActive => _shiftController.IsShiftActive;
 
@@ -347,8 +347,8 @@ namespace EvoV.Shops
                 return;
             }
 
-            // Handle active Tahap 1 Cashier Shift.
-            if (_shiftController.IsShiftActive)
+            // Handle active Tahap 1 Cashier Shift or End-of-Shift Summary Report.
+            if (_shiftController.IsShiftActive || _shiftController.IsSummaryUiOpen)
             {
                 CurrentContextPrompt = string.Empty;
                 ShopLocation shiftStore = FindLocationById(_shiftController.ActiveStoreId);
@@ -1152,13 +1152,21 @@ namespace EvoV.Shops
             EvoVNatives.SetEntityHeading(pedHandle, loc.ClerkHeading);
             EvoVNatives.SetBlockingOfNonTemporaryEvents(pedHandle, true);
             EvoVNatives.SetPedDropsWeaponsWhenDead(pedHandle, false);
+            bool hasScenario = !string.IsNullOrWhiteSpace(loc.ClerkScenario);
             if (!loc.CanBeRobbed)
             {
                 adopted.IsInvincible = true;
                 EvoVNatives.FreezeEntityPosition(pedHandle, true);
             }
 
-            EvoVNatives.TaskStandStill(pedHandle, -1);
+            if (hasScenario)
+            {
+                EnsureClerkSeatedAnim(loc, pedHandle);
+            }
+            else
+            {
+                EvoVNatives.TaskStandStill(pedHandle, -1);
+            }
             _clerkHandles[loc.Id] = pedHandle;
             _logger?.Debug(ModuleName, $"Adopted existing vanilla clerk for '{loc.Id}' (handle={pedHandle}).");
             return true;
@@ -1409,6 +1417,7 @@ namespace EvoV.Shops
                 else if (shouldExist && hasHandle && distSq <= (16f * 16f))
                 {
                     DeduplicateAmbientClerks(loc, keepHandle: handle);
+                    EnsureClerkSeatedAnim(loc, handle);
                 }
                 else if (isThisStoreOnShift && distSq <= (16f * 16f))
                 {
@@ -1502,6 +1511,7 @@ namespace EvoV.Shops
             EvoVNatives.SetEntityHeading(pedHandle, loc.ClerkHeading);
             EvoVNatives.SetBlockingOfNonTemporaryEvents(pedHandle, true);
             EvoVNatives.SetPedDropsWeaponsWhenDead(pedHandle, false);
+            bool hasScenario = !string.IsNullOrWhiteSpace(loc.ClerkScenario);
             if (!loc.CanBeRobbed)
             {
                 Ped spawnedPed = Entity.FromHandle(pedHandle) as Ped;
@@ -1513,10 +1523,39 @@ namespace EvoV.Shops
                 EvoVNatives.FreezeEntityPosition(pedHandle, true);
             }
 
-            EvoVNatives.TaskStandStill(pedHandle, -1);
+            if (hasScenario)
+            {
+                EnsureClerkSeatedAnim(loc, pedHandle);
+            }
+            else
+            {
+                EvoVNatives.TaskStandStill(pedHandle, -1);
+            }
 
             _clerkHandles[loc.Id] = pedHandle;
             _logger?.Debug(ModuleName, $"Spawned shop clerk for '{loc.Id}' (handle={pedHandle}).");
+        }
+
+        private static void EnsureClerkSeatedAnim(ShopLocation loc, int pedHandle)
+        {
+            if (loc == null || pedHandle == 0 || string.IsNullOrWhiteSpace(loc.ClerkScenario))
+            {
+                return;
+            }
+
+            string animDict = loc.ClerkScenario;
+            const string animName = "base";
+            if (!EvoVNatives.HasAnimDictLoaded(animDict))
+            {
+                EvoVNatives.RequestAnimDict(animDict);
+                return;
+            }
+
+            if (!EvoVNatives.IsEntityPlayingAnim(pedHandle, animDict, animName, 3))
+            {
+                EvoVNatives.SetEntityHeading(pedHandle, loc.ClerkHeading);
+                EvoVNatives.TaskPlayAnim(pedHandle, animDict, animName, 8.0f, -8.0f, -1, 1);
+            }
         }
 
         private void RemoveAllClerks()

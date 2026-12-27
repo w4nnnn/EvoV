@@ -21,6 +21,16 @@ namespace EvoV.UI
             Feed.Post(message, tone, isImportant, Game.GameTime);
         }
 
+        public static void PostStructured(
+            string title,
+            string body,
+            string badge,
+            EvoVToastTone tone,
+            bool isImportant = false)
+        {
+            Feed.PostStructured(title, body, badge, tone, isImportant, Game.GameTime);
+        }
+
         public static void Clear()
         {
             Feed.Clear();

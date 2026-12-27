@@ -351,6 +351,22 @@ namespace EvoV.UI
             PostParsed(title, body, badge, tone, isImportant, nowMs);
         }
 
+        public void PostStructured(
+            string title,
+            string body,
+            string badge,
+            EvoVToastTone tone,
+            bool isImportant,
+            int nowMs)
+        {
+            string cleanTitle = string.IsNullOrWhiteSpace(title) ? "NOTIFIKASI" : title.Trim().ToUpperInvariant();
+            string cleanBody = body != null ? body.Trim() : string.Empty;
+            string cleanBadge = string.IsNullOrWhiteSpace(badge)
+                ? EvoVToastParser.ResolveBadge(cleanBody, tone)
+                : badge.Trim();
+            PostParsed(cleanTitle, cleanBody, cleanBadge, tone, isImportant, nowMs);
+        }
+
         public void PruneExpired(int nowMs)
         {
             for (int i = _entries.Count - 1; i >= 0; i--)
