@@ -242,6 +242,12 @@ namespace EvoV.Shops
                 return false;
             }
 
+            if (shift == ShopStaffShift.Logistics && rec.LogisticsTripRemainingMs > 0L)
+            {
+                message = $"{target.Name} sedang dalam perjalanan belanja stok. Tunggu pengiriman selesai dulu sebelum memberhentikan.";
+                return false;
+            }
+
             string name = target.Name;
             if (shift == ShopStaffShift.Night)
             {
@@ -419,6 +425,15 @@ namespace EvoV.Shops
                 }
                 else if (shift == ShopStaffShift.Logistics)
                 {
+                    int pendingRefund = Math.Max(0, rec.PendingLogisticsCost);
+                    if (pendingRefund > 0)
+                    {
+                        long nextSafe = (long)rec.SafeCash + pendingRefund;
+                        rec.SafeCash = nextSafe > int.MaxValue ? int.MaxValue : (int)nextSafe;
+                        rec.LifetimeRestockCost = Math.Max(0, rec.LifetimeRestockCost - pendingRefund);
+                        rec.SentSafeFullAlert = false;
+                    }
+
                     rec.LogisticsStaff = null;
                     rec.LogisticsTripRemainingMs = 0L;
                     rec.LogisticsTripTotalMs = 0L;

@@ -34,6 +34,7 @@
     <Compile Remove="..\..\src\EvoV\AI\**\*Ui.cs" />
     <Compile Remove="..\..\src\EvoV\Character\AppearanceService.cs" />
     <Compile Remove="..\..\src\EvoV\Inventory\InventoryService.cs" />
+    <Compile Remove="..\..\src\EvoV\Inventory\InventoryService.*.cs" />
     <Compile Remove="..\..\src\EvoV\Inventory\UI\InventoryFeedbackHud.cs" />
     <Compile Remove="..\..\src\EvoV\Inventory\UI\InventoryPalette.cs" />
     <Compile Remove="..\..\src\EvoV\Inventory\UI\InventorySlotPainter.cs" />
@@ -55,6 +56,7 @@
     <Compile Remove="..\..\src\EvoV\UI\Hud\SurvivalHud.cs" />
     <Compile Remove="..\..\src\EvoV\UI\Hud\EvoVToast.cs" />
     <Compile Remove="..\..\src\EvoV\UI\Common\EvoVUiPrimitives.cs" />
+    <Compile Remove="..\..\src\EvoV\UI\Common\KeyboardInputMapper.cs" />
     <Compile Remove="..\..\src\EvoV\UI\Kit\UiComponents.cs" />
     <Compile Remove="..\..\src\EvoV\UI\WorldPromptUi.cs" />
     <Compile Remove="..\..\src\EvoV\UI\ContextActionMenuUi.cs" />

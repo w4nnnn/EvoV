@@ -14,14 +14,6 @@ namespace EvoV.Shops
         public const int CurrentYear = 2026;
         public const int MinimumLegalAge = 21;
         public const int BaseWagePerCustomer = 5;
-        public const int FastTipBonus = 15;
-        public const int NormalTipBonus = 8;
-        public const long FastCheckoutWindowMs = 6000L;
-        public const long NormalCheckoutWindowMs = 11000L;
-        public const long TactileFastWindowMs = 14000L;
-        public const long TactileNormalWindowMs = 24000L;
-        public const int StreakBonusStep = 5;
-        public const int MaxStreakBonus = 25;
         public const int MilestoneStreakInterval = 5;
         public const int MilestoneStreakBonus = 25;
         public const int NightShiftBonus = 3;
@@ -39,7 +31,6 @@ namespace EvoV.Shops
         public const int MinWagePerCustomer = 0;
         public const float BehindCounterStartRadiusMeters = 1.55f;
         public const float MaxShiftAbandonRadiusMeters = 7.50f;
-        public const int ChangeOptionCount = 4;
 
         public static readonly int[] CashDrawerDenominations = { 50, 20, 10, 5, 1 };
 
@@ -144,7 +135,7 @@ namespace EvoV.Shops
 
         public ShiftCustomerOrder BeginNextCustomerOrder(ItemDefCatalog catalog, Random rng, long nowMs)
         {
-            ActiveOrder = GenerateOrder(Store.Brand, catalog, rng ?? new Random(), nowMs);
+            ActiveOrder = GenerateOrder(Store.Brand, catalog, rng ?? EvoV.Core.SharedRng.Instance, nowMs);
             return ActiveOrder;
         }
 
@@ -158,7 +149,7 @@ namespace EvoV.Shops
             long nowMs,
             string overrideCustomerName = null)
         {
-            return GenerateOrder(Store.Brand, catalog, rng ?? new Random(), nowMs, overrideCustomerName);
+            return GenerateOrder(Store.Brand, catalog, rng ?? EvoV.Core.SharedRng.Instance, nowMs, overrideCustomerName);
         }
 
         /// <summary>
@@ -602,82 +593,6 @@ namespace EvoV.Shops
             return depositedToCash;
         }
 
-        public ShiftCheckoutOutcome EvaluateCheckout(int selectedOptionIndex, long nowMs, int hourOfDay)
-        {
-            if (ActiveOrder == null ||
-                selectedOptionIndex < 0 ||
-                selectedOptionIndex >= ActiveOrder.ChangeOptions.Count)
-            {
-                return BuildInvalidOutcome();
-            }
-
-            ShiftCustomerOrder order = ActiveOrder;
-            int selectedChange = order.ChangeOptions[selectedOptionIndex];
-            bool isCorrect = selectedOptionIndex == order.CorrectOptionIndex || selectedChange == order.ExpectedChange;
-            long elapsedMs = Math.Max(0L, nowMs - order.OpenedAtMs);
-            int nightBonus = IsNightShiftHour(hourOfDay) ? NightShiftBonus : 0;
-
-            CustomersServed++;
-
-            if (isCorrect)
-            {
-                AccurateCount++;
-                CurrentStreak++;
-                if (CurrentStreak > BestStreak)
-                {
-                    BestStreak = CurrentStreak;
-                }
-
-                int speedTip = elapsedMs <= FastCheckoutWindowMs
-                    ? FastTipBonus
-                    : (elapsedMs <= NormalCheckoutWindowMs ? NormalTipBonus : 0);
-                int streakBonus = CurrentStreak >= 2
-                    ? Math.Min(MaxStreakBonus, (CurrentStreak - 1) * StreakBonusStep)
-                    : 0;
-                int earned = BaseWagePerCustomer + speedTip + streakBonus + nightBonus;
-                TotalEarned += earned;
-
-                var parts = new List<string>(4) { $"Upah ${BaseWagePerCustomer}" };
-                if (speedTip > 0) parts.Add($"Tip +${speedTip}");
-                if (streakBonus > 0) parts.Add($"Streak +${streakBonus}");
-                if (nightBonus > 0) parts.Add($"Malam +${nightBonus}");
-
-                ActiveOrder = null;
-                return new ShiftCheckoutOutcome(
-                    isCorrect: true,
-                    selectedChange: selectedChange,
-                    expectedChange: order.ExpectedChange,
-                    baseWage: BaseWagePerCustomer,
-                    speedTip: speedTip,
-                    streakBonus: streakBonus,
-                    nightBonus: nightBonus,
-                    penalty: 0,
-                    totalEarned: earned,
-                    title: $"PAS! +${earned}",
-                    detail: string.Join(", ", parts));
-            }
-            else
-            {
-                CurrentStreak = 0;
-                int earned = Math.Max(MinWagePerCustomer, BaseWagePerCustomer - WrongChangePenalty + nightBonus);
-                TotalEarned += earned;
-
-                ActiveOrder = null;
-                return new ShiftCheckoutOutcome(
-                    isCorrect: false,
-                    selectedChange: selectedChange,
-                    expectedChange: order.ExpectedChange,
-                    baseWage: BaseWagePerCustomer,
-                    speedTip: 0,
-                    streakBonus: 0,
-                    nightBonus: nightBonus,
-                    penalty: WrongChangePenalty,
-                    totalEarned: earned,
-                    title: $"SALAH KEMBALIAN! +${earned}",
-                    detail: $"Seharusnya ${order.ExpectedChange} (Dipotong -${WrongChangePenalty})");
-            }
-        }
-
         public static bool TryPayoutTips(
             int tipsEarned,
             Func<int, bool> depositCash,
@@ -746,7 +661,7 @@ namespace EvoV.Shops
         {
             if (rng == null)
             {
-                rng = new Random();
+                rng = EvoV.Core.SharedRng.Instance;
             }
 
             IReadOnlyList<ShopOffer> allOffers = ShopCatalog.OffersForBrand(brand);
@@ -833,7 +748,6 @@ namespace EvoV.Shops
             List<ShiftCashBill> bills = BuildCashBills(total, hasCounterfeit, rng, out int cashTendered);
 
             int expectedChange = cashTendered - total;
-            List<int> options = BuildChangeOptions(expectedChange, cashTendered, rng, out int correctIndex);
 
             ShiftTipKind tipKind = ShiftTipKind.None;
             int tipAmount = 0;
@@ -857,8 +771,6 @@ namespace EvoV.Shops
                 items,
                 total,
                 cashTendered,
-                options,
-                correctIndex,
                 nowMs,
                 paymentMethod: payMethod,
                 idCard: idCard,
@@ -872,7 +784,7 @@ namespace EvoV.Shops
         {
             if (rng == null)
             {
-                rng = new Random();
+                rng = EvoV.Core.SharedRng.Instance;
             }
 
             int roll = rng.Next(100);
@@ -1017,46 +929,6 @@ namespace EvoV.Shops
 
             // Round up to next multiple of 50
             return ((totalPrice / 50) + 1) * 50;
-        }
-
-        public static List<int> BuildChangeOptions(int expectedChange, int cashTendered, Random rng, out int correctIndex)
-        {
-            int safeExpected = Math.Max(0, expectedChange);
-            var set = new HashSet<int> { safeExpected };
-            int[] offsets = { -10, -5, -2, -1, 1, 2, 5, 10, 15, 20 };
-
-            int attempts = 0;
-            while (set.Count < ChangeOptionCount && attempts++ < 48)
-            {
-                int delta = offsets[(rng != null ? rng.Next(offsets.Length) : attempts % offsets.Length)];
-                int candidate = safeExpected + delta;
-                if (candidate >= 0 && candidate <= Math.Max(cashTendered, safeExpected + 25))
-                {
-                    set.Add(candidate);
-                }
-            }
-
-            int fallback = safeExpected + 1;
-            while (set.Count < ChangeOptionCount)
-            {
-                set.Add(fallback++);
-            }
-
-            var list = new List<int>(set);
-            // Fisher-Yates shuffle
-            if (rng != null)
-            {
-                for (int i = list.Count - 1; i > 0; i--)
-                {
-                    int j = rng.Next(i + 1);
-                    int tmp = list[i];
-                    list[i] = list[j];
-                    list[j] = tmp;
-                }
-            }
-
-            correctIndex = list.IndexOf(safeExpected);
-            return list;
         }
     }
 }

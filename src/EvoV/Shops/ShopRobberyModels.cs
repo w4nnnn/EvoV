@@ -366,7 +366,7 @@ namespace EvoV.Shops
                 return safeMin;
             }
 
-            Random r = rng ?? new Random();
+            Random r = rng ?? EvoV.Core.SharedRng.Instance;
             return r.Next(safeMin, safeMax + 1);
         }
     }

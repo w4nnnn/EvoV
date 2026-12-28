@@ -32,6 +32,7 @@ namespace EvoV.Survival
         private int _lastDirectCreditAmount;
         private Func<int> _cashBridgeGet;
         private Func<int, string, bool> _cashBridgeApply;
+        private Func<bool> _suppressProfileCashMirror;
 
         public WalletIsolationService(
             StoryCashBackupStore backupStore,
@@ -64,12 +65,16 @@ namespace EvoV.Survival
         /// observed stat deltas and pickup credits mutate that single source of truth instead of
         /// mutating <see cref="CharacterProfile.Cash"/> independently.
         /// </summary>
-        public void BindCashBridge(Func<int> getCash, Func<int, string, bool> applyDelta)
+        public void BindCashBridge(
+            Func<int> getCash,
+            Func<int, string, bool> applyDelta,
+            Func<bool> suppressProfileCashMirror = null)
         {
             if (getCash == null && applyDelta == null)
             {
                 _cashBridgeGet = null;
                 _cashBridgeApply = null;
+                _suppressProfileCashMirror = null;
                 return;
             }
 
@@ -80,6 +85,7 @@ namespace EvoV.Survival
 
             _cashBridgeGet = getCash;
             _cashBridgeApply = applyDelta;
+            _suppressProfileCashMirror = suppressProfileCashMirror;
         }
 
         public void RecoverPendingBackupIfPresent()
@@ -262,7 +268,10 @@ namespace EvoV.Survival
                 {
                     bool applied = _cashBridgeApply(result.AcceptedDelta, source);
                     int afterCash = Math.Max(0, _cashBridgeGet());
-                    profile.Cash = afterCash;
+                    if (_suppressProfileCashMirror == null || !_suppressProfileCashMirror())
+                    {
+                        profile.Cash = afterCash;
+                    }
                     PushProfileCash(afterCash);
                     if (!applied)
                     {
@@ -324,7 +333,10 @@ namespace EvoV.Survival
             {
                 bool applied = _cashBridgeApply(amount, source);
                 int afterCash = Math.Max(0, _cashBridgeGet());
-                profile.Cash = afterCash;
+                if (_suppressProfileCashMirror == null || !_suppressProfileCashMirror())
+                {
+                    profile.Cash = afterCash;
+                }
                 PushProfileCash(afterCash);
                 if (!applied)
                 {

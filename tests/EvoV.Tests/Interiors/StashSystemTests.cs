@@ -161,5 +161,40 @@ namespace EvoV.Tests.Interiors
                 }
             }
         }
+
+        [Fact]
+        public void TryAddToSlot_RejectsIntegerOverflowForUnlimitedStack()
+        {
+            var defs = BuildDefs();
+            Func<string, float> weightResolver = name => defs.TryGetValue(name, out var d) ? d.WeightGrams : 0f;
+
+            var stash = new StashContainerData { StashId = "overflow_test", MaxSlots = 20, MaxWeightKg = 200f };
+            int nearMax = int.MaxValue - 10;
+            Assert.True(stash.TryAddToSlot(defs["cash"], 0, nearMax, weightResolver));
+            Assert.False(stash.TryAddToSlot(defs["cash"], 0, 50, weightResolver));
+            Assert.Equal(nearMax, stash.GetSlot(0).Amount);
+        }
+
+        [Fact]
+        public void StashTransferEngine_BlocksAllTransfersWhenPlayerInDevInfiniteMode()
+        {
+            var defs = BuildDefs();
+            Func<string, ItemDef> resolver = name => defs.TryGetValue(name, out var d) ? d : null;
+            Func<string, float> weightResolver = name => resolver(name)?.WeightGrams ?? 0f;
+
+            var stash = new StashContainerData { StashId = "dev_guard_test", MaxSlots = 20, MaxWeightKg = 200f };
+            Assert.True(stash.AddItem(defs["pistol"], 1, weightResolver, serial: "REAL-01", ammo: 12));
+
+            var player = new InventoryData { InfiniteMode = true };
+            Assert.True(player.AddItem(defs["burger"], 5));
+
+            Assert.False(StashTransferEngine.TransferStashToPlayer(stash, player, 0, -1, resolver));
+            Assert.False(StashTransferEngine.TransferPlayerToStash(player, stash, 0, -1, resolver));
+            Assert.Equal(0, StashTransferEngine.TakeAllFromStash(stash, player, resolver));
+
+            // Real item in stash must remain untouched
+            Assert.Single(stash.Items);
+            Assert.Equal("REAL-01", stash.GetSlot(0).Serial);
+        }
     }
 }

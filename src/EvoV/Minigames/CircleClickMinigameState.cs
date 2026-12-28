@@ -26,7 +26,7 @@ namespace EvoV.Minigames
         public const long LockpickTimeLimitMs = 22000;
         public const float MinZoneSeparationDeg = 95f;
 
-        private Random _rng = new Random();
+        private Random _rng = EvoV.Core.SharedRng.Instance;
         private long _trailingGraceRemainingMs;
 
         public MinigameStatus Status { get; private set; } = MinigameStatus.Idle;
@@ -63,7 +63,7 @@ namespace EvoV.Minigames
             float? fixedZoneCenterDeg = null,
             float startCursorDeg = 0f)
         {
-            _rng = rng ?? new Random();
+            _rng = rng ?? EvoV.Core.SharedRng.Instance;
             HasLockpick = hasLockpick;
             ZoneWidthDeg = hasLockpick ? LockpickZoneWidthDeg : DefaultZoneWidthDeg;
             AngularSpeedDegPerSec = hasLockpick ? LockpickSpeedDegPerSec : DefaultSpeedDegPerSec;

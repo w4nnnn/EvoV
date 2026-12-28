@@ -554,7 +554,7 @@ namespace EvoV.Fishing
             FishingEffectiveStats? stats,
             FishingEnvironmentModifiers? env = null)
         {
-            Random r = rng ?? new Random();
+            Random r = rng ?? EvoV.Core.SharedRng.Instance;
             FishingEnvironmentModifiers envMod = env ?? FishingEnvironmentModifiers.Neutral;
             float uncommonMult = stats.HasValue ? stats.Value.UncommonWeightMult : 1f;
             float rareMult = (stats.HasValue ? stats.Value.RareWeightMult : 1f) * envMod.RareWeightMult;
@@ -697,7 +697,7 @@ namespace EvoV.Fishing
 
         public FishingSessionState(Random rng = null)
         {
-            _rng = rng ?? new Random();
+            _rng = rng ?? EvoV.Core.SharedRng.Instance;
         }
 
         public FishingPhase Phase { get; private set; } = FishingPhase.Idle;

@@ -61,7 +61,7 @@ namespace EvoV.Minigames
         public void Start(int pinCount, long? timeLimitMs = null, Random rng = null, int[] fixedTargets = null)
         {
             int count = EvoVMath.ClampInt(pinCount, 3, 4);
-            Random r = rng ?? new Random();
+            Random r = rng ?? EvoV.Core.SharedRng.Instance;
 
             _targets = new int[count];
             _unlocked = new bool[count];

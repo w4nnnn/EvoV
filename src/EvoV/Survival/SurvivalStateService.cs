@@ -18,6 +18,7 @@ namespace EvoV.Survival
         private const int PollIntervalMs = 250;
         private const int MinimumAliveHealth = 100;
         private const int DefaultMaxHealth = 200;
+        private const long MaxPlayTimeDeltaMs = 5000L;
 
         private static readonly uint ObjectWeaponHash = StringHash.AtStringHashUtf8("OBJECT");
 
@@ -296,9 +297,17 @@ namespace EvoV.Survival
 
         private void AccumulatePlayTime(long nowMs)
         {
+            if (Game.IsPaused)
+            {
+                _lastPlayTimeTickMs = nowMs;
+                _hasPlayTimeBaseline = true;
+                return;
+            }
+
             if (_hasPlayTimeBaseline && nowMs > _lastPlayTimeTickMs && _activeProfile.Stats != null)
             {
-                _pendingPlayTimeMs += nowMs - _lastPlayTimeTickMs;
+                long deltaMs = Math.Min(nowMs - _lastPlayTimeTickMs, MaxPlayTimeDeltaMs);
+                _pendingPlayTimeMs += deltaMs;
                 if (_pendingPlayTimeMs >= 1000)
                 {
                     long wholeSeconds = _pendingPlayTimeMs / 1000;

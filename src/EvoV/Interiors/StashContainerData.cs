@@ -59,50 +59,11 @@ namespace EvoV.Interiors
             return total;
         }
 
-        public InventoryItem GetSlot(int slot)
-        {
-            if (slot < 0 || slot >= MaxSlots || Items == null)
-            {
-                return null;
-            }
+        public InventoryItem GetSlot(int slot) => SlotContainerOps.GetSlot(Items, MaxSlots, slot);
 
-            for (int i = 0; i < Items.Count; i++)
-            {
-                if (Items[i] != null && Items[i].Slot == slot)
-                {
-                    return Items[i];
-                }
-            }
+        public int FreeSlotCount() => SlotContainerOps.FreeSlotCount(Items, MaxSlots);
 
-            return null;
-        }
-
-        public int FreeSlotCount()
-        {
-            return Math.Max(0, MaxSlots - (Items?.Count ?? 0));
-        }
-
-        public int FirstFreeSlot()
-        {
-            var occupied = new HashSet<int>();
-            for (int i = 0; i < Items.Count; i++)
-            {
-                if (Items[i] != null)
-                {
-                    occupied.Add(Items[i].Slot);
-                }
-            }
-
-            for (int s = 0; s < MaxSlots; s++)
-            {
-                if (!occupied.Contains(s))
-                {
-                    return s;
-                }
-            }
-
-            return -1;
-        }
+        public int FirstFreeSlot() => SlotContainerOps.FirstFreeSlot(Items, MaxSlots);
 
         public bool CanAdd(ItemDef def, int amount, Func<string, float> weightResolver)
         {
@@ -117,7 +78,7 @@ namespace EvoV.Interiors
                 return false;
             }
 
-            int slotsNeeded = ComputeSlotsNeeded(def, amount);
+            int slotsNeeded = SlotContainerOps.ComputeSlotsNeeded(Items, def, amount);
             return slotsNeeded >= 0 && slotsNeeded <= FreeSlotCount();
         }
 
@@ -128,76 +89,7 @@ namespace EvoV.Interiors
                 return false;
             }
 
-            if (def.Unique)
-            {
-                for (int i = 0; i < amount; i++)
-                {
-                    int slot = FirstFreeSlot();
-                    if (slot < 0)
-                    {
-                        return false;
-                    }
-
-                    Items.Add(new InventoryItem
-                    {
-                        DefName = def.Name,
-                        Slot = slot,
-                        Amount = 1,
-                        Serial = i == 0 ? (serial ?? Guid.NewGuid().ToString("N")) : Guid.NewGuid().ToString("N"),
-                        Ammo = ammo
-                    });
-                }
-
-                SortItems();
-                return true;
-            }
-
-            int remaining = amount;
-            if (def.MaxStack == 0 || def.MaxStack > 1)
-            {
-                for (int i = 0; i < Items.Count && remaining > 0; i++)
-                {
-                    InventoryItem item = Items[i];
-                    if (item == null || !string.Equals(item.DefName, def.Name, StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    int cap = def.MaxStack > 0 ? def.MaxStack : int.MaxValue;
-                    int space = cap - item.Amount;
-                    if (space <= 0)
-                    {
-                        continue;
-                    }
-
-                    int move = Math.Min(space, remaining);
-                    item.Amount += move;
-                    remaining -= move;
-                }
-            }
-
-            while (remaining > 0)
-            {
-                int slot = FirstFreeSlot();
-                if (slot < 0)
-                {
-                    return false;
-                }
-
-                int stackSize = def.MaxStack > 0 ? Math.Min(def.MaxStack, remaining) : remaining;
-                Items.Add(new InventoryItem
-                {
-                    DefName = def.Name,
-                    Slot = slot,
-                    Amount = stackSize,
-                    Serial = string.Empty,
-                    Ammo = 0
-                });
-                remaining -= stackSize;
-            }
-
-            SortItems();
-            return true;
+            return SlotContainerOps.AddItemUnchecked(Items, MaxSlots, def, amount, serial, ammo);
         }
 
         public bool TryAddToSlot(ItemDef def, int slot, int amount, Func<string, float> weightResolver, string serial = null, int ammo = 0)
@@ -213,156 +105,14 @@ namespace EvoV.Interiors
                 return false;
             }
 
-            InventoryItem existing = GetSlot(slot);
-            if (existing == null)
-            {
-                if (def.Unique && amount != 1)
-                {
-                    return false;
-                }
-
-                if (def.MaxStack > 0 && amount > def.MaxStack)
-                {
-                    return false;
-                }
-
-                Items.Add(new InventoryItem
-                {
-                    DefName = def.Name,
-                    Slot = slot,
-                    Amount = amount,
-                    Serial = def.Unique ? (serial ?? Guid.NewGuid().ToString("N")) : string.Empty,
-                    Ammo = def.IsWeaponType ? ammo : 0
-                });
-                SortItems();
-                return true;
-            }
-
-            if (def.Unique || !string.Equals(existing.DefName, def.Name, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-
-            if (def.MaxStack > 0 && existing.Amount + amount > def.MaxStack)
-            {
-                return false;
-            }
-
-            existing.Amount += amount;
-            return true;
+            return SlotContainerOps.TryAddToSlotUnchecked(Items, MaxSlots, def, slot, amount, serial, ammo);
         }
 
-        public int RemoveFromSlot(int slot, int amount)
-        {
-            if (amount <= 0)
-            {
-                return 0;
-            }
+        public int RemoveFromSlot(int slot, int amount) =>
+            SlotContainerOps.RemoveFromSlot(Items, MaxSlots, slot, amount, infiniteMode: false);
 
-            InventoryItem item = GetSlot(slot);
-            if (item == null)
-            {
-                return 0;
-            }
-
-            int removed = Math.Min(amount, item.Amount);
-            item.Amount -= removed;
-            if (item.Amount <= 0)
-            {
-                Items.Remove(item);
-            }
-
-            return removed;
-        }
-
-        public bool MoveOrSwapSlot(int fromSlot, int toSlot, Func<string, ItemDef> defResolver)
-        {
-            if (fromSlot == toSlot || fromSlot < 0 || fromSlot >= MaxSlots || toSlot < 0 || toSlot >= MaxSlots)
-            {
-                return false;
-            }
-
-            InventoryItem source = GetSlot(fromSlot);
-            if (source == null)
-            {
-                return false;
-            }
-
-            InventoryItem target = GetSlot(toSlot);
-            if (target == null)
-            {
-                source.Slot = toSlot;
-                SortItems();
-                return true;
-            }
-
-            ItemDef def = defResolver != null ? defResolver(source.DefName) : null;
-            if (def != null && !def.Unique && string.Equals(source.DefName, target.DefName, StringComparison.OrdinalIgnoreCase))
-            {
-                int cap = def.MaxStack > 0 ? def.MaxStack : int.MaxValue;
-                int space = cap - target.Amount;
-                if (space > 0)
-                {
-                    int move = Math.Min(space, source.Amount);
-                    target.Amount += move;
-                    source.Amount -= move;
-                    if (source.Amount <= 0)
-                    {
-                        Items.Remove(source);
-                    }
-
-                    SortItems();
-                    return true;
-                }
-            }
-
-            source.Slot = toSlot;
-            target.Slot = fromSlot;
-            SortItems();
-            return true;
-        }
-
-        private int ComputeSlotsNeeded(ItemDef def, int amount)
-        {
-            if (def.Unique)
-            {
-                return amount;
-            }
-
-            int remaining = amount;
-            if (def.MaxStack == 0 || def.MaxStack > 1)
-            {
-                for (int i = 0; i < Items.Count && remaining > 0; i++)
-                {
-                    InventoryItem item = Items[i];
-                    if (item == null || !string.Equals(item.DefName, def.Name, StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    int cap = def.MaxStack > 0 ? def.MaxStack : int.MaxValue;
-                    int space = Math.Max(0, cap - item.Amount);
-                    remaining -= Math.Min(space, remaining);
-                }
-            }
-
-            if (remaining <= 0)
-            {
-                return 0;
-            }
-
-            if (def.MaxStack <= 0)
-            {
-                return 1;
-            }
-
-            return (remaining + def.MaxStack - 1) / def.MaxStack;
-        }
-
-        private void SortItems()
-        {
-            Items.Sort((a, b) => a.Slot.CompareTo(b.Slot));
-        }
+        public bool MoveOrSwapSlot(int fromSlot, int toSlot, Func<string, ItemDef> defResolver) =>
+            SlotContainerOps.MoveOrSwapSlot(Items, MaxSlots, fromSlot, toSlot, defResolver, fallbackStackWithoutDef: false);
     }
 
     [DataContract]
@@ -438,7 +188,7 @@ namespace EvoV.Interiors
             Func<string, ItemDef> defResolver,
             int? amount = null)
         {
-            if (player == null || stash == null || defResolver == null)
+            if (player == null || stash == null || defResolver == null || player.InfiniteMode)
             {
                 return false;
             }
@@ -484,7 +234,7 @@ namespace EvoV.Interiors
             Func<string, ItemDef> defResolver,
             int? amount = null)
         {
-            if (stash == null || player == null || defResolver == null)
+            if (stash == null || player == null || defResolver == null || player.InfiniteMode)
             {
                 return false;
             }
@@ -525,7 +275,7 @@ namespace EvoV.Interiors
             InventoryData player,
             Func<string, ItemDef> defResolver)
         {
-            if (stash == null || player == null || defResolver == null)
+            if (stash == null || player == null || defResolver == null || player.InfiniteMode)
             {
                 return 0;
             }

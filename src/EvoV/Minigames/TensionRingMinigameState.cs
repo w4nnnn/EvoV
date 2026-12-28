@@ -107,7 +107,7 @@ namespace EvoV.Minigames
 
         public TensionRingMinigameState(Random rng = null)
         {
-            _rng = rng ?? new Random();
+            _rng = rng ?? EvoV.Core.SharedRng.Instance;
         }
 
         public MinigameStatus Status { get; private set; } = MinigameStatus.Idle;

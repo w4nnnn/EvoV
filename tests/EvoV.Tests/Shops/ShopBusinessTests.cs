@@ -1514,5 +1514,144 @@ namespace EvoV.Tests.Shops
             Assert.True(rec.SafeCash > 0);
             Assert.Contains("direfund", msg);
         }
+
+        [Fact]
+        public void TryFireStaff_BlocksFiringLogisticsDuringActiveTrip()
+        {
+            var service = new ShopBusinessService();
+            int bank = 500000;
+            Assert.True(service.TryBuyPermanent("247_clinton", bank, (c, _) => { bank -= c; return true; }, out _));
+            ShopBusinessRecord rec = service.GetRecord("247_clinton");
+            rec.LogisticsStaff = new ShopStaffMember
+            {
+                Id = "log_trip",
+                Name = "Rizal",
+                Shift = ShopStaffShift.Logistics,
+                DailyWage = 500
+            };
+            rec.PendingLogisticsCargo = new List<ShopItemStockEntry> { new ShopItemStockEntry("water", 10) };
+            rec.PendingLogisticsCost = 1500;
+            rec.LogisticsTripRemainingMs = 60000L;
+            rec.LogisticsTripTotalMs = 60000L;
+
+            Assert.False(service.TryFireStaff("247_clinton", ShopStaffShift.Logistics, out string msg));
+            Assert.Contains("perjalanan", msg);
+            Assert.NotNull(rec.LogisticsStaff);
+            Assert.Equal(1500, rec.PendingLogisticsCost);
+        }
+
+        [Fact]
+        public void LogisticsResignMidTrip_RefundsPendingLogisticsCostToSafe()
+        {
+            var service = new ShopBusinessService();
+            int bank = 500000;
+            Assert.True(service.TryBuyPermanent("247_clinton", bank, (c, _) => { bank -= c; return true; }, out _));
+            ShopBusinessRecord rec = service.GetRecord("247_clinton");
+            rec.SafeCash = 0;
+            rec.LifetimeRestockCost = 1800;
+            rec.LogisticsStaff = new ShopStaffMember
+            {
+                Id = "log_resign",
+                Name = "Dedi",
+                Shift = ShopStaffShift.Logistics,
+                DailyWage = 500,
+                UnpaidDays = ShopStaffCatalog.MaxUnpaidDaysBeforeResign - 1
+            };
+            rec.PendingLogisticsCargo = new List<ShopItemStockEntry> { new ShopItemStockEntry("water", 10) };
+            rec.PendingLogisticsCost = 1800;
+            rec.LogisticsTripRemainingMs = PropertyLabels.InGameDayRealMs * 2;
+            rec.LogisticsTripTotalMs = PropertyLabels.InGameDayRealMs * 2;
+
+            var events = new List<ShopBusinessTickEvent>();
+            service.AdvanceActivePlayTime(
+                PropertyLabels.InGameDayRealMs,
+                events,
+                debitBankForPayroll: (_, __) => false);
+
+            Assert.Null(rec.LogisticsStaff);
+            Assert.Equal(0, rec.PendingLogisticsCost);
+            Assert.Equal(1800, rec.SafeCash);
+            Assert.Equal(0, rec.LifetimeRestockCost);
+            Assert.Contains(events, e => e.Kind == ShopBusinessTickEventKind.StaffResigned);
+        }
+
+        [Fact]
+        public void LeaseExpiry_IncludesPendingLogisticsCostInSettledSafe()
+        {
+            var service = new ShopBusinessService();
+            int bank = 500000;
+            Assert.True(service.TryLeaseOrRenew("247_clinton", bank, (c, _) => { bank -= c; return true; }, out _));
+            ShopBusinessRecord rec = service.GetRecord("247_clinton");
+            rec.SafeCash = 1000;
+            rec.PendingLogisticsCost = 2500;
+            rec.LogisticsTripRemainingMs = 999999L;
+            rec.RemainingLeaseMs = 500L;
+
+            var events = new List<ShopBusinessTickEvent>();
+            service.AdvanceActivePlayTime(1000L, events);
+
+            ShopBusinessTickEvent expired = Assert.Single(events, e => e.Kind == ShopBusinessTickEventKind.LeaseExpired);
+            Assert.Equal(3500, expired.SettledSafeCash);
+            Assert.Equal(0, rec.PendingLogisticsCost);
+        }
+
+        [Fact]
+        public void TryResolveThiefDisturbance_WhenBankDepositFails_FallsBackToSafe()
+        {
+            var service = new ShopBusinessService();
+            int bank = 500000;
+            Assert.True(service.TryBuyPermanent("247_clinton", bank, (c, _) => { bank -= c; return true; }, out _));
+            ShopBusinessRecord rec = service.GetRecord("247_clinton");
+            rec.SafeCash = 0;
+
+            Assert.True(service.TryTriggerOperationalEvent("247_clinton", ShopOperationalEventKind.ThiefDisturbance));
+            Assert.True(service.TryResolveThiefDisturbance("247_clinton", (_, __) => false, out int reward, out string msg));
+
+            Assert.True(reward > 0);
+            Assert.Equal(reward, rec.SafeCash);
+            Assert.Contains("brankas toko", msg);
+        }
+
+        [Fact]
+        public void Load_PreservesOverflowRefundAboveSafeCapacity()
+        {
+            var service = new ShopBusinessService();
+            int bank = 500000;
+            Assert.True(service.TryBuyPermanent("247_clinton", bank, (c, _) => { bank -= c; return true; }, out _));
+            ShopBusinessSpec spec = ShopBusinessCatalog.FindByStoreId("247_clinton");
+            ShopBusinessRecord rec = service.GetRecord("247_clinton");
+
+            // Fill safe to full capacity, then simulate a mid-trip logistics resign refunding above SafeCapacity.
+            rec.SafeCash = spec.SafeCapacity;
+            rec.LifetimeRestockCost = 2400;
+            rec.LogisticsStaff = new ShopStaffMember
+            {
+                Id = "log_overflow",
+                Name = "Budi",
+                Shift = ShopStaffShift.Logistics,
+                DailyWage = spec.SafeCapacity + 1000,
+                UnpaidDays = ShopStaffCatalog.MaxUnpaidDaysBeforeResign - 1
+            };
+            rec.PendingLogisticsCargo = new List<ShopItemStockEntry> { new ShopItemStockEntry("water", 10) };
+            rec.PendingLogisticsCost = 2400;
+            rec.LogisticsTripRemainingMs = PropertyLabels.InGameDayRealMs * 2;
+            rec.LogisticsTripTotalMs = PropertyLabels.InGameDayRealMs * 2;
+
+            service.AdvanceActivePlayTime(
+                PropertyLabels.InGameDayRealMs,
+                debitBankForPayroll: (_, __) => false);
+
+            int expectedSafe = spec.SafeCapacity + 2400;
+            Assert.Equal(expectedSafe, rec.SafeCash);
+
+            // Export and reload into a fresh service: overflow refund must survive reload.
+            ProfileBusinessesData exported = service.Export();
+            var reloaded = new ShopBusinessService();
+            reloaded.Load(exported);
+
+            ShopBusinessRecord reloadedRec = reloaded.GetRecord("247_clinton");
+            Assert.NotNull(reloadedRec);
+            Assert.Equal(expectedSafe, reloadedRec.SafeCash);
+        }
     }
 }

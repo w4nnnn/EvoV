@@ -144,7 +144,9 @@ namespace EvoV.Shops
                     EnsureItemStocksNormalized(rec, spec);
                 }
 
-                rec.SafeCash = Math.Max(0, Math.Min(spec.SafeCapacity, rec.SafeCash));
+                // Preserve legitimate overflow/resign refunds above SafeCapacity across reloads;
+                // normal sales and bonuses still cap against spec.SafeCapacity at credit time.
+                rec.SafeCash = Math.Max(0, rec.SafeCash);
                 if (double.IsNaN(rec.AccumulatedSafeFraction) || double.IsInfinity(rec.AccumulatedSafeFraction) || rec.AccumulatedSafeFraction < 0.0)
                 {
                     rec.AccumulatedSafeFraction = 0.0;
@@ -700,9 +702,32 @@ namespace EvoV.Shops
             _activeEvent = null;
             ScheduleNextEvent(null);
 
+            bool banked = false;
             if (reward > 0 && depositBank != null)
             {
-                depositBank(reward, $"Bonus Keamanan {storeId}");
+                banked = depositBank(reward, $"Bonus Keamanan {storeId}");
+            }
+
+            if (reward > 0 && !banked)
+            {
+                ShopBusinessRecord rec = GetRecord(storeId);
+                ShopBusinessSpec spec = ShopBusinessCatalog.FindByStoreId(storeId);
+                int beforeSafe = rec != null ? rec.SafeCash : 0;
+                CreditSafeBonus(rec, spec, reward);
+                int credited = rec != null ? Math.Max(0, rec.SafeCash - beforeSafe) : 0;
+                if (credited > 0)
+                {
+                    reward = credited;
+                    IsDirty = true;
+                    message = $"Toko berhasil diamankan! Setoran bank gagal, bonus +${credited:N0} disimpan ke brankas toko.";
+                }
+                else
+                {
+                    reward = 0;
+                    message = "Toko berhasil diamankan! Brankas selamat, namun setoran bonus keamanan gagal diproses.";
+                }
+
+                return true;
             }
 
             message = $"Toko berhasil diamankan! Brankas selamat + bonus keamanan +${reward:N0}.";
@@ -1272,8 +1297,11 @@ namespace EvoV.Shops
 
                     if (rec.RemainingLeaseMs <= 0)
                     {
-                        int settledSafe = rec.SafeCash;
+                        int pendingRefund = Math.Max(0, rec.PendingLogisticsCost);
+                        long settledTotal = (long)Math.Max(0, rec.SafeCash) + pendingRefund;
+                        int settledSafe = settledTotal > int.MaxValue ? int.MaxValue : (int)settledTotal;
                         rec.SafeCash = 0;
+                        rec.LifetimeRestockCost = Math.Max(0, rec.LifetimeRestockCost - pendingRefund);
                         rec.AccumulatedSafeFraction = 0.0;
                         rec.StockPercent = 0f;
                         rec.ItemStocks.Clear();

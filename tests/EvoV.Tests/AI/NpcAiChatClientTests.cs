@@ -256,7 +256,11 @@ namespace EvoV.Tests.AI
                     using TcpClient tcp = await listener.AcceptTcpClientAsync();
                     using NetworkStream ns = tcp.GetStream();
                     byte[] reqBuf = new byte[4096];
-                    await ns.ReadAsync(reqBuf, 0, reqBuf.Length);
+                    int bytesRead = await ns.ReadAsync(reqBuf, 0, reqBuf.Length);
+                    if (bytesRead <= 0)
+                    {
+                        continue;
+                    }
 
                     string body = i < 3
                         ? "{\"error\":\"rate limited\"}"

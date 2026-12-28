@@ -44,7 +44,7 @@ namespace EvoV.Tests.Shops
         }
 
         [Fact]
-        public void GenerateOrder_ProducesValidBasketAndFourUniqueChangeOptions()
+        public void GenerateOrder_ProducesValidBasketAndTender()
         {
             var rng = new Random(42);
 
@@ -56,69 +56,7 @@ namespace EvoV.Tests.Shops
                 Assert.True(order.TotalPrice > 0);
                 Assert.True(order.CashTendered >= order.TotalPrice);
                 Assert.Equal(order.CashTendered - order.TotalPrice, order.ExpectedChange);
-                Assert.Equal(ShopShiftSession.ChangeOptionCount, order.ChangeOptions.Count);
-                Assert.InRange(order.CorrectOptionIndex, 0, ShopShiftSession.ChangeOptionCount - 1);
-                Assert.Equal(order.ExpectedChange, order.ChangeOptions[order.CorrectOptionIndex]);
-
-                var unique = new HashSet<int>(order.ChangeOptions);
-                Assert.Equal(ShopShiftSession.ChangeOptionCount, unique.Count);
-                Assert.All(order.ChangeOptions, opt => Assert.True(opt >= 0));
             }
-        }
-
-        [Fact]
-        public void EvaluateCheckout_AwardsSpeedStreakAndNightBonuses_AndPenalizesWrongChange()
-        {
-            ShopLocation store = ShopCatalog.DefaultLocations[0];
-            var rng = new Random(123);
-            var session = new ShopShiftSession(store, startedAtMs: 1000L);
-
-            // Customer 1: Fast & accurate during daytime (14:00) -> Base 35 + FastTip 15 = 50
-            ShiftCustomerOrder order1 = session.BeginNextCustomerOrder(catalog: null, rng, nowMs: 2000L);
-            ShiftCheckoutOutcome r1 = session.EvaluateCheckout(order1.CorrectOptionIndex, nowMs: 5000L, hourOfDay: 14);
-            Assert.True(r1.IsCorrect);
-            Assert.Equal(ShopShiftSession.BaseWagePerCustomer + ShopShiftSession.FastTipBonus, r1.TotalEarned);
-            Assert.Equal(1, session.CustomersServed);
-            Assert.Equal(1, session.CurrentStreak);
-
-            // Customer 2: Fast & accurate during night shift (23:00) -> Base 35 + FastTip 15 + Streak 5 + Night 15 = 70
-            ShiftCustomerOrder order2 = session.BeginNextCustomerOrder(catalog: null, rng, nowMs: 10000L);
-            ShiftCheckoutOutcome r2 = session.EvaluateCheckout(order2.CorrectOptionIndex, nowMs: 13000L, hourOfDay: 23);
-            Assert.True(r2.IsCorrect);
-            Assert.Equal(ShopShiftSession.StreakBonusStep, r2.StreakBonus);
-            Assert.Equal(ShopShiftSession.NightShiftBonus, r2.NightBonus);
-            Assert.Equal(
-                ShopShiftSession.BaseWagePerCustomer + ShopShiftSession.FastTipBonus + ShopShiftSession.StreakBonusStep + ShopShiftSession.NightShiftBonus,
-                r2.TotalEarned);
-            Assert.Equal(2, session.CurrentStreak);
-            Assert.Equal(2, session.BestStreak);
-
-            // Customer 3: Wrong change during daytime -> resets streak, applies penalty
-            ShiftCustomerOrder order3 = session.BeginNextCustomerOrder(catalog: null, rng, nowMs: 20000L);
-            int wrongIndex = (order3.CorrectOptionIndex + 1) % order3.ChangeOptions.Count;
-            ShiftCheckoutOutcome r3 = session.EvaluateCheckout(wrongIndex, nowMs: 22000L, hourOfDay: 15);
-            Assert.False(r3.IsCorrect);
-            Assert.Equal(0, session.CurrentStreak);
-            Assert.Equal(2, session.BestStreak);
-            Assert.Equal(ShopShiftSession.BaseWagePerCustomer - ShopShiftSession.WrongChangePenalty, r3.TotalEarned);
-            Assert.Equal(r1.TotalEarned + r2.TotalEarned + r3.TotalEarned, session.TotalEarned);
-            Assert.Equal("Gaji Kasir - " + store.Name, session.BuildBankTransactionTitle());
-        }
-
-        [Fact]
-        public void MarkCheckoutOpened_ResetsSpeedTipTimerFromModalOpenTime()
-        {
-            ShopLocation store = ShopCatalog.AllDefaultLocations[0];
-            var session = new ShopShiftSession(store, startedAtMs: 1000L);
-            var rng = new Random(7);
-
-            // Customer arrives at t=1000ms, player waits 10s before pressing [E], then finishes in 3s
-            ShiftCustomerOrder order = session.BeginNextCustomerOrder(catalog: null, rng, nowMs: 1000L);
-            session.MarkCheckoutOpened(11000L);
-            ShiftCheckoutOutcome outcome = session.EvaluateCheckout(order.CorrectOptionIndex, nowMs: 14000L, hourOfDay: 14);
-
-            Assert.True(outcome.IsCorrect);
-            Assert.Equal(ShopShiftSession.FastTipBonus, outcome.SpeedTip);
         }
 
         [Fact]
@@ -177,8 +115,6 @@ namespace EvoV.Tests.Shops
                 items,
                 totalPrice: 29,
                 cashTendered: 50,
-                changeOptions: new List<int> { 21, 15, 25, 20 },
-                correctOptionIndex: 0,
                 openedAtMs: 2000L,
                 paymentMethod: ShiftPaymentMethod.Cash,
                 idCard: underageId,
@@ -225,7 +161,7 @@ namespace EvoV.Tests.Shops
             var items1 = new List<ShiftCartItem> { new ShiftCartItem("coffee", "Kopi", 10, 1) };
             var fakeBills1 = new List<ShiftCashBill> { new ShiftCashBill(20, isCounterfeit: true, serialNumber: "SA-0000-XX") };
             var order1 = new ShiftCustomerOrder(
-                "Budi", items1, 10, 20, new List<int> { 10, 5, 15, 0 }, 0, 2000L,
+                "Budi", items1, 10, 20, 2000L,
                 ShiftPaymentMethod.Cash, null, fakeBills1);
             session.SetActiveOrderForTest(order1);
             session.TryScanItem(0, out _, out _);
@@ -249,7 +185,7 @@ namespace EvoV.Tests.Shops
             var items2 = new List<ShiftCartItem> { new ShiftCartItem("snack", "Snack", 8, 1) };
             var fakeBills2 = new List<ShiftCashBill> { new ShiftCashBill(20, isCounterfeit: true, serialNumber: "SA-0000-XX") };
             var order2 = new ShiftCustomerOrder(
-                "Dedi", items2, 8, 20, new List<int> { 12, 10, 15, 8 }, 0, 10000L,
+                "Dedi", items2, 8, 20, 10000L,
                 ShiftPaymentMethod.Cash, null, fakeBills2);
             session.SetActiveOrderForTest(order2);
             session.TryScanItem(0, out _, out _);
@@ -270,7 +206,7 @@ namespace EvoV.Tests.Shops
                 new ShiftCartItem("burger", "Burger", 18, 2)
             };
             var order = new ShiftCustomerOrder(
-                "Sari", items, 36, 36, new List<int> { 0, 1, 2, 5 }, 0, 2000L,
+                "Sari", items, 36, 36, 2000L,
                 ShiftPaymentMethod.EdcCard, null, null);
             session.SetActiveOrderForTest(order);
 
@@ -310,7 +246,7 @@ namespace EvoV.Tests.Shops
             {
                 var items = new List<ShiftCartItem> { new ShiftCartItem("water", "Air Mineral", 5, 1) };
                 var order = new ShiftCustomerOrder(
-                    "Budi", items, 5, 5, new List<int> { 0, 1, 2, 5 }, 0, 1000L * i,
+                    "Budi", items, 5, 5, 1000L * i,
                     ShiftPaymentMethod.EdcCard, null, null);
                 session.SetActiveOrderForTest(order);
                 session.TryScanItem(0, out _, out _);
@@ -329,7 +265,7 @@ namespace EvoV.Tests.Shops
             // Wrong EDC amount -> $0 earned and streak resets
             var wrongItems = new List<ShiftCartItem> { new ShiftCartItem("coffee", "Kopi", 10, 1) };
             var wrongOrder = new ShiftCustomerOrder(
-                "Sari", wrongItems, 10, 10, new List<int> { 0, 1, 2, 5 }, 0, 20000L,
+                "Sari", wrongItems, 10, 10, 20000L,
                 ShiftPaymentMethod.EdcCard, null, null);
             session.SetActiveOrderForTest(wrongOrder);
             session.TryScanItem(0, out _, out _);
@@ -362,8 +298,6 @@ namespace EvoV.Tests.Shops
                 items,
                 totalPrice: 104,
                 cashTendered: 200,
-                changeOptions: new List<int> { 96, 90, 100, 86 },
-                correctOptionIndex: 0,
                 openedAtMs: 2000L,
                 paymentMethod: ShiftPaymentMethod.Cash,
                 idCard: underageId,
@@ -594,8 +528,7 @@ namespace EvoV.Tests.Shops
             var items = new List<ShiftCartItem> { new ShiftCartItem("burger", "Burger", 17, 1) };
             var bills = new List<ShiftCashBill> { new ShiftCashBill(20, isCounterfeit: false, serialNumber: "SA-5112-B3") };
             var order = new ShiftCustomerOrder(
-                "Budi", items, totalPrice: 17, cashTendered: 20,
-                changeOptions: new List<int> { 3, 2, 5, 0 }, correctOptionIndex: 0, openedAtMs: 2000L,
+                "Budi", items, totalPrice: 17, cashTendered: 20, openedAtMs: 2000L,
                 paymentMethod: ShiftPaymentMethod.Cash, idCard: null, cashBills: bills,
                 tipKind: ShiftTipKind.KeepTheChange, tipAmount: 3);
             session.SetActiveOrderForTest(order);
@@ -627,7 +560,7 @@ namespace EvoV.Tests.Shops
             // Clean EDC checkout with $4 extra tip -> awarded to Tip Jar
             var items1 = new List<ShiftCartItem> { new ShiftCartItem("coffee", "Kopi", 10, 1) };
             var order1 = new ShiftCustomerOrder(
-                "Sari", items1, 10, 10, new List<int> { 0, 1, 2, 5 }, 0, 2000L,
+                "Sari", items1, 10, 10, 2000L,
                 ShiftPaymentMethod.EdcCard, null, null,
                 tipKind: ShiftTipKind.ExtraCash, tipAmount: 4);
             session.SetActiveOrderForTest(order1);
@@ -643,7 +576,7 @@ namespace EvoV.Tests.Shops
             // Wrong EDC amount forfeits extra tip
             var items2 = new List<ShiftCartItem> { new ShiftCartItem("snack", "Snack", 8, 1) };
             var order2 = new ShiftCustomerOrder(
-                "Dedi", items2, 8, 8, new List<int> { 0, 1, 2, 5 }, 0, 9000L,
+                "Dedi", items2, 8, 8, 9000L,
                 ShiftPaymentMethod.EdcCard, null, null,
                 tipKind: ShiftTipKind.ExtraCash, tipAmount: 5);
             session.SetActiveOrderForTest(order2);
@@ -691,7 +624,7 @@ namespace EvoV.Tests.Shops
             {
                 var items = new List<ShiftCartItem> { new ShiftCartItem("water", "Air Mineral", 5, 1) };
                 var order = new ShiftCustomerOrder(
-                    "Budi", items, 5, 5, new List<int> { 0, 1, 2, 5 }, 0, 2000L + i * 1000L,
+                    "Budi", items, 5, 5, 2000L + i * 1000L,
                     ShiftPaymentMethod.EdcCard, null, null,
                     tipKind: i == 0 ? ShiftTipKind.ExtraCash : ShiftTipKind.None,
                     tipAmount: i == 0 ? 4 : 0);

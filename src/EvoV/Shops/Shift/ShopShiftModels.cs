@@ -162,8 +162,6 @@ namespace EvoV.Shops
             IReadOnlyList<ShiftCartItem> items,
             int totalPrice,
             int cashTendered,
-            IReadOnlyList<int> changeOptions,
-            int correctOptionIndex,
             long openedAtMs,
             ShiftPaymentMethod paymentMethod = ShiftPaymentMethod.Cash,
             ShiftCustomerIdCard idCard = null,
@@ -177,8 +175,6 @@ namespace EvoV.Shops
             TotalPrice = Math.Max(1, totalPrice);
             CashTendered = Math.Max(TotalPrice, cashTendered);
             ExpectedChange = CashTendered - TotalPrice;
-            ChangeOptions = changeOptions ?? Array.Empty<int>();
-            CorrectOptionIndex = correctOptionIndex;
             OpenedAtMs = openedAtMs;
             PaymentMethod = paymentMethod;
             IdCard = idCard;
@@ -215,10 +211,6 @@ namespace EvoV.Shops
         public int CashTendered { get; private set; }
 
         public int ExpectedChange { get; private set; }
-
-        public IReadOnlyList<int> ChangeOptions { get; }
-
-        public int CorrectOptionIndex { get; }
 
         public long OpenedAtMs { get; internal set; }
 

@@ -29,6 +29,12 @@ namespace EvoV.Interiors
                 return false;
             }
 
+            if (inventoryService.Inventory.InfiniteMode)
+            {
+                ui?.Notify("Transfer stash dinonaktifkan saat Dev Mode aktif.", nowMs);
+                return false;
+            }
+
             if (inventoryService.IsSlotEquipped(playerSlot))
             {
                 inventoryService.HolsterActiveWeapon();
@@ -69,6 +75,12 @@ namespace EvoV.Interiors
         {
             if (inventoryService == null || stash == null)
             {
+                return false;
+            }
+
+            if (inventoryService.Inventory.InfiniteMode)
+            {
+                ui?.Notify("Transfer stash dinonaktifkan saat Dev Mode aktif.", nowMs);
                 return false;
             }
 
@@ -125,6 +137,12 @@ namespace EvoV.Interiors
         {
             if (inventoryService == null || stash == null)
             {
+                return;
+            }
+
+            if (inventoryService.Inventory.InfiniteMode)
+            {
+                ui?.Notify("Transfer stash dinonaktifkan saat Dev Mode aktif.", nowMs);
                 return;
             }
 

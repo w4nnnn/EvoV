@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Runtime.Serialization.Json;
 using System.Text;
@@ -19,9 +20,17 @@ namespace EvoV.Persistence
                 UseSimpleDictionaryFormat = true
             };
 
+        private static readonly ConcurrentDictionary<Type, DataContractJsonSerializer> SerializerCache =
+            new ConcurrentDictionary<Type, DataContractJsonSerializer>();
+
+        private static DataContractJsonSerializer GetSerializer(Type type)
+        {
+            return SerializerCache.GetOrAdd(type, t => new DataContractJsonSerializer(t, SerializerSettings));
+        }
+
         public static string Serialize<T>(T value)
         {
-            var serializer = new DataContractJsonSerializer(typeof(T), SerializerSettings);
+            DataContractJsonSerializer serializer = GetSerializer(typeof(T));
             using (var stream = new MemoryStream())
             {
                 serializer.WriteObject(stream, value);
@@ -37,7 +46,7 @@ namespace EvoV.Persistence
             }
 
             byte[] bytes = Utf8NoBom.GetBytes(json);
-            var serializer = new DataContractJsonSerializer(typeof(T), SerializerSettings);
+            DataContractJsonSerializer serializer = GetSerializer(typeof(T));
             using (var stream = new MemoryStream(bytes))
             {
                 object obj = serializer.ReadObject(stream);

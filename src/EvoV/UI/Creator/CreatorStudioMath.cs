@@ -135,7 +135,7 @@ namespace EvoV.UI
             int maxMakeupTints,
             Random rng)
         {
-            Random random = rng ?? new Random();
+            Random random = rng ?? EvoV.Core.SharedRng.Instance;
             IReadOnlyList<CreatorPreset> presets = CreatorPresets.GetPresets(gender);
             CharacterAppearance result = presets.Count > 0
                 ? presets[random.Next(presets.Count)].Appearance

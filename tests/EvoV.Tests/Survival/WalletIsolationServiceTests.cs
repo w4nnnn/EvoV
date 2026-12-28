@@ -371,6 +371,51 @@ namespace EvoV.Tests.Survival
             }
         }
 
+        [Fact]
+        public void BindCashBridge_WhenSuppressProfileCashMirrorTrue_DoesNotLeakDevCashIntoProfile()
+        {
+            string path = NewTempPath();
+            try
+            {
+                var backupStore = new StoryCashBackupStore(path, null);
+                var stats = new DictionaryStatStore();
+                stats.Set(WalletIsolationMath.TrackedCashStats[0], 0);
+                var service = new WalletIsolationService(backupStore, null, stats: stats);
+                var profile = CharacterProfile.CreateNewHardcore("slot-dev", "Tester", CharacterGender.Male, SpawnPresets.Default);
+                profile.Cash = 500;
+
+                bool devModeActive = true;
+                int bridgeCash = 999999;
+                service.BindCashBridge(
+                    getCash: () => bridgeCash,
+                    applyDelta: (delta, _) => true,
+                    suppressProfileCashMirror: () => devModeActive);
+
+                service.EnterSandboxWallet(initialProfileCash: 500, storyModelHash: 0);
+                service.PushProfileCash(bridgeCash);
+
+                // Observed stat delta during Dev Mode must not overwrite profile.Cash with $999,999.
+                stats.Set(WalletIsolationMath.TrackedCashStats[0], bridgeCash + 25);
+                Assert.True(service.SyncObservedCashDelta(profile));
+                Assert.Equal(500, profile.Cash);
+
+                // Direct NPC pickup during Dev Mode must also keep real profile.Cash untouched.
+                Assert.True(service.CreditPickupCash(profile, 40, "npc-pickup"));
+                Assert.Equal(500, profile.Cash);
+
+                // Turning Dev Mode off restores normal profile.Cash mirroring.
+                devModeActive = false;
+                bridgeCash = 560;
+                service.PushProfileCash(bridgeCash);
+                Assert.True(service.CreditPickupCash(profile, 60, "npc-pickup-normal"));
+                Assert.Equal(560, profile.Cash);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
         private sealed class FailReadbackAfterWriteStatStore : IStatStore
         {
             private readonly DictionaryStatStore _inner = new DictionaryStatStore();
