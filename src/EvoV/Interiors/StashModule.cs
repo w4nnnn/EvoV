@@ -293,101 +293,50 @@ namespace EvoV.Interiors
 
         private bool HandlePlayerToStash(int playerSlot, int targetStashSlot, int? amount)
         {
-            if (_activeStash == null)
-            {
-                return false;
-            }
-
-            if (_inventoryService.IsSlotEquipped(playerSlot))
-            {
-                _inventoryService.HolsterActiveWeapon();
-            }
-
-            bool ok = StashTransferEngine.TransferPlayerToStash(
-                _inventoryService.Inventory,
+            return StashUiActions.HandlePlayerToStash(
+                _inventoryService,
                 _activeStash,
+                _ui,
                 playerSlot,
                 targetStashSlot,
+                amount,
                 ResolveDef,
-                amount);
-
-            if (!ok)
-            {
-                _ui.Notify("Stash penuh atau melebihi batas berat!", _lastNowMs);
-                return false;
-            }
-
-            _inventoryService.SyncCashMirror();
-            _inventoryService.SaveNow("stash-deposit");
-            SaveNow();
-            EvoVNatives.PlaySoundFrontend(-1, "NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET", true);
-            return true;
+                "Stash penuh atau melebihi batas berat!",
+                "stash-deposit",
+                _lastNowMs,
+                SaveNow);
         }
 
         private bool HandleStashToPlayer(int stashSlot, int targetPlayerSlot, int? amount)
         {
-            if (_activeStash == null)
-            {
-                return false;
-            }
-
-            bool ok = StashTransferEngine.TransferStashToPlayer(
+            return StashUiActions.HandleStashToPlayer(
+                _inventoryService,
                 _activeStash,
-                _inventoryService.Inventory,
+                _ui,
                 stashSlot,
                 targetPlayerSlot,
+                amount,
                 ResolveDef,
-                amount);
-
-            if (!ok)
-            {
-                _ui.Notify("Tas penuh atau melebihi batas berat 45 kg!", _lastNowMs);
-                return false;
-            }
-
-            _inventoryService.SyncCashMirror();
-            _inventoryService.SaveNow("stash-withdraw");
-            SaveNow();
-            EvoVNatives.PlaySoundFrontend(-1, "NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET", true);
-            return true;
+                "stash-withdraw",
+                _lastNowMs,
+                SaveNow);
         }
 
         private bool HandleMoveStashSlot(int fromSlot, int toSlot)
         {
-            if (_activeStash == null)
-            {
-                return false;
-            }
-
-            bool ok = _activeStash.MoveOrSwapSlot(fromSlot, toSlot, ResolveDef);
-            if (ok)
-            {
-                SaveNow();
-            }
-
-            return ok;
+            return StashUiActions.HandleMoveSlot(_activeStash, fromSlot, toSlot, ResolveDef, SaveNow);
         }
 
         private void HandleTakeAll()
         {
-            if (_activeStash == null)
-            {
-                return;
-            }
-
-            int moved = StashTransferEngine.TakeAllFromStash(_activeStash, _inventoryService.Inventory, ResolveDef);
-            if (moved > 0)
-            {
-                _inventoryService.SyncCashMirror();
-                _inventoryService.SaveNow("stash-take-all");
-                SaveNow();
-                _ui.Notify($"Mengambil {moved} tumpukan barang.", _lastNowMs);
-                EvoVNatives.PlaySoundFrontend(-1, "SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET", true);
-            }
-            else
-            {
-                _ui.Notify("Tas terlalu penuh untuk mengambil barang!", _lastNowMs);
-            }
+            StashUiActions.HandleTakeAll(
+                _inventoryService,
+                _activeStash,
+                _ui,
+                ResolveDef,
+                "stash-take-all",
+                _lastNowMs,
+                SaveNow);
         }
 
         private ItemDef ResolveDef(string defName)

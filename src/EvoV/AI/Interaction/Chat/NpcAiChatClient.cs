@@ -41,6 +41,10 @@ namespace EvoV.AI
             try
             {
                 ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+                if (ServicePointManager.DefaultConnectionLimit < 16)
+                {
+                    ServicePointManager.DefaultConnectionLimit = 16;
+                }
             }
             catch
             {
@@ -88,7 +92,7 @@ namespace EvoV.AI
 
             try
             {
-                string url = NpcAiChatEngine.ResolveRequestUrl(provider, config.AiEndpointUrl, config.AiModel, config.AiApiKey);
+                string url = NpcAiChatEngine.ResolveRequestUrl(provider, config.AiEndpointUrl, config.AiModel);
                 string systemPrompt = NpcAiChatEngine.BuildSystemPrompt(snapshot);
                 string payloadJson = NpcAiChatEngine.BuildProviderRequestJson(
                     provider,
@@ -166,15 +170,24 @@ namespace EvoV.AI
                 reqStream.Write(bytes, 0, bytes.Length);
             }
 
-            using (var response = (HttpWebResponse)request.GetResponse())
-            using (Stream respStream = response.GetResponseStream())
+            try
             {
-                if (respStream == null)
+                using (var response = (HttpWebResponse)request.GetResponse())
+                using (Stream respStream = response.GetResponseStream())
                 {
-                    return string.Empty;
-                }
+                    if (respStream == null)
+                    {
+                        return string.Empty;
+                    }
 
-                return ReadBoundedUtf8(respStream, MaxResponseBytes);
+                    return ReadBoundedUtf8(respStream, MaxResponseBytes);
+                }
+            }
+            catch (WebException ex)
+            {
+                // Always dispose error responses (4xx/5xx) so connection slots are returned immediately.
+                ex.Response?.Dispose();
+                throw;
             }
         }
 

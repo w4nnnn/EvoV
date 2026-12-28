@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace EvoV.Banking
 {
@@ -60,7 +61,20 @@ namespace EvoV.Banking
                 }
             }
 
-            _nextBatchSeq = _batches.Count + 1;
+            int maxSeq = _batches.Count;
+            for (int i = 0; i < _batches.Count; i++)
+            {
+                string id = _batches[i].BatchId;
+                if (!string.IsNullOrEmpty(id) &&
+                    id.StartsWith("LND-", StringComparison.OrdinalIgnoreCase) &&
+                    int.TryParse(id.Substring(4), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) &&
+                    parsed > maxSeq)
+                {
+                    maxSeq = parsed;
+                }
+            }
+
+            _nextBatchSeq = maxSeq + 1;
         }
 
         public BankingProfileData Export()
@@ -249,11 +263,24 @@ namespace EvoV.Banking
                 if (string.Equals(_batches[i].BatchId, batchId, StringComparison.Ordinal))
                 {
                     _batches.RemoveAt(i);
+                    IsDirty = true;
                     return true;
                 }
             }
 
             return false;
+        }
+
+        public void RequeueBatch(LaunderBatchRecord batch, long retryDelayMs = 5000L)
+        {
+            if (batch == null)
+            {
+                return;
+            }
+
+            batch.RemainingMs = Math.Max(1000L, retryDelayMs);
+            _batches.Add(batch);
+            IsDirty = true;
         }
 
         /// <summary>
@@ -271,7 +298,13 @@ namespace EvoV.Banking
             for (int i = _batches.Count - 1; i >= 0; i--)
             {
                 LaunderBatchRecord batch = _batches[i];
+                long prevRemaining = batch.RemainingMs;
                 batch.RemainingMs = Math.Max(0L, batch.RemainingMs - deltaMs);
+                if (batch.RemainingMs != prevRemaining)
+                {
+                    IsDirty = true;
+                }
+
                 if (batch.RemainingMs <= 0L)
                 {
                     if (completed == null)

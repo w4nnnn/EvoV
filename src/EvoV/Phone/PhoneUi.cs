@@ -46,6 +46,7 @@ namespace EvoV.Phone
         private readonly string _propertyIconPath;
         private readonly string _contactsIconPath;
         private readonly string _retailPortalIconPath;
+        private bool _wasPhoneVisible;
 
         public PhoneUi(string storageRoot = null)
         {
@@ -90,8 +91,16 @@ namespace EvoV.Phone
 
             if (!phoneVisible)
             {
+                if (_wasPhoneVisible)
+                {
+                    _wasPhoneVisible = false;
+                    _canvas.FlushAllTrackedSprites();
+                }
+
                 return;
             }
+
+            _wasPhoneVisible = true;
 
             // Smooth ease-out cubic slide-up / slide-down animation
             float easedSlide = UiMotion.EaseOutCubic(state.GetSlideProgress(nowMs));
@@ -157,6 +166,7 @@ namespace EvoV.Phone
 
             // Bottom home gesture indicator pill
             _canvas.DrawRect(x + (PhoneWidth - 96f) * 0.5f, y + PhoneHeight - Bezel - 6f, 96f, 3f, HomeBarColor);
+            _canvas.FlushStaleSprites();
         }
 
         private void DrawPhoneShell(float x, float y, PhoneState state, string clockText)

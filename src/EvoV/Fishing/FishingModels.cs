@@ -282,20 +282,38 @@ namespace EvoV.Fishing
         }
     }
 
+    public sealed class FishingSoldSpeciesEntry
+    {
+        public FishingSoldSpeciesEntry(string itemName, int quantity, int trophyCount)
+        {
+            ItemName = itemName ?? string.Empty;
+            Quantity = Math.Max(0, quantity);
+            TrophyCount = Math.Max(0, trophyCount);
+        }
+
+        public string ItemName { get; }
+        public int Quantity { get; }
+        public int TrophyCount { get; }
+    }
+
     public sealed class FishingSaleResult
     {
+        private static readonly IReadOnlyList<FishingSoldSpeciesEntry> EmptyEntries = new FishingSoldSpeciesEntry[0];
+
         public FishingSaleResult(
             bool success,
             int fishSoldCount,
             int totalPayout,
             bool isDirtyMoney,
-            string summary)
+            string summary,
+            IReadOnlyList<FishingSoldSpeciesEntry> soldEntries = null)
         {
             Success = success;
             FishSoldCount = fishSoldCount;
             TotalPayout = totalPayout;
             IsDirtyMoney = isDirtyMoney;
             Summary = summary ?? string.Empty;
+            SoldEntries = soldEntries ?? EmptyEntries;
         }
 
         public bool Success { get; }
@@ -303,6 +321,7 @@ namespace EvoV.Fishing
         public int TotalPayout { get; }
         public bool IsDirtyMoney { get; }
         public string Summary { get; }
+        public IReadOnlyList<FishingSoldSpeciesEntry> SoldEntries { get; }
     }
 
     /// <summary>
@@ -906,6 +925,7 @@ namespace EvoV.Fishing
             int totalSold = 0;
             int totalPayout = 0;
             int totalTrophiesSold = 0;
+            var soldEntries = new List<FishingSoldSpeciesEntry>();
 
             for (int i = 0; i < FishingCatalog.Species.Count; i++)
             {
@@ -924,6 +944,7 @@ namespace EvoV.Fishing
                 if (inventory.TryRemoveAmount(sp.ItemName, qty))
                 {
                     int trophies = stats != null ? stats.ConsumeTrophies(sp.ItemName, qty) : 0;
+                    soldEntries.Add(new FishingSoldSpeciesEntry(sp.ItemName, qty, trophies));
                     totalSold += qty;
                     totalTrophiesSold += trophies;
                     totalPayout += qty * sp.SellPrice + trophies * GetTrophyUnitBonus(sp);
@@ -941,7 +962,7 @@ namespace EvoV.Fishing
             string currencyLabel = wantIllegal ? "Dirty Money" : "Cash";
             string trophyNote = totalTrophiesSold > 0 ? $" (termasuk {totalTrophiesSold} Trophy)" : string.Empty;
             string msg = $"Terjual {totalSold} tangkapan{trophyNote} (+${totalPayout:N0} {currencyLabel}).";
-            return new FishingSaleResult(true, totalSold, totalPayout, wantIllegal, msg);
+            return new FishingSaleResult(true, totalSold, totalPayout, wantIllegal, msg, soldEntries);
         }
     }
 
@@ -1060,6 +1081,17 @@ namespace EvoV.Fishing
             int used = Math.Min(rec.TrophyCount, maxCount);
             rec.TrophyCount -= used;
             return used;
+        }
+
+        public void RestoreTrophies(string itemName, int count)
+        {
+            if (count <= 0 || string.IsNullOrWhiteSpace(itemName))
+            {
+                return;
+            }
+
+            FishSpeciesRecord rec = GetOrCreateRecord(itemName);
+            rec.TrophyCount = Math.Max(0, rec.TrophyCount) + count;
         }
 
         public void RecordCatch(FishingCatchRoll roll)

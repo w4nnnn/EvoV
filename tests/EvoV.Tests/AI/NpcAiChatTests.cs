@@ -41,43 +41,42 @@ namespace EvoV.Tests.AI
         {
             Assert.Equal(
                 "http://127.0.0.1:11434/api/chat",
-                NpcAiChatEngine.ResolveRequestUrl("ollama", "", "llama3.2:3b", ""));
+                NpcAiChatEngine.ResolveRequestUrl("ollama", "", "llama3.2:3b"));
 
-            string geminiUrl = NpcAiChatEngine.ResolveRequestUrl("gemini", "http://127.0.0.1:11434/api/chat", "gemma-4-26b-a4b-it", "TESTKEY");
+            string geminiUrl = NpcAiChatEngine.ResolveRequestUrl("gemini", "http://127.0.0.1:11434/api/chat", "gemma-4-26b-a4b-it");
             Assert.Equal("https://generativelanguage.googleapis.com/v1beta/models/gemma-4-26b-a4b-it:generateContent", geminiUrl);
-            Assert.DoesNotContain("TESTKEY", geminiUrl);
 
-            string geminiDefaultUrl = NpcAiChatEngine.ResolveRequestUrl("gemini", "", "", "TESTKEY");
+            string geminiDefaultUrl = NpcAiChatEngine.ResolveRequestUrl("gemini", "", "");
             Assert.Equal("https://generativelanguage.googleapis.com/v1beta/models/gemma-4-26b-a4b-it:generateContent", geminiDefaultUrl);
 
-            string gemini31Url = NpcAiChatEngine.ResolveRequestUrl("gemini", "", "gemma-4-31b-it", "TESTKEY");
+            string gemini31Url = NpcAiChatEngine.ResolveRequestUrl("gemini", "", "gemma-4-31b-it");
             Assert.Equal("https://generativelanguage.googleapis.com/v1beta/models/gemma-4-31b-it:generateContent", gemini31Url);
 
-            string gemini35LiteUrl = NpcAiChatEngine.ResolveRequestUrl("gemini", "", "gemini-3.5-flash-lite", "TESTKEY");
+            string gemini35LiteUrl = NpcAiChatEngine.ResolveRequestUrl("gemini", "", "gemini-3.5-flash-lite");
             Assert.Equal("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", gemini35LiteUrl);
 
-            string geminiCustomWithQuery = NpcAiChatEngine.ResolveRequestUrl("gemini", "https://generativelanguage.googleapis.com/v1beta/models/x:generateContent?key=LEAK", "gemma-4-26b-a4b-it", "TESTKEY");
+            string geminiCustomWithQuery = NpcAiChatEngine.ResolveRequestUrl("gemini", "https://generativelanguage.googleapis.com/v1beta/models/x:generateContent?key=LEAK", "gemma-4-26b-a4b-it");
             Assert.Equal("https://generativelanguage.googleapis.com/v1beta/models/x:generateContent", geminiCustomWithQuery);
 
             Assert.Equal(
                 "https://api.openai.com/v1/chat/completions",
-                NpcAiChatEngine.ResolveRequestUrl("openai", "http://127.0.0.1:11434/api/chat", "gpt-4o-mini", "sk-123"));
+                NpcAiChatEngine.ResolveRequestUrl("openai", "http://127.0.0.1:11434/api/chat", "gpt-4o-mini"));
 
             Assert.Equal(
                 "https://coarena.ai/api/v1/chat/completions",
-                NpcAiChatEngine.ResolveRequestUrl("coarena", "", "deepseek-v4-1-flash-1017", "ca-123"));
+                NpcAiChatEngine.ResolveRequestUrl("coarena", "", "deepseek-v4-1-flash-1017"));
 
             Assert.Equal(
                 "https://coarena.ai/api/v1/chat/completions",
-                NpcAiChatEngine.ResolveRequestUrl("coarena", "https://coarena.ai/api/v1", "gpt-6-luna", "ca-123"));
+                NpcAiChatEngine.ResolveRequestUrl("coarena", "https://coarena.ai/api/v1", "gpt-6-luna"));
 
             Assert.Equal(
                 "https://bansos.gratis/v1/chat/completions",
-                NpcAiChatEngine.ResolveRequestUrl("bansos", "", "deepseek-v4.1-flash-1214", ""));
+                NpcAiChatEngine.ResolveRequestUrl("bansos", "", "deepseek-v4.1-flash-1214"));
 
             Assert.Equal(
                 "https://bansos.gratis/v1/chat/completions",
-                NpcAiChatEngine.ResolveRequestUrl("bansos.gratis", "https://bansos.gratis/v1", "deepseek-v4.1-flash-1017", ""));
+                NpcAiChatEngine.ResolveRequestUrl("bansos.gratis", "https://bansos.gratis/v1", "deepseek-v4.1-flash-1017"));
         }
 
         [Fact]

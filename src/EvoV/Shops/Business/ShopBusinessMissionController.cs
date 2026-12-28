@@ -219,8 +219,31 @@ namespace EvoV.Shops
             _logger?.Info(ModuleName, $"Cancelled self-restock mission for '{storeName}' ({reason}).");
         }
 
-        public void Reset()
+        public void Reset(Func<int, string, bool> refundBank = null)
         {
+            if (refundBank != null)
+            {
+                if (_mission != null
+                    && _mission.Stage == ShopRestockMissionStage.DeliverToStore
+                    && _mission.WholesaleCost > 0)
+                {
+                    if (refundBank(_mission.WholesaleCost, $"Refund Kargo {_mission.StoreName}"))
+                    {
+                        _logger?.Info(ModuleName, $"Refunded ${_mission.WholesaleCost} wholesale cargo for '{_mission.StoreId}' on reset.");
+                    }
+                }
+
+                if (_courierDelivery != null
+                    && _courierDelivery.Stage != ShopCourierDeliveryStage.Departing
+                    && _courierDelivery.PaidCost > 0)
+                {
+                    if (refundBank(_courierDelivery.PaidCost, $"Refund Kurir {_courierDelivery.StoreName}"))
+                    {
+                        _logger?.Info(ModuleName, $"Refunded ${_courierDelivery.PaidCost} pending courier delivery for '{_courierDelivery.StoreId}' on reset.");
+                    }
+                }
+            }
+
             _mission = null;
             RemoveMissionBlip();
             RemoveEventBlip();

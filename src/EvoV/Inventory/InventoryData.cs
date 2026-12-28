@@ -211,12 +211,13 @@ namespace EvoV.Inventory
                 return false;
             }
 
-            if (def.MaxStack > 0 && existing.Amount + amount > def.MaxStack)
+            long total = (long)existing.Amount + amount;
+            if (total > int.MaxValue || (def.MaxStack > 0 && total > def.MaxStack))
             {
                 return false;
             }
 
-            existing.Amount += amount;
+            existing.Amount = (int)total;
             return true;
         }
 

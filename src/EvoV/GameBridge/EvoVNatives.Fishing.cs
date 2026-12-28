@@ -46,10 +46,12 @@ namespace EvoV.GameBridge
 
         public static bool GetWaterHeight(float x, float y, float z, out float waterHeight)
         {
-            var heightArg = new OutputArgument();
-            bool hit = Function.Call<bool>((Hash)HashGetWaterHeight, x, y, z, heightArg);
-            waterHeight = hit ? heightArg.GetResult<float>() : 0f;
-            return hit;
+            using (var heightArg = new OutputArgument())
+            {
+                bool hit = Function.Call<bool>((Hash)HashGetWaterHeight, x, y, z, heightArg);
+                waterHeight = hit ? heightArg.GetResult<float>() : 0f;
+                return hit;
+            }
         }
 
         public static bool TestProbeAgainstWater(
@@ -61,10 +63,12 @@ namespace EvoV.GameBridge
             float z2,
             out Vector3 hitPos)
         {
-            var outArg = new OutputArgument();
-            bool hit = Function.Call<bool>((Hash)HashTestProbeAgainstWater, x1, y1, z1, x2, y2, z2, outArg);
-            hitPos = hit ? outArg.GetResult<Vector3>() : Vector3.Zero;
-            return hit;
+            using (var outArg = new OutputArgument())
+            {
+                bool hit = Function.Call<bool>((Hash)HashTestProbeAgainstWater, x1, y1, z1, x2, y2, z2, outArg);
+                hitPos = hit ? outArg.GetResult<Vector3>() : Vector3.Zero;
+                return hit;
+            }
         }
 
         public static bool IsEntityInWater(int entityHandle)

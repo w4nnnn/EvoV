@@ -386,5 +386,88 @@ namespace EvoV.Tests.Persistence
             Assert.False(reloaded.EnableInteriors);
             Assert.False(reloaded.ShowInteriorBlips);
         }
+
+        [Fact]
+        public void InventoryStore_LockedFile_BlocksOverwriteUntilCleanReload()
+        {
+            var store = new InventoryStore(_tempDir);
+            var original = new EvoV.Inventory.InventoryData();
+            original.Items.Add(new EvoV.Inventory.InventoryItem { DefName = "cash", Slot = 0, Amount = 5000 });
+            store.Save("hero", original);
+
+            string invPath = Path.Combine(_tempDir, "hero.inventory.json");
+            Assert.True(File.Exists(invPath));
+
+            // Simulate transient file lock (FileShare.None) during Load.
+            using (new FileStream(invPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                EvoV.Inventory.InventoryData fallback = store.Load("hero");
+                Assert.Empty(fallback.Items);
+            }
+
+            // Subsequent Save while marked read-failed must NOT overwrite the valid file on disk.
+            store.Save("hero", new EvoV.Inventory.InventoryData());
+
+            // Once unlocked, a clean Load recovers the original $5,000 stack intact.
+            EvoV.Inventory.InventoryData recovered = store.Load("hero");
+            Assert.Equal(5000, recovered.GetTotalAmount("cash"));
+        }
+
+        [Fact]
+        public void ProfileSidecarStore_LockedFile_BlocksOverwriteUntilCleanReload()
+        {
+            var store = new PhoneStore(_tempDir);
+            var data = new EvoV.Phone.PhoneSaveData { HasReceivedWelcomeMessage = true };
+            data.Contacts.Add(new EvoV.Phone.PhoneNpcContact { Id = "npc_1", Name = "Budi" });
+            store.Save("hero", data);
+
+            string phonePath = Path.Combine(_tempDir, "hero.phone.json");
+            Assert.True(File.Exists(phonePath));
+
+            using (new FileStream(phonePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                EvoV.Phone.PhoneSaveData fallback = store.Load("hero");
+                Assert.Empty(fallback.Contacts);
+            }
+
+            // Saving empty state after a transient read failure must not wipe the valid file.
+            store.Save("hero", new EvoV.Phone.PhoneSaveData());
+
+            EvoV.Phone.PhoneSaveData recovered = store.Load("hero");
+            Assert.Single(recovered.Contacts);
+            Assert.Equal("Budi", recovered.Contacts[0].Name);
+        }
+
+        [Fact]
+        public void BankingService_TryRemoveBatchById_MarksDirty_AndRequeueRestoresBatch()
+        {
+            var service = new EvoV.Banking.BankingService();
+            var spot = new EvoV.Banking.LaunderSpotSpec(
+                "spot_test",
+                "Test Laundromat",
+                "Test",
+                0f,
+                0f,
+                0f,
+                0f,
+                0.15f,
+                500,
+                60_000L);
+            EvoV.Banking.LaunderSubmitResult submit = service.TrySubmitLaunderBatch(spot, 1000, 1000);
+            Assert.Equal(EvoV.Banking.LaunderSubmitStatus.Success, submit.Status);
+
+            service.Load(service.Export());
+            Assert.False(service.IsDirty);
+            Assert.True(service.TryRemoveBatchById(submit.Batch.BatchId));
+            Assert.True(service.IsDirty);
+            Assert.Empty(service.ActiveBatches);
+
+            service.Load(service.Export());
+            Assert.False(service.IsDirty);
+            service.RequeueBatch(submit.Batch, 5000L);
+            Assert.True(service.IsDirty);
+            Assert.Single(service.ActiveBatches);
+            Assert.Equal(5000L, service.ActiveBatches[0].RemainingMs);
+        }
     }
 }

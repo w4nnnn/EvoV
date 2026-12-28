@@ -21,7 +21,6 @@ namespace EvoV.GameBridge
         private const ulong HashIsPedShooting = 0x34616828CD07F1A1UL;
         private const ulong HashIsPedReloading = 0x24B100C68C645951UL;
         private const ulong HashIsPedJacking = 0x4AE4FF911DFB61DAUL;
-        private const ulong HashHasEntityClearLosToEntityInFront = 0x0267D00AF114F17AUL;
         private const ulong HashHasEntityClearLosToEntityAdjustForCover = 0x394BDE2A7BBA031EUL;
         private const ulong HashHasEntityBeenDamagedByEntity = 0xC86D67D52A707CF8UL;
         private const ulong HashClearEntityLastDamageEntity = 0xA72CD9CA74A5ECBAUL;
@@ -35,7 +34,6 @@ namespace EvoV.GameBridge
         private const ulong HashPlayPedAmbientSpeechNative = 0x8E04FEDD28D42462UL;
         private const ulong HashTaskPlayAnim = 0xEA47FE3719165B94UL;
         private const ulong HashTaskStandStill = 0x919BE13EED931959UL;
-        private const ulong HashTaskStartScenarioAtPosition = 0xFA4EFC79F69D4F07UL;
         private const ulong HashSetPedFleeAttributes = 0x70A2D1137C8ED7C9UL;
         private const ulong HashSetPedCombatAbility = 0xC7622C0D36B2FDA8UL;
         private const ulong HashSetPedAsEnemy = 0x02A0C9720B854BFAUL;
@@ -144,12 +142,6 @@ namespace EvoV.GameBridge
         public static bool IsPedJacking(int pedHandle)
         {
             return pedHandle != 0 && Function.Call<bool>((Hash)HashIsPedJacking, pedHandle);
-        }
-
-        public static bool HasEntityClearLosToEntityInFront(int observerHandle, int targetHandle)
-        {
-            return observerHandle != 0 && targetHandle != 0 &&
-                   Function.Call<bool>((Hash)HashHasEntityClearLosToEntityInFront, observerHandle, targetHandle);
         }
 
         public static bool HasEntityClearLosToEntityAdjustForCover(int observerHandle, int targetHandle, int traceType = 275)
@@ -513,33 +505,6 @@ namespace EvoV.GameBridge
             if (pedHandle != 0)
             {
                 Function.Call((Hash)HashTaskStandStill, pedHandle, durationMs);
-            }
-        }
-
-        public static void TaskStartScenarioAtPosition(
-            int pedHandle,
-            string scenarioName,
-            float x,
-            float y,
-            float z,
-            float heading,
-            int timeToLeave = -1,
-            bool playIntro = false,
-            bool warp = true)
-        {
-            if (pedHandle != 0 && !string.IsNullOrWhiteSpace(scenarioName))
-            {
-                Function.Call(
-                    (Hash)HashTaskStartScenarioAtPosition,
-                    pedHandle,
-                    scenarioName,
-                    x,
-                    y,
-                    z,
-                    heading,
-                    timeToLeave,
-                    playIntro,
-                    warp);
             }
         }
 

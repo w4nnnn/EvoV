@@ -242,6 +242,70 @@ namespace EvoV.Tests.AI
             }
         }
 
+        [Fact]
+        public async Task SendChatAsync_RepeatedHttp500Errors_DisposesResponsesAndDoesNotStall()
+        {
+            int port = GetFreeTcpPort();
+            var listener = new TcpListener(IPAddress.Loopback, port);
+            listener.Start();
+
+            Task serverTask = Task.Run(async () =>
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    using TcpClient tcp = await listener.AcceptTcpClientAsync();
+                    using NetworkStream ns = tcp.GetStream();
+                    byte[] reqBuf = new byte[4096];
+                    await ns.ReadAsync(reqBuf, 0, reqBuf.Length);
+
+                    string body = i < 3
+                        ? "{\"error\":\"rate limited\"}"
+                        : "{\"response\":\"{\\\"reply\\\":\\\"Halo juga!\\\",\\\"attitude_delta\\\":1,\\\"action\\\":\\\"none\\\"}\"}";
+                    string statusLine = i < 3 ? "HTTP/1.1 500 Internal Server Error" : "HTTP/1.1 200 OK";
+                    byte[] bodyBytes = Encoding.UTF8.GetBytes(body);
+                    string header =
+                        $"{statusLine}\r\n" +
+                        "Content-Type: application/json\r\n" +
+                        $"Content-Length: {bodyBytes.Length}\r\n" +
+                        "Connection: close\r\n\r\n";
+                    byte[] headerBytes = Encoding.ASCII.GetBytes(header);
+                    await ns.WriteAsync(headerBytes, 0, headerBytes.Length);
+                    await ns.WriteAsync(bodyBytes, 0, bodyBytes.Length);
+                    await ns.FlushAsync();
+                }
+            });
+
+            try
+            {
+                var client = new NpcAiChatClient();
+                var cfg = new EvoVConfig
+                {
+                    EnableAiNpcChat = true,
+                    AiProvider = "ollama",
+                    AiEndpointUrl = $"http://127.0.0.1:{port}/api/generate",
+                    AiTimeoutMs = 3000
+                };
+
+                // Three consecutive HTTP 500 errors must dispose their WebResponse objects and fall back cleanly
+                for (int i = 0; i < 3; i++)
+                {
+                    NpcAiChatResult errRes = await client.SendChatAsync(cfg, MakeSampleContext(), Array.Empty<NpcChatTurn>(), "Halo", 50);
+                    Assert.False(errRes.UsedLiveAi);
+                }
+
+                // Fourth call must still succeed without stalling on leaked connection slots
+                NpcAiChatResult okRes = await client.SendChatAsync(cfg, MakeSampleContext(), Array.Empty<NpcChatTurn>(), "Halo", 50);
+                Assert.True(okRes.UsedLiveAi);
+                Assert.Contains("Halo", okRes.Outcome.ReplyText);
+
+                await serverTask;
+            }
+            finally
+            {
+                listener.Stop();
+            }
+        }
+
         private static int GetFreeTcpPort()
         {
             using var listener = new TcpListener(IPAddress.Loopback, 0);

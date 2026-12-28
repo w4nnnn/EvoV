@@ -27,6 +27,13 @@ namespace EvoV.Minigames
         private readonly EvoVUiCanvas _ui = new EvoVUiCanvas();
         private readonly SafeDialMinigameState _state = new SafeDialMinigameState();
         private readonly string _storageRoot;
+        private readonly string _discPath;
+        private readonly string _glowPath;
+        private readonly string _trackPath;
+        private readonly string _ticksPath;
+        private readonly string _knobPath;
+        private readonly string _needlePath;
+        private readonly string _dotPath;
 
         private string _title = "BOBOL BRANKAS";
         private long _lastTickMs;
@@ -39,6 +46,13 @@ namespace EvoV.Minigames
         public SafeDialMinigameUi(string storageRoot = null)
         {
             _storageRoot = storageRoot;
+            _discPath = MinigameAssets.ResolveAssetPath(_storageRoot, MinigameAssets.RingDisc);
+            _glowPath = MinigameAssets.ResolveAssetPath(_storageRoot, MinigameAssets.RingGlow);
+            _trackPath = MinigameAssets.ResolveAssetPath(_storageRoot, MinigameAssets.RingTrack);
+            _ticksPath = MinigameAssets.ResolveAssetPath(_storageRoot, MinigameAssets.RingTicks);
+            _knobPath = MinigameAssets.ResolveAssetPath(_storageRoot, MinigameAssets.RingKnob);
+            _needlePath = MinigameAssets.ResolveAssetPath(_storageRoot, MinigameAssets.RingNeedle);
+            _dotPath = MinigameAssets.ResolveAssetPath(_storageRoot, MinigameAssets.RingDot);
         }
 
         public bool IsActive => _state.Status == MinigameStatus.Active;
@@ -80,6 +94,7 @@ namespace EvoV.Minigames
                 || EvoVNatives.IsDisabledControlJustPressed(0, (int)Control.FrontendCancel))
             {
                 _state.Cancel();
+                _ui.FlushAllTrackedSprites();
                 return _state.Status;
             }
 
@@ -90,6 +105,7 @@ namespace EvoV.Minigames
             if (events.TimedOut)
             {
                 MinigameAudio.PlayFailBuzz();
+                _ui.FlushAllTrackedSprites();
                 return _state.Status;
             }
 
@@ -122,11 +138,13 @@ namespace EvoV.Minigames
                             break;
                         case SafeDialLockResult.SafeUnlocked:
                             MinigameAudio.PlayUnlockSuccess();
+                            _ui.FlushAllTrackedSprites();
                             return _state.Status;
                         case SafeDialLockResult.Miss:
                             MinigameAudio.PlayFailBuzz();
                             if (_state.Status == MinigameStatus.Failed)
                             {
+                                _ui.FlushAllTrackedSprites();
                                 return _state.Status;
                             }
 
@@ -137,12 +155,14 @@ namespace EvoV.Minigames
                             break;
                         case SafeDialLockResult.FailedTimeout:
                             MinigameAudio.PlayFailBuzz();
+                            _ui.FlushAllTrackedSprites();
                             return _state.Status;
                     }
                 }
             }
 
             DrawDialHud(nowMs);
+            _ui.FlushStaleSprites();
             return _state.Status;
         }
 
@@ -165,16 +185,8 @@ namespace EvoV.Minigames
 
             _ui.DrawRect(0f, 0f, screenW, 1080f, Color.FromArgb(72, 8, 12, 9));
 
-            string discPath = MinigameAssets.ResolveAssetPath(_storageRoot, MinigameAssets.RingDisc);
-            string glowPath = MinigameAssets.ResolveAssetPath(_storageRoot, MinigameAssets.RingGlow);
-            string trackPath = MinigameAssets.ResolveAssetPath(_storageRoot, MinigameAssets.RingTrack);
-            string ticksPath = MinigameAssets.ResolveAssetPath(_storageRoot, MinigameAssets.RingTicks);
-            string knobPath = MinigameAssets.ResolveAssetPath(_storageRoot, MinigameAssets.RingKnob);
-            string needlePath = MinigameAssets.ResolveAssetPath(_storageRoot, MinigameAssets.RingNeedle);
-            string dotPath = MinigameAssets.ResolveAssetPath(_storageRoot, MinigameAssets.RingDot);
-
             // 1. Dark-glass circular body.
-            _ui.DrawTextureRotated(discPath, cx, cy, DialDiameter, DialDiameter, 0f, Color.FromArgb(222, 16, 20, 17), bypassThrottle: true);
+            _ui.DrawTextureRotated(_discPath, cx, cy, DialDiameter, DialDiameter, 0f, Color.FromArgb(222, 16, 20, 17), bypassThrottle: true);
 
             // 2. Proximity / sweet-spot pulsing glow halo.
             float pulse = MinigameFeedbackMath.ComputePulseScale(prox, inSweetSpot, nowMs);
@@ -197,26 +209,26 @@ namespace EvoV.Minigames
             }
 
             float glowSize = DialDiameter * pulse;
-            _ui.DrawTextureRotated(glowPath, cx, cy, glowSize, glowSize, 0f, glowCol, bypassThrottle: true);
+            _ui.DrawTextureRotated(_glowPath, cx, cy, glowSize, glowSize, 0f, glowCol, bypassThrottle: true);
 
             // 3. Outer circular bezel track.
             Color trackCol = inSweetSpot
                 ? Color.FromArgb(235, 42, 92, 52)
                 : Color.FromArgb(220, 42, 54, 46);
-            _ui.DrawTextureRotated(trackPath, cx, cy, DialDiameter, DialDiameter, 0f, trackCol, bypassThrottle: true);
+            _ui.DrawTextureRotated(_trackPath, cx, cy, DialDiameter, DialDiameter, 0f, trackCol, bypassThrottle: true);
 
             // 4. Precision 100-division tick ring.
-            _ui.DrawTextureRotated(ticksPath, cx, cy, DialDiameter, DialDiameter, 0f, Color.FromArgb(195, 191, 214, 190), bypassThrottle: true);
+            _ui.DrawTextureRotated(_ticksPath, cx, cy, DialDiameter, DialDiameter, 0f, Color.FromArgb(195, 191, 214, 190), bypassThrottle: true);
 
             // 5. Rotating center dial knob + indicator needle synced to CurrentDial (0..360 deg).
             float dialDeg = _state.DialAngleDeg;
             Color knobTint = inSweetSpot ? Color.FromArgb(235, 34, 62, 40) : Color.FromArgb(235, 28, 36, 31);
-            _ui.DrawTextureRotated(knobPath, cx, cy, DialDiameter, DialDiameter, dialDeg, knobTint, bypassThrottle: true);
+            _ui.DrawTextureRotated(_knobPath, cx, cy, DialDiameter, DialDiameter, dialDeg, knobTint, bypassThrottle: true);
 
             Color needleTint = inSweetSpot
                 ? UiColors.Success
                 : (prox > 0.5f ? UiColors.Accent : Color.White);
-            _ui.DrawTextureRotated(needlePath, cx, cy, DialDiameter, DialDiameter, dialDeg, needleTint, bypassThrottle: true);
+            _ui.DrawTextureRotated(_needlePath, cx, cy, DialDiameter, DialDiameter, dialDeg, needleTint, bypassThrottle: true);
 
             // Center dial numeric readout with vivid high-contrast colors.
             int dialNum = ((int)Math.Round(_state.CurrentDial)) % 100;
@@ -277,7 +289,7 @@ namespace EvoV.Minigames
                     ? UiColors.Success
                     : (current ? (inSweetSpot ? UiColors.Success : UiColors.Accent) : Color.FromArgb(165, 68, 89, 73));
                 float dotSize = current ? 18f : 14f;
-                _ui.DrawTextureRotated(dotPath, px, pinRowY, dotSize, dotSize, 0f, dotCol, bypassThrottle: true);
+                _ui.DrawTextureRotated(_dotPath, px, pinRowY, dotSize, dotSize, 0f, dotCol, bypassThrottle: true);
 
                 string label = unlocked
                     ? _state.Targets[i].ToString("00", CultureInfo.InvariantCulture)

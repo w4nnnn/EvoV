@@ -223,75 +223,66 @@ namespace EvoV
                     _walletService.EnterSandboxWallet(profile.Cash, _storySnapshot.ModelHash);
                 }
 
-                if (!_appearanceService.SwitchToFreemodeAndApply(profile))
+                // Prevent any OnSandboxExit() ForceAutoSave (e.g. shift wage payout) from syncing
+                // the new/preview ped's coordinates or gear over the outgoing profile before BindProfile.
+                if (wasSandboxActive)
                 {
-                    if (didFadeOut && !GTA.UI.Screen.IsFadedIn)
+                    _survivalState.SuppressPedSync = true;
+                }
+
+                try
+                {
+                    if (!_appearanceService.SwitchToFreemodeAndApply(profile))
                     {
+                        if (didFadeOut && !GTA.UI.Screen.IsFadedIn)
+                        {
+                            GTA.UI.Screen.FadeIn(TransitionFadeMs);
+                        }
+
+                        _logger.Error(ComponentName, $"Failed to switch to freemode model for profile '{profile.Id}'.");
+                        EvoVToast.Post("~r~EvoV: Failed to load freemode character model.", false);
+
+                        if (!wasSandboxActive && _storySnapshot.IsCaptured)
+                        {
+                            RestoreStorySnapshot();
+                        }
+
+                        if (!wasSandboxActive)
+                        {
+                            _walletService.ExitSandboxWallet();
+                        }
+
+                        return;
+                    }
+
+                    TeleportPedToProfileSpawn(profile);
+                    if (didFadeOut)
+                    {
+                        WaitForCollisionLoad(Game.Player?.Character, MaxCollisionWaitMs);
                         GTA.UI.Screen.FadeIn(TransitionFadeMs);
                     }
 
-                    _logger.Error(ComponentName, $"Failed to switch to freemode model for profile '{profile.Id}'.");
-                    EvoVToast.Post("~r~EvoV: Failed to load freemode character model.", false);
-
-                    if (!wasSandboxActive && _storySnapshot.IsCaptured)
+                    if (wasSandboxActive)
                     {
-                        RestoreStorySnapshot();
+                        // Drop any carried body before the brain resets its registry, otherwise the
+                        // attach would survive while the IsBeingCarried flag is wiped.
+                        _npcCarryModule?.OnSandboxExit();
+                        _scheduler.NotifySandboxExit();
+                        _survivalNeedsModule?.ResetRuntimeOverrides();
+                        EvoVNatives.ClearPlayerWantedLevel();
                     }
 
-                    if (!wasSandboxActive)
-                    {
-                        _walletService.ExitSandboxWallet();
-                    }
-
-                    return;
+                    _survivalState.BindProfile(profile);
                 }
-
-                TeleportPedToProfileSpawn(profile);
-                if (didFadeOut)
+                finally
                 {
-                    WaitForCollisionLoad(Game.Player?.Character, MaxCollisionWaitMs);
-                    GTA.UI.Screen.FadeIn(TransitionFadeMs);
+                    _survivalState.SuppressPedSync = false;
                 }
 
                 if (wasSandboxActive)
                 {
-                    // Drop any carried body before the brain resets its registry, otherwise the
-                    // attach would survive while the IsBeingCarried flag is wiped.
-                    _npcCarryModule?.OnSandboxExit();
-                    _npcInteractionModule?.OnSandboxExit();
-                    _npcBrainModule?.OnSandboxExit();
-                    _npcLootModule?.OnSandboxExit();
-                    _propertyModule?.OnSandboxExit();
-                    _stashModule?.OnSandboxExit();
-                    _interiorModule?.OnSandboxExit();
-                    _shopModule?.OnSandboxExit();
-                    _fishingModule?.OnSandboxExit();
-                    _bankingModule?.OnSandboxExit();
-                    _phoneModule?.OnSandboxExit();
-                    _respawnManager?.OnSandboxExit();
-                    _cashPickupModule?.OnSandboxExit();
-                    _inventoryService?.OnSandboxExit();
-                    EvoVNatives.ClearPlayerWantedLevel();
-                    _npcBrainModule?.OnSandboxEnter();
-                    _npcCarryModule?.OnSandboxEnter();
-                    _npcLootModule?.OnSandboxEnter();
-                    _npcInteractionModule?.OnSandboxEnter();
-                }
-
-                _survivalState.BindProfile(profile);
-                if (wasSandboxActive)
-                {
-                    _inventoryService?.OnSandboxEnter();
-                    _interiorModule?.OnSandboxEnter();
-                    _stashModule?.OnSandboxEnter();
-                    _propertyModule?.OnSandboxEnter();
+                    _scheduler.NotifySandboxEnter();
                     _interiorModule?.RestoreInteriorOnSandboxEnter(profile);
-                    _shopModule?.OnSandboxEnter();
-                    _fishingModule?.OnSandboxEnter();
-                    _phoneModule?.OnSandboxEnter();
-                    _bankingModule?.OnSandboxEnter();
-                    _respawnManager?.OnSandboxEnter();
-                    _cashPickupModule?.OnSandboxEnter();
                 }
 
                 _survivalState.ApplyLoadoutToPed();
@@ -351,6 +342,9 @@ namespace EvoV
             {
                 try
                 {
+                    // Restore normal inventory before saving profile.json so Dev Mode's
+                    // temporary $999,999 cash mirror is never persisted to disk.
+                    _inventoryService?.SyncDevModeInventory(false);
                     _survivalState.ForceAutoSave("exit-sandbox");
                 }
                 catch (Exception ex)
@@ -361,16 +355,28 @@ namespace EvoV
 
             _isSandboxActive = false;
 
-            try
+            if (skipAutoSave)
             {
-                _scheduler.NotifySandboxExit();
-            }
-            catch (Exception ex)
-            {
-                _logger.Error(ComponentName, "Error notifying scheduler on Sandbox exit.", ex);
+                _survivalState.SuppressPedSync = true;
             }
 
-            _survivalState.BindProfile(null);
+            try
+            {
+                try
+                {
+                    _scheduler.NotifySandboxExit();
+                }
+                catch (Exception ex)
+                {
+                    _logger.Error(ComponentName, "Error notifying scheduler on Sandbox exit.", ex);
+                }
+
+                _survivalState.BindProfile(null);
+            }
+            finally
+            {
+                _survivalState.SuppressPedSync = false;
+            }
             _survivalNeedsModule?.ResetRuntimeOverrides();
 
             try

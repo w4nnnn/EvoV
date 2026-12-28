@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using EvoV.Diagnostics;
 
@@ -17,6 +18,7 @@ namespace EvoV.Persistence
         private readonly bool _throwOnEmptyDir;
         private readonly bool _rethrowSaveErrors;
         private readonly bool _deleteBackupFile;
+        private readonly HashSet<string> _readFailedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public ProfileSidecarStore(
             string profilesDir,
@@ -62,12 +64,27 @@ namespace EvoV.Persistence
             string path = GetPath(profileId);
             if (string.IsNullOrEmpty(path) || !File.Exists(path))
             {
+                if (!string.IsNullOrEmpty(path))
+                {
+                    _readFailedPaths.Remove(path);
+                }
+
                 T empty = new T();
                 normalize?.Invoke(empty);
                 return empty;
             }
 
-            T loaded = AtomicFileStorage.TryLoadJson<T>(path, _logger, _componentName, out _);
+            T loaded = AtomicFileStorage.TryLoadJson<T>(path, _logger, _componentName, out _, out bool readFailed);
+            if (readFailed)
+            {
+                _readFailedPaths.Add(path);
+                _logger?.Warn(_componentName, $"Read failed for sidecar '{path}'; blocking future saves until a clean load to prevent overwriting valid data.");
+            }
+            else
+            {
+                _readFailedPaths.Remove(path);
+            }
+
             T result = loaded ?? new T();
             normalize?.Invoke(result);
             return result;
@@ -78,6 +95,12 @@ namespace EvoV.Persistence
             string path = GetPath(profileId);
             if (string.IsNullOrEmpty(path) || data == null)
             {
+                return;
+            }
+
+            if (_readFailedPaths.Contains(path))
+            {
+                _logger?.Warn(_componentName, $"Skipping save for sidecar '{path}' because the last load failed transiently.");
                 return;
             }
 
@@ -109,6 +132,7 @@ namespace EvoV.Persistence
                 return false;
             }
 
+            _readFailedPaths.Remove(path);
             bool deleted = false;
             try
             {

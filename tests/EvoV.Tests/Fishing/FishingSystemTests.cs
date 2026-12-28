@@ -569,5 +569,39 @@ namespace EvoV.Tests.Fishing
             Assert.True(waitSum1 > waitSum3, $"Expected DeepSea Rod Lv.1 wait ({waitSum1}) > Rod Lv.3 ({waitSum3}).");
             Assert.True(rareOrIll3 > rareOrIll1, $"Expected DeepSea Rod Lv.3 Rare/Illegal ({rareOrIll3}) > Rod Lv.1 ({rareOrIll1}).");
         }
+
+        [Fact]
+        public void FishingSale_ExecuteSale_RecordsSoldEntriesAndAllowsTrophyRollback()
+        {
+            FishSpeciesDef legalSpecies = FishingCatalog.FindSpecies("fish_salmon");
+            var def = new ItemDef { Name = legalSpecies.ItemName, Label = legalSpecies.Label, WeightGrams = 100f };
+            var inv = new InventoryData();
+            Assert.True(inv.TryAddToSlot(def, 0, 2));
+
+            var stats = new FishingPersistenceData();
+            stats.RecordCatch(new FishingCatchRoll(legalSpecies, legalSpecies.MaxWeightKg));
+            Assert.Equal(1, stats.GetTrophyCount(legalSpecies.ItemName));
+
+            FishingSaleResult result = FishingSaleCalculator.ExecuteSale(inv, FishingBuyerKind.LegalMarket, stats);
+            Assert.True(result.Success);
+            Assert.Equal(2, result.FishSoldCount);
+            Assert.Equal(0, inv.GetTotalAmount(legalSpecies.ItemName));
+            Assert.Equal(0, stats.GetTrophyCount(legalSpecies.ItemName));
+            Assert.Single(result.SoldEntries);
+            Assert.Equal(legalSpecies.ItemName, result.SoldEntries[0].ItemName);
+            Assert.Equal(2, result.SoldEntries[0].Quantity);
+            Assert.Equal(1, result.SoldEntries[0].TrophyCount);
+
+            // Simulate failed payout rollback
+            for (int i = 0; i < result.SoldEntries.Count; i++)
+            {
+                FishingSoldSpeciesEntry entry = result.SoldEntries[i];
+                Assert.True(inv.TryAddToSlot(def, i, entry.Quantity));
+                stats.RestoreTrophies(entry.ItemName, entry.TrophyCount);
+            }
+
+            Assert.Equal(2, inv.GetTotalAmount(legalSpecies.ItemName));
+            Assert.Equal(1, stats.GetTrophyCount(legalSpecies.ItemName));
+        }
     }
 }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using EvoV.Core;
 using EvoV.Interiors;
+using EvoV.Inventory;
 using EvoV.Persistence;
 using EvoV.Phone;
 using EvoV.Shops;
@@ -495,19 +496,21 @@ namespace EvoV.Tests.Shops
             Assert.Equal(90, service.GetRecord("247_clinton").SafeCash);
             Assert.True(service.GetRecord("247_clinton").StockPercent < 100f);
 
-            // 3. Restock only burger back to full capacity
-            bool restockedBurger = service.TryRestockSingleItem(
+            // 3. Restock only burger back to full capacity via 2-phase courier flow
+            var burgerCart = new[] { new ShopItemStockEntry("burger", 5) };
+            bool chargedBurger = service.TryChargeCourierRestockCart(
                 "247_clinton",
-                "burger",
-                requestedUnits: 0,
+                burgerCart,
                 bank,
                 (c, _) => { bank -= c; return true; },
-                out int added,
+                out int chargedUnits,
                 out int cost,
                 out _);
-            Assert.True(restockedBurger);
-            Assert.Equal(5, added);
+            Assert.True(chargedBurger);
+            Assert.Equal(5, chargedUnits);
             Assert.True(cost > 0);
+            Assert.True(service.CompleteCourierRestockDelivery("247_clinton", burgerCart, out int added, out _, out _));
+            Assert.Equal(5, added);
             Assert.Equal(burgerCap, service.GetItemStock("247_clinton", ShopBrand.Store247, "burger", out _));
             Assert.Equal(100f, service.GetRecord("247_clinton").StockPercent, 2);
         }
@@ -556,17 +559,19 @@ namespace EvoV.Tests.Shops
             Assert.True(expectedCourierCost > 0);
 
             int bankBefore = bank;
-            Assert.True(service.TryOrderRestockCart(
+            Assert.True(service.TryChargeCourierRestockCart(
                 "247_clinton",
                 courierCart,
                 bank,
                 (c, _) => { bank -= c; return true; },
-                out int addedUnits,
+                out int chargedUnits,
                 out int paidCost,
                 out _));
-            Assert.Equal(7, addedUnits);
+            Assert.Equal(7, chargedUnits);
             Assert.Equal(expectedCourierCost, paidCost);
             Assert.Equal(bankBefore - expectedCourierCost, bank);
+            Assert.True(service.CompleteCourierRestockDelivery("247_clinton", courierCart, out int addedUnits, out _, out _));
+            Assert.Equal(7, addedUnits);
             Assert.Equal(waterCap - 6, service.GetItemStock("247_clinton", ShopBrand.Store247, "water", out _));
             Assert.Equal(coffeeCap - 5, service.GetItemStock("247_clinton", ShopBrand.Store247, "coffee", out _));
 
@@ -637,14 +642,16 @@ namespace EvoV.Tests.Shops
             // 3. NPC sales & restock cart update warehouse catalog stacks without touching the personal pistol
             var rng = new Random(42);
             service.RecordCustomerSale("247_clinton", 14, rng, null, out _);
-            Assert.True(service.TryOrderRestockCart(
+            var waterCart = new[] { new ShopItemStockEntry("water", 5) };
+            Assert.True(service.TryChargeCourierRestockCart(
                 "247_clinton",
-                new[] { new ShopItemStockEntry("water", 5) },
+                waterCart,
                 bank,
                 (c, _) => { bank -= c; return true; },
-                out int added,
+                out _,
                 out _,
                 out _));
+            Assert.True(service.CompleteCourierRestockDelivery("247_clinton", waterCart, out int added, out _, out _));
             Assert.Equal(5, added);
             Assert.Equal(5, service.GetItemStock("247_clinton", ShopBrand.Store247, "water", out _));
 
@@ -679,21 +686,24 @@ namespace EvoV.Tests.Shops
             Assert.Equal(legacyCap, beforeBurger);
 
             // 1. Ordering +100 burgers beyond legacyCap succeeds when warehouse weight has room
-            Assert.True(service.TryOrderRestockCart(
+            var bulkCart = new[] { new ShopItemStockEntry("burger", 100) };
+            Assert.True(service.TryChargeCourierRestockCart(
                 "247_clinton",
-                new[] { new ShopItemStockEntry("burger", 100) },
+                bulkCart,
                 bank,
                 (c, _) => { bank -= c; return true; },
-                out int added,
+                out int chargedBulk,
                 out _,
                 out _,
                 resolveDef));
+            Assert.Equal(100, chargedBulk);
+            Assert.True(service.CompleteCourierRestockDelivery("247_clinton", bulkCart, out int added, out _, out _));
             Assert.Equal(100, added);
             Assert.Equal(beforeBurger + 100, service.GetItemStock("247_clinton", ShopBrand.Store247, "burger", out _));
 
             // 2. Ordering an amount that exceeds warehouse MaxWeightKg is rejected without debiting bank
             int bankBeforeOverweight = bank;
-            Assert.False(service.TryOrderRestockCart(
+            Assert.False(service.TryChargeCourierRestockCart(
                 "247_clinton",
                 new[] { new ShopItemStockEntry("burger", 5000) },
                 bank,
@@ -1137,6 +1147,372 @@ namespace EvoV.Tests.Shops
 
             string fixedMale = ShopStaffCatalog.ResolveGenderMatchedPedModel("Budi Santoso", "a_f_y_business_01");
             Assert.False(ShopStaffCatalog.IsFemalePedModelName(fixedMale));
+        }
+
+        [Fact]
+        public void CourierRestock_MarksDirtyAndReschedulesNextEventAfterEmergencySupply()
+        {
+            var service = new ShopBusinessService();
+            string storeId = "247_clinton";
+            int bank = 500000;
+            Assert.True(service.TryBuyPermanent(storeId, bank, (cost, _) => { bank -= cost; return true; }, out _));
+            HireBaselineCashiers(service, storeId);
+
+            // Drain some stock so courier cart fits in warehouse, then trigger EmergencySupply
+            service.AdvanceActivePlayTime(PropertyLabels.InGameDayRealMs / 2);
+            Assert.True(service.TryTriggerOperationalEvent(storeId, ShopOperationalEventKind.EmergencySupply, forceReplace: true));
+            Assert.True(service.HasEmergencySupplyFor(storeId));
+            service.ClearDirty();
+
+            var cart = new List<ShopItemStockEntry> { new ShopItemStockEntry("water", 5) };
+            Assert.True(service.TryChargeCourierRestockCart(
+                storeId,
+                cart,
+                bank,
+                (cost, _) => { bank -= cost; return true; },
+                out int chargedUnits,
+                out int paidCost,
+                out string chargeMsg), chargeMsg);
+            Assert.Equal(5, chargedUnits);
+            Assert.True(paidCost > 0);
+            Assert.True(service.IsDirty);
+
+            service.ClearDirty();
+            Assert.True(service.CompleteCourierRestockDelivery(
+                storeId,
+                cart,
+                out int addedUnits,
+                out int emergencyBonus,
+                out _));
+            Assert.Equal(5, addedUnits);
+            Assert.True(emergencyBonus > 0);
+            Assert.True(service.IsDirty);
+            Assert.Null(service.ActiveOperationalEvent);
+
+            // Next tick must NOT immediately spawn a new operational event
+            var tickEvents = new List<ShopBusinessTickEvent>();
+            service.AdvanceActivePlayTime(1000L, tickEvents);
+            Assert.Null(service.ActiveOperationalEvent);
+            Assert.DoesNotContain(tickEvents, e =>
+                e.Kind == ShopBusinessTickEventKind.EmergencySupplyStarted
+                || e.Kind == ShopBusinessTickEventKind.ThiefDisturbanceStarted);
+        }
+
+        [Fact]
+        public void LogisticsStaff_AutoRestock_SkipsWhenWarehouseSlotsAreFullWithPersonalItems()
+        {
+            var service = new ShopBusinessService();
+            int bank = 500000;
+            Assert.True(service.TryBuyPermanent("ltd_grove", bank, (c, _) => { bank -= c; return true; }, out _));
+            ShopBusinessRecord rec = service.GetRecord("ltd_grove");
+            rec.LogisticsStaff = new ShopStaffMember
+            {
+                Id = "log_full",
+                Name = "Raka Pratama",
+                PedModelName = "s_m_y_shop_mask",
+                Tier = ShopStaffTier.Regular,
+                Trait = ShopStaffTrait.None,
+                Shift = ShopStaffShift.Logistics,
+                DailyWage = 200
+            };
+            rec.SafeCash = 5000;
+            rec.AutoRestockEnabled = true;
+
+            // Empty all retail stocks and occupy every single warehouse slot with personal items
+            for (int i = 0; i < rec.ItemStocks.Count; i++)
+            {
+                rec.ItemStocks[i].Quantity = 0;
+            }
+            rec.StockPercent = 0f;
+            rec.WarehouseStash.Items.Clear();
+            for (int slot = 0; slot < rec.WarehouseStash.MaxSlots; slot++)
+            {
+                rec.WarehouseStash.Items.Add(new EvoV.Inventory.InventoryItem
+                {
+                    DefName = "personal_junk_" + slot,
+                    Slot = slot,
+                    Amount = 1
+                });
+            }
+
+            int bankBefore = bank;
+            var events = new List<ShopBusinessTickEvent>();
+            service.AdvanceActivePlayTime(5000L, events, debitBankForPayroll: (c, _) => { bank -= c; return true; });
+
+            Assert.Equal(0L, rec.LogisticsTripRemainingMs);
+            Assert.Equal(5000, rec.SafeCash);
+            Assert.Equal(bankBefore, bank);
+            Assert.DoesNotContain(events, e => e.Kind == ShopBusinessTickEventKind.LogisticsRestockStarted);
+        }
+
+        [Fact]
+        public void LogisticsStaff_UnloadPendingCargo_DoesNotDropPaidStockAboveShelfCap()
+        {
+            var service = new ShopBusinessService();
+            int bank = 500000;
+            Assert.True(service.TryBuyPermanent("247_clinton", bank, (c, _) => { bank -= c; return true; }, out _));
+            ShopBusinessRecord rec = service.GetRecord("247_clinton");
+            ShopBusinessSpec spec = ShopBusinessCatalog.FindByStoreId("247_clinton");
+            rec.LogisticsStaff = new ShopStaffMember
+            {
+                Id = "log_cap",
+                Name = "Raka Pratama",
+                PedModelName = "s_m_y_shop_mask",
+                Tier = ShopStaffTier.Regular,
+                Trait = ShopStaffTrait.None,
+                Shift = ShopStaffShift.Logistics,
+                DailyWage = 200
+            };
+
+            int cap = ShopItemStockCatalog.GetRetailCapacity("water", spec.Tier, rec.WarehouseStash.MaxWeightKg);
+            // Set water already at cap while a paid 15-unit logistics trip is finishing
+            for (int i = 0; i < rec.ItemStocks.Count; i++)
+            {
+                if (string.Equals(rec.ItemStocks[i].ItemName, "water", StringComparison.OrdinalIgnoreCase))
+                {
+                    rec.ItemStocks[i].Quantity = cap;
+                    break;
+                }
+            }
+
+            rec.PendingLogisticsCargo = new List<ShopItemStockEntry> { new ShopItemStockEntry("water", 15) };
+            rec.PendingLogisticsCost = 150;
+            rec.LogisticsTripRemainingMs = 1000L;
+            rec.LogisticsTripTotalMs = 1000L;
+
+            var events = new List<ShopBusinessTickEvent>();
+            service.AdvanceActivePlayTime(1500L, events);
+
+            Assert.Contains(events, e => e.Kind == ShopBusinessTickEventKind.LogisticsRestockCompleted);
+            Assert.Equal(cap + 15, service.GetItemStock("247_clinton", ShopBrand.Store247, "water", out _));
+        }
+
+        [Fact]
+        public void LogisticsStaff_ResignForUnpaidWages_ClearsPendingLogisticsState()
+        {
+            var service = new ShopBusinessService();
+            int bank = 500000;
+            Assert.True(service.TryBuyPermanent("247_clinton", bank, (c, _) => { bank -= c; return true; }, out _));
+            ShopBusinessRecord rec = service.GetRecord("247_clinton");
+            rec.SafeCash = 0;
+            rec.LogisticsStaff = new ShopStaffMember
+            {
+                Id = "log_unpaid",
+                Name = "Raka Pratama",
+                PedModelName = "s_m_y_shop_mask",
+                Tier = ShopStaffTier.Regular,
+                Trait = ShopStaffTrait.None,
+                Shift = ShopStaffShift.Logistics,
+                DailyWage = 500,
+                UnpaidDays = ShopStaffCatalog.MaxUnpaidDaysBeforeResign - 1
+            };
+            rec.PendingLogisticsCargo = new List<ShopItemStockEntry> { new ShopItemStockEntry("water", 10) };
+            rec.PendingLogisticsCost = 1234;
+            rec.PendingLogisticsWasAuto = true;
+            rec.LogisticsTripRemainingMs = 60000L;
+            rec.LogisticsTripTotalMs = 60000L;
+
+            var events = new List<ShopBusinessTickEvent>();
+            // Advance one full in-game day with failing bank debit so payroll triggers resign
+            service.AdvanceActivePlayTime(
+                PropertyLabels.InGameDayRealMs,
+                events,
+                debitBankForPayroll: (_, __) => false);
+
+            Assert.Null(rec.LogisticsStaff);
+            Assert.Equal(0, rec.PendingLogisticsCost);
+            Assert.False(rec.PendingLogisticsWasAuto);
+            Assert.Equal(0L, rec.LogisticsTripRemainingMs);
+            Assert.Empty(rec.PendingLogisticsCargo);
+            Assert.Contains(events, e => e.Kind == ShopBusinessTickEventKind.StaffResigned);
+        }
+
+        [Fact]
+        public void LogisticsUnload_FullWarehouseSlots_RefundsUndeliveredCargoToSafe()
+        {
+            var service = new ShopBusinessService();
+            int bank = 500000;
+            Assert.True(service.TryBuyPermanent("247_clinton", bank, (c, _) => { bank -= c; return true; }, out _));
+            ShopBusinessRecord rec = service.GetRecord("247_clinton");
+            rec.SafeCash = 0;
+
+            // Clear all retail stock and fill every single warehouse slot with personal non-catalog items
+            for (int i = 0; i < rec.ItemStocks.Count; i++)
+            {
+                rec.ItemStocks[i].Quantity = 0;
+            }
+
+            StashContainerData stash = service.GetOrCreateWarehouseStash("247_clinton");
+            stash.Items.Clear();
+            for (int slot = 0; slot < stash.MaxSlots; slot++)
+            {
+                stash.Items.Add(new InventoryItem
+                {
+                    DefName = "personal_gear_" + slot,
+                    Slot = slot,
+                    Amount = 1,
+                    Serial = string.Empty,
+                    Ammo = 0
+                });
+            }
+
+            rec.LogisticsStaff = new ShopStaffMember
+            {
+                Id = "log_full",
+                Name = "Budi Santoso",
+                PedModelName = "s_m_y_shop_mask",
+                Tier = ShopStaffTier.Regular,
+                Trait = ShopStaffTrait.None,
+                Shift = ShopStaffShift.Logistics,
+                DailyWage = 500
+            };
+
+            int expectedRefund = service.ComputeLogisticsCartRestockCost(
+                "247_clinton",
+                new List<ShopItemStockEntry> { new ShopItemStockEntry("water", 10) },
+                out _, out _, out _, out _);
+
+            rec.PendingLogisticsCargo = new List<ShopItemStockEntry> { new ShopItemStockEntry("water", 10) };
+            rec.PendingLogisticsCost = expectedRefund;
+            rec.LogisticsTripRemainingMs = 500L;
+            rec.LogisticsTripTotalMs = 500L;
+
+            var events = new List<ShopBusinessTickEvent>();
+            service.AdvanceActivePlayTime(1000L, events);
+
+            // Paid goods that could not fit must be refunded to safe and not added as phantom stock
+            Assert.Equal(expectedRefund, rec.SafeCash);
+            Assert.Equal(0, service.GetItemStock("247_clinton", ShopBrand.Store247, "water", out _));
+            Assert.Contains(events, e => e.Kind == ShopBusinessTickEventKind.LogisticsRestockCompleted && e.DetailText.Contains("direfund"));
+        }
+
+        [Fact]
+        public void AutoRestock_AccountsForNonCatalogPersonalItemsWeightInWarehouse()
+        {
+            var service = new ShopBusinessService();
+            int bank = 500000;
+            Assert.True(service.TryBuyPermanent("247_clinton", bank, (c, _) => { bank -= c; return true; }, out _));
+            ShopBusinessRecord rec = service.GetRecord("247_clinton");
+            rec.AutoRestockEnabled = true;
+            rec.SafeCash = 100000;
+
+            for (int i = 0; i < rec.ItemStocks.Count; i++)
+            {
+                rec.ItemStocks[i].Quantity = 0;
+            }
+
+            StashContainerData stash = service.GetOrCreateWarehouseStash("247_clinton");
+            stash.Items.Clear();
+            // Fill warehouse weight with heavy non-catalog personal items (1 slot, weight == MaxWeightKg)
+            stash.Items.Add(new InventoryItem
+            {
+                DefName = "heavy_personal_crate",
+                Slot = 0,
+                Amount = 1,
+                Serial = string.Empty,
+                Ammo = 0
+            });
+
+            rec.LogisticsStaff = new ShopStaffMember
+            {
+                Id = "log_weight",
+                Name = "Andi Wijaya",
+                PedModelName = "s_m_y_shop_mask",
+                Tier = ShopStaffTier.Regular,
+                Trait = ShopStaffTrait.None,
+                Shift = ShopStaffShift.Logistics,
+                DailyWage = 500
+            };
+
+            var heavyDef = new ItemDef
+            {
+                Name = "heavy_personal_crate",
+                WeightGrams = stash.MaxWeightKg * 1000f
+            };
+
+            var events = new List<ShopBusinessTickEvent>();
+            service.AdvanceActivePlayTime(
+                1000L,
+                events,
+                debitBankForPayroll: (_, __) => true,
+                resolveItemDef: name => name == "heavy_personal_crate" ? heavyDef : null);
+
+            // Because warehouse weight is already 100% used by personal items, auto-restock must NOT dispatch
+            Assert.DoesNotContain(events, e => e.Kind == ShopBusinessTickEventKind.LogisticsRestockStarted);
+            Assert.Equal(0L, rec.LogisticsTripRemainingMs);
+            Assert.Equal(100000, rec.SafeCash);
+        }
+
+        [Fact]
+        public void LoadAndReset_ClearsAutoRestockLowFundsNotifiedAcrossProfileSwitch()
+        {
+            var service = new ShopBusinessService();
+            int bank = 500000;
+            Assert.True(service.TryBuyPermanent("247_clinton", bank, (c, _) => { bank -= c; return true; }, out _));
+            ShopBusinessRecord recA = service.GetRecord("247_clinton");
+            recA.AutoRestockEnabled = true;
+            recA.SafeCash = 0;
+            for (int i = 0; i < recA.ItemStocks.Count; i++)
+            {
+                recA.ItemStocks[i].Quantity = 0;
+            }
+            service.GetOrCreateWarehouseStash("247_clinton").Items.Clear();
+
+            recA.LogisticsStaff = new ShopStaffMember
+            {
+                Id = "log_a",
+                Name = "Staff A",
+                PedModelName = "s_m_y_shop_mask",
+                Tier = ShopStaffTier.Regular,
+                Trait = ShopStaffTrait.None,
+                Shift = ShopStaffShift.Logistics,
+                DailyWage = 500
+            };
+
+            var eventsA = new List<ShopBusinessTickEvent>();
+            service.AdvanceActivePlayTime(1000L, eventsA, debitBankForPayroll: (_, __) => false);
+            Assert.Contains(eventsA, e => e.Kind == ShopBusinessTickEventKind.LogisticsAutoRestockLowFunds);
+
+            // Switch to Profile B owning the same store
+            ProfileBusinessesData profileBData = service.Export();
+            service.Load(profileBData);
+            ShopBusinessRecord recB = service.GetRecord("247_clinton");
+            recB.SafeCash = 0;
+
+            var eventsB = new List<ShopBusinessTickEvent>();
+            service.AdvanceActivePlayTime(1000L, eventsB, debitBankForPayroll: (_, __) => false);
+            Assert.Contains(eventsB, e => e.Kind == ShopBusinessTickEventKind.LogisticsAutoRestockLowFunds);
+        }
+
+        [Fact]
+        public void CompleteCourierRestockDelivery_FullWarehouseSlots_RefundsOverflowToSafe()
+        {
+            var service = new ShopBusinessService();
+            int bank = 500000;
+            Assert.True(service.TryBuyPermanent("247_clinton", bank, (c, _) => { bank -= c; return true; }, out _));
+
+            ShopBusinessRecord rec = service.GetRecord("247_clinton");
+            rec.SafeCash = 0;
+
+            // Empty water from warehouse, then fill every single warehouse slot with personal items.
+            StashContainerData stash = service.GetOrCreateWarehouseStash("247_clinton");
+            stash.Items.Clear();
+            for (int slot = 0; slot < stash.MaxSlots; slot++)
+            {
+                stash.Items.Add(new EvoV.Inventory.InventoryItem
+                {
+                    DefName = "personal_junk_" + slot,
+                    Slot = slot,
+                    Amount = 1
+                });
+            }
+            service.SyncFromWarehouseStash("247_clinton");
+
+            var cart = new[] { new ShopItemStockEntry("water", 10) };
+            Assert.True(service.CompleteCourierRestockDelivery("247_clinton", cart, out int addedUnits, out _, out string msg));
+            Assert.Equal(0, addedUnits);
+            Assert.True(rec.SafeCash > 0);
+            Assert.Contains("direfund", msg);
         }
     }
 }

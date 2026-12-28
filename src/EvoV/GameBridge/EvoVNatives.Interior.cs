@@ -15,7 +15,6 @@ namespace EvoV.GameBridge
         private const ulong HashIsIplActive = 0x88A741E44A2B3495UL;
         private const ulong HashOnEnterMp = 0x0888C3502DBBEEF5UL;
         private const ulong HashSetInstancePriorityMode = 0x9BAE5AD2508DF078UL;
-        private const ulong HashIsDlcPresent = 0x812595A0644CE1DEUL;
 
         // Interior validation, activation & entity sets
         private const ulong HashIsValidInterior = 0x26B0E73D7EAAF4D3UL;
@@ -42,7 +41,6 @@ namespace EvoV.GameBridge
         private const ulong HashFreezeEntityPosition = 0x428CA6DBD1094446UL;
         private const ulong HashDoorSystemSetDoorState = 0x6BAB9442830C7F53UL;
         private const ulong HashDoorSystemGetDoorState = 0x160AA1B32F6139B8UL;
-        private const ulong HashDoorSystemSetOpenRatio = 0xB6E6FBA95C7324ACUL;
         private const ulong HashIsDoorRegisteredWithSystem = 0xC153C43EA202C8C1UL;
         private const ulong HashSetLockedUnstreamedInDoorOfType = 0x9B12F9A24FABEDB0UL;
         private const ulong HashGetStateOfClosestDoorOfType = 0xEDC1A5B84AEF33FFUL;
@@ -82,11 +80,6 @@ namespace EvoV.GameBridge
             }
 
             return Function.Call<bool>((Hash)HashIsIplActive, iplName);
-        }
-
-        public static bool IsDlcPresent(int dlcHash)
-        {
-            return Function.Call<bool>((Hash)HashIsDlcPresent, dlcHash);
         }
 
         public static void OnEnterMp()
@@ -281,16 +274,6 @@ namespace EvoV.GameBridge
             Function.Call((Hash)HashDoorSystemSetDoorState, doorHash, state, requestDoor, forceUpdate);
         }
 
-        public static void DoorSystemSetOpenRatio(int doorHash, float ajar, bool requestDoor = false, bool forceUpdate = false)
-        {
-            if (doorHash == 0)
-            {
-                return;
-            }
-
-            Function.Call((Hash)HashDoorSystemSetOpenRatio, doorHash, ajar, requestDoor, forceUpdate);
-        }
-
         public static void SetLockedUnstreamedInDoorOfType(
             int modelHash,
             float x,
@@ -334,11 +317,13 @@ namespace EvoV.GameBridge
                 return;
             }
 
-            var lockedOut = new OutputArgument();
-            var headingOut = new OutputArgument();
-            Function.Call((Hash)HashGetStateOfClosestDoorOfType, modelHash, x, y, z, lockedOut, headingOut);
-            locked = lockedOut.GetResult<bool>();
-            heading = headingOut.GetResult<float>();
+            using (var lockedOut = new OutputArgument())
+            using (var headingOut = new OutputArgument())
+            {
+                Function.Call((Hash)HashGetStateOfClosestDoorOfType, modelHash, x, y, z, lockedOut, headingOut);
+                locked = lockedOut.GetResult<bool>();
+                heading = headingOut.GetResult<float>();
+            }
         }
 
         public static void SetStateOfClosestDoorOfType(

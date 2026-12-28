@@ -287,16 +287,6 @@ namespace EvoV.GameBridge
             Function.Call((Hash)HashTaskVehicleDriveWander, driverHandle, vehicleHandle, speed, drivingStyle);
         }
 
-        public static void SetVehicleIndicatorLights(int vehicleHandle, int turnSignal, bool toggle)
-        {
-            if (vehicleHandle == 0)
-            {
-                return;
-            }
-
-            Function.Call((Hash)HashSetVehicleIndicatorLights, vehicleHandle, turnSignal, toggle);
-        }
-
         public static void SetVehicleHazardLights(int vehicleHandle, bool enabled)
         {
             if (vehicleHandle == 0)

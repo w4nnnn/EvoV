@@ -83,27 +83,8 @@ namespace EvoV.Fishing
 
         private bool TryApplyBankDelta(int delta, string txTitle)
         {
-            CharacterProfile profile = _survivalState?.ActiveProfile;
-            if (profile == null)
-            {
-                return false;
-            }
-
-            long current = Math.Max(0, profile.BankBalance);
-            long next = current + delta;
-            if (next < 0L || next > int.MaxValue)
-            {
-                return false;
-            }
-
-            profile.BankBalance = (int)next;
-            _survivalState.ForceAutoSave("fishing-bank-tx");
-            if (!string.IsNullOrWhiteSpace(txTitle))
-            {
-                _onRecordBankTransaction?.Invoke(txTitle, delta);
-            }
-
-            return true;
+            return _survivalState != null
+                && _survivalState.TryApplyBankDelta(delta, "fishing-bank-tx", _onRecordBankTransaction, txTitle);
         }
 
         private void ExecuteSingleSpeciesSale(
@@ -164,6 +145,10 @@ namespace EvoV.Fishing
             if (!paid)
             {
                 _inventory.AddItem(sp.ItemName, qty);
+                if (trophies > 0)
+                {
+                    _stats.RestoreTrophies(sp.ItemName, trophies);
+                }
                 _inventory.SaveNow("fishing-sale-rollback");
                 MinigameAudio.PlayFailBuzz();
                 _shopUi.SetFeedback(
@@ -377,12 +362,27 @@ namespace EvoV.Fishing
 
             if (!paid)
             {
+                for (int i = 0; i < result.SoldEntries.Count; i++)
+                {
+                    FishingSoldSpeciesEntry entry = result.SoldEntries[i];
+                    if (entry.Quantity > 0)
+                    {
+                        _inventory.AddItem(entry.ItemName, entry.Quantity);
+                    }
+
+                    if (entry.TrophyCount > 0)
+                    {
+                        _stats.RestoreTrophies(entry.ItemName, entry.TrophyCount);
+                    }
+                }
+
+                _inventory.SaveNow("fishing-bulk-sale-rollback");
                 MinigameAudio.PlayFailBuzz();
                 _shopUi.SetFeedback(
                     useTransfer ? "Transfer bank gagal — pembayaran tidak dapat masuk ke rekening." : "Tas penuh — pembayaran gagal masuk ke tas.",
                     isError: true,
                     nowMs);
-                _logger?.Warn(ModuleName, $"Fishing bulk sale credit failed: ${result.TotalPayout} (dirty={result.IsDirtyMoney}, transfer={useTransfer}).");
+                _logger?.Warn(ModuleName, $"Fishing bulk sale rollback: failed crediting ${result.TotalPayout} (dirty={result.IsDirtyMoney}, transfer={useTransfer}).");
                 return;
             }
 

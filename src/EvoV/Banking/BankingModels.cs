@@ -298,10 +298,5 @@ namespace EvoV.Banking
 
             return string.Format(CultureInfo.InvariantCulture, "{0}d", seconds);
         }
-
-        public static string FormatCash(int amount)
-        {
-            return EvoV.UI.HudFormatter.FormatCash(Math.Max(0, amount));
-        }
     }
 }

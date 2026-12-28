@@ -122,6 +122,23 @@ namespace EvoV.AI
                     _aimThreatLastReissueMs.Remove(_aimThreatStaleBuffer[i]);
                 }
 
+                if (_threatIntimidateCooldowns.Count > 0)
+                {
+                    _aimThreatStaleBuffer.Clear();
+                    foreach (KeyValuePair<int, long> pair in _threatIntimidateCooldowns)
+                    {
+                        if (nowMs >= pair.Value)
+                        {
+                            _aimThreatStaleBuffer.Add(pair.Key);
+                        }
+                    }
+
+                    for (int i = 0; i < _aimThreatStaleBuffer.Count; i++)
+                    {
+                        _threatIntimidateCooldowns.Remove(_aimThreatStaleBuffer[i]);
+                    }
+                }
+
                 ResetThreatLatchesAfterAimRelease(nowMs);
             }
             catch (Exception ex)

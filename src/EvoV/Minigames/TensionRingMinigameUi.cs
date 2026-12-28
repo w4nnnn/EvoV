@@ -93,6 +93,7 @@ namespace EvoV.Minigames
                 || EvoVNatives.IsDisabledControlJustPressed(0, (int)Control.FrontendCancel))
             {
                 _state.Cancel();
+                _ui.FlushAllTrackedSprites();
                 return _state.Status;
             }
 
@@ -106,12 +107,14 @@ namespace EvoV.Minigames
             if (events.Completed)
             {
                 MinigameAudio.PlayUnlockSuccess();
+                _ui.FlushAllTrackedSprites();
                 return _state.Status;
             }
 
             if (events.LineSnapped || events.TimedOut)
             {
                 MinigameAudio.PlayFailBuzz();
+                _ui.FlushAllTrackedSprites();
                 return _state.Status;
             }
 
@@ -129,6 +132,7 @@ namespace EvoV.Minigames
             }
 
             DrawRingHud(nowMs);
+            _ui.FlushStaleSprites();
             return _state.Status;
         }
 

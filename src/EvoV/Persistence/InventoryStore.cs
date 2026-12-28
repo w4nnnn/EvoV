@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.Serialization;
 using EvoV.Diagnostics;
@@ -18,6 +19,7 @@ namespace EvoV.Persistence
 
         private readonly string _profilesDir;
         private readonly EvoVLogger _logger;
+        private readonly HashSet<string> _readFailedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public InventoryStore(string profilesDir, EvoVLogger logger = null)
         {
@@ -43,7 +45,15 @@ namespace EvoV.Persistence
             }
 
             InventoryFile file = AtomicFileStorage.TryLoadJson<InventoryFile>(
-                path, _logger, ComponentName, out bool wasCorrupt);
+                path, _logger, ComponentName, out bool wasCorrupt, out bool readFailed);
+            if (readFailed)
+            {
+                _readFailedPaths.Add(path);
+                _logger?.Warn(ComponentName, $"Read failed for inventory '{path}'; blocking future saves until a clean load to prevent overwriting valid data.");
+                return new InventoryData();
+            }
+
+            _readFailedPaths.Remove(path);
             if (file == null)
             {
                 if (!wasCorrupt && File.Exists(path))
@@ -72,9 +82,21 @@ namespace EvoV.Persistence
                 throw new ArgumentNullException(nameof(inventory));
             }
 
+            string path = GetInventoryPath(profileId);
+            if (path == null)
+            {
+                return;
+            }
+
+            if (_readFailedPaths.Contains(path))
+            {
+                _logger?.Warn(ComponentName, $"Skipping save for inventory '{path}' because the last load failed transiently.");
+                return;
+            }
+
             Directory.CreateDirectory(_profilesDir);
             string json = JsonCodec.Serialize(ToFile(inventory));
-            AtomicFileStorage.WriteFileAtomic(GetInventoryPath(profileId), json);
+            AtomicFileStorage.WriteFileAtomic(path, json);
         }
 
         /// <summary>
@@ -83,7 +105,13 @@ namespace EvoV.Persistence
         public bool Delete(string profileId)
         {
             string path = GetInventoryPath(profileId);
-            if (path == null || !File.Exists(path))
+            if (path == null)
+            {
+                return false;
+            }
+
+            _readFailedPaths.Remove(path);
+            if (!File.Exists(path))
             {
                 return false;
             }

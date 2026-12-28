@@ -253,9 +253,9 @@ namespace EvoV.Banking
             float cardW = (pw - pad * 2f - 12f) * 0.5f;
             const float cardH = 66f;
 
-            UiKit.StatBox(_canvas, px + pad, cardY, cardW, cardH, "SALDO MAZE BANK", BankingLabels.FormatCash(bankBalance), valueColor: UiColors.Success);
+            UiKit.StatBox(_canvas, px + pad, cardY, cardW, cardH, "SALDO MAZE BANK", HudFormatter.FormatCash(bankBalance), valueColor: UiColors.Success);
             float card2X = px + pad + cardW + 12f;
-            UiKit.StatBox(_canvas, card2X, cardY, cardW, cardH, "CASH DI DOMPET", BankingLabels.FormatCash(cashBalance));
+            UiKit.StatBox(_canvas, card2X, cardY, cardW, cardH, "CASH DI DOMPET", HudFormatter.FormatCash(cashBalance));
 
             // Deposit / Withdraw tab toggle
             float tabY = cardY + cardH + 16f;
@@ -316,7 +316,7 @@ namespace EvoV.Banking
                 float by = gridY + row * (btnH + gap);
                 int amt = AtmPresetAmounts[i];
                 bool enabled = maxAvailable >= amt;
-                string label = (_atmDepositTab ? "+ " : "- ") + BankingLabels.FormatCash(amt);
+                string label = (_atmDepositTab ? "+ " : "- ") + HudFormatter.FormatCash(amt);
 
                 if (DrawPresetButton(label, bx, by, btnW, btnH, enabled, _atmDepositTab))
                 {
@@ -334,8 +334,8 @@ namespace EvoV.Banking
             // Full-width "SEMUA" button
             float allY = gridY + 2f * (btnH + gap) + 4f;
             string allLabel = _atmDepositTab
-                ? "SETOR SEMUA (" + BankingLabels.FormatCash(cashBalance) + ")"
-                : "TARIK SEMUA (" + BankingLabels.FormatCash(bankBalance) + ")";
+                ? "SETOR SEMUA (" + HudFormatter.FormatCash(cashBalance) + ")"
+                : "TARIK SEMUA (" + HudFormatter.FormatCash(bankBalance) + ")";
 
             if (DrawPresetButton(allLabel, px + pad, allY, pw - pad * 2f, 44f, maxAvailable > 0, _atmDepositTab))
             {
@@ -368,7 +368,7 @@ namespace EvoV.Banking
 
             string title = spot != null ? spot.Name.ToUpperInvariant() : "PENCUCIAN UANG";
             string sub = spot != null
-                ? $"Potongan {spot.FeePercent}% | Min {BankingLabels.FormatCash(spot.MinAmount)} | Proses {BankingLabels.FormatRemainingTime(spot.DurationMs)}"
+                ? $"Potongan {spot.FeePercent}% | Min {HudFormatter.FormatCash(spot.MinAmount)} | Proses {BankingLabels.FormatRemainingTime(spot.DurationMs)}"
                 : null;
 
             if (DrawModalHeader(px, py, pw, headerH, title, sub))
@@ -382,9 +382,9 @@ namespace EvoV.Banking
             float cardW = (pw - pad * 2f - 12f) * 0.5f;
             const float cardH = 62f;
 
-            UiKit.StatBox(_canvas, px + pad, cardY, cardW, cardH, "DIRTY MONEY DI TAS", BankingLabels.FormatCash(dirtyMoneyBalance), valueColor: UiColors.Warning);
+            UiKit.StatBox(_canvas, px + pad, cardY, cardW, cardH, "DIRTY MONEY DI TAS", HudFormatter.FormatCash(dirtyMoneyBalance), valueColor: UiColors.Warning);
             float card2X = px + pad + cardW + 12f;
-            UiKit.StatBox(_canvas, card2X, cardY, cardW, cardH, "SALDO MAZE BANK", BankingLabels.FormatCash(bankBalance), valueColor: UiColors.Success);
+            UiKit.StatBox(_canvas, card2X, cardY, cardW, cardH, "SALDO MAZE BANK", HudFormatter.FormatCash(bankBalance), valueColor: UiColors.Success);
 
             // Inline manual amount input
             int batchCount = activeBatches != null ? activeBatches.Count : 0;
@@ -401,7 +401,7 @@ namespace EvoV.Banking
                 pw - pad * 2f,
                 inputH,
                 nowMs,
-                placeholder: $"Ketik nominal min {BankingLabels.FormatCash(minAmount)}...",
+                placeholder: $"Ketik nominal min {HudFormatter.FormatCash(minAmount)}...",
                 submitLabel: "CUCI",
                 submitEnabled: manualValid,
                 isPositive: true))
@@ -425,7 +425,7 @@ namespace EvoV.Banking
                 int amt = LaunderPresetAmounts[i];
                 bool enabled = hasBatchSlot && amt >= minAmount && dirtyMoneyBalance >= amt;
 
-                if (DrawPresetButton(BankingLabels.FormatCash(amt), bx, by, btnW, btnH, enabled, isPositive: false))
+                if (DrawPresetButton(HudFormatter.FormatCash(amt), bx, by, btnW, btnH, enabled, isPositive: false))
                 {
                     onSubmitLaunder?.Invoke(amt);
                 }
@@ -464,7 +464,7 @@ namespace EvoV.Banking
                     _canvas.DrawRect(px + pad, ry, rowW, rowH, UiColors.Surface);
                     _canvas.DrawOutline(px + pad, ry, rowW, rowH, 1f, UiColors.OutlineVariant);
 
-                    string leftText = $"{BankingLabels.FormatCash(batch.GrossAmount)} -> {BankingLabels.FormatCash(batch.NetAmount)} bersih";
+                    string leftText = $"{HudFormatter.FormatCash(batch.GrossAmount)} -> {HudFormatter.FormatCash(batch.NetAmount)} bersih";
                     string rightText = BankingLabels.FormatRemainingTime(batch.RemainingMs);
                     _canvas.DrawText(leftText, px + pad + 10f, ry + 6f, 0.21f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
                     _canvas.DrawText(rightText, px + pad + rowW - 10f, ry + 7f, 0.21f, UiColors.Accent, Alignment.Right, Font.ChaletLondon);
@@ -585,7 +585,7 @@ namespace EvoV.Banking
             else
             {
                 int parsed = ParseManualAmount();
-                string formatted = parsed > 0 ? BankingLabels.FormatCash(parsed) : ("$" + _manualInput);
+                string formatted = parsed > 0 ? HudFormatter.FormatCash(parsed) : ("$" + _manualInput);
                 string fitted = _canvas.FitTextWithEllipsis(formatted, boxW - 26f, UiType.Small, Font.ChaletLondon);
 
                 _canvas.DrawText(

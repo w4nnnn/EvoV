@@ -113,12 +113,17 @@ namespace EvoV.UI
                 return;
             }
 
-            if (!ReferenceEquals(_target, target))
+            bool isSameTarget = _target != null && _target.Exists() && _target.Handle == target.Handle;
+            if (!isSameTarget)
             {
                 RestoreFrozenState();
                 _target = target;
                 _savedFrozenState = target.IsPositionFrozen;
                 _hasSavedFrozenState = true;
+            }
+            else
+            {
+                _target = target;
             }
 
             target.IsPositionFrozen = true;

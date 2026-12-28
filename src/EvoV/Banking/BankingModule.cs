@@ -298,10 +298,19 @@ namespace EvoV.Banking
                 return;
             }
 
-            profile.BankBalance = eval.NewBank;
-            _survivalState.ForceAutoSave("atm-deposit");
-            _phoneModule?.RecordExternalTransaction("Setor ATM Maze Bank", eval.Amount, isBankAccount: true);
-            _ui.ShowToast($"Setor {BankingLabels.FormatCash(eval.Amount)} berhasil!", InventoryPalette.Success, _lastNowMs);
+            if (!_survivalState.TryApplyBankDelta(
+                    eval.Amount,
+                    "atm-deposit",
+                    (title, d) => _phoneModule?.RecordExternalTransaction(title, d, isBankAccount: true),
+                    "Setor ATM Maze Bank"))
+            {
+                _inventoryService.ApplyCashDelta(eval.Amount, "atm-deposit-rollback");
+                _ui.ShowToast("Saldo bank melebihi batas maksimum!", InventoryPalette.Warning, _lastNowMs);
+                PlayFrontendSound("ERROR");
+                return;
+            }
+
+            _ui.ShowToast($"Setor {HudFormatter.FormatCash(eval.Amount)} berhasil!", InventoryPalette.Success, _lastNowMs);
             PlayFrontendSound("SELECT");
             _logger?.Info(ModuleName, $"ATM deposit: +{eval.Amount} (Bank={profile.BankBalance}, Cash={_inventoryService.GetCashTotal()}).");
         }
@@ -335,10 +344,19 @@ namespace EvoV.Banking
                 return;
             }
 
-            profile.BankBalance = eval.NewBank;
-            _survivalState.ForceAutoSave("atm-withdraw");
-            _phoneModule?.RecordExternalTransaction("Tarik ATM Maze Bank", -eval.Amount, isBankAccount: true);
-            _ui.ShowToast($"Tarik {BankingLabels.FormatCash(eval.Amount)} berhasil!", InventoryPalette.Success, _lastNowMs);
+            if (!_survivalState.TryApplyBankDelta(
+                    -eval.Amount,
+                    "atm-withdraw",
+                    (title, d) => _phoneModule?.RecordExternalTransaction(title, d, isBankAccount: true),
+                    "Tarik ATM Maze Bank"))
+            {
+                _inventoryService.ApplyCashDelta(-eval.Amount, "atm-withdraw-rollback");
+                _ui.ShowToast("Saldo bank tidak cukup!", InventoryPalette.Warning, _lastNowMs);
+                PlayFrontendSound("ERROR");
+                return;
+            }
+
+            _ui.ShowToast($"Tarik {HudFormatter.FormatCash(eval.Amount)} berhasil!", InventoryPalette.Success, _lastNowMs);
             PlayFrontendSound("SELECT");
             _logger?.Info(ModuleName, $"ATM withdraw: -{eval.Amount} (Bank={profile.BankBalance}, Cash={_inventoryService.GetCashTotal()}).");
         }
@@ -363,7 +381,7 @@ namespace EvoV.Banking
                         msg = $"Maksimal {BankingService.MaxActiveLaunderBatches} proses aktif bersamaan!";
                         break;
                     case LaunderSubmitStatus.BelowMinimumAmount:
-                        msg = $"Minimal setor di sini {BankingLabels.FormatCash(spot.MinAmount)}!";
+                        msg = $"Minimal setor di sini {HudFormatter.FormatCash(spot.MinAmount)}!";
                         break;
                     case LaunderSubmitStatus.InsufficientDirtyMoney:
                         msg = "Dirty Money di tas tidak cukup!";
@@ -390,7 +408,7 @@ namespace EvoV.Banking
             _inventoryService.SaveNow("launder-deposit");
             SaveIfDirty();
             _ui.ShowToast(
-                $"Diproses! {BankingLabels.FormatCash(res.NetAmount)} bersih masuk dalam {BankingLabels.FormatRemainingTime(res.DurationMs)}.",
+                $"Diproses! {HudFormatter.FormatCash(res.NetAmount)} bersih masuk dalam {BankingLabels.FormatRemainingTime(res.DurationMs)}.",
                 InventoryPalette.Success,
                 _lastNowMs,
                 3200L);
@@ -426,28 +444,34 @@ namespace EvoV.Banking
                 return;
             }
 
-            CharacterProfile profile = _survivalState.ActiveProfile;
             for (int i = 0; i < completed.Count; i++)
             {
                 LaunderBatchRecord batch = completed[i];
-                if (profile != null && batch.NetAmount > 0)
+                if (batch.NetAmount > 0)
                 {
-                    long next = (long)Math.Max(0, profile.BankBalance) + batch.NetAmount;
-                    profile.BankBalance = (int)Math.Min(int.MaxValue, next);
-                    _phoneModule?.RecordExternalTransaction("Transfer Masuk (Anonim)", batch.NetAmount, isBankAccount: true);
+                    bool credited = _survivalState.TryApplyBankDelta(
+                        batch.NetAmount,
+                        "launder-complete",
+                        (title, d) => _phoneModule?.RecordExternalTransaction(title, d, isBankAccount: true),
+                        "Transfer Masuk (Anonim)");
+                    if (!credited)
+                    {
+                        _service.RequeueBatch(batch, 5000L);
+                        _logger?.Warn(ModuleName, $"Failed to credit launder batch '{batch.BatchId}' (+{batch.NetAmount}); requeued for retry.");
+                        continue;
+                    }
                 }
 
                 _phoneModule?.Service?.PushMessage(
                     sender: "Mr. Clean",
-                    body: $"Pencucian selesai ({batch.SpotName}). Dana bersih {BankingLabels.FormatCash(batch.NetAmount)} sudah masuk ke rekening Maze Bank kamu. Tidak ada jejak.");
+                    body: $"Pencucian selesai ({batch.SpotName}). Dana bersih {HudFormatter.FormatCash(batch.NetAmount)} sudah masuk ke rekening Maze Bank kamu. Tidak ada jejak.");
 
                 EvoVToast.Post(
-                    $"~g~Maze Bank:~s~ +{BankingLabels.FormatCash(batch.NetAmount)} transfer masuk (Anonim).",
+                    $"~g~Maze Bank:~s~ +{HudFormatter.FormatCash(batch.NetAmount)} transfer masuk (Anonim).",
                     false);
                 _logger?.Info(ModuleName, $"Completed launder batch '{batch.BatchId}': +{batch.NetAmount} to BankBalance.");
             }
 
-            _survivalState.ForceAutoSave("launder-complete");
             SaveIfDirty();
         }
 

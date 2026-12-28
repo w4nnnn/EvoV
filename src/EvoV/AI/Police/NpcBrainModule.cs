@@ -507,6 +507,11 @@ namespace EvoV.AI
             ReleaseSpawnedPatrolUnits();
             _protectedBlipHandles.Clear();
             _threatIntimidateCooldowns.Clear();
+            _aimThreatUntilMs.Clear();
+            _aimThreatLastReissueMs.Clear();
+            _aimThreatStaleBuffer.Clear();
+            _murderReportedVictimHandles.Clear();
+            _murderVictimPruneBuffer.Clear();
             _copSightingStartedMs.Clear();
             _seenCopHandlesBuffer.Clear();
             _staleCopSightingBuffer.Clear();

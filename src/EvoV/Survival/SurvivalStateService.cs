@@ -209,6 +209,14 @@ namespace EvoV.Survival
         }
 
         /// <summary>
+        /// When true, <see cref="ForceAutoSave"/> still persists profile fields (such as BankBalance)
+        /// but skips reading live ped coordinates/health/weapons/cash. Used during profile switches and
+        /// Character Creator preview teardown so a preview or newly-spawned ped never overwrites the
+        /// outgoing profile's saved state.
+        /// </summary>
+        public bool SuppressPedSync { get; set; }
+
+        /// <summary>
         /// Synchronizes live ped state (when alive) and atomically writes the bound profile to disk.
         /// </summary>
         public void ForceAutoSave(string reason)
@@ -222,8 +230,12 @@ namespace EvoV.Survival
 
             try
             {
-                _walletService?.SyncObservedCashDelta(_activeProfile);
-                SyncFromPed();
+                if (!SuppressPedSync)
+                {
+                    _walletService?.SyncObservedCashDelta(_activeProfile);
+                    SyncFromPed();
+                }
+
                 _profileStore.SaveProfile(_activeProfile);
                 _resetAutoSaveBaseline = true;
 
@@ -240,6 +252,36 @@ namespace EvoV.Survival
             {
                 _logger?.Error(ComponentName, $"ForceAutoSave failed for '{_activeProfile.Id}' (reason={safeReason}).", ex);
             }
+        }
+
+        /// <summary>
+        /// Applies a bounded Maze Bank balance delta to the active profile, persists immediately,
+        /// and optionally records the transaction in the phone banking ledger.
+        /// </summary>
+        public bool TryApplyBankDelta(
+            int delta,
+            string saveReason,
+            Action<string, int> onRecordTransaction = null,
+            string txTitle = null)
+        {
+            if (_activeProfile == null)
+            {
+                return false;
+            }
+
+            if (!EconomyService.TryComputeNextBankBalance(_activeProfile.BankBalance, delta, out int next))
+            {
+                return false;
+            }
+
+            _activeProfile.BankBalance = next;
+            ForceAutoSave(string.IsNullOrWhiteSpace(saveReason) ? "bank-tx" : saveReason);
+            if (onRecordTransaction != null && !string.IsNullOrWhiteSpace(txTitle))
+            {
+                onRecordTransaction(txTitle, delta);
+            }
+
+            return true;
         }
 
         private void ResetTimers()

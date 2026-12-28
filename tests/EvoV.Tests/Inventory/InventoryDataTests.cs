@@ -431,5 +431,17 @@ namespace EvoV.Tests.Inventory
             Assert.False(inv.AddItem(pistol, 2));
             Assert.Equal(InventoryData.MaxSlots - 1, inv.Items.Count);
         }
+
+        [Fact]
+        public void TryAddToSlot_UnlimitedStack_RejectsInt32OverflowWithoutWrappingNegative()
+        {
+            var inv = new InventoryData();
+            var cash = new ItemDef { Name = ItemDef.NameCash, Label = "Cash", WeightGrams = 0f, Type = ItemDef.TypeItem, MaxStack = 0, Unique = false };
+
+            Assert.True(inv.TryAddToSlot(cash, 0, int.MaxValue - 10));
+            Assert.False(inv.TryAddToSlot(cash, 0, 100));
+            Assert.Equal(int.MaxValue - 10, inv.GetSlot(0).Amount);
+            Assert.Equal(int.MaxValue - 10, inv.GetTotalAmount(ItemDef.NameCash));
+        }
     }
 }

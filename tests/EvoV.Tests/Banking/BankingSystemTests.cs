@@ -153,5 +153,42 @@ namespace EvoV.Tests.Banking
                 }
             }
         }
+
+        [Fact]
+        public void LaunderBatch_TickMarksDirtyAndReloadPreventsDuplicateBatchIds()
+        {
+            var service = new BankingService();
+            LaunderSpotSpec mirrorPark = LaunderSpotCatalog.FindById(LaunderSpotCatalog.MirrorParkLaundromatId);
+            LaunderSpotSpec paleto = LaunderSpotCatalog.FindById(LaunderSpotCatalog.PaletoBackroomId);
+
+            LaunderSubmitResult first = service.TrySubmitLaunderBatch(mirrorPark, 2000, availableDirtyMoney: 50000);
+            LaunderSubmitResult second = service.TrySubmitLaunderBatch(paleto, 10000, availableDirtyMoney: 50000);
+            Assert.True(first.Succeeded);
+            Assert.True(second.Succeeded);
+            Assert.Equal("LND-1", first.Batch.BatchId);
+            Assert.Equal("LND-2", second.Batch.BatchId);
+
+            // Simulate post-submit save clearing dirty flag, then partial countdown tick
+            service.ClearDirty();
+            Assert.False(service.IsDirty);
+            Assert.Null(service.Tick(5000L));
+            Assert.True(service.IsDirty);
+
+            // Finish LND-1 while LND-2 (longer Paleto duration) remains active
+            List<LaunderBatchRecord> done = service.Tick(mirrorPark.DurationMs);
+            Assert.NotNull(done);
+            Assert.Single(done);
+            Assert.Equal("LND-1", done[0].BatchId);
+            Assert.Single(service.ActiveBatches);
+            Assert.Equal("LND-2", service.ActiveBatches[0].BatchId);
+
+            // Reload and submit a new batch -> must receive LND-3, never colliding with LND-2
+            var reloaded = new BankingService();
+            reloaded.Load(service.Export());
+            LaunderSubmitResult third = reloaded.TrySubmitLaunderBatch(mirrorPark, 2000, availableDirtyMoney: 50000);
+            Assert.True(third.Succeeded);
+            Assert.Equal("LND-3", third.Batch.BatchId);
+            Assert.NotEqual(reloaded.ActiveBatches[0].BatchId, third.Batch.BatchId);
+        }
     }
 }

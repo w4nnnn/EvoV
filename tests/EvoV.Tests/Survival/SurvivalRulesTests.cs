@@ -280,17 +280,14 @@ namespace EvoV.Tests.Survival
         }
 
         [Fact]
-        public void EconomyService_CreditsSpendsAndClampsSafely()
+        public void EconomyService_CreditsAndClampsSafely()
         {
             CharacterProfile profile = CharacterProfile.CreateNewHardcore("slot-econ", "Nomad", CharacterGender.Male, SpawnPresets.Default);
             var economy = new EconomyService();
 
             Assert.Equal(0, economy.ApplyGameplayDelta(profile, 0, "noop"));
             Assert.Equal(25, economy.AddCash(profile, 25, "npc-pickup:SP0"));
-            Assert.False(economy.TrySpend(profile, 40, "shop"));
             Assert.Equal(25, profile.Cash);
-            Assert.True(economy.TrySpend(profile, 10, "vending"));
-            Assert.Equal(15, profile.Cash);
             Assert.Equal(0, economy.ApplyGameplayDelta(profile, -100, "fine"));
             Assert.Equal(0, profile.Cash);
         }
@@ -443,6 +440,22 @@ namespace EvoV.Tests.Survival
             CashPickupTickResult secondCollect = tracker.Update(2300, 20.2f, 20f, 30f, true,
                 Array.Empty<PedCashObservation>(), Array.Empty<PickupPropObservation>());
             Assert.Equal(250, secondCollect.CollectedCash);
+        }
+
+        [Fact]
+        public void EconomyService_TryComputeNextBankBalance_EnforcesBounds()
+        {
+            Assert.True(EconomyService.TryComputeNextBankBalance(1000, 500, out int afterCredit));
+            Assert.Equal(1500, afterCredit);
+
+            Assert.True(EconomyService.TryComputeNextBankBalance(1000, -1000, out int afterExactDebit));
+            Assert.Equal(0, afterExactDebit);
+
+            Assert.False(EconomyService.TryComputeNextBankBalance(500, -501, out int afterUnderflow));
+            Assert.Equal(500, afterUnderflow);
+
+            Assert.False(EconomyService.TryComputeNextBankBalance(int.MaxValue - 10, 50, out int afterOverflow));
+            Assert.Equal(int.MaxValue - 10, afterOverflow);
         }
     }
 }

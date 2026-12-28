@@ -28,6 +28,7 @@
     <Compile Remove="..\..\src\EvoV\EvoVScript*.cs" />
     <Compile Remove="..\..\src\EvoV\GameBridge\**\*.cs" />
     <Compile Remove="..\..\src\EvoV\AI\**\NpcBrainModule*.cs" />
+    <Compile Remove="..\..\src\EvoV\AI\**\NpcCarryModule*.cs" />
     <Compile Remove="..\..\src\EvoV\AI\**\NpcInteractionModule*.cs" />
     <Compile Remove="..\..\src\EvoV\AI\**\*Module.cs" />
     <Compile Remove="..\..\src\EvoV\AI\**\*Ui.cs" />
@@ -57,12 +58,12 @@
     <Compile Remove="..\..\src\EvoV\UI\Kit\UiComponents.cs" />
     <Compile Remove="..\..\src\EvoV\UI\WorldPromptUi.cs" />
     <Compile Remove="..\..\src\EvoV\UI\ContextActionMenuUi.cs" />
-    <Compile Remove="..\..\src\EvoV\Shops\*Module.cs" />
-    <Compile Remove="..\..\src\EvoV\Shops\*Ui.cs" />
-    <Compile Remove="..\..\src\EvoV\Shops\ShopBusinessMissionController*.cs" />
-    <Compile Remove="..\..\src\EvoV\Shops\ShopBusinessCustomerController.cs" />
+    <Compile Remove="..\..\src\EvoV\Shops\**\*Module*.cs" />
+    <Compile Remove="..\..\src\EvoV\Shops\**\*Ui*.cs" />
+    <Compile Remove="..\..\src\EvoV\Shops\**\*Controller*.cs" />
     <Compile Remove="..\..\src\EvoV\Fishing\*Module*.cs" />
     <Compile Remove="..\..\src\EvoV\Fishing\*Ui.cs" />
+    <Compile Remove="..\..\src\EvoV\Fishing\FishingShopUi*.cs" />
     <Compile Remove="..\..\src\EvoV\Phone\*Module.cs" />
     <Compile Remove="..\..\src\EvoV\Phone\PhoneUi*.cs" />
     <Compile Remove="..\..\src\EvoV\Phone\*Ui.cs" />

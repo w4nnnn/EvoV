@@ -273,16 +273,30 @@ namespace EvoV.Interiors
 
             if (bankDeducted > 0)
             {
-                profile.BankBalance = Math.Max(0, profile.BankBalance - bankDeducted);
-                phone?.RecordTransaction($"{actionLabel} {propertyName}", -bankDeducted, isBankAccount: true);
+                if (!_survivalState.TryApplyBankDelta(
+                        -bankDeducted,
+                        "property-transaction",
+                        (title, d) => phone?.RecordTransaction(title, d, isBankAccount: true),
+                        $"{actionLabel} {propertyName}"))
+                {
+                    if (cashDeducted > 0)
+                    {
+                        _inventoryService.ApplyCashDelta(cashDeducted, "property-rollback");
+                    }
+
+                    return false;
+                }
             }
 
             if (cashDeducted > 0)
             {
                 phone?.RecordTransaction($"{actionLabel} {propertyName}", -cashDeducted, isBankAccount: false);
+                if (bankDeducted <= 0)
+                {
+                    _survivalState.ForceAutoSave("property-transaction");
+                }
             }
 
-            _survivalState.ForceAutoSave("property-transaction");
             return true;
         }
 

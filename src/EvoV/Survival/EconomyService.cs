@@ -54,32 +54,21 @@ namespace EvoV.Survival
             return ApplyGameplayDelta(profile, amount, string.IsNullOrWhiteSpace(reason) ? "credit" : reason);
         }
 
-        public bool TrySpend(CharacterProfile profile, int amount, string reason)
+        /// <summary>
+        /// Computes the next bounded Maze Bank balance for a signed delta, rejecting underflow (&lt; 0)
+        /// and 32-bit overflow (&gt; <see cref="int.MaxValue"/>).
+        /// </summary>
+        public static bool TryComputeNextBankBalance(int currentBank, int delta, out int nextBank)
         {
-            if (profile == null)
+            long current = Math.Max(0, currentBank);
+            long next = current + delta;
+            if (next < 0L || next > int.MaxValue)
             {
-                throw new ArgumentNullException(nameof(profile));
-            }
-
-            if (amount < 0)
-            {
+                nextBank = (int)current;
                 return false;
             }
 
-            int before = Math.Max(0, profile.Cash);
-            if (before < amount)
-            {
-                return false;
-            }
-
-            if (amount == 0)
-            {
-                return true;
-            }
-
-            profile.Cash = before - amount;
-            string tag = string.IsNullOrWhiteSpace(reason) ? "spend" : reason;
-            _logger?.Debug(ComponentName, $"[{tag}] Cash {before} -> {profile.Cash} (delta=-{amount}).");
+            nextBank = (int)next;
             return true;
         }
     }
