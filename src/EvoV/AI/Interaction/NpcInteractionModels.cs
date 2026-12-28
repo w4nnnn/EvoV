@@ -248,9 +248,15 @@ namespace EvoV.AI
         public int NpcHealthPercent { get; set; } = 100;
         public string RecentWorldIncident { get; set; } = string.Empty;
         public bool PlayerHasWeapon { get; set; }
+        public bool PlayerHasFirearm { get; set; }
         public string PlayerWeaponName { get; set; } = string.Empty;
         public bool NpcHasWeapon { get; set; }
         public string NpcWeaponName { get; set; } = string.Empty;
+        public bool HasBeenExtorted { get; set; }
+        public bool CashAlreadyTaken { get; set; }
+        public bool IsRobberyLatchActive { get; set; }
+        public int NearbyBystanderCount { get; set; }
+        public int ZoneHeatLevel { get; set; }
         public bool PlayerHasNearbyVehicle { get; set; }
         public string PlayerVehicleName { get; set; } = string.Empty;
         public bool PlayerVehicleDamaged { get; set; }

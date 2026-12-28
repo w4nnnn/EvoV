@@ -446,6 +446,111 @@ namespace EvoV.AI
         }
 
         /// <summary>
+        /// Synchronizes extortion / holdup incidents across menu intimidation and aim-threat:
+        /// increments rolling district heat, panics nearby bystanders in crowded areas, and
+        /// feeds nearby witnesses into EvoV's Witness -> BOLO -> DPO pipeline (escalating
+        /// faster for serial mugging in hot zones).
+        /// </summary>
+        public void ReportExtortionOrHoldupCrime(
+            long nowMs,
+            Vector3 crimePos,
+            int victimHandle,
+            string zoneCode,
+            bool isArmedFirearm,
+            bool updateGlobalCooldown = true)
+        {
+            int newHeat = _zoneHeat.RecordIncident(zoneCode, nowMs, updateGlobalCooldown);
+
+            Ped playerPed = Game.Player?.Character;
+            if (playerPed == null || !playerPed.Exists() || playerPed.IsDead)
+            {
+                return;
+            }
+
+            // Crowd domino panic: nearby living civilians within 16m react to public mugging.
+            int panickedCount = 0;
+            const float crowdPanicRadiusSq = 16f * 16f;
+            for (int i = 0; i < _scanBuffer.Count; i++)
+            {
+                NpcObservation obs = _scanBuffer[i];
+                if (obs.PedHandle == 0 || obs.PedHandle == victimHandle || obs.IsDeadOrInjured || obs.IsCop)
+                {
+                    continue;
+                }
+
+                float dx = obs.X - crimePos.X;
+                float dy = obs.Y - crimePos.Y;
+                float dz = obs.Z - crimePos.Z;
+                if ((dx * dx) + (dy * dy) + (dz * dz) > crowdPanicRadiusSq)
+                {
+                    continue;
+                }
+
+                if (_registry.TryGetState(obs.PedHandle, out NpcTrackedState bystander) &&
+                    !bystander.IsPlayerCompanion &&
+                    !bystander.IsBeingCarried &&
+                    bystander.CurrentState == NpcBehaviorState.Idle)
+                {
+                    // First few bystanders panic & flee immediately when seeing an armed holdup or hot-zone mugging
+                    if ((isArmedFirearm || newHeat >= 2) && panickedCount < 3)
+                    {
+                        _registry.RequestStateTransition(
+                            obs.PedHandle,
+                            NpcBehaviorState.Fleeing,
+                            nowMs,
+                            14000,
+                            forceOverride: false);
+                        panickedCount++;
+                    }
+                }
+            }
+
+            // Serial mugger escalation: heat >= 3 treats repeated muggings in the same district as Assault severity
+            CrimeEventKind crimeKind = newHeat >= 3 ? CrimeEventKind.Assault : CrimeEventKind.Extortion;
+            TriggerCrimeReport(
+                nowMs,
+                crimeKind,
+                playerPed,
+                crimePos,
+                excludedPedHandle: victimHandle);
+
+            if (newHeat >= 2)
+            {
+                string zoneLabel = NpcInteractionLabels.FormatZoneName(zoneCode);
+                string heatMsg = newHeat >= 3
+                    ? $"~r~EvoV: Area {zoneLabel} PANAS (Heat {newHeat}/{NpcZoneHeatTracker.MaxZoneHeat}) — warga waspada & polisi siaga!"
+                    : $"~o~EvoV: Area {zoneLabel} mulai waspada (Heat {newHeat}/{NpcZoneHeatTracker.MaxZoneHeat}) — hasil pemerasan menurun.";
+                EvoVToast.Post(heatMsg, false);
+            }
+        }
+
+        /// <summary>
+        /// Feeds a fleeing robbery victim's phone call directly into EvoV's Witness -> BOLO -> DPO
+        /// system so their description of the player's outfit/mask is tracked by police.
+        /// </summary>
+        public void ReportVictimPoliceCall(long nowMs, int victimHandle, Vector3 victimPos, string zoneCode)
+        {
+            Ped playerPed = Game.Player?.Character;
+            if (playerPed == null || !playerPed.Exists() || playerPed.IsDead)
+            {
+                return;
+            }
+
+            int heat = _zoneHeat.GetZoneHeat(zoneCode, nowMs);
+            CrimeEventKind kind = heat >= 3 ? CrimeEventKind.Assault : CrimeEventKind.Extortion;
+            SuspectAppearanceSnapshot snapshot = CapturePlayerSnapshot(playerPed);
+            _crimeEngine.RegisterDirectWitness(
+                nowMs,
+                victimHandle,
+                kind,
+                victimPos.X,
+                victimPos.Y,
+                victimPos.Z,
+                snapshot,
+                _config.EnableWanted);
+        }
+
+        /// <summary>
         /// Feeds a store robbery alarm (silent alarm, gunfire, or clerk injury/death)
         /// directly into EvoV's BOLO &amp; patrol-car dispatch pipeline.
         /// </summary>

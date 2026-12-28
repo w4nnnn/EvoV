@@ -26,6 +26,12 @@ namespace EvoV.GameBridge
         private const ulong HashSetVehicleDoorShut = 0x93D9BD300D7789E5UL;
         private const ulong HashGetVehicleDoorAngleRatio = 0xFE3F9C29F7B32BD5UL;
         private const ulong HashGetVehicleDoorLockStatus = 0x25BC98A59C2EA962UL;
+        private const ulong HashTaskVehiclePark = 0x0F3E34E968EA374EUL;
+        private const ulong HashGetPositionBySideOfRoad = 0xA0F8A7517A273C05UL;
+        private const ulong HashTaskVehicleDriveToCoord = 0xE2A2AA2F659D77A7UL;
+        private const ulong HashTaskVehicleDriveWander = 0x480142959D337D00UL;
+        private const ulong HashTaskVehicleTempAction = 0xC429DCEEB339E129UL;
+        private const ulong HashSetVehicleIndicatorLights = 0xB5D45264751B7DF0UL;
 
         public static int CreateVehicle(uint modelHash, float x, float y, float z, float heading, bool isNetwork, bool netMissionEntity)
         {
@@ -217,6 +223,99 @@ namespace EvoV.GameBridge
             }
 
             return Function.Call<int>((Hash)HashGetVehicleDoorLockStatus, vehicleHandle);
+        }
+
+        public static void TaskVehiclePark(int pedHandle, int vehicleHandle, float x, float y, float z, float heading, int mode, float radius, bool keepEngineOn)
+        {
+            if (pedHandle == 0 || vehicleHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashTaskVehiclePark, pedHandle, vehicleHandle, x, y, z, heading, mode, radius, keepEngineOn);
+        }
+
+        public static void TaskVehicleDriveToCoord(
+            int driverHandle,
+            int vehicleHandle,
+            float x,
+            float y,
+            float z,
+            float speed,
+            uint vehicleModelHash,
+            int drivingStyle,
+            float stopRange,
+            float straightLineDistance)
+        {
+            if (driverHandle == 0 || vehicleHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call(
+                (Hash)HashTaskVehicleDriveToCoord,
+                driverHandle,
+                vehicleHandle,
+                x,
+                y,
+                z,
+                speed,
+                0,
+                unchecked((int)vehicleModelHash),
+                drivingStyle,
+                stopRange,
+                straightLineDistance);
+        }
+
+        public static void TaskVehicleTempAction(int driverHandle, int vehicleHandle, int action, int durationMs)
+        {
+            if (driverHandle == 0 || vehicleHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashTaskVehicleTempAction, driverHandle, vehicleHandle, action, durationMs);
+        }
+
+        public static void TaskVehicleDriveWander(int driverHandle, int vehicleHandle, float speed, int drivingStyle)
+        {
+            if (driverHandle == 0 || vehicleHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashTaskVehicleDriveWander, driverHandle, vehicleHandle, speed, drivingStyle);
+        }
+
+        public static void SetVehicleIndicatorLights(int vehicleHandle, int turnSignal, bool toggle)
+        {
+            if (vehicleHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashSetVehicleIndicatorLights, vehicleHandle, turnSignal, toggle);
+        }
+
+        public static void SetVehicleHazardLights(int vehicleHandle, bool enabled)
+        {
+            if (vehicleHandle == 0)
+            {
+                return;
+            }
+
+            Function.Call((Hash)HashSetVehicleIndicatorLights, vehicleHandle, 0, enabled);
+            Function.Call((Hash)HashSetVehicleIndicatorLights, vehicleHandle, 1, enabled);
+        }
+
+        public static bool TryGetPositionBySideOfRoad(float x, float y, float z, out Vector3 position)
+        {
+            using (var outArg = new OutputArgument())
+            {
+                bool ok = Function.Call<bool>((Hash)HashGetPositionBySideOfRoad, x, y, z, -1, outArg);
+                position = ok ? outArg.GetResult<Vector3>() : Vector3.Zero;
+                return ok;
+            }
         }
     }
 }

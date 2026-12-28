@@ -289,7 +289,9 @@ namespace EvoV.AI
                         // A dead ped is no longer carried through the registry: the carry module
                         // owns the body by handle and the flag would otherwise pin stale state.
                         entry.IsBeingCarried = false;
-                        if (entry.CurrentState == NpcBehaviorState.Restrained)
+                        if (entry.CurrentState == NpcBehaviorState.Restrained ||
+                            entry.CurrentState == NpcBehaviorState.Fleeing ||
+                            entry.CurrentState == NpcBehaviorState.Combat)
                         {
                             entry.CurrentState = NpcBehaviorState.Idle;
                             entry.StateExpiresAtMs = 0;

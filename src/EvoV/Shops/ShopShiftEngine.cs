@@ -1048,9 +1048,13 @@ namespace EvoV.Shops
         /// Pre-generates a customer's basket when they enter the store so their shelf-browsing
         /// stop count matches the exact number of distinct item types they will bring to the counter.
         /// </summary>
-        public ShiftCustomerOrder PrepareNextCustomerOrder(ItemDefCatalog catalog, Random rng, long nowMs)
+        public ShiftCustomerOrder PrepareNextCustomerOrder(
+            ItemDefCatalog catalog,
+            Random rng,
+            long nowMs,
+            string overrideCustomerName = null)
         {
-            return GenerateOrder(Store.Brand, catalog, rng ?? new Random(), nowMs);
+            return GenerateOrder(Store.Brand, catalog, rng ?? new Random(), nowMs, overrideCustomerName);
         }
 
         /// <summary>
@@ -1633,7 +1637,8 @@ namespace EvoV.Shops
             ShopBrand brand,
             ItemDefCatalog catalog,
             Random rng,
-            long nowMs)
+            long nowMs,
+            string overrideCustomerName = null)
         {
             if (rng == null)
             {
@@ -1707,7 +1712,9 @@ namespace EvoV.Shops
                 total += cartItem.Subtotal;
             }
 
-            string customerName = CustomerNames[rng.Next(CustomerNames.Length)];
+            string customerName = !string.IsNullOrWhiteSpace(overrideCustomerName)
+                ? overrideCustomerName.Trim()
+                : CustomerNames[rng.Next(CustomerNames.Length)];
             string quote = CustomerQuotes[rng.Next(CustomerQuotes.Length)];
 
             ShiftCustomerIdCard idCard = includeAgeRestricted

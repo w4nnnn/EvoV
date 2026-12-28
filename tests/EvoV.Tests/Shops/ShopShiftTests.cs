@@ -565,6 +565,25 @@ namespace EvoV.Tests.Shops
             Assert.Same(prepared, activated);
             Assert.Same(prepared, session.ActiveOrder);
             Assert.Equal(9800L, session.ActiveOrder.OpenedAtMs);
+
+            // Synced NPC interaction name must flow into both CustomerName and any generated IdCard
+            bool sawIdCard = false;
+            for (int seed = 1; seed <= 30; seed++)
+            {
+                ShiftCustomerOrder synced = session.PrepareNextCustomerOrder(
+                    catalog: null,
+                    new Random(seed),
+                    nowMs: 2000L,
+                    overrideCustomerName: "Nadia Putri");
+                Assert.Equal("Nadia Putri", synced.CustomerName);
+                if (synced.IdCard != null)
+                {
+                    Assert.Equal("Nadia Putri", synced.IdCard.FullName);
+                    sawIdCard = true;
+                    break;
+                }
+            }
+            Assert.True(sawIdCard);
         }
 
         [Fact]

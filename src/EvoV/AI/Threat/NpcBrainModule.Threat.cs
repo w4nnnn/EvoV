@@ -142,12 +142,17 @@ namespace EvoV.AI
 
             Weapon currentWeapon = playerPed.Weapons.Current;
             WeaponThreat threat = NpcThreatEvaluator.Classify(currentWeapon.Group);
+            bool previouslyRobbed = state.HasBeenExtorted ||
+                state.CashDroppedForExtortion ||
+                NpcThreatEvaluator.IsRobberyLatchActive(state.RecentRobberyUntilMs, nowMs);
+            int zoneHeat = _zoneHeat.GetZoneHeat(state.ZoneCode, nowMs);
             NpcReactionRollOutcome outcome = NpcReactionRoll.Roll(
                 state.SocioTier,
                 threat,
                 wounded: false,
-                previouslyRobbed: false,
-                _reactionRollRandom);
+                previouslyRobbed: previouslyRobbed,
+                _reactionRollRandom,
+                zoneHeatLevel: zoneHeat);
             ThreatResponse response = outcome == NpcReactionRollOutcome.Surrender
                 ? ThreatResponse.Surrender
                 : outcome == NpcReactionRollOutcome.Flee
@@ -168,6 +173,18 @@ namespace EvoV.AI
             }
 
             ApplyThreatResponse(nowMs, state, response);
+
+            // Sync aim-threat holdup with Zone Heat, crowd panic, and Witness/BOLO system
+            if (threat >= WeaponThreat.Melee)
+            {
+                ReportExtortionOrHoldupCrime(
+                    nowMs,
+                    new Vector3(state.X, state.Y, state.Z),
+                    handle,
+                    state.ZoneCode,
+                    isArmedFirearm: threat >= WeaponThreat.Pistol,
+                    updateGlobalCooldown: false);
+            }
         }
 
         /// <summary>

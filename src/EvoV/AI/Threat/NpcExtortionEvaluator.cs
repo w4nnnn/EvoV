@@ -205,4 +205,118 @@ namespace EvoV.AI
             return x;
         }
     }
+
+    /// <summary>
+    /// Tracks rolling district-level mugging/extortion heat and a global anti-spam cooldown
+    /// shared across both menu intimidation ("Ancam / Todong") and aim-threat holdups.
+    /// </summary>
+    public sealed class NpcZoneHeatTracker
+    {
+        public const long ZoneHeatWindowMs = 10 * 60 * 1000L;
+        public const long GlobalIntimidateCooldownMs = 6000L;
+        public const int MaxZoneHeat = 5;
+
+        private readonly Dictionary<string, List<long>> _incidentsByZone =
+            new Dictionary<string, List<long>>(StringComparer.OrdinalIgnoreCase);
+
+        private long _lastIntimidateAtMs;
+
+        public static string NormalizeZone(string zoneCode)
+        {
+            return string.IsNullOrWhiteSpace(zoneCode) ? "LOS_SANTOS" : zoneCode.Trim().ToUpperInvariant();
+        }
+
+        public static float GetCashMultiplier(int zoneHeatLevel)
+        {
+            if (zoneHeatLevel <= 1)
+            {
+                return 1.0f;
+            }
+
+            if (zoneHeatLevel == 2)
+            {
+                return 0.80f;
+            }
+
+            if (zoneHeatLevel == 3)
+            {
+                return 0.65f;
+            }
+
+            return 0.50f;
+        }
+
+        public int GetZoneHeat(string zoneCode, long nowMs)
+        {
+            string key = NormalizeZone(zoneCode);
+            if (!_incidentsByZone.TryGetValue(key, out List<long> timestamps) || timestamps.Count == 0)
+            {
+                return 0;
+            }
+
+            PruneExpired(timestamps, nowMs);
+            return Math.Min(MaxZoneHeat, timestamps.Count);
+        }
+
+        public bool IsGlobalCooldownActive(long nowMs, out long remainingMs)
+        {
+            if (_lastIntimidateAtMs <= 0L)
+            {
+                remainingMs = 0L;
+                return false;
+            }
+
+            long expiresAt = _lastIntimidateAtMs + GlobalIntimidateCooldownMs;
+            if (nowMs < expiresAt)
+            {
+                remainingMs = expiresAt - nowMs;
+                return true;
+            }
+
+            remainingMs = 0L;
+            return false;
+        }
+
+        public int RecordIncident(string zoneCode, long nowMs, bool updateGlobalCooldown = true)
+        {
+            string key = NormalizeZone(zoneCode);
+            if (!_incidentsByZone.TryGetValue(key, out List<long> timestamps))
+            {
+                timestamps = new List<long>(8);
+                _incidentsByZone[key] = timestamps;
+            }
+
+            PruneExpired(timestamps, nowMs);
+            timestamps.Add(nowMs);
+            if (timestamps.Count > MaxZoneHeat * 2)
+            {
+                timestamps.RemoveRange(0, timestamps.Count - MaxZoneHeat);
+            }
+
+            if (updateGlobalCooldown)
+            {
+                _lastIntimidateAtMs = nowMs;
+            }
+
+            return Math.Min(MaxZoneHeat, timestamps.Count);
+        }
+
+        public void Reset()
+        {
+            _incidentsByZone.Clear();
+            _lastIntimidateAtMs = 0L;
+        }
+
+        private static void PruneExpired(List<long> timestamps, long nowMs)
+        {
+            long cutoff = nowMs - ZoneHeatWindowMs;
+            for (int i = timestamps.Count - 1; i >= 0; i--)
+            {
+                if (timestamps[i] < cutoff)
+                {
+                    timestamps.RemoveAt(i);
+                }
+            }
+        }
+    }
 }

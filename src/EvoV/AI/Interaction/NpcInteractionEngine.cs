@@ -17,13 +17,36 @@ namespace EvoV.AI
         private static readonly string[] MaleNames =
         {
             "Raka", "Budi", "Dito", "Bagas", "Rico", "Marco", "Devon", "Carlos",
-            "Andre", "Joko", "Leo", "Hendra", "Rizky", "Vino", "Toby", "Dimas"
+            "Andre", "Joko", "Leo", "Hendra", "Rizky", "Vino", "Toby", "Dimas",
+            "Fajar", "Aditya", "Kevin", "Reza", "Galih", "Bima", "Ilham", "Bayu",
+            "Ardi", "Teguh", "Yoga", "Panji", "Satria", "Gilang", "Farhan", "Eko",
+            "Ryan", "Nathan", "Daniel", "Mateo", "Lucas", "Ethan", "Julian", "Hector",
+            "Dante", "Omar", "Malik", "Tyler", "Jason", "Brandon", "Dylan", "Liam",
+            "Noah", "Axel", "Adrian", "Rafael"
         };
 
         private static readonly string[] FemaleNames =
         {
             "Sari", "Maya", "Nadia", "Clara", "Elena", "Tasha", "Lina", "Rina",
-            "Sofia", "Ayu", "Dina", "Vivi", "Klara", "Bella", "Mila", "Gita"
+            "Sofia", "Ayu", "Dina", "Vivi", "Klara", "Bella", "Mila", "Gita",
+            "Putri", "Sinta", "Dewi", "Wulan", "Citra", "Indah", "Ratna", "Kartika",
+            "Laras", "Melati", "Hana", "Intan", "Nabila", "Tiara", "Nisa", "Siska",
+            "Chloe", "Mia", "Zoe", "Olivia", "Emma", "Camila", "Lucia", "Valeria",
+            "Vanessa", "Bianca", "Naomi", "Audrey", "Ashley", "Lauren", "Rachel", "Megan",
+            "Hannah", "Carmen", "Rosa", "Selena"
+        };
+
+        private static readonly string[] LastNames =
+        {
+            "Pratama", "Wijaya", "Santoso", "Kusuma", "Saputra", "Hidayat",
+            "Mahendra", "Nugroho", "Ramadhan", "Permana", "Setiawan", "Kurniawan",
+            "Wibowo", "Gunawan", "Hartono", "Susanto", "Siregar", "Hakim",
+            "Salim", "Utomo", "Suryadi", "Wahyudi", "Lestari", "Anggraini",
+            "Morales", "Alvarez", "Ramirez", "Reyes", "Torres", "Castillo",
+            "Rivera", "Vargas", "Carter", "Brooks", "Mercer", "Bennett",
+            "Hayes", "Collins", "Parker", "Reed", "Foster", "Morgan",
+            "Vance", "Rossi", "Moretti", "Kowalski", "Novak", "Chen",
+            "Lin", "Park", "Tanaka", "Sato"
         };
 
         private static readonly string[] CivilianOccupations =
@@ -483,7 +506,10 @@ namespace EvoV.AI
                 uint h3 = (h2 >> 13) ^ (h1 * 668265263u);
 
                 string[] namePool = isFemale ? FemaleNames : MaleNames;
-                string name = namePool[h1 % (uint)namePool.Length];
+                uint hLast = (h1 >> 7) ^ (h2 * 1597334677u) ^ (h3 * 2246822519u);
+                string firstName = namePool[h1 % (uint)namePool.Length];
+                string lastName = LastNames[hLast % (uint)LastNames.Length];
+                string name = firstName + " " + lastName;
 
                 if (NpcPedProfileCatalog.TryGet(modelHash, out NpcPedModelProfile modelProfile))
                 {
@@ -896,7 +922,11 @@ namespace EvoV.AI
                 list.Add(new NpcCommandOption(NpcCommandIntent.Follow, "Ajak Ikut"));
             }
 
-            list.Add(new NpcCommandOption(NpcCommandIntent.Intimidate, "Ancam / Todong", isHostile: true));
+            if (!ctx.HasBeenExtorted && !ctx.CashAlreadyTaken && !ctx.IsRobberyLatchActive)
+            {
+                list.Add(new NpcCommandOption(NpcCommandIntent.Intimidate, "Ancam / Todong", isHostile: true));
+            }
+
             list.Add(new NpcCommandOption(NpcCommandIntent.ProvokeFight, "Ajak Gelut", isHostile: true));
             AppendRelationshipCommands(list, ctx);
             list.Add(new NpcCommandOption(NpcCommandIntent.Dismiss, "Suruh Pergi"));
@@ -1222,81 +1252,204 @@ namespace EvoV.AI
 
         private static NpcInteractionOutcome EvaluateIntimidate(NpcContextSnapshot ctx, int roll)
         {
-            // Police & Security almost always fight back
-            if (ctx.Archetype == NpcArchetype.Police || (ctx.Archetype == NpcArchetype.Security && !ctx.PlayerHasWeapon))
+            // 1. Prevent repeat extortion / double-dipping on already robbed or looted NPCs
+            if (ctx.HasBeenExtorted || ctx.CashAlreadyTaken || ctx.IsRobberyLatchActive)
+            {
+                return new NpcInteractionOutcome(
+                    "Saya sudah nggak punya uang lagi! Tolong lepaskan saya!",
+                    "GENERIC_FRIGHTENED_HIGH",
+                    NpcCommandIntent.Flee,
+                    cashHandedOver: 0,
+                    trustDelta: -4,
+                    updatedMood: NpcMood.Scared);
+            }
+
+            bool playerHasFirearm = ctx.PlayerHasFirearm ||
+                (ctx.PlayerHasWeapon && string.IsNullOrEmpty(ctx.PlayerWeaponName));
+            bool playerHasMelee = ctx.PlayerHasWeapon && !playerHasFirearm;
+            int heat = Math.Max(0, Math.Min(NpcZoneHeatTracker.MaxZoneHeat, ctx.ZoneHeatLevel));
+            int crowdPenalty = ctx.NearbyBystanderCount >= 3 ? 22 : (ctx.NearbyBystanderCount >= 2 ? 12 : 0);
+            int heatPenalty = heat * 8;
+
+            // 2. Police & Security almost always fight back
+            if (ctx.Archetype == NpcArchetype.Police || (ctx.Archetype == NpcArchetype.Security && !playerHasFirearm))
             {
                 return new NpcInteractionOutcome(
                     "Salah orang kalau mau mengancam petugas!",
                     "GENERIC_CURSE_HIGH",
                     NpcCommandIntent.Attack,
-                    trustDelta: -5);
+                    trustDelta: -5,
+                    updatedMood: NpcMood.Hostile);
             }
 
-            // Hostile / Gang members resist if player is unarmed or on a tough roll
+            // 3. Hostile / Gang members or concealed-carry armed NPCs fight back much more often
             if (ctx.Personality == NpcPersonalityTrait.Hostile || ctx.Archetype == NpcArchetype.GangMember)
             {
-                if (!ctx.PlayerHasWeapon || roll < 55)
+                int surrenderChance = playerHasFirearm ? (42 - heatPenalty - crowdPenalty) : 0;
+                if (ctx.NpcHasWeapon)
+                {
+                    surrenderChance -= 20;
+                }
+
+                if (!playerHasFirearm || roll >= Math.Max(8, surrenderChance))
                 {
                     return new NpcInteractionOutcome(
                         "Berani-beraninya ngancam di sini?! Hadapi saya!",
                         "GENERIC_INSULT_HIGH",
                         NpcCommandIntent.Attack,
-                        trustDelta: -5);
+                        trustDelta: -5,
+                        updatedMood: NpcMood.Hostile);
                 }
 
+                int gangCash = ScaleExtortionCash(60 + (roll % 90), heat);
                 return new NpcInteractionOutcome(
                     "Oke, oke! Jangan tembak! Ini ambil uang saya!",
                     "GENERIC_FRIGHTENED_HIGH",
                     NpcCommandIntent.HandsUp,
-                    cashHandedOver: 60 + (roll % 90),
-                    trustDelta: -4);
+                    cashHandedOver: gangCash,
+                    trustDelta: -4,
+                    updatedMood: NpcMood.Scared);
             }
 
-            // Armed intimidation against civilians/workers usually forces surrender + cash
-            if (ctx.PlayerHasWeapon)
+            // 4. Armed firearm intimidation against civilians/workers
+            if (playerHasFirearm)
             {
-                if (ctx.Personality == NpcPersonalityTrait.Nervous || roll < 75)
+                // Armed civilian (concealed carry) has a real chance to fight back
+                if (ctx.NpcHasWeapon && roll >= Math.Max(15, 45 - heatPenalty))
                 {
-                    int cash = 35 + (roll % 120);
+                    return new NpcInteractionOutcome(
+                        "Jangan kira saya nggak bawa senjata! Mundur!",
+                        "GENERIC_CURSE_HIGH",
+                        NpcCommandIntent.Attack,
+                        trustDelta: -6,
+                        updatedMood: NpcMood.Hostile);
+                }
+
+                int baseSurrender = ctx.Personality == NpcPersonalityTrait.Nervous ? 88 : 74;
+                int surrenderThreshold = Math.Max(20, baseSurrender - heatPenalty - crowdPenalty);
+                if (roll < surrenderThreshold)
+                {
+                    // Realistic cashless rate: ~30% of civilians carry no cash (higher in hot zones)
+                    int cashlessCut = heat >= 3 ? 5 : 3;
+                    bool isCashless = (roll % 10) >= (10 - cashlessCut);
+                    if (isCashless)
+                    {
+                        return new NpcInteractionOutcome(
+                            "Ampun! Saya nggak bawa uang tunai, cuma kartu! Jangan tembak!",
+                            "GENERIC_FRIGHTENED_HIGH",
+                            NpcCommandIntent.HandsUp,
+                            cashHandedOver: 0,
+                            trustDelta: -4,
+                            updatedMood: NpcMood.Scared);
+                    }
+
+                    int cash = ScaleExtortionCash(35 + (roll % 120), heat);
                     return new NpcInteractionOutcome(
                         "Tolong jangan sakiti saya! Ini semua uang yang saya bawa!",
                         "GENERIC_FRIGHTENED_HIGH",
                         NpcCommandIntent.HandsUp,
                         cashHandedOver: cash,
-                        trustDelta: -4);
+                        trustDelta: -4,
+                        updatedMood: NpcMood.Scared);
+                }
+
+                // In a crowd or hot zone, failed intimidation triggers panic/call-police flee
+                return new NpcInteractionOutcome(
+                    ctx.NearbyBystanderCount >= 2
+                        ? "TOLONG! PERAMPOKAN! Hubungi polisi!"
+                        : "Gila! Tolong! Ada orang bersenjata!",
+                    "GENERIC_FRIGHTENED_HIGH",
+                    NpcCommandIntent.Flee,
+                    trustDelta: -6,
+                    updatedMood: NpcMood.Scared);
+            }
+
+            // 5. Melee weapon intimidation: much riskier than firearm, lower payout & higher flee/attack
+            if (playerHasMelee)
+            {
+                if (ctx.NpcHasWeapon)
+                {
+                    return new NpcInteractionOutcome(
+                        "Cuma bawa senjata tajam berani nodong saya?!",
+                        "GENERIC_CURSE_HIGH",
+                        NpcCommandIntent.Attack,
+                        trustDelta: -6,
+                        updatedMood: NpcMood.Hostile);
+                }
+
+                int meleeSurrender = Math.Max(10, (ctx.Personality == NpcPersonalityTrait.Nervous ? 55 : 38) - heatPenalty - crowdPenalty);
+                if (roll < meleeSurrender)
+                {
+                    bool isCashless = (roll % 10) >= 6;
+                    int meleeCash = isCashless ? 0 : ScaleExtortionCash(20 + (roll % 55), heat);
+                    return new NpcInteractionOutcome(
+                        meleeCash > 0
+                            ? "Iya, iya! Ambil aja uang ini, jangan lukai saya!"
+                            : "Saya benar-benar nggak bawa cash! Tolong jangan lukai saya!",
+                        "GENERIC_FRIGHTENED_HIGH",
+                        NpcCommandIntent.HandsUp,
+                        cashHandedOver: meleeCash,
+                        trustDelta: -4,
+                        updatedMood: NpcMood.Scared);
+                }
+
+                if (roll < meleeSurrender + 32)
+                {
+                    return new NpcInteractionOutcome(
+                        "Gila! Menjauh dari saya! Tolong!",
+                        "GENERIC_FRIGHTENED_HIGH",
+                        NpcCommandIntent.Flee,
+                        trustDelta: -5,
+                        updatedMood: NpcMood.Scared);
                 }
 
                 return new NpcInteractionOutcome(
-                    "Gila! Tolong! Ada orang bersenjata!",
-                    "GENERIC_FRIGHTENED_HIGH",
-                    NpcCommandIntent.Flee,
-                    trustDelta: -4);
+                    "Mau main kasar?! Sini maju kalau berani!",
+                    "GENERIC_INSULT_HIGH",
+                    NpcCommandIntent.Attack,
+                    trustDelta: -5,
+                    updatedMood: NpcMood.Hostile);
             }
 
-            // Unarmed intimidation
-            if (ctx.Personality == NpcPersonalityTrait.Nervous)
+            // 6. Unarmed verbal/physical intimidation: never yields instant cash; high risk of pushback
+            if (ctx.Personality == NpcPersonalityTrait.Nervous && roll < 55)
             {
                 return new NpcInteractionOutcome(
                     "Aduh jangan dekat-dekat! Saya pergi sekarang!",
                     "GENERIC_FRIGHTENED_MED",
                     NpcCommandIntent.Flee,
-                    trustDelta: -3);
+                    trustDelta: -3,
+                    updatedMood: NpcMood.Scared);
             }
 
-            if (roll < 35)
+            int unarmedAttackChance = Math.Min(80, 45 + (heat * 6) + (ctx.NearbyBystanderCount >= 2 ? 12 : 0));
+            if (roll < unarmedAttackChance)
             {
                 return new NpcInteractionOutcome(
                     "Heh, jangan sok jagoan kalau tangan kosong!",
                     "GENERIC_INSULT_MED",
                     NpcCommandIntent.Attack,
-                    trustDelta: -4);
+                    trustDelta: -4,
+                    updatedMood: NpcMood.Hostile);
             }
 
             return new NpcInteractionOutcome(
                 "Santai bro, nggak usah ribut. Saya minggir.",
                 "GENERIC_SHOCKED_MED",
                 NpcCommandIntent.Flee,
-                trustDelta: -2);
+                trustDelta: -2,
+                updatedMood: NpcMood.Scared);
+        }
+
+        private static int ScaleExtortionCash(int baseCash, int zoneHeatLevel)
+        {
+            if (baseCash <= 0)
+            {
+                return 0;
+            }
+
+            float mult = NpcZoneHeatTracker.GetCashMultiplier(zoneHeatLevel);
+            return Math.Max(15, (int)Math.Round(baseCash * mult));
         }
 
         private static NpcInteractionOutcome EvaluateDismissStranger(NpcContextSnapshot ctx)

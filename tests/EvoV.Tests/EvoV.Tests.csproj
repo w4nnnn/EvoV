@@ -59,6 +59,8 @@
     <Compile Remove="..\..\src\EvoV\UI\ContextActionMenuUi.cs" />
     <Compile Remove="..\..\src\EvoV\Shops\*Module.cs" />
     <Compile Remove="..\..\src\EvoV\Shops\*Ui.cs" />
+    <Compile Remove="..\..\src\EvoV\Shops\ShopBusinessMissionController*.cs" />
+    <Compile Remove="..\..\src\EvoV\Shops\ShopBusinessCustomerController.cs" />
     <Compile Remove="..\..\src\EvoV\Fishing\*Module*.cs" />
     <Compile Remove="..\..\src\EvoV\Fishing\*Ui.cs" />
     <Compile Remove="..\..\src\EvoV\Phone\*Module.cs" />

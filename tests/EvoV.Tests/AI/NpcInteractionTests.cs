@@ -224,5 +224,140 @@ namespace EvoV.Tests.AI
             Assert.Equal(NpcBehaviorState.Idle, state.CurrentState);
             Assert.Equal(ThreatPhase.None, state.ThreatPhase);
         }
+
+        [Fact]
+        public void Intimidate_BlocksRepeatOrAlreadyRobbedTarget_AndHidesCommand()
+        {
+            var robbedCtx = new NpcContextSnapshot
+            {
+                Archetype = NpcArchetype.Civilian,
+                Personality = NpcPersonalityTrait.Nervous,
+                PlayerHasWeapon = true,
+                PlayerHasFirearm = true,
+                PlayerWeaponName = "Pistol",
+                HasBeenExtorted = true
+            };
+
+            var commands = NpcInteractionEngine.GetAvailableCommands(robbedCtx);
+            Assert.DoesNotContain(commands, c => c.Intent == NpcCommandIntent.Intimidate);
+
+            NpcInteractionOutcome outcome = NpcInteractionEngine.EvaluateCommand(robbedCtx, NpcCommandIntent.Intimidate, 15);
+            Assert.Equal(NpcCommandIntent.Flee, outcome.ResolvedAction);
+            Assert.Equal(0, outcome.CashHandedOver);
+        }
+
+        [Fact]
+        public void Intimidate_DistinguishesFirearmMeleeUnarmed_CashlessAndHeatScaling()
+        {
+            // Armed civilian (concealed carry) retaliates on high roll
+            var concealedCtx = new NpcContextSnapshot
+            {
+                Archetype = NpcArchetype.Civilian,
+                Personality = NpcPersonalityTrait.Chill,
+                PlayerHasWeapon = true,
+                PlayerHasFirearm = true,
+                PlayerWeaponName = "Pistol",
+                NpcHasWeapon = true
+            };
+            NpcInteractionOutcome concealedOut = NpcInteractionEngine.EvaluateCommand(concealedCtx, NpcCommandIntent.Intimidate, 60);
+            Assert.Equal(NpcCommandIntent.Attack, concealedOut.ResolvedAction);
+            Assert.Equal(0, concealedOut.CashHandedOver);
+
+            // Cashless civilian surrenders with $0 on roll % 10 < 3 (e.g., roll 22)
+            var cashlessCtx = new NpcContextSnapshot
+            {
+                Archetype = NpcArchetype.Civilian,
+                Personality = NpcPersonalityTrait.Nervous,
+                PlayerHasWeapon = true,
+                PlayerHasFirearm = true,
+                PlayerWeaponName = "Pistol"
+            };
+            NpcInteractionOutcome cashlessOut = NpcInteractionEngine.EvaluateCommand(cashlessCtx, NpcCommandIntent.Intimidate, 28);
+            Assert.Equal(NpcCommandIntent.HandsUp, cashlessOut.ResolvedAction);
+            Assert.Equal(0, cashlessOut.CashHandedOver);
+
+            // Hot zone reduces cash drop relative to calm zone
+            var calmCtx = new NpcContextSnapshot
+            {
+                Archetype = NpcArchetype.Civilian,
+                Personality = NpcPersonalityTrait.Nervous,
+                PlayerHasWeapon = true,
+                PlayerHasFirearm = true,
+                PlayerWeaponName = "Pistol",
+                ZoneHeatLevel = 0
+            };
+            var hotCtx = new NpcContextSnapshot
+            {
+                Archetype = NpcArchetype.Civilian,
+                Personality = NpcPersonalityTrait.Nervous,
+                PlayerHasWeapon = true,
+                PlayerHasFirearm = true,
+                PlayerWeaponName = "Pistol",
+                ZoneHeatLevel = 4
+            };
+            NpcInteractionOutcome calmOut = NpcInteractionEngine.EvaluateCommand(calmCtx, NpcCommandIntent.Intimidate, 24);
+            NpcInteractionOutcome hotOut = NpcInteractionEngine.EvaluateCommand(hotCtx, NpcCommandIntent.Intimidate, 24);
+            Assert.True(hotOut.CashHandedOver > 0);
+            Assert.True(calmOut.CashHandedOver > hotOut.CashHandedOver);
+        }
+
+        [Fact]
+        public void ZoneHeatTracker_And_ReactionRoll_TrackCooldownHeatExpiryAndAimOdds()
+        {
+            var tracker = new NpcZoneHeatTracker();
+            Assert.Equal(0, tracker.GetZoneHeat("MIRR", 1000));
+            Assert.False(tracker.IsGlobalCooldownActive(1000, out _));
+
+            Assert.Equal(1, tracker.RecordIncident("MIRR", 1000));
+            Assert.True(tracker.IsGlobalCooldownActive(3000, out long remMs));
+            Assert.True(remMs > 0);
+            Assert.False(tracker.IsGlobalCooldownActive(1000 + NpcZoneHeatTracker.GlobalIntimidateCooldownMs, out _));
+
+            tracker.RecordIncident("MIRR", 10000);
+            tracker.RecordIncident("MIRR", 20000);
+            Assert.Equal(3, tracker.GetZoneHeat("MIRR", 25000));
+            Assert.Equal(0, tracker.GetZoneHeat("SANDY", 25000));
+
+            // Heat expires after rolling window
+            Assert.Equal(0, tracker.GetZoneHeat("MIRR", 20000 + NpcZoneHeatTracker.ZoneHeatWindowMs + 1));
+
+            // Aim-threat reaction roll shifts away from surrender when zone heat is high
+            NpcReactionWeights calmWeights = NpcReactionRoll.GetWeights(NpcSocioTier.Mid, WeaponThreat.Pistol, false, false, zoneHeatLevel: 0);
+            NpcReactionWeights hotWeights = NpcReactionRoll.GetWeights(NpcSocioTier.Mid, WeaponThreat.Pistol, false, false, zoneHeatLevel: 4);
+            Assert.True(hotWeights.Surrender < calmWeights.Surrender);
+            Assert.True(hotWeights.Flee > calmWeights.Flee);
+        }
+
+        [Fact]
+        public void NpcRegistry_DeathClearsFleeingAndCombatStatesImmediately()
+        {
+            var registry = new NpcRegistry();
+            registry.BeginScanFrame(
+                1000,
+                new[]
+                {
+                    new NpcObservation(101, 0f, 0f, 0f, false, false, false, false, 4, 25, "MIRR"),
+                    new NpcObservation(102, 2f, 0f, 0f, false, false, false, true, 4, 40, "MIRR")
+                },
+                0f, 0f, 0f);
+
+            Assert.True(registry.RequestStateTransition(101, NpcBehaviorState.Fleeing, 1000, 15000));
+            Assert.True(registry.RequestStateTransition(102, NpcBehaviorState.Combat, 1000, 15000));
+
+            // Both peds are killed 500ms later (well before the 15s state timer expires)
+            registry.BeginScanFrame(
+                1500,
+                new[]
+                {
+                    new NpcObservation(101, 0f, 0f, 0f, true, false, false, false, 4, 25, "MIRR", isDead: true),
+                    new NpcObservation(102, 2f, 0f, 0f, true, false, false, true, 4, 40, "MIRR", isDead: true)
+                },
+                0f, 0f, 0f);
+
+            Assert.True(registry.TryGetState(101, out NpcTrackedState st101));
+            Assert.True(registry.TryGetState(102, out NpcTrackedState st102));
+            Assert.Equal(NpcBehaviorState.Idle, st101.CurrentState);
+            Assert.Equal(NpcBehaviorState.Idle, st102.CurrentState);
+        }
     }
 }

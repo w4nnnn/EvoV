@@ -48,7 +48,8 @@ namespace EvoV.Shops
         InsufficientCash = 4,
         InventoryFull = 5,
         CashDebitFailed = 6,
-        ItemAddFailed = 7
+        ItemAddFailed = 7,
+        OutOfStock = 8
     }
 
     /// <summary>

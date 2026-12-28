@@ -291,7 +291,7 @@ namespace EvoV.Interiors
             SaveNow();
         }
 
-        private bool HandlePlayerToStash(int playerSlot, int targetStashSlot)
+        private bool HandlePlayerToStash(int playerSlot, int targetStashSlot, int? amount)
         {
             if (_activeStash == null)
             {
@@ -308,7 +308,8 @@ namespace EvoV.Interiors
                 _activeStash,
                 playerSlot,
                 targetStashSlot,
-                ResolveDef);
+                ResolveDef,
+                amount);
 
             if (!ok)
             {
@@ -323,7 +324,7 @@ namespace EvoV.Interiors
             return true;
         }
 
-        private bool HandleStashToPlayer(int stashSlot, int targetPlayerSlot)
+        private bool HandleStashToPlayer(int stashSlot, int targetPlayerSlot, int? amount)
         {
             if (_activeStash == null)
             {
@@ -335,7 +336,8 @@ namespace EvoV.Interiors
                 _inventoryService.Inventory,
                 stashSlot,
                 targetPlayerSlot,
-                ResolveDef);
+                ResolveDef,
+                amount);
 
             if (!ok)
             {

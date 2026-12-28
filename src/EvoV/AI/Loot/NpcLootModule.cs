@@ -912,8 +912,11 @@ namespace EvoV.AI
 
             if (!isDeadBody && state != null)
             {
-                // Latch the robbery window so the brain/carry modules do not re-roll this NPC.
+                // Latch the robbery window & extortion flag so menu "Ancam / Todong" and aim-threat
+                // cannot double-dip cash from an already-searched ped.
+                state.HasBeenExtorted = true;
                 state.RecentRobberyUntilMs = Math.Max(state.RecentRobberyUntilMs, nowMs + NpcLootEvaluator.LootRobberyLatchMs);
+                _brain?.ZoneHeat?.RecordIncident(state.ZoneCode, nowMs, updateGlobalCooldown: false);
 
                 // Pin the surrender while the window is open. The aim-threat refresh cannot run
                 // here because Aim is disabled by the UI, so without this the 8000ms surrender /

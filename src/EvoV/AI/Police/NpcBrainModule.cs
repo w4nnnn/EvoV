@@ -94,6 +94,9 @@ namespace EvoV.AI
 
         private readonly NpcRegistry _registry = new NpcRegistry();
         private readonly CrimeWitnessAndBoloEngine _crimeEngine = new CrimeWitnessAndBoloEngine();
+        private readonly NpcZoneHeatTracker _zoneHeat = new NpcZoneHeatTracker();
+
+        public NpcZoneHeatTracker ZoneHeat => _zoneHeat;
 
         private readonly List<NpcObservation> _scanBuffer = new List<NpcObservation>(48);
         private readonly Dictionary<int, Ped> _pedByHandleBuffer = new Dictionary<int, Ped>(48);
@@ -512,6 +515,7 @@ namespace EvoV.AI
             ResetRestrainedPresentation();
             _registry.Reset();
             _crimeEngine.Reset();
+            _zoneHeat.Reset();
             CurrentStatusSnapshot = WitnessStatusSnapshot.Empty;
             CurrentContextPrompt = string.Empty;
             _gunfireCrimeQueued = false;

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using EvoV.Core;
 using EvoV.Interiors;
+using EvoV.Shops;
 
 namespace EvoV.Phone
 {
@@ -14,12 +15,14 @@ namespace EvoV.Phone
         public const int MaxMessages = 50;
         public const int MaxTransactions = 30;
         public const int MaxContacts = 24;
-        public const int HomeAppCount = 5;
+        public const int HomeAppCount = 6;
         public const int HomeGridColumns = 3;
         public const int SettingsRowCount = 4;
         public const int MessagesVisibleRows = 6;
         public const int BankVisibleRows = 6;
         public const int PropertyVisibleRows = 5;
+        public const int BusinessVisibleRows = 4;
+        public const int RetailPortalVisibleRows = 4;
         public const int ContactsVisibleRows = 5;
         public const int PropertyDetailActionCount = 3;
         public const int ActiveCallActionCount = 3;
@@ -47,8 +50,13 @@ namespace EvoV.Phone
         private int _openMessageId = -1;
         private int _bankScrollOffset;
         private int _settingsSelectedIndex;
+        private int _propertyTabIndex;
         private int _propertySelectedIndex;
         private int _propertyScrollOffset;
+        private int _businessSelectedIndex;
+        private int _businessScrollOffset;
+        private int _retailPortalSelectedIndex;
+        private int _retailPortalScrollOffset;
         private string _openPropertyId = string.Empty;
         private int _propertyDetailActionIndex;
         private int _contactsSelectedIndex;
@@ -100,9 +108,19 @@ namespace EvoV.Phone
 
         public int SettingsSelectedIndex => _settingsSelectedIndex;
 
+        public int PropertyTabIndex => _propertyTabIndex;
+
         public int PropertySelectedIndex => _propertySelectedIndex;
 
         public int PropertyScrollOffset => _propertyScrollOffset;
+
+        public int BusinessSelectedIndex => _businessSelectedIndex;
+
+        public int BusinessScrollOffset => _businessScrollOffset;
+
+        public int RetailPortalSelectedIndex => _retailPortalSelectedIndex;
+
+        public int RetailPortalScrollOffset => _retailPortalScrollOffset;
 
         public string OpenPropertyId => _openPropertyId;
 
@@ -135,6 +153,67 @@ namespace EvoV.Phone
         public bool HasReceivedWelcomeMessage => _hasReceivedWelcomeMessage;
 
         public Func<string, PropertyAccessStatus> PropertyStatusResolver { get; set; }
+
+        public Func<string, ShopBusinessStatus> BusinessStatusResolver { get; set; }
+
+        public IReadOnlyList<ShopBusinessSpec> GetManagedBusinesses(ShopBusinessService businessService = null)
+        {
+            IReadOnlyList<ShopBusinessSpec> ordered = GetOrderedBusinesses(businessService);
+            Func<string, ShopBusinessStatus> resolver = businessService != null
+                ? (Func<string, ShopBusinessStatus>)businessService.GetStatus
+                : BusinessStatusResolver;
+
+            var managed = new List<ShopBusinessSpec>();
+            if (resolver == null)
+            {
+                return managed;
+            }
+
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                ShopBusinessStatus status = resolver(ordered[i].StoreId);
+                if (status == ShopBusinessStatus.Owned || status == ShopBusinessStatus.Leased)
+                {
+                    managed.Add(ordered[i]);
+                }
+            }
+
+            return managed;
+        }
+
+        public IReadOnlyList<ShopBusinessSpec> GetOrderedBusinesses(ShopBusinessService businessService = null)
+        {
+            IReadOnlyList<ShopBusinessSpec> raw = ShopBusinessCatalog.All;
+            if (raw.Count <= 1)
+            {
+                return raw;
+            }
+
+            Func<string, ShopBusinessStatus> resolver = businessService != null
+                ? (Func<string, ShopBusinessStatus>)businessService.GetStatus
+                : BusinessStatusResolver;
+            if (resolver == null)
+            {
+                return raw;
+            }
+
+            var ordered = new List<ShopBusinessSpec>(raw.Count);
+            for (int rank = 0; rank <= 2; rank++)
+            {
+                for (int i = 0; i < raw.Count; i++)
+                {
+                    ShopBusinessSpec spec = raw[i];
+                    ShopBusinessStatus st = resolver(spec.StoreId);
+                    int r = st == ShopBusinessStatus.Owned ? 0 : (st == ShopBusinessStatus.Leased ? 1 : 2);
+                    if (r == rank)
+                    {
+                        ordered.Add(spec);
+                    }
+                }
+            }
+
+            return ordered;
+        }
 
         public IReadOnlyList<InteriorSpec> GetOrderedProperties(PropertyService propertyService = null)
         {
@@ -578,11 +657,23 @@ namespace EvoV.Phone
                     break;
 
                 case PhoneScreen.PropertyList:
-                    IReadOnlyList<InteriorSpec> propsUp = InteriorCatalog.GetManagedProperties();
-                    if (propsUp.Count > 0)
+                    if (_propertyTabIndex == 1)
                     {
-                        _propertySelectedIndex = Math.Max(0, _propertySelectedIndex - 1);
-                        EnsurePropertyScrollInBounds(propsUp.Count);
+                        IReadOnlyList<ShopBusinessSpec> bizUp = GetOrderedBusinesses();
+                        if (bizUp.Count > 0)
+                        {
+                            _businessSelectedIndex = Math.Max(0, _businessSelectedIndex - 1);
+                            EnsureBusinessScrollInBounds(bizUp.Count);
+                        }
+                    }
+                    else
+                    {
+                        IReadOnlyList<InteriorSpec> propsUp = InteriorCatalog.GetManagedProperties();
+                        if (propsUp.Count > 0)
+                        {
+                            _propertySelectedIndex = Math.Max(0, _propertySelectedIndex - 1);
+                            EnsurePropertyScrollInBounds(propsUp.Count);
+                        }
                     }
                     break;
 
@@ -596,6 +687,15 @@ namespace EvoV.Phone
                     {
                         _contactsSelectedIndex = Math.Max(0, _contactsSelectedIndex - 1);
                         EnsureContactsScrollInBounds();
+                    }
+                    break;
+
+                case PhoneScreen.RetailPortal:
+                    IReadOnlyList<ShopBusinessSpec> portalUp = GetManagedBusinesses();
+                    if (portalUp.Count > 0)
+                    {
+                        _retailPortalSelectedIndex = Math.Max(0, _retailPortalSelectedIndex - 1);
+                        EnsureRetailPortalScrollInBounds(portalUp.Count);
                     }
                     break;
 
@@ -640,11 +740,23 @@ namespace EvoV.Phone
                     break;
 
                 case PhoneScreen.PropertyList:
-                    IReadOnlyList<InteriorSpec> propsDown = InteriorCatalog.GetManagedProperties();
-                    if (propsDown.Count > 0)
+                    if (_propertyTabIndex == 1)
                     {
-                        _propertySelectedIndex = Math.Min(propsDown.Count - 1, _propertySelectedIndex + 1);
-                        EnsurePropertyScrollInBounds(propsDown.Count);
+                        IReadOnlyList<ShopBusinessSpec> bizDown = GetOrderedBusinesses();
+                        if (bizDown.Count > 0)
+                        {
+                            _businessSelectedIndex = Math.Min(bizDown.Count - 1, _businessSelectedIndex + 1);
+                            EnsureBusinessScrollInBounds(bizDown.Count);
+                        }
+                    }
+                    else
+                    {
+                        IReadOnlyList<InteriorSpec> propsDown = InteriorCatalog.GetManagedProperties();
+                        if (propsDown.Count > 0)
+                        {
+                            _propertySelectedIndex = Math.Min(propsDown.Count - 1, _propertySelectedIndex + 1);
+                            EnsurePropertyScrollInBounds(propsDown.Count);
+                        }
                     }
                     break;
 
@@ -658,6 +770,15 @@ namespace EvoV.Phone
                     {
                         _contactsSelectedIndex = Math.Min(_contacts.Count - 1, _contactsSelectedIndex + 1);
                         EnsureContactsScrollInBounds();
+                    }
+                    break;
+
+                case PhoneScreen.RetailPortal:
+                    IReadOnlyList<ShopBusinessSpec> portalDown = GetManagedBusinesses();
+                    if (portalDown.Count > 0)
+                    {
+                        _retailPortalSelectedIndex = Math.Min(portalDown.Count - 1, _retailPortalSelectedIndex + 1);
+                        EnsureRetailPortalScrollInBounds(portalDown.Count);
                     }
                     break;
 
@@ -681,6 +802,10 @@ namespace EvoV.Phone
             {
                 _homeSelectedIndex = ComputeGridMove(_homeSelectedIndex, HomeAppCount, HomeGridColumns, dRow: 0, dCol: -1);
             }
+            else if (_currentScreen == PhoneScreen.PropertyList)
+            {
+                _propertyTabIndex = _propertyTabIndex == 0 ? 1 : 0;
+            }
         }
 
         public void NavigateRight()
@@ -693,6 +818,10 @@ namespace EvoV.Phone
             if (_currentScreen == PhoneScreen.Home)
             {
                 _homeSelectedIndex = ComputeGridMove(_homeSelectedIndex, HomeAppCount, HomeGridColumns, dRow: 0, dCol: 1);
+            }
+            else if (_currentScreen == PhoneScreen.PropertyList)
+            {
+                _propertyTabIndex = _propertyTabIndex == 0 ? 1 : 0;
             }
         }
 
@@ -764,7 +893,7 @@ namespace EvoV.Phone
                     return ToggleSelectedSetting();
 
                 case PhoneScreen.PropertyList:
-                    return OpenSelectedProperty();
+                    return _propertyTabIndex == 1 ? ActivateSelectedBusiness() : OpenSelectedProperty();
 
                 case PhoneScreen.PropertyDetail:
                     return ActivatePropertyDetailAction();
@@ -776,6 +905,9 @@ namespace EvoV.Phone
                         return new PhoneActionResult(PhoneActionKind.CallNpcContact, contactId: chosen.Id);
                     }
                     return PhoneActionResult.None;
+
+                case PhoneScreen.RetailPortal:
+                    return ActivateSelectedRetailPortalStore();
 
                 case PhoneScreen.ActiveCall:
                     if (_activeCallPhase == PhoneCallPhase.Connected && !_isTypingInput)
@@ -842,6 +974,7 @@ namespace EvoV.Phone
                 case PhoneScreen.Settings:
                 case PhoneScreen.PropertyList:
                 case PhoneScreen.ContactsList:
+                case PhoneScreen.RetailPortal:
                     _currentScreen = PhoneScreen.Home;
                     return new PhoneActionResult(PhoneActionKind.UiClick);
 
@@ -1166,9 +1299,93 @@ namespace EvoV.Phone
                     EnsureContactsScrollInBounds();
                     return new PhoneActionResult(PhoneActionKind.UiClick);
 
+                case PhoneAppId.RetailPortal:
+                    _currentScreen = PhoneScreen.RetailPortal;
+                    IReadOnlyList<ShopBusinessSpec> managedBiz = GetManagedBusinesses();
+                    _retailPortalSelectedIndex = EvoVMath.ClampInt(_retailPortalSelectedIndex, 0, Math.Max(0, managedBiz.Count - 1));
+                    EnsureRetailPortalScrollInBounds(managedBiz.Count);
+                    return new PhoneActionResult(PhoneActionKind.UiClick);
+
                 default:
                     return PhoneActionResult.None;
             }
+        }
+
+        private PhoneActionResult ActivateSelectedRetailPortalStore()
+        {
+            IReadOnlyList<ShopBusinessSpec> managed = GetManagedBusinesses();
+            if (managed.Count == 0 || _retailPortalSelectedIndex < 0 || _retailPortalSelectedIndex >= managed.Count)
+            {
+                return PhoneActionResult.None;
+            }
+
+            ShopBusinessSpec spec = managed[_retailPortalSelectedIndex];
+            return new PhoneActionResult(
+                PhoneActionKind.OpenBusinessRemotePortal,
+                dataChanged: false,
+                propertyId: spec.StoreId);
+        }
+
+        private void EnsureRetailPortalScrollInBounds(int totalCount)
+        {
+            if (_retailPortalSelectedIndex < _retailPortalScrollOffset)
+            {
+                _retailPortalScrollOffset = _retailPortalSelectedIndex;
+            }
+            else if (_retailPortalSelectedIndex >= _retailPortalScrollOffset + RetailPortalVisibleRows)
+            {
+                _retailPortalScrollOffset = _retailPortalSelectedIndex - RetailPortalVisibleRows + 1;
+            }
+
+            int maxOffset = Math.Max(0, totalCount - RetailPortalVisibleRows);
+            _retailPortalScrollOffset = EvoVMath.ClampInt(_retailPortalScrollOffset, 0, maxOffset);
+        }
+
+        private PhoneActionResult ActivateSelectedBusiness()
+        {
+            IReadOnlyList<ShopBusinessSpec> businesses = GetOrderedBusinesses();
+            if (businesses.Count == 0 || _businessSelectedIndex < 0 || _businessSelectedIndex >= businesses.Count)
+            {
+                return PhoneActionResult.None;
+            }
+
+            ShopBusinessSpec spec = businesses[_businessSelectedIndex];
+            ShopLocation loc = null;
+            for (int i = 0; i < ShopCatalog.DefaultLocations.Count; i++)
+            {
+                if (string.Equals(ShopCatalog.DefaultLocations[i].Id, spec.StoreId, StringComparison.OrdinalIgnoreCase))
+                {
+                    loc = ShopCatalog.DefaultLocations[i];
+                    break;
+                }
+            }
+
+            if (loc == null)
+            {
+                return PhoneActionResult.None;
+            }
+
+            return new PhoneActionResult(
+                PhoneActionKind.SetWaypoint,
+                dataChanged: false,
+                waypointX: loc.CounterX,
+                waypointY: loc.CounterY,
+                waypointLabel: loc.Name + " (Datangi kasir untuk bisnis)");
+        }
+
+        private void EnsureBusinessScrollInBounds(int totalCount)
+        {
+            if (_businessSelectedIndex < _businessScrollOffset)
+            {
+                _businessScrollOffset = _businessSelectedIndex;
+            }
+            else if (_businessSelectedIndex >= _businessScrollOffset + BusinessVisibleRows)
+            {
+                _businessScrollOffset = _businessSelectedIndex - BusinessVisibleRows + 1;
+            }
+
+            int maxScroll = Math.Max(0, totalCount - BusinessVisibleRows);
+            _businessScrollOffset = EvoVMath.ClampInt(_businessScrollOffset, 0, maxScroll);
         }
 
         private PhoneActionResult OpenSelectedProperty()

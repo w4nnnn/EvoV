@@ -265,6 +265,7 @@ namespace EvoV
             _scheduler.Register(_propertyModule);
 
             var shopRobberyStore = new ShopRobberyStore(profilesDir, _logger);
+            var shopBusinessStore = new ShopBusinessStore(profilesDir, _logger);
             _shopModule = new ShopModule(
                 _inventoryService,
                 itemCatalog,
@@ -307,7 +308,14 @@ namespace EvoV
                     {
                         _phoneModule.Service.RecordTransaction(txTitle, delta, isBankAccount: true);
                     }
-                });
+                },
+                businessStore: shopBusinessStore,
+                phoneServiceProvider: () => _phoneModule?.Service,
+                registerNpcIdentity: (pedHandle, overrideName, overrideOccupation) =>
+                    _npcInteractionModule != null
+                        ? _npcInteractionModule.RegisterOrResolvePedIdentity(pedHandle, overrideName, overrideOccupation)
+                        : overrideName,
+                unregisterNpcIdentity: pedHandle => _npcInteractionModule?.UnregisterPedIdentity(pedHandle));
             _scheduler.Register(_shopModule);
 
             var fishingStatsStore = new FishingStatsStore(profilesDir, _logger);
@@ -355,7 +363,9 @@ namespace EvoV
                 logger: _logger,
                 propertyModuleProvider: () => _propertyModule,
                 hasPhoneProvider: () => _inventoryService != null && _inventoryService.Inventory.GetTotalAmount("phone") > 0,
-                storageRoot: storageRoot);
+                storageRoot: storageRoot,
+                shopBusinessServiceProvider: () => _shopModule?.BusinessService,
+                openBusinessRemotePortalHandler: storeId => _shopModule != null && _shopModule.TryOpenRemotePortal(storeId));
             _scheduler.Register(_phoneModule);
 
             var bankingStore = new BankingStore(profilesDir, _logger);
@@ -460,7 +470,12 @@ namespace EvoV
                 },
                 tryToggleRestrain: () => _npcBrainModule?.ToggleRestrain(),
                 tryToggleCarry: () => _npcCarryModule?.ToggleCarry(),
-                isPedStoredInTrunk: handle => _npcCarryModule != null && _npcCarryModule.IsPedStoredInTrunk(handle));
+                isPedStoredInTrunk: handle => _npcCarryModule != null && _npcCarryModule.IsPedStoredInTrunk(handle),
+                zoneHeatTracker: _npcBrainModule?.ZoneHeat,
+                reportExtortionCrime: (nowMs, pos, victimHandle, zone, armed) =>
+                    _npcBrainModule?.ReportExtortionOrHoldupCrime(nowMs, pos, victimHandle, zone, armed, updateGlobalCooldown: true),
+                reportVictimPoliceCall: (nowMs, victimHandle, pos, zone) =>
+                    _npcBrainModule?.ReportVictimPoliceCall(nowMs, victimHandle, pos, zone));
             if (_phoneModule != null)
             {
                 _phoneModule.NpcContactCallHandler = _npcInteractionModule.TrySummonContact;

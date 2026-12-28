@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Globalization;
 using EvoV.Interiors;
 using EvoV.Inventory;
+using EvoV.Shops;
 using EvoV.UI;
 using EvoV.UI.Kit;
 using GTA.UI;
@@ -15,16 +16,42 @@ namespace EvoV.Phone
 {
     internal sealed partial class PhoneUi
     {
-        private void DrawPropertyListScreen(float x, float y, float w, float h, PhoneState state, PropertyService propertyService)
+        private void DrawPropertyListScreen(
+            float x,
+            float y,
+            float w,
+            float h,
+            PhoneState state,
+            PropertyService propertyService,
+            ShopBusinessService businessService = null)
         {
-            IReadOnlyList<InteriorSpec> properties = state.GetOrderedProperties(propertyService);
-            DrawAppHeader(x, y, w, "DYNASTY 8", string.Empty);
+            DrawAppHeader(x, y, w, "DYNASTY 8", "< / >");
 
-            float listY = y + 48f;
             float pad = 10f;
+            float tabY = y + 46f;
+            const float tabH = 26f;
+            float tabW = (w - pad * 2f - 6f) * 0.5f;
+            bool isBusinessTab = state.PropertyTabIndex == 1;
+
+            // Borderless 2-tab switch: HUNIAN | BISNIS RITEL
+            _canvas.DrawRect(x + pad, tabY, tabW, tabH, !isBusinessTab ? UiColors.AccentSoft : UiColors.Surface);
+            _canvas.DrawTextCenteredY("HUNIAN", x + pad + tabW * 0.5f, tabY, tabH, 0.21f, !isBusinessTab ? UiColors.Accent : UiColors.TextMuted, Alignment.Center, Font.ChaletLondon);
+
+            _canvas.DrawRect(x + pad + tabW + 6f, tabY, tabW, tabH, isBusinessTab ? UiColors.AccentSoft : UiColors.Surface);
+            _canvas.DrawTextCenteredY("BISNIS RITEL", x + pad + tabW + 6f + tabW * 0.5f, tabY, tabH, 0.21f, isBusinessTab ? UiColors.Accent : UiColors.TextMuted, Alignment.Center, Font.ChaletLondon);
+
+            float listY = tabY + tabH + 8f;
             float rowW = w - pad * 2f;
-            float rowH = 74f;
-            float gap = 8f;
+
+            if (isBusinessTab)
+            {
+                DrawBusinessListTab(x + pad, listY, rowW, state, businessService);
+                return;
+            }
+
+            IReadOnlyList<InteriorSpec> properties = state.GetOrderedProperties(propertyService);
+            float rowH = 68f;
+            float gap = 7f;
 
             if (properties.Count == 0)
             {
@@ -64,15 +91,15 @@ namespace EvoV.Phone
                 Color badgeColor = GetPropertyStatusColor(status);
 
                 string name = _canvas.FitTextWithEllipsis(prop.Name, rowW - 82f, 0.23f, Font.ChaletLondon);
-                _canvas.DrawText(name, x + pad + 9f, ry + 7f, 0.23f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
-                _canvas.DrawText(badgeText, x + pad + rowW - 9f, ry + 8f, 0.20f, badgeColor, Alignment.Right, Font.ChaletLondon);
+                _canvas.DrawText(name, x + pad + 9f, ry + 6f, 0.23f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
+                _canvas.DrawText(badgeText, x + pad + rowW - 9f, ry + 7f, 0.20f, badgeColor, Alignment.Right, Font.ChaletLondon);
 
                 string stashLine = $"Stash {prop.StashMaxSlots} slot | {prop.StashMaxWeightKg:0} kg";
                 _canvas.DrawText(
-                    _canvas.FitTextWithEllipsis(stashLine, rowW - 18f, 0.20f, Font.ChaletLondon),
+                    _canvas.FitTextWithEllipsis(stashLine, rowW - 18f, 0.19f, Font.ChaletLondon),
                     x + pad + 9f,
-                    ry + 29f,
-                    0.20f,
+                    ry + 26f,
+                    0.19f,
                     UiColors.TextMuted,
                     Alignment.Left,
                     Font.ChaletLondon);
@@ -92,14 +119,250 @@ namespace EvoV.Phone
                 }
 
                 _canvas.DrawText(
-                    _canvas.FitTextWithEllipsis(priceLine, rowW - 18f, 0.21f, Font.ChaletLondon),
+                    _canvas.FitTextWithEllipsis(priceLine, rowW - 18f, 0.20f, Font.ChaletLondon),
                     x + pad + 9f,
-                    ry + 49f,
-                    0.21f,
+                    ry + 45f,
+                    0.20f,
                     status == PropertyAccessStatus.Owned ? UiColors.Success : UiColors.TextSecondary,
                     Alignment.Left,
                     Font.ChaletLondon);
             }
+        }
+
+        private void DrawBusinessListTab(float x, float listY, float rowW, PhoneState state, ShopBusinessService businessService)
+        {
+            IReadOnlyList<ShopBusinessSpec> businesses = state.GetOrderedBusinesses(businessService);
+            const float rowH = 82f;
+            const float gap = 8f;
+
+            int start = state.BusinessScrollOffset;
+            int end = Math.Min(businesses.Count, start + PhoneState.BusinessVisibleRows);
+            for (int i = start; i < end; i++)
+            {
+                int visualIndex = i - start;
+                float ry = listY + visualIndex * (rowH + gap);
+                ShopBusinessSpec spec = businesses[i];
+                bool selected = i == state.BusinessSelectedIndex;
+
+                ShopLocation loc = FindShopLocation(spec.StoreId);
+                string storeName = loc != null ? loc.Name : spec.StoreId;
+                ShopBusinessStatus status = businessService != null ? businessService.GetStatus(spec.StoreId) : ShopBusinessStatus.Available;
+                ShopBusinessRecord rec = businessService?.GetRecord(spec.StoreId);
+
+                UiKit.Card(_canvas, x, ry, rowW, rowH, new UiCardProps(
+                    background: selected ? UiColors.SlotActive : UiColors.Surface,
+                    borderColor: selected ? UiColors.Accent : UiColors.OutlineVariant,
+                    borderThickness: selected ? 2f : 1f));
+
+                bool hasEvent = businessService != null && businessService.HasOperationalEventFor(spec.StoreId);
+                ActiveShopOperationalEvent activeEv = hasEvent ? businessService.ActiveOperationalEvent : null;
+
+                string badge = hasEvent && activeEv != null
+                    ? (activeEv.Kind == ShopOperationalEventKind.ThiefDisturbance ? "PENCURI!" : "DARURAT!")
+                    : (status == ShopBusinessStatus.Owned
+                        ? "MILIK"
+                        : (status == ShopBusinessStatus.Leased ? "SEWA" : ShopBusinessCatalog.TierShortLabel(spec.Tier)));
+                Color badgeCol = hasEvent
+                    ? UiColors.Accent
+                    : (status == ShopBusinessStatus.Owned
+                        ? UiColors.Success
+                        : (status == ShopBusinessStatus.Leased ? UiColors.CatConsumable : UiColors.Accent));
+
+                string fitName = _canvas.FitTextWithEllipsis(storeName, rowW - 78f, 0.22f, Font.ChaletLondon);
+                _canvas.DrawText(fitName, x + 9f, ry + 7f, 0.22f, UiColors.Text, Alignment.Left, Font.ChaletLondon);
+                _canvas.DrawText(badge, x + rowW - 9f, ry + 8f, 0.19f, badgeCol, Alignment.Right, Font.ChaletLondon);
+
+                string midLine;
+                if (status != ShopBusinessStatus.Available && rec != null)
+                {
+                    midLine = $"Stok {(int)Math.Round(rec.StockPercent)}% | Brankas {InventoryPalette.Cash(rec.SafeCash)}";
+                }
+                else
+                {
+                    midLine = $"{ShopBusinessService.FormatCycleSpeed(spec.StockCycleInGameDays)} | Omzet {InventoryPalette.Cash(spec.GrossRevenuePerCycle)}";
+                }
+
+                _canvas.DrawText(
+                    _canvas.FitTextWithEllipsis(midLine, rowW - 18f, 0.19f, Font.ChaletLondon),
+                    x + 9f,
+                    ry + 31f,
+                    0.19f,
+                    UiColors.TextMuted,
+                    Alignment.Left,
+                    Font.ChaletLondon);
+
+                string bottomLine;
+                if (status == ShopBusinessStatus.Leased && rec != null)
+                {
+                    bottomLine = $"Sisa sewa {ShopBusinessService.FormatRemainingLease(rec.RemainingLeaseMs)} | Enter: GPS";
+                }
+                else if (status == ShopBusinessStatus.Owned)
+                {
+                    bottomLine = $"Kap. Brankas {InventoryPalette.Cash(spec.SafeCapacity)} | Enter: GPS";
+                }
+                else
+                {
+                    bottomLine = $"Sewa {InventoryPalette.Cash(spec.WeeklyLeasePrice)}/mgg | Beli {InventoryPalette.Cash(spec.BuyPrice)}";
+                }
+
+                _canvas.DrawText(
+                    _canvas.FitTextWithEllipsis(bottomLine, rowW - 18f, 0.19f, Font.ChaletLondon),
+                    x + 9f,
+                    ry + 53f,
+                    0.19f,
+                    status == ShopBusinessStatus.Owned ? UiColors.Success : UiColors.TextSecondary,
+                    Alignment.Left,
+                    Font.ChaletLondon);
+            }
+        }
+
+        private void DrawRetailPortalScreen(
+            float x,
+            float y,
+            float w,
+            float h,
+            PhoneState state,
+            ShopBusinessService businessService)
+        {
+            DrawAppHeader(x, y, w, "EVOBIZ.LS", "PORTAL");
+
+            float pad = 10f;
+            float rowW = w - pad * 2f;
+
+            // Compact web-portal URL bar
+            float urlY = y + 44f;
+            const float urlH = 22f;
+            _canvas.DrawRect(x + pad, urlY, rowW, urlH, Color.FromArgb(205, 12, 18, 16));
+            _canvas.DrawOutline(x + pad, urlY, rowW, urlH, 1f, UiColors.Divider);
+            _canvas.DrawTextCenteredY(
+                "https://evobiz.ls/toko-saya",
+                x + pad + 8f,
+                urlY,
+                urlH,
+                0.18f,
+                UiColors.CatConsumable,
+                Alignment.Left,
+                Font.ChaletLondon);
+
+            float listY = urlY + urlH + 8f;
+            IReadOnlyList<ShopBusinessSpec> managed = state.GetManagedBusinesses(businessService);
+
+            if (managed.Count == 0)
+            {
+                UiKit.Card(_canvas, x + pad, listY + 12f, rowW, 134f, new UiCardProps(
+                    background: UiColors.Surface,
+                    borderColor: UiColors.OutlineVariant,
+                    borderThickness: 1f));
+                _canvas.DrawText(
+                    "Belum ada toko aktif.",
+                    x + w * 0.5f,
+                    listY + 34f,
+                    0.25f,
+                    UiColors.Text,
+                    Alignment.Center,
+                    Font.ChaletLondon);
+                _canvas.DrawText(
+                    "Buka Dynasty 8 -> BISNIS RITEL",
+                    x + w * 0.5f,
+                    listY + 66f,
+                    0.20f,
+                    UiColors.TextMuted,
+                    Alignment.Center,
+                    Font.ChaletLondon);
+                _canvas.DrawText(
+                    "untuk sewa atau beli toko pertama.",
+                    x + w * 0.5f,
+                    listY + 86f,
+                    0.20f,
+                    UiColors.TextMuted,
+                    Alignment.Center,
+                    Font.ChaletLondon);
+                _canvas.DrawText(
+                    "Kelola stok & sewa langsung dari sini.",
+                    x + w * 0.5f,
+                    listY + 114f,
+                    0.18f,
+                    UiColors.CatConsumable,
+                    Alignment.Center,
+                    Font.ChaletLondon);
+                return;
+            }
+
+            const float rowH = 82f;
+            const float gap = 8f;
+            int start = state.RetailPortalScrollOffset;
+            int end = Math.Min(managed.Count, start + PhoneState.RetailPortalVisibleRows);
+            for (int i = start; i < end; i++)
+            {
+                int visualIndex = i - start;
+                float ry = listY + visualIndex * (rowH + gap);
+                ShopBusinessSpec spec = managed[i];
+                bool selected = i == state.RetailPortalSelectedIndex;
+
+                ShopBusinessStatus status = businessService != null
+                    ? businessService.GetStatus(spec.StoreId)
+                    : ShopBusinessStatus.Available;
+                ShopBusinessRecord rec = businessService?.GetRecord(spec.StoreId);
+                ShopLocation loc = FindShopLocation(spec.StoreId);
+
+                UiKit.Card(_canvas, x + pad, ry, rowW, rowH, new UiCardProps(
+                    background: selected ? UiColors.SlotActive : UiColors.Surface,
+                    borderColor: selected ? UiColors.CatConsumable : UiColors.OutlineVariant,
+                    borderThickness: selected ? 2f : 1f));
+
+                string badgeText = status == ShopBusinessStatus.Owned ? "MILIK" : "SEWA";
+                Color badgeColor = status == ShopBusinessStatus.Owned ? UiColors.Success : UiColors.CatConsumable;
+
+                string storeName = loc != null ? loc.Name : spec.StoreId;
+                _canvas.DrawText(
+                    _canvas.FitTextWithEllipsis(storeName, rowW - 80f, 0.22f, Font.ChaletLondon),
+                    x + pad + 9f,
+                    ry + 7f,
+                    0.22f,
+                    UiColors.Text,
+                    Alignment.Left,
+                    Font.ChaletLondon);
+                _canvas.DrawText(badgeText, x + pad + rowW - 9f, ry + 8f, 0.19f, badgeColor, Alignment.Right, Font.ChaletLondon);
+
+                string midLine = rec != null
+                    ? $"Stok {(int)Math.Round(rec.StockPercent)}% | Brankas {InventoryPalette.Cash(rec.SafeCash)}"
+                    : $"{ShopBusinessService.FormatCycleSpeed(spec.StockCycleInGameDays)} | Omzet {InventoryPalette.Cash(spec.GrossRevenuePerCycle)}";
+
+                _canvas.DrawText(
+                    _canvas.FitTextWithEllipsis(midLine, rowW - 18f, 0.19f, Font.ChaletLondon),
+                    x + pad + 9f,
+                    ry + 31f,
+                    0.19f,
+                    UiColors.TextMuted,
+                    Alignment.Left,
+                    Font.ChaletLondon);
+
+                string bottomLine = status == ShopBusinessStatus.Leased && rec != null
+                    ? $"Sisa sewa {ShopBusinessService.FormatRemainingLease(rec.RemainingLeaseMs)} | Enter: Kelola"
+                    : $"Omzet {InventoryPalette.Cash(rec != null ? (int)Math.Min(int.MaxValue, rec.LifetimeRevenue) : 0)} | Enter: Kelola";
+
+                _canvas.DrawText(
+                    _canvas.FitTextWithEllipsis(bottomLine, rowW - 18f, 0.19f, Font.ChaletLondon),
+                    x + pad + 9f,
+                    ry + 53f,
+                    0.19f,
+                    selected ? UiColors.CatConsumable : (status == ShopBusinessStatus.Owned ? UiColors.Success : UiColors.TextSecondary),
+                    Alignment.Left,
+                    Font.ChaletLondon);
+            }
+        }
+
+        private static ShopLocation FindShopLocation(string storeId)
+        {
+            for (int i = 0; i < ShopCatalog.DefaultLocations.Count; i++)
+            {
+                if (string.Equals(ShopCatalog.DefaultLocations[i].Id, storeId, StringComparison.OrdinalIgnoreCase))
+                {
+                    return ShopCatalog.DefaultLocations[i];
+                }
+            }
+
+            return null;
         }
 
         private void DrawPropertyDetailScreen(float x, float y, float w, float h, PhoneState state, PropertyService propertyService)

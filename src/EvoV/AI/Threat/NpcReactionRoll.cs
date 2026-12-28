@@ -55,12 +55,17 @@ namespace EvoV.AI
         public const double PreviouslyRobbedFleeShare = 0.075;
         public const double PreviouslyRobbedCombatShare = 0.075;
 
+        public const double ZoneHeatSurrenderPenaltyPerLevel = 0.07;
+        public const double ZoneHeatFleeSharePerLevel = 0.045;
+        public const double ZoneHeatCombatSharePerLevel = 0.025;
+
         /// <summary>Computes the normalized weight triple for the supplied context.</summary>
         public static NpcReactionWeights GetWeights(
             NpcSocioTier tier,
             WeaponThreat threat,
             bool wounded,
-            bool previouslyRobbed)
+            bool previouslyRobbed,
+            int zoneHeatLevel = 0)
         {
             if (wounded)
             {
@@ -101,6 +106,14 @@ namespace EvoV.AI
                 combat += PreviouslyRobbedCombatShare;
             }
 
+            int clampedHeat = Math.Max(0, Math.Min(NpcZoneHeatTracker.MaxZoneHeat, zoneHeatLevel));
+            if (clampedHeat > 0)
+            {
+                surrender -= clampedHeat * ZoneHeatSurrenderPenaltyPerLevel;
+                flee += clampedHeat * ZoneHeatFleeSharePerLevel;
+                combat += clampedHeat * ZoneHeatCombatSharePerLevel;
+            }
+
             surrender = Math.Max(0.0, surrender);
             flee = Math.Max(0.0, flee);
             combat = Math.Max(0.0, combat);
@@ -120,14 +133,15 @@ namespace EvoV.AI
             WeaponThreat threat,
             bool wounded,
             bool previouslyRobbed,
-            Random rng)
+            Random rng,
+            int zoneHeatLevel = 0)
         {
             if (rng == null)
             {
                 throw new ArgumentNullException(nameof(rng));
             }
 
-            NpcReactionWeights weights = GetWeights(tier, threat, wounded, previouslyRobbed);
+            NpcReactionWeights weights = GetWeights(tier, threat, wounded, previouslyRobbed, zoneHeatLevel);
             double roll = rng.NextDouble();
 
             if (roll < weights.Surrender)

@@ -5,9 +5,11 @@ using System.Globalization;
 using EvoV.Core;
 using EvoV.Diagnostics;
 using EvoV.GameBridge;
+using EvoV.Interiors;
 using EvoV.Inventory;
 using EvoV.Minigames;
 using EvoV.Persistence;
+using EvoV.Phone;
 using EvoV.Survival;
 using EvoV.UI;
 using GTA;
@@ -32,6 +34,9 @@ namespace EvoV.Shops
         private const long CombatSuppressAfterCloseMs = 400;
         private const long ClerkSyncIntervalMs = 500;
         private const long BlipSyncIntervalMs = 2000;
+        private const long BusinessAutoSaveIntervalMs = 30000L;
+        private const int BlipColorOwnedBusiness = 46;
+        private const int BlipColorLeasedBusiness = 3;
         private const float MaxOpenDistanceSq = 6.0f * 6.0f;
         private const float RobberyTriggerRadiusMeters = 7.5f;
         private const float RobberyAbandonDistanceSq = 18.0f * 18.0f;
@@ -55,6 +60,8 @@ namespace EvoV.Shops
         private readonly ItemDefCatalog _catalog;
         private readonly SurvivalStateService _survivalState;
         private readonly ShopRobberyStore _robberyStore;
+        private readonly ShopBusinessStore _businessStore;
+        private readonly Func<PhoneService> _phoneServiceProvider;
         private readonly Func<bool> _isBlocked;
         private readonly Action<long, Vector3, bool> _onReportRobberyAlarm;
         private readonly EvoVLogger _logger;
@@ -62,32 +69,50 @@ namespace EvoV.Shops
         private readonly Dictionary<string, int> _blipByStoreId = new Dictionary<string, int>(StringComparer.Ordinal);
         private readonly HashSet<int> _blipHandles = new HashSet<int>();
         private readonly Dictionary<string, bool> _blipCooldownVisual = new Dictionary<string, bool>(StringComparer.Ordinal);
+        private readonly Dictionary<string, ShopBusinessStatus> _blipBusinessVisual = new Dictionary<string, ShopBusinessStatus>(StringComparer.Ordinal);
         private readonly Dictionary<string, int> _clerkHandles = new Dictionary<string, int>(StringComparer.Ordinal);
         private readonly ShopUi _ui;
+        private readonly StashUi _warehouseStashUi;
         private readonly SafeDialMinigameUi _safeDialUi;
         private readonly CircleClickMinigameUi _registerMinigameUi;
         private readonly MinigamePedAnimator _pedAnimator;
         private readonly ShopShiftController _shiftController;
         private readonly ShopRegisterMenuUi _registerMenuUi = new ShopRegisterMenuUi();
+        private readonly ShopSafeMenuUi _safeMenuUi = new ShopSafeMenuUi();
+        private readonly ShopBusinessService _businessService = new ShopBusinessService();
+        private readonly ShopBusinessUi _businessUi = new ShopBusinessUi();
+        private readonly ShopBusinessMissionController _missionController;
+        private readonly ShopBusinessCustomerController _customerController;
+        private readonly List<ShopBusinessTickEvent> _businessTickEvents = new List<ShopBusinessTickEvent>(4);
         private readonly EvoVUiCanvas _robberyHud = new EvoVUiCanvas();
         private readonly Random _rng = new Random();
         private readonly DevDoorLockRegistry _devDoorLocks;
         private readonly Action<string, int> _onRecordBankTransaction;
+        private readonly Func<int, string, string, string> _registerNpcIdentity;
+        private readonly Action<int> _unregisterNpcIdentity;
 
         private ShopRobberyPersistenceData _robberyState = new ShopRobberyPersistenceData();
         private string _boundProfileId;
         private ActiveRobberySession _activeRobbery;
 
         private bool _isShopUiOpen;
+        private bool _isWarehouseOpen;
+        private bool _returnToBusinessUiOnWarehouseClose;
         private bool _blipsCreated;
         private ShopLocation _activeStore;
+        private ShopLocation _activeWarehouseStore;
+        private StashContainerData _activeWarehouseStash;
         private ShopLocation _activeSafeStore;
         private uint _clerkModelHash;
         private bool _clerkModelRequested;
         private uint _hospitalClerkModelHash;
         private bool _hospitalClerkModelRequested;
+        private readonly Dictionary<string, uint> _clerkSpawnedModelHashes = new Dictionary<string, uint>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _clerkSpawnedStaffIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<uint> _requestedStaffModels = new HashSet<uint>();
         private long _nextClerkSyncMs;
         private long _nextBlipSyncMs;
+        private long _nextBusinessSaveMs;
         private long _combatSuppressUntilMs;
         private long _lastNowMs;
         private long _lastHandsUpRefreshMs;
@@ -111,23 +136,39 @@ namespace EvoV.Shops
             string storageRoot = null,
             Func<int, string, bool> onDepositBankWage = null,
             DevDoorLockRegistry devDoorLocks = null,
-            Action<string, int> onRecordBankTransaction = null)
+            Action<string, int> onRecordBankTransaction = null,
+            ShopBusinessStore businessStore = null,
+            Func<PhoneService> phoneServiceProvider = null,
+            Func<int, string, string, string> registerNpcIdentity = null,
+            Action<int> unregisterNpcIdentity = null)
         {
             _inventory = inventory ?? throw new ArgumentNullException(nameof(inventory));
             _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
             _survivalState = survivalState;
             _robberyStore = robberyStore;
+            _businessStore = businessStore;
+            _phoneServiceProvider = phoneServiceProvider;
             _isBlocked = isBlocked;
             _onReportRobberyAlarm = onReportRobberyAlarm;
             _logger = logger;
             _locations = locations ?? ShopCatalog.AllLocationsWithMlo;
             _devDoorLocks = devDoorLocks;
             _onRecordBankTransaction = onRecordBankTransaction;
+            _registerNpcIdentity = registerNpcIdentity;
+            _unregisterNpcIdentity = unregisterNpcIdentity;
 
             _safeDialUi = new SafeDialMinigameUi(storageRoot);
             _registerMinigameUi = new CircleClickMinigameUi(storageRoot);
             _pedAnimator = new MinigamePedAnimator(_logger);
-            _shiftController = new ShopShiftController(_inventory, _catalog, onDepositBankWage, _logger);
+            _shiftController = new ShopShiftController(
+                _inventory,
+                _catalog,
+                onDepositBankWage,
+                _logger,
+                registerNpcIdentity,
+                unregisterNpcIdentity);
+            _missionController = new ShopBusinessMissionController(_logger);
+            _customerController = new ShopBusinessCustomerController(_logger);
 
             _ui = new ShopUi(
                 _inventory,
@@ -136,6 +177,25 @@ namespace EvoV.Shops
                 onPurchase: HandlePurchase,
                 onClose: CloseShopUi,
                 getBankBalance: GetBankBalance,
+                logger: _logger,
+                getItemStock: (store, itemName) => store != null ? _businessService.GetItemStock(store.Id, store.Brand, itemName, out _) : int.MaxValue,
+                getItemCapacity: (store, itemName) =>
+                {
+                    if (store == null) return 0;
+                    _businessService.GetItemStock(store.Id, store.Brand, itemName, out int cap);
+                    return cap;
+                });
+
+            _warehouseStashUi = new StashUi(
+                _inventory,
+                _catalog,
+                getStash: () => _activeWarehouseStash,
+                isBlocked: () => _isBlocked != null && _isBlocked(),
+                onTransferStashToPlayer: HandleWarehouseStashToPlayer,
+                onTransferPlayerToStash: HandleWarehousePlayerToStash,
+                onMoveStashSlot: HandleWarehouseMoveSlot,
+                onTakeAll: HandleWarehouseTakeAll,
+                onClose: () => CloseWarehouseStash(allowReturnToBusiness: true),
                 logger: _logger);
         }
 
@@ -143,12 +203,15 @@ namespace EvoV.Shops
 
         public int IntervalMs => 0;
 
+        public ShopBusinessService BusinessService => _businessService;
+
         public void DeleteProfile(string profileId)
         {
             _robberyStore?.Delete(profileId);
+            _businessStore?.Delete(profileId);
         }
 
-        public bool IsOpen => _isShopUiOpen || _safeDialUi.IsActive || _registerMinigameUi.IsActive || _shiftController.IsCheckoutUiOpen || _shiftController.IsSummaryUiOpen || _registerMenuUi.IsOpen;
+        public bool IsOpen => _isShopUiOpen || _isWarehouseOpen || _businessUi.IsOpen || _safeDialUi.IsActive || _registerMinigameUi.IsActive || _shiftController.IsCheckoutUiOpen || _shiftController.IsSummaryUiOpen || _registerMenuUi.IsOpen || _safeMenuUi.IsOpen;
 
         public bool IsShiftActive => _shiftController.IsShiftActive;
 
@@ -160,23 +223,36 @@ namespace EvoV.Shops
 
         public bool IsProtectedBlipHandle(int blipHandle)
         {
-            return blipHandle != 0 && _blipHandles.Contains(blipHandle);
+            return blipHandle != 0
+                && (_blipHandles.Contains(blipHandle) || (_missionController != null && _missionController.IsProtectedBlipHandle(blipHandle)));
         }
 
         public void OnSandboxEnter()
         {
             CloseAllUi();
             _shiftController.EndShift("sandbox-enter", payWages: false);
+            _missionController.Reset();
+            _customerController.Reset();
             _activeRobbery = null;
             _robberyRegisterPayoutBlocked = false;
             CurrentContextPrompt = string.Empty;
             _nextClerkSyncMs = 0;
             _nextBlipSyncMs = 0;
+            _nextBusinessSaveMs = 0;
 
             _boundProfileId = _survivalState?.ActiveProfile?.Id;
             _robberyState = (_robberyStore != null && !string.IsNullOrWhiteSpace(_boundProfileId))
                 ? _robberyStore.Load(_boundProfileId)
                 : new ShopRobberyPersistenceData();
+
+            if (_businessStore != null && !string.IsNullOrWhiteSpace(_boundProfileId))
+            {
+                _businessService.Load(_businessStore.Load(_boundProfileId));
+            }
+            else
+            {
+                _businessService.Reset();
+            }
 
             CreateBlips();
         }
@@ -185,11 +261,15 @@ namespace EvoV.Shops
         {
             CloseAllUi();
             _shiftController.EndShift("sandbox-exit", payWages: true);
+            _missionController.Reset();
+            _customerController.Reset();
             _pedAnimator.Stop(Game.Player?.Character);
             _activeRobbery = null;
             _robberyRegisterPayoutBlocked = false;
             CurrentContextPrompt = string.Empty;
             SaveRobberyState();
+            SaveBusinessState(force: true);
+            _businessService.Reset();
             _boundProfileId = null;
             RemoveAllClerks();
             RemoveAllBlips();
@@ -199,6 +279,8 @@ namespace EvoV.Shops
         {
             CloseAllUi();
             _shiftController.Dispose();
+            _missionController.Dispose();
+            _customerController.Dispose();
             _pedAnimator.Dispose();
             _activeRobbery = null;
             CurrentContextPrompt = string.Empty;
@@ -235,12 +317,49 @@ namespace EvoV.Shops
                 CurrentContextPrompt = string.Empty;
                 CloseAllUi();
                 _shiftController.EndShift("player-dead", payWages: true);
+                _missionController.CancelRestockMission("pemain pingsan", showToast: true);
                 _pedAnimator.Stop(playerPed);
                 _activeRobbery = null;
                 return;
             }
 
             Vector3 playerPos = playerPed.Position;
+            int inGameHour = EvoVNatives.GetClockHours();
+
+            // Advance retail store operations (discrete customer transactions, live on-site NPC shoppers,
+            // lease timers, and dynamic operational events) during active play.
+            if (!Game.IsPaused && dtMs > 0)
+            {
+                _businessTickEvents.Clear();
+                _customerController.Update(
+                    nowMs,
+                    inGameHour,
+                    playerPos,
+                    _locations,
+                    _businessService,
+                    suppressed: _shiftController.IsShiftActive || _activeRobbery != null,
+                    outEvents: _businessTickEvents);
+
+                _businessService.AdvanceActivePlayTime(
+                    dtMs,
+                    _businessTickEvents,
+                    _rng,
+                    inGameHour: inGameHour,
+                    liveVisualStoreId: _customerController.ActiveStoreId,
+                    debitBankForPayroll: (cost, txTitle) => ApplyBankDelta(-cost, txTitle));
+
+                if (_businessTickEvents.Count > 0)
+                {
+                    HandleBusinessTickEvents(nowUnix);
+                }
+
+                if (_businessService.IsDirty && nowMs >= _nextBusinessSaveMs)
+                {
+                    _nextBusinessSaveMs = nowMs + BusinessAutoSaveIntervalMs;
+                    SaveBusinessState(force: false);
+                }
+            }
+
             if (nowMs >= _nextClerkSyncMs)
             {
                 _nextClerkSyncMs = nowMs + ClerkSyncIntervalMs;
@@ -305,6 +424,69 @@ namespace EvoV.Shops
                 return;
             }
 
+            // Handle active Store Warehouse Stash UI.
+            if (_isWarehouseOpen)
+            {
+                CurrentContextPrompt = string.Empty;
+                ShopLocation whStore = _activeWarehouseStore;
+                bool tooFarFromCounter = whStore == null || whStore.DistanceSquaredTo(playerPos.X, playerPos.Y, playerPos.Z) > MaxOpenDistanceSq;
+                bool tooFarFromSafe = whStore == null || whStore.SafeDistanceSquaredTo(playerPos.X, playerPos.Y, playerPos.Z) > MaxOpenDistanceSq;
+                if ((_isBlocked != null && _isBlocked())
+                    || playerPed.IsInVehicle()
+                    || _activeWarehouseStash == null
+                    || Game.IsPaused
+                    || (tooFarFromCounter && tooFarFromSafe))
+                {
+                    CloseWarehouseStash();
+                    return;
+                }
+
+                _warehouseStashUi.UpdateAndDraw(nowMs);
+                return;
+            }
+
+            // Handle active Retail Store Business UI.
+            if (_businessUi.IsOpen)
+            {
+                CurrentContextPrompt = string.Empty;
+                ShopLocation bizStore = _businessUi.ActiveStore;
+                bool isRemotePortal = _businessUi.IsRemotePortal;
+                bool tooFarFromCounter = !isRemotePortal && (bizStore == null || bizStore.DistanceSquaredTo(playerPos.X, playerPos.Y, playerPos.Z) > MaxOpenDistanceSq);
+                bool tooFarFromSafe = !isRemotePortal && (bizStore == null || bizStore.SafeDistanceSquaredTo(playerPos.X, playerPos.Y, playerPos.Z) > MaxOpenDistanceSq);
+                if ((_isBlocked != null && _isBlocked())
+                    || (!isRemotePortal && playerPed.IsInVehicle())
+                    || (!isRemotePortal && tooFarFromCounter && tooFarFromSafe))
+                {
+                    CloseBusinessUi();
+                    return;
+                }
+
+                EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
+                _businessUi.UpdateAndDraw(
+                    _businessService,
+                    _missionController.ActiveMission,
+                    _catalog,
+                    GetBankBalance(),
+                    inGameHour,
+                    _catalog?.CatalogPath,
+                    nowMs,
+                    out ShopBusinessUiAction bizAction,
+                    out List<ShopItemStockEntry> bizRestockCart,
+                    out bool bizClosed,
+                    _missionController.ActiveCourierDelivery);
+                if (bizClosed)
+                {
+                    _combatSuppressUntilMs = nowMs + CombatSuppressAfterCloseMs;
+                    EvoVUiCanvas.SuppressCombatControls();
+                }
+                else if (bizAction != ShopBusinessUiAction.None && bizStore != null)
+                {
+                    HandleBusinessUiAction(bizStore, bizAction, bizRestockCart, nowMs, nowUnix);
+                }
+
+                return;
+            }
+
             // Handle active unified [E] Cash Register Action Menu (Opsi A).
             if (_registerMenuUi.IsOpen)
             {
@@ -330,6 +512,38 @@ namespace EvoV.Shops
                     bool alreadyBehind = ShopShiftSession.IsBehindCounter(menuStore, playerPos.X, playerPos.Y, playerPos.Z);
                     DismissClerkForShift(menuStore);
                     _shiftController.StartShift(menuStore, playerPed, nowMs, positionBehindCounter: !alreadyBehind);
+                }
+                else if (chosen == ShopRegisterAction.ManageBusiness)
+                {
+                    _businessUi.Open(menuStore, nowMs);
+                }
+
+                return;
+            }
+
+            // Handle active unified [E] Backroom Safe Action Menu (1) Kelola Bisnis, 2) Buka Gudang.
+            if (_safeMenuUi.IsOpen)
+            {
+                CurrentContextPrompt = string.Empty;
+                ShopLocation safeStore = _safeMenuUi.ActiveStore;
+                if ((_isBlocked != null && _isBlocked())
+                    || playerPed.IsInVehicle()
+                    || safeStore == null
+                    || safeStore.SafeDistanceSquaredTo(playerPos.X, playerPos.Y, playerPos.Z) > (4.0f * 4.0f))
+                {
+                    _safeMenuUi.Close();
+                    return;
+                }
+
+                Vector3 safeAnchor = new Vector3(safeStore.SafeX, safeStore.SafeY, safeStore.SafeZ + 0.90f);
+                _safeMenuUi.UpdateAndDraw(safeAnchor, nowMs, out ShopSafeAction chosenSafe, out _);
+                if (chosenSafe == ShopSafeAction.ManageBusiness)
+                {
+                    _businessUi.Open(safeStore, nowMs);
+                }
+                else if (chosenSafe == ShopSafeAction.OpenWarehouse)
+                {
+                    OpenWarehouseStash(safeStore, returnToBusinessUi: false);
                 }
 
                 return;
@@ -360,6 +574,24 @@ namespace EvoV.Shops
                 return;
             }
 
+            // Update Tahap 2 self-restock cargo mission & dynamic operational store events.
+            _missionController.Update(
+                nowMs,
+                playerPed,
+                playerPos,
+                _businessService,
+                FindLocationById,
+                GetBankBalance,
+                ApplyBankDelta,
+                () => SaveBusinessState(force: true),
+                suppressHud: IsOpen || _shiftController.IsShiftActive || _activeRobbery != null,
+                out bool missionHasPrompt);
+            if (missionHasPrompt)
+            {
+                HasActivePrompt = true;
+                return;
+            }
+
             // Update or start robbery session (Tahap 1 & 2).
             UpdateRobberyAndInteractions(nowMs, dtMs, nowUnix, playerPed, playerPos);
         }
@@ -387,7 +619,10 @@ namespace EvoV.Shops
                     RobberyTriggerRadiusMeters,
                     _locations);
 
-                if (holdupStore != null && holdupStore.CanBeRobbed && !_robberyState.IsStoreOnCooldown(holdupStore.Id, nowUnix))
+                if (holdupStore != null
+                    && holdupStore.CanBeRobbed
+                    && !_businessService.IsPlayerManaged(holdupStore.Id)
+                    && !_robberyState.IsStoreOnCooldown(holdupStore.Id, nowUnix))
                 {
                     bool aiming = IsPlayerAimingAtClerkOrCounter(playerPed, holdupStore);
                     if (aiming)
@@ -398,9 +633,32 @@ namespace EvoV.Shops
                 }
             }
 
-            // Normal shopping interaction at the cash register (or hospital pharmacy counter).
+            // Backroom safe interaction for owned or leased retail stores.
             CurrentContextPrompt = string.Empty;
             HasActivePrompt = false;
+            if (!playerPed.IsInVehicle())
+            {
+                ShopLocation managedSafeStore = ShopCatalog.FindSafeInRange(playerPos.X, playerPos.Y, playerPos.Z, _locations);
+                if (managedSafeStore != null && _businessService.IsPlayerManaged(managedSafeStore.Id))
+                {
+                    ShopBusinessRecord rec = _businessService.GetRecord(managedSafeStore.Id);
+                    string safeSub = rec != null
+                        ? $"Brankas ${rec.SafeCash:N0} | Stok {(int)Math.Round(rec.StockPercent)}%"
+                        : managedSafeStore.Name;
+                    Vector3 safePos = new Vector3(managedSafeStore.SafeX, managedSafeStore.SafeY, managedSafeStore.SafeZ + 0.90f);
+                    HasActivePrompt = true;
+                    WorldPromptUi.TryDrawAtWorldPos(safePos, "E", "Brankas Toko", safeSub, WorldPromptTone.Primary);
+                    EvoVNatives.DisableControlAction(PlayerControlGroup, (int)Control.Context, true);
+                    if (EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context))
+                    {
+                        _safeMenuUi.Open(managedSafeStore, nowMs);
+                    }
+
+                    return;
+                }
+            }
+
+            // Normal shopping interaction at the cash register (or hospital pharmacy counter).
             ShopLocation nearby = ShopCatalog.FindNearestStoreWithin(
                 playerPos.X,
                 playerPos.Y,
@@ -465,7 +723,7 @@ namespace EvoV.Shops
             {
                 if (canHostShift)
                 {
-                    _registerMenuUi.Open(nearby, nowMs);
+                    _registerMenuUi.Open(nearby, nowMs, _businessService.IsPlayerManaged(nearby.Id));
                 }
                 else
                 {
@@ -1058,13 +1316,647 @@ namespace EvoV.Shops
             EvoVUiCanvas.SuppressCombatControls();
         }
 
+        public bool TryOpenRemotePortal(string storeId)
+        {
+            if (string.IsNullOrWhiteSpace(storeId)
+                || IsOpen
+                || (_isBlocked != null && _isBlocked())
+                || _businessService == null
+                || !_businessService.IsPlayerManaged(storeId))
+            {
+                return false;
+            }
+
+            ShopLocation store = null;
+            for (int i = 0; i < _locations.Count; i++)
+            {
+                if (_locations[i] != null && string.Equals(_locations[i].Id, storeId, StringComparison.OrdinalIgnoreCase))
+                {
+                    store = _locations[i];
+                    break;
+                }
+            }
+
+            if (store == null)
+            {
+                return false;
+            }
+
+            _businessUi.OpenRemotePortal(store, _lastNowMs);
+            CurrentContextPrompt = string.Empty;
+            return true;
+        }
+
+        private void CloseBusinessUi()
+        {
+            if (!_businessUi.IsOpen)
+            {
+                return;
+            }
+
+            _businessUi.Close();
+            _combatSuppressUntilMs = _lastNowMs + CombatSuppressAfterCloseMs;
+            EvoVUiCanvas.SuppressCombatControls();
+        }
+
+        private void OpenWarehouseStash(ShopLocation store, bool returnToBusinessUi = false)
+        {
+            if (store == null || !_businessService.IsPlayerManaged(store.Id))
+            {
+                return;
+            }
+
+            StashContainerData stash = _businessService.GetOrCreateWarehouseStash(store.Id);
+            if (stash == null)
+            {
+                return;
+            }
+
+            _activeWarehouseStore = store;
+            _activeWarehouseStash = stash;
+            _returnToBusinessUiOnWarehouseClose = returnToBusinessUi;
+            _warehouseStashUi.SetTitle($"GUDANG: {store.Name.ToUpperInvariant()}");
+            _warehouseStashUi.ResetInputState();
+            _isWarehouseOpen = true;
+            CurrentContextPrompt = string.Empty;
+            EvoVNatives.PlaySoundFrontend(-1, "SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET", true);
+        }
+
+        private void CloseWarehouseStash(bool allowReturnToBusiness = false)
+        {
+            if (!_isWarehouseOpen)
+            {
+                return;
+            }
+
+            ShopLocation closedStore = _activeWarehouseStore;
+            bool shouldReturnToBusiness = allowReturnToBusiness && _returnToBusinessUiOnWarehouseClose && closedStore != null;
+            string storeId = closedStore?.Id;
+            _isWarehouseOpen = false;
+            _activeWarehouseStore = null;
+            _activeWarehouseStash = null;
+            _returnToBusinessUiOnWarehouseClose = false;
+            if (!string.IsNullOrWhiteSpace(storeId))
+            {
+                _businessService.SyncFromWarehouseStash(storeId);
+                SaveBusinessState(force: true);
+            }
+
+            if (shouldReturnToBusiness)
+            {
+                _businessUi.Open(closedStore, _lastNowMs);
+                return;
+            }
+
+            _combatSuppressUntilMs = _lastNowMs + CombatSuppressAfterCloseMs;
+            EvoVUiCanvas.SuppressCombatControls();
+        }
+
+        private bool HandleWarehousePlayerToStash(int playerSlot, int targetStashSlot, int? amount)
+        {
+            if (_activeWarehouseStash == null || _activeWarehouseStore == null)
+            {
+                return false;
+            }
+
+            if (_inventory.IsSlotEquipped(playerSlot))
+            {
+                _inventory.HolsterActiveWeapon();
+            }
+
+            bool ok = StashTransferEngine.TransferPlayerToStash(
+                _inventory.Inventory,
+                _activeWarehouseStash,
+                playerSlot,
+                targetStashSlot,
+                ResolveWarehouseItemDef,
+                amount);
+
+            if (!ok)
+            {
+                _warehouseStashUi.Notify("Gudang penuh atau melebihi batas berat!", _lastNowMs);
+                return false;
+            }
+
+            _inventory.SyncCashMirror();
+            _inventory.SaveNow("shop-warehouse-deposit");
+            _businessService.SyncFromWarehouseStash(_activeWarehouseStore.Id);
+            SaveBusinessState(force: true);
+            EvoVNatives.PlaySoundFrontend(-1, "NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET", true);
+            return true;
+        }
+
+        private bool HandleWarehouseStashToPlayer(int stashSlot, int targetPlayerSlot, int? amount)
+        {
+            if (_activeWarehouseStash == null || _activeWarehouseStore == null)
+            {
+                return false;
+            }
+
+            bool ok = StashTransferEngine.TransferStashToPlayer(
+                _activeWarehouseStash,
+                _inventory.Inventory,
+                stashSlot,
+                targetPlayerSlot,
+                ResolveWarehouseItemDef,
+                amount);
+
+            if (!ok)
+            {
+                _warehouseStashUi.Notify("Tas penuh atau melebihi batas berat 45 kg!", _lastNowMs);
+                return false;
+            }
+
+            _inventory.SyncCashMirror();
+            _inventory.SaveNow("shop-warehouse-withdraw");
+            _businessService.SyncFromWarehouseStash(_activeWarehouseStore.Id);
+            SaveBusinessState(force: true);
+            EvoVNatives.PlaySoundFrontend(-1, "NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET", true);
+            return true;
+        }
+
+        private bool HandleWarehouseMoveSlot(int fromSlot, int toSlot)
+        {
+            if (_activeWarehouseStash == null || _activeWarehouseStore == null)
+            {
+                return false;
+            }
+
+            bool ok = _activeWarehouseStash.MoveOrSwapSlot(fromSlot, toSlot, ResolveWarehouseItemDef);
+            if (ok)
+            {
+                SaveBusinessState(force: true);
+            }
+
+            return ok;
+        }
+
+        private void HandleWarehouseTakeAll()
+        {
+            if (_activeWarehouseStash == null || _activeWarehouseStore == null)
+            {
+                return;
+            }
+
+            int moved = StashTransferEngine.TakeAllFromStash(_activeWarehouseStash, _inventory.Inventory, ResolveWarehouseItemDef);
+            if (moved > 0)
+            {
+                _inventory.SyncCashMirror();
+                _inventory.SaveNow("shop-warehouse-take-all");
+                _businessService.SyncFromWarehouseStash(_activeWarehouseStore.Id);
+                SaveBusinessState(force: true);
+                _warehouseStashUi.Notify($"Mengambil {moved} tumpukan barang.", _lastNowMs);
+                EvoVNatives.PlaySoundFrontend(-1, "SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET", true);
+            }
+            else
+            {
+                _warehouseStashUi.Notify("Tas terlalu penuh untuk mengambil barang!", _lastNowMs);
+            }
+        }
+
+        private ItemDef ResolveWarehouseItemDef(string defName)
+        {
+            return _catalog != null && _catalog.TryGet(defName, out ItemDef def) ? def : null;
+        }
+
         private void CloseAllUi()
         {
             CloseShopUi();
+            CloseWarehouseStash(allowReturnToBusiness: false);
+            CloseBusinessUi();
             CloseSafeDialUi();
             CloseRegisterMinigameUi();
             _registerMenuUi.Close();
+            _safeMenuUi.Close();
             _shiftController.CloseCheckoutUi();
+        }
+
+        private void SaveBusinessState(bool force)
+        {
+            if (_businessStore == null || string.IsNullOrWhiteSpace(_boundProfileId))
+            {
+                return;
+            }
+
+            if (!force && !_businessService.IsDirty)
+            {
+                return;
+            }
+
+            try
+            {
+                _businessStore.Save(_boundProfileId, _businessService.Export());
+                _businessService.ClearDirty();
+            }
+            catch (Exception ex)
+            {
+                _logger?.Error(ModuleName, "Failed saving retail business state.", ex);
+            }
+        }
+
+        private void HandleBusinessUiAction(ShopLocation store, ShopBusinessUiAction action, List<ShopItemStockEntry> restockCartItems, long nowMs, long nowUnix)
+        {
+            if (store == null)
+            {
+                return;
+            }
+
+            if (_businessUi.IsRemotePortal
+                && action != ShopBusinessUiAction.OrderRestockCart
+                && action != ShopBusinessUiAction.StartSelfRestockCart
+                && action != ShopBusinessUiAction.CancelSelfRestock
+                && action != ShopBusinessUiAction.LeaseOrRenew
+                && action != ShopBusinessUiAction.BuyOrUpgrade
+                && action != ShopBusinessUiAction.HireStaff
+                && action != ShopBusinessUiAction.FireStaff
+                && action != ShopBusinessUiAction.RefreshStaffApplicants
+                && action != ShopBusinessUiAction.ToggleAutoRestock
+                && action != ShopBusinessUiAction.OrderLogisticsRestockCart)
+            {
+                EvoVNatives.PlaySoundFrontend(-1, "ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET", true);
+                _businessUi.PostNotice("Aksi ini hanya tersedia langsung di lokasi toko.", false, nowMs);
+                return;
+            }
+
+            int bank = GetBankBalance();
+            bool ok = false;
+            string message = string.Empty;
+
+            switch (action)
+            {
+                case ShopBusinessUiAction.LeaseOrRenew:
+                    ok = _businessService.TryLeaseOrRenew(
+                        store.Id,
+                        bank,
+                        (cost, txTitle) => ApplyBankDelta(-cost, $"Sewa {store.Name}"),
+                        out message);
+                    break;
+
+                case ShopBusinessUiAction.BuyOrUpgrade:
+                    ok = _businessService.TryBuyPermanent(
+                        store.Id,
+                        bank,
+                        (cost, txTitle) => ApplyBankDelta(-cost, $"Beli {store.Name}"),
+                        out message);
+                    break;
+
+                case ShopBusinessUiAction.OrderRestock:
+                    ok = _businessService.TryOrderRestock(
+                        store.Id,
+                        bank,
+                        (cost, txTitle) => ApplyBankDelta(-cost, $"Restok {store.Name}"),
+                        out _,
+                        out message);
+                    break;
+
+                case ShopBusinessUiAction.OrderRestockCart:
+                    ok = _missionController.TryStartCourierRestockCart(
+                        store,
+                        _businessService,
+                        restockCartItems,
+                        bank,
+                        (cost, txTitle) => ApplyBankDelta(-cost, $"Kurir {store.Name}"),
+                        nowMs,
+                        out message,
+                        ResolveWarehouseItemDef);
+                    if (ok)
+                    {
+                        SaveBusinessState(force: true);
+                        SyncBlipCooldownVisuals(nowUnix);
+                        EvoVNatives.PlaySoundFrontend(-1, "PURCHASE", "HUD_LIQUOR_STORE_SOUNDSET", true);
+                        _businessUi.ClearRestockCart();
+                        CloseBusinessUi();
+                        _logger?.Info(ModuleName, $"Business action {action} dispatched courier at '{store.Id}': {message}");
+                        return;
+                    }
+                    break;
+
+                case ShopBusinessUiAction.CollectSafe:
+                    ok = _businessService.TryCollectSafe(
+                        store.Id,
+                        (amount, txTitle) => ApplyBankDelta(amount, $"Brankas {store.Name}"),
+                        out _,
+                        out message);
+                    break;
+
+                case ShopBusinessUiAction.StartSelfRestock:
+                    ok = _missionController.TryStartSelfRestock(store, _businessService, out message);
+                    if (ok)
+                    {
+                        EvoVNatives.PlaySoundFrontend(-1, "SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET", true);
+                        CloseBusinessUi();
+                        return;
+                    }
+                    break;
+
+                case ShopBusinessUiAction.StartSelfRestockCart:
+                    ok = _missionController.TryStartSelfRestockCart(store, _businessService, restockCartItems, out message, ResolveWarehouseItemDef);
+                    if (ok)
+                    {
+                        EvoVNatives.PlaySoundFrontend(-1, "SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET", true);
+                        _businessUi.ClearRestockCart();
+                        CloseBusinessUi();
+                        return;
+                    }
+                    break;
+
+                case ShopBusinessUiAction.OpenWarehouseStash:
+                    CloseBusinessUi();
+                    OpenWarehouseStash(store, returnToBusinessUi: true);
+                    return;
+
+                case ShopBusinessUiAction.CancelSelfRestock:
+                    if (_missionController.IsMissionForStore(store.Id))
+                    {
+                        _missionController.CancelRestockMission("dibatalkan dari panel toko", showToast: false);
+                        ok = true;
+                        message = "Misi antar stok dibatalkan.";
+                    }
+                    else
+                    {
+                        message = "Tidak ada misi antar stok aktif untuk toko ini.";
+                    }
+                    break;
+
+                case ShopBusinessUiAction.HireStaff:
+                    ok = _businessService.TryHireApplicant(
+                        store.Id,
+                        _businessUi.PendingStaffApplicantId,
+                        _businessUi.PendingStaffShift,
+                        bank,
+                        (cost, txTitle) => ApplyBankDelta(-cost, txTitle),
+                        out message);
+                    if (ok && Game.Player?.Character != null)
+                    {
+                        SyncNearbyClerks(Game.Player.Character.Position);
+                    }
+                    break;
+
+                case ShopBusinessUiAction.FireStaff:
+                    ok = _businessService.TryFireStaff(
+                        store.Id,
+                        _businessUi.PendingStaffShift,
+                        out message);
+                    if (ok && Game.Player?.Character != null)
+                    {
+                        SyncNearbyClerks(Game.Player.Character.Position);
+                    }
+                    break;
+
+                case ShopBusinessUiAction.RefreshStaffApplicants:
+                    ok = _businessService.TryRefreshApplicants(
+                        store.Id,
+                        bank,
+                        (cost, txTitle) => ApplyBankDelta(-cost, txTitle),
+                        _rng,
+                        out message);
+                    break;
+
+                case ShopBusinessUiAction.ToggleAutoRestock:
+                    ok = _businessService.TryToggleAutoRestock(store.Id, out _, out message);
+                    break;
+
+                case ShopBusinessUiAction.OrderLogisticsRestockCart:
+                    ok = _businessService.TryDispatchLogisticsRestockCart(
+                        store.Id,
+                        restockCartItems,
+                        bank,
+                        (cost, txTitle) => ApplyBankDelta(-cost, $"Logistik {store.Name}"),
+                        out _,
+                        out message,
+                        ResolveWarehouseItemDef);
+                    if (ok)
+                    {
+                        _businessUi.ClearRestockCart();
+                    }
+                    break;
+            }
+
+            if (ok)
+            {
+                SaveBusinessState(force: true);
+                SyncBlipCooldownVisuals(nowUnix);
+                EvoVNatives.PlaySoundFrontend(-1, "PURCHASE", "HUD_LIQUOR_STORE_SOUNDSET", true);
+                _logger?.Info(ModuleName, $"Business action {action} succeeded at '{store.Id}': {message}");
+            }
+            else
+            {
+                EvoVNatives.PlaySoundFrontend(-1, "ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET", true);
+            }
+
+            _businessUi.PostNotice(message, ok, nowMs);
+        }
+
+        private void HandleBusinessTickEvents(long nowUnix)
+        {
+            PhoneService phone = _phoneServiceProvider?.Invoke();
+            bool blipsChanged = false;
+
+            for (int i = 0; i < _businessTickEvents.Count; i++)
+            {
+                ShopBusinessTickEvent ev = _businessTickEvents[i];
+                ShopLocation loc = FindLocationById(ev.StoreId);
+                string storeName = loc?.Name ?? ev.StoreId;
+                float wx = loc != null ? loc.CounterX : 0f;
+                float wy = loc != null ? loc.CounterY : 0f;
+
+                switch (ev.Kind)
+                {
+                    case ShopBusinessTickEventKind.LowStock:
+                        phone?.PushMessage(
+                            "Dynasty 8 Commercial",
+                            $"Stok di {storeName} mulai menipis (<=20%). Segera pesan restok kurir agar penjualan tetap berjalan.",
+                            hasWaypoint: loc != null,
+                            waypointX: wx,
+                            waypointY: wy,
+                            waypointLabel: storeName);
+                        break;
+
+                    case ShopBusinessTickEventKind.OutOfStock:
+                        phone?.PushMessage(
+                            "Dynasty 8 Commercial",
+                            $"Stok di {storeName} HABIS! Penjualan berhenti sementara sampai kamu memesan restok kurir di toko.",
+                            hasWaypoint: loc != null,
+                            waypointX: wx,
+                            waypointY: wy,
+                            waypointLabel: storeName);
+                        break;
+
+                    case ShopBusinessTickEventKind.SafeFull:
+                        phone?.PushMessage(
+                            "Dynasty 8 Commercial",
+                            $"Brankas di {storeName} sudah PENUH. Datangi toko untuk menarik kas ke Maze Bank agar omzet tidak tertahan.",
+                            hasWaypoint: loc != null,
+                            waypointX: wx,
+                            waypointY: wy,
+                            waypointLabel: storeName);
+                        break;
+
+                    case ShopBusinessTickEventKind.LeaseReminder25:
+                        phone?.PushMessage(
+                            "Dynasty 8 Commercial",
+                            $"Sisa masa sewa {storeName} tinggal 25%. Kamu bisa memperpanjang sewa atau upgrade ke Milik Penuh di toko.",
+                            hasWaypoint: loc != null,
+                            waypointX: wx,
+                            waypointY: wy,
+                            waypointLabel: storeName);
+                        break;
+
+                    case ShopBusinessTickEventKind.LeaseReminder10:
+                        phone?.PushMessage(
+                            "Dynasty 8 Commercial",
+                            $"Peringatan: masa sewa {storeName} segera berakhir (<10%). Segera perpanjang di toko.",
+                            hasWaypoint: loc != null,
+                            waypointX: wx,
+                            waypointY: wy,
+                            waypointLabel: storeName);
+                        break;
+
+                    case ShopBusinessTickEventKind.LeaseExpired:
+                        blipsChanged = true;
+                        string settleNote = string.Empty;
+                        if (ev.SettledSafeCash > 0)
+                        {
+                            ApplyBankDelta(ev.SettledSafeCash, $"Pelunasan Brankas {storeName}");
+                            settleNote = $" Sisa kas brankas +${ev.SettledSafeCash:N0} telah ditransfer ke Maze Bank.";
+                        }
+
+                        phone?.PushMessage(
+                            "Dynasty 8 Commercial",
+                            $"Masa sewa kelola {storeName} telah berakhir.{settleNote}",
+                            hasWaypoint: loc != null,
+                            waypointX: wx,
+                            waypointY: wy,
+                            waypointLabel: storeName);
+                        break;
+
+                    case ShopBusinessTickEventKind.EmergencySupplyStarted:
+                        phone?.PushMessage(
+                            "Manajer " + storeName,
+                            $"DARURAT! Pelanggan membludak di {storeName}. Antar stok sendiri atau pesan kurir dalam 8 menit untuk bonus lonjakan omzet!",
+                            hasWaypoint: loc != null,
+                            waypointX: wx,
+                            waypointY: wy,
+                            waypointLabel: storeName);
+                        EvoVToast.Post($"~y~EvoV: Event Suplai Darurat aktif di {storeName}! Cek HP untuk GPS.", false);
+                        break;
+
+                    case ShopBusinessTickEventKind.ThiefDisturbanceStarted:
+                        phone?.PushMessage(
+                            "Kasir " + storeName,
+                            $"TOLONG! Ada pencuri bersenjata mengacau di {storeName} dan mengincar brankas! Datang dalam 6 menit untuk mengamankan toko.",
+                            hasWaypoint: loc != null,
+                            waypointX: wx,
+                            waypointY: wy,
+                            waypointLabel: storeName);
+                        EvoVToast.Post($"~r~EvoV: Gangguan pencuri di {storeName}! Segera amankan toko.", false);
+                        break;
+
+                    case ShopBusinessTickEventKind.EmergencySupplyExpired:
+                        phone?.PushMessage(
+                            "Manajer " + storeName,
+                            $"Suplai darurat di {storeName} terlewat. Stok berkurang -10% karena lonjakan pembeli tidak tertangani.",
+                            hasWaypoint: loc != null,
+                            waypointX: wx,
+                            waypointY: wy,
+                            waypointLabel: storeName);
+                        break;
+
+                    case ShopBusinessTickEventKind.ThiefDisturbanceExpired:
+                        string lossNote = ev.SettledSafeCash > 0
+                            ? $" Pencuri kabur membawa ${ev.SettledSafeCash:N0} dari brankas."
+                            : " Untungnya brankas sedang kosong.";
+                        phone?.PushMessage(
+                            "Kasir " + storeName,
+                            $"Pencuri di {storeName} berhasil melarikan diri sebelum kamu tiba.{lossNote}",
+                            hasWaypoint: loc != null,
+                            waypointX: wx,
+                            waypointY: wy,
+                            waypointLabel: storeName);
+                        break;
+
+                    case ShopBusinessTickEventKind.StaffPayrollUnpaid:
+                        phone?.PushMessage(
+                            "Kasir " + storeName,
+                            $"Gaji harian {ev.DetailText} (${ev.SettledSafeCash:N0}) gagal dibayar karena brankas & Maze Bank kurang. Jika menunggak lagi besok, karyawan akan resign.",
+                            hasWaypoint: loc != null,
+                            waypointX: wx,
+                            waypointY: wy,
+                            waypointLabel: storeName);
+                        EvoVToast.Post($"~y~EvoV: Gaji kasir di {storeName} tertunggak!", false);
+                        break;
+
+                    case ShopBusinessTickEventKind.StaffResigned:
+                        phone?.PushMessage(
+                            "Kasir " + storeName,
+                            $"{ev.DetailText} mengundurkan diri karena gaji tertunggak 2 hari berturut-turut. Shift kini kosong — rekrut pengganti lewat EvoBiz.",
+                            hasWaypoint: loc != null,
+                            waypointX: wx,
+                            waypointY: wy,
+                            waypointLabel: storeName);
+                        EvoVToast.Post($"~r~EvoV: Kasir {storeName} resign karena gaji tertunggak!", false);
+                        break;
+
+                    case ShopBusinessTickEventKind.StaffTraumaLeaveStarted:
+                        phone?.PushMessage(
+                            "Kasir " + storeName,
+                            $"{ev.DetailText} mengalami syok pasca insiden pencuri dan mengambil cuti {ev.SettledSafeCash} hari in-game. Toko butuh jaga shift manual sementara.",
+                            hasWaypoint: loc != null,
+                            waypointX: wx,
+                            waypointY: wy,
+                            waypointLabel: storeName);
+                        EvoVToast.Post($"~y~EvoV: Kasir {storeName} cuti trauma {ev.SettledSafeCash} hari!", false);
+                        break;
+
+                    case ShopBusinessTickEventKind.StaffTraumaLeaveEnded:
+                        phone?.PushMessage(
+                            "Kasir " + storeName,
+                            $"{ev.DetailText} sudah pulih dari cuti dan kembali bertugas di {storeName}.",
+                            hasWaypoint: loc != null,
+                            waypointX: wx,
+                            waypointY: wy,
+                            waypointLabel: storeName);
+                        break;
+
+                    case ShopBusinessTickEventKind.LogisticsRestockStarted:
+                        phone?.PushMessage(
+                            "Logistik " + storeName,
+                            $"{ev.DetailText}. Stok akan otomatis diturunkan ke etalase saat tiba.",
+                            hasWaypoint: loc != null,
+                            waypointX: wx,
+                            waypointY: wy,
+                            waypointLabel: storeName);
+                        break;
+
+                    case ShopBusinessTickEventKind.LogisticsRestockCompleted:
+                        phone?.PushMessage(
+                            "Logistik " + storeName,
+                            $"{ev.DetailText} di {storeName}.",
+                            hasWaypoint: loc != null,
+                            waypointX: wx,
+                            waypointY: wy,
+                            waypointLabel: storeName);
+                        EvoVToast.Post($"~g~EvoV: {ev.DetailText} ({storeName}).", false);
+                        break;
+
+                    case ShopBusinessTickEventKind.LogisticsAutoRestockLowFunds:
+                        phone?.PushMessage(
+                            "Logistik " + storeName,
+                            $"{ev.DetailText}. Saldo brankas & Maze Bank tidak mencukupi.",
+                            hasWaypoint: loc != null,
+                            waypointX: wx,
+                            waypointY: wy,
+                            waypointLabel: storeName);
+                        EvoVToast.Post($"~y~EvoV: Auto-restock {storeName} tertunda (saldo kurang).", false);
+                        break;
+                }
+            }
+
+            SaveBusinessState(force: true);
+            if (blipsChanged)
+            {
+                SyncBlipCooldownVisuals(nowUnix);
+            }
         }
 
         private ShopLocation FindLocationById(string storeId)
@@ -1252,6 +2144,18 @@ namespace EvoV.Shops
             string storeName = _activeStore?.Name ?? "Toko";
             string itemLabel = def?.Label ?? offer.ItemName;
 
+            if (_activeStore != null)
+            {
+                int availStock = _businessService.GetItemStock(_activeStore.Id, _activeStore.Brand, offer.ItemName, out _);
+                if (availStock < quantity)
+                {
+                    string stockMsg = availStock <= 0
+                        ? $"Stok {itemLabel} sedang habis."
+                        : $"Stok {itemLabel} hanya tersisa {availStock}.";
+                    return ShopPurchaseResult.Fail(ShopPurchaseFailure.OutOfStock, stockMsg);
+                }
+            }
+
             ShopPurchaseResult result = ShopPurchaseEvaluator.Execute(
                 _inventory.Inventory,
                 def,
@@ -1269,6 +2173,21 @@ namespace EvoV.Shops
 
             if (result.Success)
             {
+                if (_activeStore != null)
+                {
+                    _businessService.TryConsumeItemStockForPlayerPurchase(
+                        _activeStore.Id,
+                        _activeStore.Brand,
+                        offer.ItemName,
+                        result.Quantity,
+                        result.TotalCost,
+                        _businessTickEvents);
+                    if (_businessService.IsPlayerManaged(_activeStore.Id))
+                    {
+                        SaveBusinessState(force: true);
+                    }
+                }
+
                 _inventory.SaveNow(useTransfer ? "shop-buy-bank" : "shop-buy");
                 string methodSuffix = useTransfer ? " Transfer" : string.Empty;
                 _inventory.NotifyItemToast(
@@ -1374,6 +2293,7 @@ namespace EvoV.Shops
         {
             bool anyRetailNeedsSpawn = false;
             bool anyHospitalNeedsSpawn = false;
+            int inGameHour = EvoVNatives.GetClockHours();
             for (int i = 0; i < _locations.Count; i++)
             {
                 ShopLocation loc = _locations[i];
@@ -1390,36 +2310,79 @@ namespace EvoV.Shops
 
                 if (hasHandle && !exists)
                 {
+                    _unregisterNpcIdentity?.Invoke(handle);
                     _clerkHandles.Remove(loc.Id);
+                    _clerkSpawnedModelHashes.Remove(loc.Id);
+                    _clerkSpawnedStaffIds.Remove(loc.Id);
                     hasHandle = false;
                 }
 
+                // Player-managed retail stores only spawn a clerk when a hired cashier is actively on duty for this shift.
+                bool isManagedRetail = loc.Brand != ShopBrand.HospitalPharmacy && _businessService.IsPlayerManaged(loc.Id);
+                ShopStaffMember activeStaff = isManagedRetail ? _businessService.GetActiveStaffForHour(loc.Id, inGameHour) : null;
+                uint staffModelHash = 0u;
+                if (activeStaff != null && !string.IsNullOrWhiteSpace(activeStaff.PedModelName))
+                {
+                    staffModelHash = EvoVNatives.GetHashKey(activeStaff.PedModelName);
+                }
+
                 float distSq = loc.ClerkDistanceSquaredTo(playerPos.X, playerPos.Y, playerPos.Z);
-                bool shouldExist = !isThisStoreOnShift && ShopClerkPolicy.ShouldClerkBeSpawned(hasHandle, distSq);
+                bool unstaffedManagedStore = isManagedRetail && activeStaff == null;
+                bool shouldExist = !isThisStoreOnShift && !unstaffedManagedStore && ShopClerkPolicy.ShouldClerkBeSpawned(hasHandle, distSq);
+
+                // If shift changed or staff model changed while clerk is spawned, swap ped cleanly.
+                if (shouldExist && hasHandle && staffModelHash != 0u
+                    && _clerkSpawnedModelHashes.TryGetValue(loc.Id, out uint currentHash)
+                    && currentHash != staffModelHash)
+                {
+                    CleanupClerkPed(handle, existing);
+                    _clerkHandles.Remove(loc.Id);
+                    _clerkSpawnedModelHashes.Remove(loc.Id);
+                    _clerkSpawnedStaffIds.Remove(loc.Id);
+                    hasHandle = false;
+                }
+
                 if (shouldExist && !hasHandle && !isThisStoreBeingRobbed)
                 {
                     if (loc.Brand == ShopBrand.HospitalPharmacy)
                     {
                         anyHospitalNeedsSpawn = true;
                     }
-                    else
+                    else if (staffModelHash == 0u)
                     {
                         anyRetailNeedsSpawn = true;
                     }
 
-                    TrySpawnClerk(loc);
+                    TrySpawnClerk(loc, staffModelHash, activeStaff);
                 }
                 else if (!shouldExist && hasHandle)
                 {
                     CleanupClerkPed(handle, existing);
                     _clerkHandles.Remove(loc.Id);
+                    _clerkSpawnedModelHashes.Remove(loc.Id);
+                    _clerkSpawnedStaffIds.Remove(loc.Id);
                 }
-                else if (shouldExist && hasHandle && distSq <= (16f * 16f))
+                else if (shouldExist && hasHandle)
                 {
-                    DeduplicateAmbientClerks(loc, keepHandle: handle);
-                    EnsureClerkSeatedAnim(loc, handle);
+                    // Keep hired staff NPC interaction name in sync even if a new staff shares the same ped model.
+                    if (activeStaff != null)
+                    {
+                        string desiredStaffKey = (activeStaff.Id ?? string.Empty) + "|" + (activeStaff.Name ?? string.Empty);
+                        if (!_clerkSpawnedStaffIds.TryGetValue(loc.Id, out string boundKey)
+                            || !string.Equals(boundKey, desiredStaffKey, StringComparison.Ordinal))
+                        {
+                            _registerNpcIdentity?.Invoke(handle, activeStaff.Name, "Kasir " + loc.Name);
+                            _clerkSpawnedStaffIds[loc.Id] = desiredStaffKey;
+                        }
+                    }
+
+                    if (distSq <= (16f * 16f))
+                    {
+                        DeduplicateAmbientClerks(loc, keepHandle: handle);
+                        EnsureClerkSeatedAnim(loc, handle);
+                    }
                 }
-                else if (isThisStoreOnShift && distSq <= (16f * 16f))
+                else if ((isThisStoreOnShift || unstaffedManagedStore) && distSq <= (16f * 16f))
                 {
                     DeduplicateAmbientClerks(loc, keepHandle: 0, radiusMeters: 2.8f);
                 }
@@ -1438,9 +2401,10 @@ namespace EvoV.Shops
             }
         }
 
-        private void TrySpawnClerk(ShopLocation loc)
+        private void TrySpawnClerk(ShopLocation loc, uint overrideModelHash = 0u, ShopStaffMember activeStaff = null)
         {
             bool isHospital = loc.Brand == ShopBrand.HospitalPharmacy;
+            bool isCustomStaff = !isHospital && overrideModelHash != 0u;
             uint modelHash;
             bool modelRequested;
             if (isHospital)
@@ -1452,6 +2416,11 @@ namespace EvoV.Shops
 
                 modelHash = _hospitalClerkModelHash;
                 modelRequested = _hospitalClerkModelRequested;
+            }
+            else if (isCustomStaff)
+            {
+                modelHash = overrideModelHash;
+                modelRequested = _requestedStaffModels.Contains(overrideModelHash);
             }
             else
             {
@@ -1470,8 +2439,9 @@ namespace EvoV.Shops
             }
 
             // Adopt any existing vanilla GTA V clerk ped behind the counter instead of spawning a duplicate.
-            if (TryAdoptExistingClerk(loc, modelHash))
+            if (!isCustomStaff && TryAdoptExistingClerk(loc, modelHash))
             {
+                _clerkSpawnedModelHashes[loc.Id] = modelHash;
                 return;
             }
 
@@ -1484,6 +2454,10 @@ namespace EvoV.Shops
                     if (isHospital)
                     {
                         _hospitalClerkModelRequested = true;
+                    }
+                    else if (isCustomStaff)
+                    {
+                        _requestedStaffModels.Add(modelHash);
                     }
                     else
                     {
@@ -1533,7 +2507,23 @@ namespace EvoV.Shops
             }
 
             _clerkHandles[loc.Id] = pedHandle;
-            _logger?.Debug(ModuleName, $"Spawned shop clerk for '{loc.Id}' (handle={pedHandle}).");
+            _clerkSpawnedModelHashes[loc.Id] = modelHash;
+            if (activeStaff != null && !string.IsNullOrWhiteSpace(activeStaff.Name))
+            {
+                _registerNpcIdentity?.Invoke(pedHandle, activeStaff.Name, "Kasir " + loc.Name);
+                _clerkSpawnedStaffIds[loc.Id] = (activeStaff.Id ?? string.Empty) + "|" + activeStaff.Name;
+            }
+            else
+            {
+                _clerkSpawnedStaffIds.Remove(loc.Id);
+            }
+
+            if (isCustomStaff && _requestedStaffModels.Remove(modelHash))
+            {
+                EvoVNatives.SetModelAsNoLongerNeeded(modelInt);
+            }
+
+            _logger?.Debug(ModuleName, $"Spawned shop clerk for '{loc.Id}' (handle={pedHandle}, customStaff={isCustomStaff}).");
         }
 
         private static void EnsureClerkSeatedAnim(ShopLocation loc, int pedHandle)
@@ -1569,6 +2559,8 @@ namespace EvoV.Shops
                 }
 
                 _clerkHandles.Clear();
+                _clerkSpawnedModelHashes.Clear();
+                _clerkSpawnedStaffIds.Clear();
             }
 
             if (_clerkModelRequested && _clerkModelHash != 0u)
@@ -1600,8 +2592,13 @@ namespace EvoV.Shops
             }
         }
 
-        private static void CleanupClerkPed(int handle, Ped ped)
+        private void CleanupClerkPed(int handle, Ped ped)
         {
+            if (handle != 0)
+            {
+                _unregisterNpcIdentity?.Invoke(handle);
+            }
+
             try
             {
                 if (handle != 0)
@@ -1644,19 +2641,16 @@ namespace EvoV.Shops
                 }
 
                 bool onCooldown = loc.CanBeRobbed && _robberyState.IsStoreOnCooldown(loc.Id, nowUnix);
+                ShopBusinessStatus bizStatus = loc.CanBeRobbed ? _businessService.GetStatus(loc.Id) : ShopBusinessStatus.Available;
                 EvoVNatives.SetBlipSprite(blip, loc.BlipSprite);
-                EvoVNatives.SetBlipColour(blip, onCooldown ? ShopLocation.BlipColorCooldown : loc.BlipColor);
-                EvoVNatives.SetBlipScale(blip, 0.80f);
-                EvoVNatives.SetBlipAsShortRange(blip, loc.BlipShortRange);
-                string blipBaseName = loc.RequiresInteriorLoaded ? loc.Name : ShopCatalog.BrandBlipName(loc.Brand);
-                EvoVNatives.SetBlipName(
-                    blip,
-                    onCooldown
-                        ? blipBaseName + " (Tutup)"
-                        : blipBaseName);
+                EvoVNatives.SetBlipColour(blip, ResolveBlipColor(loc, onCooldown, bizStatus));
+                EvoVNatives.SetBlipScale(blip, bizStatus != ShopBusinessStatus.Available ? 0.90f : 0.80f);
+                EvoVNatives.SetBlipAsShortRange(blip, bizStatus == ShopBusinessStatus.Available && loc.BlipShortRange);
+                EvoVNatives.SetBlipName(blip, ResolveBlipName(loc, onCooldown, bizStatus));
 
                 _blipByStoreId[loc.Id] = blip;
                 _blipCooldownVisual[loc.Id] = onCooldown;
+                _blipBusinessVisual[loc.Id] = bizStatus;
                 _blipHandles.Add(blip);
             }
 
@@ -1680,22 +2674,65 @@ namespace EvoV.Shops
                 }
 
                 bool onCooldown = loc.CanBeRobbed && _robberyState.IsStoreOnCooldown(loc.Id, nowUnix);
-                if (_blipCooldownVisual.TryGetValue(loc.Id, out bool prev) && prev == onCooldown)
+                ShopBusinessStatus bizStatus = loc.CanBeRobbed ? _businessService.GetStatus(loc.Id) : ShopBusinessStatus.Available;
+                bool prevCooldown = _blipCooldownVisual.TryGetValue(loc.Id, out bool prevC) && prevC;
+                ShopBusinessStatus prevBiz = _blipBusinessVisual.TryGetValue(loc.Id, out ShopBusinessStatus prevB) ? prevB : ShopBusinessStatus.Available;
+                if (prevCooldown == onCooldown && prevBiz == bizStatus)
                 {
                     continue;
                 }
 
                 _blipCooldownVisual[loc.Id] = onCooldown;
+                _blipBusinessVisual[loc.Id] = bizStatus;
                 if (EvoVNatives.DoesBlipExist(blip))
                 {
-                    EvoVNatives.SetBlipColour(blip, onCooldown ? ShopLocation.BlipColorCooldown : loc.BlipColor);
-                    EvoVNatives.SetBlipName(
-                        blip,
-                        onCooldown
-                            ? ShopCatalog.BrandBlipName(loc.Brand) + " (Tutup)"
-                            : ShopCatalog.BrandBlipName(loc.Brand));
+                    EvoVNatives.SetBlipColour(blip, ResolveBlipColor(loc, onCooldown, bizStatus));
+                    EvoVNatives.SetBlipScale(blip, bizStatus != ShopBusinessStatus.Available ? 0.90f : 0.80f);
+                    EvoVNatives.SetBlipAsShortRange(blip, bizStatus == ShopBusinessStatus.Available && loc.BlipShortRange);
+                    EvoVNatives.SetBlipName(blip, ResolveBlipName(loc, onCooldown, bizStatus));
                 }
             }
+        }
+
+        private static int ResolveBlipColor(ShopLocation loc, bool onCooldown, ShopBusinessStatus bizStatus)
+        {
+            if (onCooldown)
+            {
+                return ShopLocation.BlipColorCooldown;
+            }
+
+            if (bizStatus == ShopBusinessStatus.Owned)
+            {
+                return BlipColorOwnedBusiness;
+            }
+
+            if (bizStatus == ShopBusinessStatus.Leased)
+            {
+                return BlipColorLeasedBusiness;
+            }
+
+            return loc.BlipColor;
+        }
+
+        private static string ResolveBlipName(ShopLocation loc, bool onCooldown, ShopBusinessStatus bizStatus)
+        {
+            string baseName = loc.RequiresInteriorLoaded ? loc.Name : ShopCatalog.BrandBlipName(loc.Brand);
+            if (onCooldown)
+            {
+                return baseName + " (Tutup)";
+            }
+
+            if (bizStatus == ShopBusinessStatus.Owned)
+            {
+                return baseName + " (Milikmu)";
+            }
+
+            if (bizStatus == ShopBusinessStatus.Leased)
+            {
+                return baseName + " (Sewa)";
+            }
+
+            return baseName;
         }
 
         private void RemoveAllBlips()
@@ -1722,6 +2759,7 @@ namespace EvoV.Shops
 
             _blipByStoreId.Clear();
             _blipCooldownVisual.Clear();
+            _blipBusinessVisual.Clear();
             _blipsCreated = false;
         }
     }

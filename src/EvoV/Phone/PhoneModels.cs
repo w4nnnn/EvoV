@@ -10,7 +10,8 @@ namespace EvoV.Phone
         Bank = 1,
         Settings = 2,
         Property = 3,
-        Contacts = 4
+        Contacts = 4,
+        RetailPortal = 5
     }
 
     public enum PhoneScreen
@@ -24,7 +25,8 @@ namespace EvoV.Phone
         PropertyDetail = 6,
         ContactsList = 7,
         ActiveCall = 8,
-        SmsCompose = 9
+        SmsCompose = 9,
+        RetailPortal = 10
     }
 
     public enum PhoneCallPhase
@@ -66,7 +68,8 @@ namespace EvoV.Phone
         SendSms = 10,
         CallActionMeet = 11,
         CallActionChat = 12,
-        CallActionHangup = 13
+        CallActionHangup = 13,
+        OpenBusinessRemotePortal = 14
     }
 
     public readonly struct PhoneActionResult

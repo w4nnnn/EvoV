@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Globalization;
 using System.IO;
 using EvoV.Interiors;
+using EvoV.Shops;
 using EvoV.UI;
 using EvoV.UI.Kit;
 using GTA.UI;
@@ -44,6 +45,7 @@ namespace EvoV.Phone
         private readonly string _settingsIconPath;
         private readonly string _propertyIconPath;
         private readonly string _contactsIconPath;
+        private readonly string _retailPortalIconPath;
 
         public PhoneUi(string storageRoot = null)
         {
@@ -53,6 +55,7 @@ namespace EvoV.Phone
             _settingsIconPath = ResolveExistingIconPath(root, "settings.png");
             _propertyIconPath = ResolveExistingIconPath(root, "dynasty8.png");
             _contactsIconPath = ResolveExistingIconPath(root, "contacts.png");
+            _retailPortalIconPath = ResolveExistingIconPath(root, "evobiz.png");
         }
 
         private static string ResolveExistingIconPath(string storageRoot, string fileName)
@@ -68,7 +71,8 @@ namespace EvoV.Phone
             string dayText,
             int bankBalance,
             int cashBalance,
-            PropertyService propertyService = null)
+            PropertyService propertyService = null,
+            ShopBusinessService businessService = null)
         {
             if (state == null)
             {
@@ -106,7 +110,7 @@ namespace EvoV.Phone
             switch (state.CurrentScreen)
             {
                 case PhoneScreen.Home:
-                    DrawHomeScreen(contentX, contentY, contentW, contentH, state, clockText, dayText, bankBalance, cashBalance, propertyService);
+                    DrawHomeScreen(contentX, contentY, contentW, contentH, state, clockText, dayText, bankBalance, cashBalance, propertyService, businessService);
                     break;
 
                 case PhoneScreen.MessagesInbox:
@@ -127,7 +131,7 @@ namespace EvoV.Phone
                     break;
 
                 case PhoneScreen.PropertyList:
-                    DrawPropertyListScreen(contentX, contentY, contentW, contentH, state, propertyService);
+                    DrawPropertyListScreen(contentX, contentY, contentW, contentH, state, propertyService, businessService);
                     break;
 
                 case PhoneScreen.PropertyDetail:
@@ -144,6 +148,10 @@ namespace EvoV.Phone
 
                 case PhoneScreen.SmsCompose:
                     DrawSmsComposeScreen(contentX, contentY, contentW, contentH, state, nowMs);
+                    break;
+
+                case PhoneScreen.RetailPortal:
+                    DrawRetailPortalScreen(contentX, contentY, contentW, contentH, state, businessService);
                     break;
             }
 
@@ -251,7 +259,8 @@ namespace EvoV.Phone
             string dayText,
             int bankBalance,
             int cashBalance,
-            PropertyService propertyService)
+            PropertyService propertyService,
+            ShopBusinessService businessService)
         {
             // Big minimalist clock & day hero
             _canvas.DrawText(
@@ -304,6 +313,7 @@ namespace EvoV.Phone
             int activeProps = propertyService != null
                 ? propertyService.GetOwnedCount() + propertyService.GetRentedCount()
                 : 0;
+            int managedShops = state.GetManagedBusinesses(businessService).Count;
 
             DrawHomeGridTile(
                 0, cols, x + padX, gridY, tileSize, colGap, rowGap, labelH,
@@ -334,6 +344,12 @@ namespace EvoV.Phone
                 "Kontak", "NPC", _contactsIconPath, UiColors.Matcha,
                 state.Contacts.Count > 0 ? state.Contacts.Count.ToString(CultureInfo.InvariantCulture) : null,
                 state.HomeSelectedIndex == (int)PhoneAppId.Contacts);
+
+            DrawHomeGridTile(
+                5, cols, x + padX, gridY, tileSize, colGap, rowGap, labelH,
+                "EvoBiz", "BIZ", _retailPortalIconPath, UiColors.CatConsumable,
+                managedShops > 0 ? managedShops.ToString(CultureInfo.InvariantCulture) : null,
+                state.HomeSelectedIndex == (int)PhoneAppId.RetailPortal);
 
             // Compact selected-app status card at bottom of home screen
             float cardX = x + 14f;
@@ -367,6 +383,13 @@ namespace EvoV.Phone
                         ? $"{state.Contacts.Count} kenalan tersimpan (Enter: panggil)"
                         : "Ajak akrab NPC lalu simpan kontaknya";
                     cardAccent = UiColors.Matcha;
+                    break;
+                case PhoneAppId.RetailPortal:
+                    selectedTitle = "EVOBIZ.LS";
+                    selectedSummary = managedShops > 0
+                        ? $"{managedShops} toko aktif  |  Kelola restok & sewa"
+                        : "Portal web manajemen toko ritel";
+                    cardAccent = UiColors.CatConsumable;
                     break;
                 default:
                     selectedTitle = "SETTINGS";

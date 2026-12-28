@@ -97,6 +97,8 @@ namespace EvoV.Shops
         private readonly Func<ShopOffer, int, ShopPaymentMethod, ShopPurchaseResult> _onPurchase;
         private readonly Action _onClose;
         private readonly Func<int> _getBankBalance;
+        private readonly Func<ShopLocation, string, int> _getItemStock;
+        private readonly Func<ShopLocation, string, int> _getItemCapacity;
 
         private readonly List<CartEntry> _cart = new List<CartEntry>();
 
@@ -122,7 +124,9 @@ namespace EvoV.Shops
             Func<ShopOffer, int, ShopPaymentMethod, ShopPurchaseResult> onPurchase,
             Action onClose,
             Func<int> getBankBalance = null,
-            EvoVLogger logger = null)
+            EvoVLogger logger = null,
+            Func<ShopLocation, string, int> getItemStock = null,
+            Func<ShopLocation, string, int> getItemCapacity = null)
         {
             _inventory = inventory ?? throw new ArgumentNullException(nameof(inventory));
             _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
@@ -131,6 +135,8 @@ namespace EvoV.Shops
             _onClose = onClose ?? throw new ArgumentNullException(nameof(onClose));
             _getBankBalance = getBankBalance;
             _logger = logger;
+            _getItemStock = getItemStock;
+            _getItemCapacity = getItemCapacity;
             RebuildOffers();
         }
 
@@ -440,6 +446,8 @@ namespace EvoV.Shops
 
                     float sx = vp.X + col * (cellW + CellGap);
                     int inCartQty = GetCartQuantity(offer.ItemName);
+                    int itemStock = GetLiveStock(offer.ItemName, out int itemCap);
+                    bool isOutOfStock = itemStock <= 0;
                     bool selected = idx == _selectedIndex;
                     bool hover = drawContent && _ui.Hit(sx, cy, cellW, ch);
 
@@ -447,7 +455,7 @@ namespace EvoV.Shops
                         selected
                             ? InventoryPalette.SlotActive
                             : (hover ? InventoryPalette.SlotHover : UiColors.GlassSlotBg),
-                        rowAlpha);
+                        isOutOfStock ? rowAlpha * 0.65f : rowAlpha);
                     Color border = ScaleAlpha(
                         selected || inCartQty > 0
                             ? InventoryPalette.Accent
@@ -465,25 +473,52 @@ namespace EvoV.Shops
                         continue;
                     }
 
-                    // Top-left: cart badge (+N) or owned badge (TAS xN).
+                    // Top-right price width (precomputed so top-left badges never collide).
+                    string priceTag = InventoryPalette.Cash(offer.Price);
+                    float pw = Math.Max(42f, _ui.MeasureTextWidth(priceTag, 0.21f, Font.ChaletLondon) + 12f);
+
+                    // Top-left: cart badge (+N) and/or stock badge (STOK N / HABIS), falling back to owned badge for unlimited shops.
                     if (sy + 6f >= clipTop && sy + 26f <= clipBottom)
                     {
+                        float leftX = sx + 7f;
+                        float maxLeftRight = sx + cellW - pw - 11f;
+
                         if (inCartQty > 0)
                         {
                             string cartTag = "+" + inCartQty.ToString(CultureInfo.InvariantCulture);
                             float cw = Math.Max(30f, _ui.MeasureTextWidth(cartTag, 0.19f, Font.ChaletLondon) + 12f);
-                            _ui.DrawRect(sx + 7f, sy + 7f, cw, 19f, ScaleAlpha(UiColors.Accent, rowAlpha));
-                            _ui.DrawTextCenteredY(cartTag, sx + 7f + cw * 0.5f, sy + 7f, 19f, 0.19f, ScaleAlpha(UiColors.OnAccent, rowAlpha), Alignment.Center, Font.ChaletLondon);
+                            _ui.DrawRect(leftX, sy + 7f, cw, 19f, ScaleAlpha(UiColors.Accent, rowAlpha));
+                            _ui.DrawTextCenteredY(cartTag, leftX + cw * 0.5f, sy + 7f, 19f, 0.19f, ScaleAlpha(UiColors.OnAccent, rowAlpha), Alignment.Center, Font.ChaletLondon);
+                            leftX += cw + 4f;
                         }
-                        else
+
+                        if (itemCap > 0)
+                        {
+                            string stockTag = isOutOfStock
+                                ? "HABIS"
+                                : string.Format(CultureInfo.InvariantCulture, "STOK {0}", itemStock);
+                            float sw = isOutOfStock
+                                ? 46f
+                                : Math.Max(46f, _ui.MeasureTextWidth(stockTag, 0.17f, Font.ChaletLondon) + 12f);
+                            if (leftX + sw <= maxLeftRight)
+                            {
+                                Color stockBg = isOutOfStock ? UiColors.AccentSoft : InventoryPalette.BadgeBg;
+                                Color stockFg = isOutOfStock
+                                    ? UiColors.Accent
+                                    : (itemStock <= 5 ? UiColors.Warning : UiColors.Success);
+                                _ui.DrawRect(leftX, sy + 7f, sw, 19f, ScaleAlpha(stockBg, rowAlpha));
+                                _ui.DrawTextCenteredY(stockTag, leftX + sw * 0.5f, sy + 7f, 19f, 0.17f, ScaleAlpha(stockFg, rowAlpha), Alignment.Center, Font.ChaletLondon);
+                            }
+                        }
+                        else if (inCartQty <= 0)
                         {
                             int owned = _inventory.Inventory.GetTotalAmount(offer.ItemName);
                             if (owned > 0)
                             {
                                 string ownedTag = "x" + owned.ToString(CultureInfo.InvariantCulture);
                                 float ow = Math.Max(28f, _ui.MeasureTextWidth(ownedTag, 0.18f, Font.ChaletLondon) + 10f);
-                                _ui.DrawRect(sx + 7f, sy + 7f, ow, 19f, ScaleAlpha(InventoryPalette.BadgeBg, rowAlpha));
-                                _ui.DrawTextCenteredY(ownedTag, sx + 7f + ow * 0.5f, sy + 7f, 19f, 0.18f, ScaleAlpha(InventoryPalette.TextSecondary, rowAlpha), Alignment.Center, Font.ChaletLondon);
+                                _ui.DrawRect(leftX, sy + 7f, ow, 19f, ScaleAlpha(InventoryPalette.BadgeBg, rowAlpha));
+                                _ui.DrawTextCenteredY(ownedTag, leftX + ow * 0.5f, sy + 7f, 19f, 0.18f, ScaleAlpha(InventoryPalette.TextSecondary, rowAlpha), Alignment.Center, Font.ChaletLondon);
                             }
                         }
                     }
@@ -491,15 +526,13 @@ namespace EvoV.Shops
                     // Top-right: price badge.
                     if (sy + 6f >= clipTop && sy + 27f <= clipBottom)
                     {
-                        string priceTag = InventoryPalette.Cash(offer.Price);
-                        float pw = Math.Max(42f, _ui.MeasureTextWidth(priceTag, 0.21f, Font.ChaletLondon) + 12f);
                         _ui.DrawRect(sx + cellW - pw - 7f, sy + 7f, pw, 20f, ScaleAlpha(InventoryPalette.BadgeBg, rowAlpha));
                         _ui.DrawTextCenteredY(priceTag, sx + cellW - 7f - pw * 0.5f, sy + 7f, 20f, 0.21f, ScaleAlpha(InventoryPalette.Success, rowAlpha), Alignment.Center, Font.ChaletLondon);
                     }
 
                     // Center icon with smooth edge shrink-out.
-                    float iconZoneY = sy + 22f;
-                    float iconZoneH = Math.Max(40f, cellH - 74f);
+                    float iconZoneY = sy + 26f;
+                    float iconZoneH = Math.Max(40f, cellH - 76f);
                     float visZoneTop = Math.Max(iconZoneY, clipTop);
                     float visZoneBot = Math.Min(iconZoneY + iconZoneH, clipBottom);
                     float visZoneH = Math.Max(0f, visZoneBot - visZoneTop);
@@ -526,18 +559,18 @@ namespace EvoV.Shops
                             iconPath);
                     }
 
-                    // Item name.
-                    float nameY = sy + cellH - 52f;
+                    // Item name cleanly above quick-add buttons (stock moved to top-left badge).
+                    float nameY = sy + cellH - 48f;
                     if (nameY >= clipTop && nameY + 18f <= clipBottom)
                     {
                         string label = def != null ? def.Label : offer.ItemName;
-                        string fitted = _ui.FitTextWithEllipsis(label, cellW - 14f, 0.22f, Font.ChaletLondon);
-                        _ui.DrawText(fitted, sx + cellW * 0.5f, nameY, 0.22f, ScaleAlpha(InventoryPalette.Text, rowAlpha), Alignment.Center, Font.ChaletLondon);
+                        string fitted = _ui.FitTextWithEllipsis(label, cellW - 14f, 0.21f, Font.ChaletLondon);
+                        _ui.DrawText(fitted, sx + cellW * 0.5f, nameY, 0.21f, ScaleAlpha(isOutOfStock ? UiColors.TextMuted : InventoryPalette.Text, rowAlpha), Alignment.Center, Font.ChaletLondon);
                     }
 
                     // Quick-add buttons (+1 and +5) along card bottom.
-                    const float qBtnH = 24f;
-                    float qBtnY = sy + cellH - qBtnH - 7f;
+                    const float qBtnH = 22f;
+                    float qBtnY = sy + cellH - qBtnH - 6f;
                     bool quickButtonClicked = false;
                     if (qBtnY >= clipTop && qBtnY + qBtnH <= clipBottom)
                     {
@@ -545,7 +578,10 @@ namespace EvoV.Shops
                         float q1X = sx + 7f;
                         float q5X = q1X + qBtnW + 6f;
 
-                        bool canAddMore = inCartQty < offer.MaxPerPurchase;
+                        int effectiveMax = itemCap > 0
+                            ? Math.Min(offer.MaxPerPurchase, itemStock)
+                            : offer.MaxPerPurchase;
+                        bool canAddMore = !isOutOfStock && inCartQty < effectiveMax;
                         if (DrawQuickAddButton("+1", q1X, qBtnY, qBtnW, qBtnH, canAddMore, rowAlpha))
                         {
                             _selectedIndex = idx;
@@ -663,12 +699,21 @@ namespace EvoV.Shops
                 string title = selDef != null ? selDef.Label : selOffer.ItemName;
                 _ui.DrawText(_ui.FitTextWithEllipsis(title, infoW, 0.30f, Font.ChaletComprimeCologne), infoX, curY + 10f, 0.30f, UiColors.Text, Alignment.Left, Font.ChaletComprimeCologne);
 
+                int selStock = GetLiveStock(selOffer.ItemName, out int selCap);
+                int selOwned = _inventory.Inventory.GetTotalAmount(selOffer.ItemName);
+                string stockMeta = selCap > 0
+                    ? (selStock <= 0 ? "STOK HABIS" : string.Format(CultureInfo.InvariantCulture, "Stok {0}", selStock))
+                    : string.Format(CultureInfo.InvariantCulture, "Maks {0}", selOffer.MaxPerPurchase);
+                string ownedMeta = selOwned > 0
+                    ? string.Format(CultureInfo.InvariantCulture, "  |  Tas x{0}", selOwned)
+                    : string.Empty;
                 string meta = string.Format(
                     CultureInfo.InvariantCulture,
-                    "{0}/unit  ·  {1:0.##} kg  ·  Maks {2}",
+                    "{0}/unit  |  {1:0.##} kg  |  {2}{3}",
                     InventoryPalette.Cash(selOffer.Price),
                     (selDef?.WeightGrams ?? 0f) / 1000f,
-                    selOffer.MaxPerPurchase);
+                    stockMeta,
+                    ownedMeta);
                 _ui.DrawText(_ui.FitTextWithEllipsis(meta, infoW, 0.19f, Font.ChaletLondon), infoX, curY + 35f, 0.19f, UiColors.TextSecondary, Alignment.Left, Font.ChaletLondon);
 
                 string effects = BuildEffectsSummary(selDef);
@@ -775,9 +820,13 @@ namespace EvoV.Shops
 
                     _ui.DrawTextCenteredY(entry.Quantity.ToString(CultureInfo.InvariantCulture), qtyX + qtyW * 0.5f, ctrlY, ctrlSize, 0.20f, UiColors.Text, Alignment.Center, Font.ChaletLondon);
 
-                    if (DrawTinyCartButton("+", plusX, ctrlY, ctrlSize, ctrlSize, entry.Quantity < entry.Offer.MaxPerPurchase))
+                    int entryStock = GetLiveStock(entry.Offer.ItemName, out int entryCap);
+                    int entryMax = entryCap > 0
+                        ? Math.Min(entry.Offer.MaxPerPurchase, entryStock)
+                        : entry.Offer.MaxPerPurchase;
+                    if (DrawTinyCartButton("+", plusX, ctrlY, ctrlSize, ctrlSize, entry.Quantity < entryMax))
                     {
-                        entry.Quantity = Math.Min(entry.Offer.MaxPerPurchase, entry.Quantity + 1);
+                        entry.Quantity = Math.Min(entryMax, entry.Quantity + 1);
                     }
 
                     if (DrawTinyCartButton("x", remX, ctrlY, ctrlSize, ctrlSize, true, destructive: true))
@@ -813,10 +862,21 @@ namespace EvoV.Shops
 
                 if (string.IsNullOrEmpty(validationError))
                 {
-                    ShopPurchaseResult singleCheck = ShopPurchaseEvaluator.Validate(_inventory.Inventory, d, e.Offer, e.Quantity, availableFunds, _paymentMethod);
-                    if (!singleCheck.Success)
+                    int liveStock = GetLiveStock(e.Offer.ItemName, out int liveCap);
+                    if (liveCap > 0 && e.Quantity > liveStock)
                     {
-                        validationError = singleCheck.Message;
+                        string lbl = d != null ? d.Label : e.Offer.ItemName;
+                        validationError = liveStock <= 0
+                            ? $"Stok {lbl} habis."
+                            : $"Stok {lbl} hanya tersisa {liveStock}.";
+                    }
+                    else
+                    {
+                        ShopPurchaseResult singleCheck = ShopPurchaseEvaluator.Validate(_inventory.Inventory, d, e.Offer, e.Quantity, availableFunds, _paymentMethod);
+                        if (!singleCheck.Success)
+                        {
+                            validationError = singleCheck.Message;
+                        }
                     }
                 }
             }
@@ -973,9 +1033,30 @@ namespace EvoV.Shops
             return enabled && hovered && _ui.LeftJustPressed;
         }
 
+        private int GetLiveStock(string itemName, out int capacity)
+        {
+            if (_activeStore == null || _getItemStock == null || _getItemCapacity == null)
+            {
+                capacity = 0;
+                return int.MaxValue;
+            }
+
+            capacity = Math.Max(0, _getItemCapacity(_activeStore, itemName));
+            return Math.Max(0, _getItemStock(_activeStore, itemName));
+        }
+
         private void AddToCart(ShopOffer offer, int delta)
         {
             if (offer == null || delta <= 0)
+            {
+                return;
+            }
+
+            int liveStock = GetLiveStock(offer.ItemName, out int liveCap);
+            int maxAllowed = liveCap > 0
+                ? Math.Min(offer.MaxPerPurchase, liveStock)
+                : offer.MaxPerPurchase;
+            if (maxAllowed <= 0)
             {
                 return;
             }
@@ -984,12 +1065,12 @@ namespace EvoV.Shops
             {
                 if (string.Equals(_cart[i].Offer.ItemName, offer.ItemName, StringComparison.OrdinalIgnoreCase))
                 {
-                    _cart[i].Quantity = Math.Min(offer.MaxPerPurchase, _cart[i].Quantity + delta);
+                    _cart[i].Quantity = Math.Min(maxAllowed, _cart[i].Quantity + delta);
                     return;
                 }
             }
 
-            _cart.Add(new CartEntry(offer, Math.Min(offer.MaxPerPurchase, delta)));
+            _cart.Add(new CartEntry(offer, Math.Min(maxAllowed, delta)));
         }
 
         private int GetCartQuantity(string itemName)

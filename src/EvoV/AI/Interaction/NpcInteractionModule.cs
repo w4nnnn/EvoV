@@ -53,6 +53,9 @@ namespace EvoV.AI
         private readonly Action _tryToggleRestrain;
         private readonly Action _tryToggleCarry;
         private readonly Func<int, bool> _isPedStoredInTrunk;
+        private readonly NpcZoneHeatTracker _zoneHeatTracker;
+        private readonly Action<long, Vector3, int, string, bool> _reportExtortionCrime;
+        private readonly Action<long, int, Vector3, string> _reportVictimPoliceCall;
         private readonly EvoVLogger _logger;
         private readonly NpcInteractionUi _ui = new NpcInteractionUi();
         private readonly NpcAiChatClient _aiClient;
@@ -182,7 +185,10 @@ namespace EvoV.AI
             Action onIntimateRestCompleted = null,
             Action tryToggleRestrain = null,
             Action tryToggleCarry = null,
-            Func<int, bool> isPedStoredInTrunk = null)
+            Func<int, bool> isPedStoredInTrunk = null,
+            NpcZoneHeatTracker zoneHeatTracker = null,
+            Action<long, Vector3, int, string, bool> reportExtortionCrime = null,
+            Action<long, int, Vector3, string> reportVictimPoliceCall = null)
         {
             _config = config;
             _npcRegistry = npcRegistry;
@@ -200,6 +206,9 @@ namespace EvoV.AI
             _tryToggleRestrain = tryToggleRestrain;
             _tryToggleCarry = tryToggleCarry;
             _isPedStoredInTrunk = isPedStoredInTrunk;
+            _zoneHeatTracker = zoneHeatTracker;
+            _reportExtortionCrime = reportExtortionCrime;
+            _reportVictimPoliceCall = reportVictimPoliceCall;
             _logger = logger;
             _aiClient = new NpcAiChatClient(logger);
         }
@@ -1419,9 +1428,19 @@ namespace EvoV.AI
             }
 
             NpcContextSnapshot snapshot = BuildContextSnapshot(target, player);
+            if (chosen.Intent == NpcCommandIntent.Intimidate &&
+                _zoneHeatTracker != null &&
+                _zoneHeatTracker.IsGlobalCooldownActive(_lastNowMs, out long remMs))
+            {
+                int sec = Math.Max(1, (int)Math.Ceiling(remMs / 1000.0));
+                _ui.ShowDialogue("EvoV", $"Tunggu {sec} detik sebelum mengancam target lain.", _lastNowMs, "COOLDOWN", isHostile: false);
+                CloseMenu(suppressCombat: false);
+                return;
+            }
+
             NpcInteractionOutcome outcome = NpcInteractionEngine.EvaluateCommand(snapshot, chosen.Intent, _rng.Next(0, 100));
 
-            ApplyOutcome(target, player, snapshot, outcome, chosen.IsHostile, usedLiveAi: false);
+            ApplyOutcome(target, player, snapshot, outcome, chosen.IsHostile, usedLiveAi: false, isIntimidateAction: chosen.Intent == NpcCommandIntent.Intimidate);
             CloseMenu(suppressCombat: false);
         }
 
@@ -1621,7 +1640,8 @@ namespace EvoV.AI
             NpcContextSnapshot snapshot,
             NpcInteractionOutcome outcome,
             bool isHostileCommand,
-            bool usedLiveAi)
+            bool usedLiveAi,
+            bool isIntimidateAction = false)
         {
             if (outcome.TrustDelta != 0)
             {
@@ -1822,6 +1842,32 @@ namespace EvoV.AI
 
             ApplyPhysicalAction(target, player, snapshot, outcome.ResolvedAction);
 
+            bool triggeredRobberyOrExtortion = isIntimidateAction || outcome.CashHandedOver > 0;
+            if (triggeredRobberyOrExtortion)
+            {
+                if (_npcRegistry != null)
+                {
+                    Vector3 tPos = target.Position;
+                    bool isTargetCop = snapshot.Archetype == NpcArchetype.Police;
+                    bool isTargetGang = snapshot.Archetype == NpcArchetype.GangMember || snapshot.Archetype == NpcArchetype.Security;
+                    NpcTrackedState st = _npcRegistry.EnsureTracked(target.Handle, tPos.X, tPos.Y, tPos.Z, isTargetCop, isTargetGang, _lastNowMs);
+                    if (st != null)
+                    {
+                        st.HasBeenExtorted = true;
+                        st.RecentRobberyUntilMs = Math.Max(st.RecentRobberyUntilMs, _lastNowMs + NpcLootEvaluator.LootRobberyLatchMs);
+                        if (outcome.CashHandedOver > 0 || outcome.ResolvedAction == NpcCommandIntent.HandsUp)
+                        {
+                            st.CashDroppedForExtortion = true;
+                            st.PedMoney = 0;
+                            try { EvoVNatives.SetPedMoney(target.Handle, 0); } catch { }
+                        }
+                    }
+                }
+
+                // Sync with NpcBrainModule: Zone Heat, crowd panic, and Witness -> BOLO -> DPO
+                _reportExtortionCrime?.Invoke(_lastNowMs, target.Position, target.Handle, snapshot.ZoneCode, snapshot.PlayerHasFirearm);
+            }
+
             bool shouldReportPolice = snapshot.Archetype != NpcArchetype.GangMember;
             bool isCop = snapshot.Archetype == NpcArchetype.Police;
             if (outcome.ResolvedAction == NpcCommandIntent.HandsUp)
@@ -1830,7 +1876,7 @@ namespace EvoV.AI
             }
             else if (outcome.ResolvedAction == NpcCommandIntent.Flee &&
                      shouldReportPolice &&
-                     (outcome.CashHandedOver > 0 || outcome.TrustDelta <= -8 || outcome.UpdatedMood == NpcMood.Scared))
+                     (triggeredRobberyOrExtortion || outcome.TrustDelta <= -8 || outcome.UpdatedMood == NpcMood.Scared))
             {
                 bool hasPhone = CanPedReportPolice(target, isCop, materializeLoot: true);
                 if (hasPhone)
@@ -2046,9 +2092,14 @@ namespace EvoV.AI
 
             if (_npcRegistry != null && _npcRegistry.States.TryGetValue(ped.Handle, out NpcTrackedState tracked))
             {
-                if (tracked.IsBeingCarried ||
-                    tracked.CurrentState == NpcBehaviorState.Combat ||
-                    tracked.CurrentState == NpcBehaviorState.Fleeing)
+                if (tracked.IsBeingCarried)
+                {
+                    return false;
+                }
+
+                if (!ped.IsDead &&
+                    (tracked.CurrentState == NpcBehaviorState.Combat ||
+                     tracked.CurrentState == NpcBehaviorState.Fleeing))
                 {
                     return false;
                 }
@@ -2060,6 +2111,54 @@ namespace EvoV.AI
             }
 
             return true;
+        }
+
+        public string RegisterOrResolvePedIdentity(int pedHandle, string overrideName = null, string overrideOccupation = null)
+        {
+            if (pedHandle == 0)
+            {
+                return string.Empty;
+            }
+
+            Ped ped = Entity.FromHandle(pedHandle) as Ped;
+            if (ped == null || !ped.Exists())
+            {
+                return string.Empty;
+            }
+
+            NpcArchetype archetype = ResolveArchetype(ped);
+            uint modelHash = unchecked((uint)ped.Model.Hash);
+            NpcPersonalityTrait personality = NpcInteractionEngine.ResolvePersonality(ped.Handle, modelHash, archetype);
+            bool isFemale = ped.Gender == Gender.Female;
+            Vector3 pos = ped.Position;
+            string zoneCode = EvoVNatives.GetNameOfZone(pos.X, pos.Y, pos.Z);
+
+            NpcIdentityProfile baseId = NpcInteractionEngine.ResolveIdentity(
+                ped.Handle,
+                modelHash,
+                archetype,
+                personality,
+                isFemale,
+                zoneCode);
+
+            string resolvedName = !string.IsNullOrWhiteSpace(overrideName) ? overrideName.Trim() : baseId.Name;
+            string resolvedOccupation = !string.IsNullOrWhiteSpace(overrideOccupation) ? overrideOccupation.Trim() : baseId.Occupation;
+
+            _customIdentityByPedHandle[ped.Handle] = new NpcIdentityProfile(
+                resolvedName,
+                resolvedOccupation,
+                baseId.SpeakingStyle,
+                baseId.Quirk);
+
+            return resolvedName;
+        }
+
+        public void UnregisterPedIdentity(int pedHandle)
+        {
+            if (pedHandle != 0)
+            {
+                _customIdentityByPedHandle.Remove(pedHandle);
+            }
         }
 
         private NpcContextSnapshot BuildContextSnapshot(Ped ped, Ped player)
@@ -2093,6 +2192,7 @@ namespace EvoV.AI
                     zoneCode);
 
             bool hasWeapon = false;
+            bool playerHasFirearm = false;
             string weaponName = string.Empty;
             bool isAiming = false;
             int wantedLevel = 0;
@@ -2104,6 +2204,7 @@ namespace EvoV.AI
                 if (currentWeapon != null && currentWeapon.Hash != WeaponHash.Unarmed)
                 {
                     hasWeapon = true;
+                    playerHasFirearm = NpcThreatEvaluator.Classify(currentWeapon.Group) >= WeaponThreat.Pistol;
                     weaponName = currentWeapon.Hash.ToString();
                 }
 
@@ -2173,13 +2274,43 @@ namespace EvoV.AI
             bool isRestrained = false;
             bool isBeingCarried = false;
             bool isWounded = false;
-            if (_npcRegistry != null && _npcRegistry.States.TryGetValue(ped.Handle, out NpcTrackedState tracked))
+            bool hasBeenExtorted = false;
+            bool cashAlreadyTaken = false;
+            bool isRobberyLatchActive = false;
+            int nearbyBystanderCount = 0;
+            if (_npcRegistry != null)
             {
-                isSurrendered = tracked.CurrentState == NpcBehaviorState.Surrendered;
-                isRestrained = tracked.CurrentState == NpcBehaviorState.Restrained;
-                isBeingCarried = tracked.IsBeingCarried;
-                isWounded = !ped.IsDead && tracked.IsDeadOrInjured;
+                if (_npcRegistry.States.TryGetValue(ped.Handle, out NpcTrackedState tracked))
+                {
+                    isSurrendered = tracked.CurrentState == NpcBehaviorState.Surrendered;
+                    isRestrained = tracked.CurrentState == NpcBehaviorState.Restrained;
+                    isBeingCarried = tracked.IsBeingCarried;
+                    isWounded = !ped.IsDead && tracked.IsDeadOrInjured;
+                    hasBeenExtorted = tracked.HasBeenExtorted;
+                    cashAlreadyTaken = tracked.CashDroppedForExtortion;
+                    isRobberyLatchActive = NpcThreatEvaluator.IsRobberyLatchActive(tracked.RecentRobberyUntilMs, _lastNowMs);
+                }
+
+                const float bystanderRadiusSq = 18f * 18f;
+                foreach (KeyValuePair<int, NpcTrackedState> pair in _npcRegistry.States)
+                {
+                    NpcTrackedState other = pair.Value;
+                    if (other == null || other.PedHandle == ped.Handle || other.IsDeadOrInjured || other.IsPlayerCompanion || other.IsBeingCarried)
+                    {
+                        continue;
+                    }
+
+                    float dx = other.X - pos.X;
+                    float dy = other.Y - pos.Y;
+                    float dz = other.Z - pos.Z;
+                    if ((dx * dx) + (dy * dy) + (dz * dz) <= bystanderRadiusSq)
+                    {
+                        nearbyBystanderCount++;
+                    }
+                }
             }
+
+            int zoneHeatLevel = _zoneHeatTracker != null ? _zoneHeatTracker.GetZoneHeat(zoneCode, _lastNowMs) : 0;
 
             int trust = _trustByPedHandle.TryGetValue(ped.Handle, out int storedTrust) ? storedTrust : 0;
             NpcMood mood = _moodByPedHandle.TryGetValue(ped.Handle, out NpcMood storedMood)
@@ -2225,9 +2356,15 @@ namespace EvoV.AI
                 NpcHealthPercent = npcHealthPct,
                 RecentWorldIncident = incident,
                 PlayerHasWeapon = hasWeapon,
+                PlayerHasFirearm = playerHasFirearm,
                 PlayerWeaponName = weaponName,
                 NpcHasWeapon = npcHasWeapon,
                 NpcWeaponName = npcWeaponName,
+                HasBeenExtorted = hasBeenExtorted,
+                CashAlreadyTaken = cashAlreadyTaken,
+                IsRobberyLatchActive = isRobberyLatchActive,
+                NearbyBystanderCount = nearbyBystanderCount,
+                ZoneHeatLevel = zoneHeatLevel,
                 PlayerHasNearbyVehicle = hasVehicle,
                 PlayerVehicleName = vehicleName ?? string.Empty,
                 PlayerVehicleDamaged = vehicleDamaged,

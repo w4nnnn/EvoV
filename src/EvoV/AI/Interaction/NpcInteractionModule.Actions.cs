@@ -746,12 +746,22 @@ namespace EvoV.AI
                     {
                         if (CanPedReportPolice(rec.Ped, rec.IsCop, materializeLoot: true))
                         {
-                            int playerId = EvoVNatives.GetPlayerId();
-                            int curWanted = EvoVNatives.GetPlayerWantedLevel(playerId);
-                            int nextWanted = Math.Min(3, Math.Max(1, curWanted + 1));
-                            EvoVNatives.SetPlayerWantedLevel(playerId, nextWanted, false);
-                            EvoVNatives.SetPlayerWantedLevelNow(playerId);
-                            _ui.ShowDialogue("DISPATCH LSPD", rec.SpeakerName + " melaporkan perampokan ke polisi!", nowMs, "WANTED", isHostile: true);
+                            Vector3 pos = rec.Ped.Position;
+                            string victimZone = EvoVNatives.GetNameOfZone(pos.X, pos.Y, pos.Z);
+                            if (_reportVictimPoliceCall != null)
+                            {
+                                _reportVictimPoliceCall(nowMs, rec.PedHandle, pos, victimZone);
+                            }
+                            else
+                            {
+                                int playerId = EvoVNatives.GetPlayerId();
+                                int curWanted = EvoVNatives.GetPlayerWantedLevel(playerId);
+                                int nextWanted = Math.Min(3, Math.Max(1, curWanted + 1));
+                                EvoVNatives.SetPlayerWantedLevel(playerId, nextWanted, false);
+                                EvoVNatives.SetPlayerWantedLevelNow(playerId);
+                            }
+
+                            _ui.ShowDialogue("DISPATCH LSPD", rec.SpeakerName + " melaporkan perampokan & ciri-cirimu ke polisi!", nowMs, "BOLO / LAPOR", isHostile: true);
                         }
                         else
                         {

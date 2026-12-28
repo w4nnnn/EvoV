@@ -89,6 +89,8 @@ namespace EvoV.Shops
         private readonly InventoryService _inventory;
         private readonly ItemDefCatalog _catalog;
         private readonly Func<int, string, bool> _onDepositBankWage;
+        private readonly Func<int, string, string, string> _registerNpcIdentity;
+        private readonly Action<int> _unregisterNpcIdentity;
         private readonly EvoVLogger _logger;
         private readonly ShopShiftUi _ui = new ShopShiftUi();
         private readonly Random _rng = new Random();
@@ -108,12 +110,16 @@ namespace EvoV.Shops
             InventoryService inventory,
             ItemDefCatalog catalog,
             Func<int, string, bool> onDepositBankWage,
-            EvoVLogger logger)
+            EvoVLogger logger,
+            Func<int, string, string, string> registerNpcIdentity = null,
+            Action<int> unregisterNpcIdentity = null)
         {
             _inventory = inventory ?? throw new ArgumentNullException(nameof(inventory));
             _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
             _onDepositBankWage = onDepositBankWage;
             _logger = logger;
+            _registerNpcIdentity = registerNpcIdentity;
+            _unregisterNpcIdentity = unregisterNpcIdentity;
         }
 
         public bool IsShiftActive => _session != null;
@@ -1132,7 +1138,12 @@ namespace EvoV.Shops
 
             // QueueSlot is assigned dynamically once the shopper finishes browsing all shelves,
             // so a faster shopper never waits behind a slower multi-stop shopper when the counter is free.
-            ShiftCustomerOrder pendingOrder = _session.PrepareNextCustomerOrder(_catalog, _rng, nowMs);
+            string syncedCustomerName = _registerNpcIdentity?.Invoke(handle, null, null);
+            ShiftCustomerOrder pendingOrder = _session.PrepareNextCustomerOrder(
+                _catalog,
+                _rng,
+                nowMs,
+                overrideCustomerName: syncedCustomerName);
             int distinctItems = pendingOrder != null && pendingOrder.Items.Count > 0
                 ? pendingOrder.Items.Count
                 : 1;
@@ -1430,12 +1441,14 @@ namespace EvoV.Shops
             return ped;
         }
 
-        private static void DeletePedHandle(int handle)
+        private void DeletePedHandle(int handle)
         {
             if (handle == 0)
             {
                 return;
             }
+
+            _unregisterNpcIdentity?.Invoke(handle);
 
             try
             {

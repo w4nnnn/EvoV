@@ -7,6 +7,7 @@ using EvoV.Diagnostics;
 using EvoV.GameBridge;
 using EvoV.Interiors;
 using EvoV.Persistence;
+using EvoV.Shops;
 using EvoV.Survival;
 using GTA;
 using GTA.Math;
@@ -34,6 +35,8 @@ namespace EvoV.Phone
         private readonly PhoneStore _store;
         private readonly Func<bool> _isBlocked;
         private readonly Func<PropertyModule> _propertyModuleProvider;
+        private readonly Func<ShopBusinessService> _shopBusinessServiceProvider;
+        private readonly Func<string, bool> _openBusinessRemotePortalHandler;
         private readonly Func<bool> _hasPhoneProvider;
         private readonly EvoVLogger _logger;
 
@@ -80,19 +83,24 @@ namespace EvoV.Phone
             EvoVLogger logger = null,
             Func<PropertyModule> propertyModuleProvider = null,
             Func<bool> hasPhoneProvider = null,
-            string storageRoot = null)
+            string storageRoot = null,
+            Func<ShopBusinessService> shopBusinessServiceProvider = null,
+            Func<string, bool> openBusinessRemotePortalHandler = null)
         {
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _survivalState = survivalState ?? throw new ArgumentNullException(nameof(survivalState));
             _store = store ?? throw new ArgumentNullException(nameof(store));
             _isBlocked = isBlocked ?? (() => false);
             _propertyModuleProvider = propertyModuleProvider;
+            _shopBusinessServiceProvider = shopBusinessServiceProvider;
+            _openBusinessRemotePortalHandler = openBusinessRemotePortalHandler;
             _hasPhoneProvider = hasPhoneProvider ?? (() => true);
             _logger = logger;
 
             _state = new PhoneState
             {
-                PropertyStatusResolver = id => _propertyModuleProvider?.Invoke()?.Service?.GetAccessStatus(id) ?? PropertyAccessStatus.Locked
+                PropertyStatusResolver = id => _propertyModuleProvider?.Invoke()?.Service?.GetAccessStatus(id) ?? PropertyAccessStatus.Locked,
+                BusinessStatusResolver = id => _shopBusinessServiceProvider?.Invoke()?.GetStatus(id) ?? ShopBusinessStatus.Available
             };
             _ui = new PhoneUi(storageRoot);
             _service = new PhoneService(
@@ -361,7 +369,8 @@ namespace EvoV.Phone
                 PhoneLabels.FormatDayOfWeek(EvoVNatives.GetClockDayOfWeek()),
                 bankBalance,
                 cashBalance,
-                _propertyModuleProvider?.Invoke()?.Service);
+                _propertyModuleProvider?.Invoke()?.Service,
+                _shopBusinessServiceProvider?.Invoke());
         }
 
         private void HandleActionResult(PhoneActionResult result)
@@ -487,6 +496,29 @@ namespace EvoV.Phone
                     PlayUiSound("CANCEL", "HUD_FRONTEND_DEFAULT_SOUNDSET");
                     CleanupVisuals();
                     SaveIfDirty(force: false);
+                    break;
+
+                case PhoneActionKind.OpenBusinessRemotePortal:
+                    if (_openBusinessRemotePortalHandler != null && !string.IsNullOrWhiteSpace(result.PropertyId))
+                    {
+                        StopRingSound();
+                        _pendingCallChat = null;
+                        _state.Close(_lastNowMs);
+                        CleanupVisuals();
+                        SaveIfDirty(force: false);
+                        if (_openBusinessRemotePortalHandler(result.PropertyId))
+                        {
+                            PlayUiSound("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                        }
+                        else
+                        {
+                            PlayUiSound("ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                        }
+                    }
+                    else
+                    {
+                        PlayUiSound("ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                    }
                     break;
             }
         }
