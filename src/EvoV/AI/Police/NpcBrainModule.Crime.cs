@@ -49,11 +49,16 @@ namespace EvoV.AI
                     }
 
                     int handle = p.Handle;
+                    if (_isExternalManagedPed != null && _isExternalManagedPed(handle))
+                    {
+                        continue;
+                    }
+
                     Vector3 pos = p.Position;
                     int pedType = EvoVNatives.GetPedType(handle);
                     uint relHash = EvoVNatives.GetPedRelationshipGroupHash(handle);
                     bool isCop = pedType == 6 || pedType == 27 || _copRelHashes.Contains(relHash);
-                    bool isGang = !isCop && (pedType == 20 || pedType == 29 || _gangRelHashes.Contains(relHash));
+                    bool isGang = !isCop && (pedType == 20 || pedType == 26 || pedType == 29 || _gangRelHashes.Contains(relHash));
                     bool isDeadOrInjured = p.IsDead || p.IsInjured;
                     Weapon curWep = p.Weapons?.Current;
                     bool hasWeapon = curWep != null && curWep.Hash != WeaponHash.Unarmed;
@@ -426,7 +431,7 @@ namespace EvoV.AI
             int pedType = EvoVNatives.GetPedType(pedHandle);
             uint relHash = EvoVNatives.GetPedRelationshipGroupHash(pedHandle);
             isCop = pedType == 6 || pedType == 27 || (_copRelHashes != null && _copRelHashes.Contains(relHash));
-            isGangOrSecurity = !isCop && (pedType == 20 || pedType == 29 || (_gangRelHashes != null && _gangRelHashes.Contains(relHash)));
+            isGangOrSecurity = !isCop && (pedType == 20 || pedType == 26 || pedType == 29 || (_gangRelHashes != null && _gangRelHashes.Contains(relHash)));
         }
 
         internal void ReportBodyLootCrime(long nowMs, Vector3 bodyPos, int victimHandle)

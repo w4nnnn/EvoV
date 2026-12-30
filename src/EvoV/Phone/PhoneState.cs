@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using EvoV.Core;
+using EvoV.Gangs;
 using EvoV.Interiors;
 using EvoV.Shops;
 
@@ -15,7 +16,7 @@ namespace EvoV.Phone
         public const int MaxMessages = 50;
         public const int MaxTransactions = 30;
         public const int MaxContacts = 24;
-        public const int HomeAppCount = 6;
+        public const int HomeAppCount = 7;
         public const int HomeGridColumns = 3;
         public const int SettingsRowCount = 4;
         public const int MessagesVisibleRows = 6;
@@ -24,6 +25,7 @@ namespace EvoV.Phone
         public const int BusinessVisibleRows = 4;
         public const int RetailPortalVisibleRows = 4;
         public const int ContactsVisibleRows = 5;
+        public const int GangsVisibleRows = 5;
         public const int PropertyDetailActionCount = 3;
         public const int ActiveCallActionCount = 3;
         public const int MaxInputLength = 120;
@@ -57,6 +59,8 @@ namespace EvoV.Phone
         private int _businessScrollOffset;
         private int _retailPortalSelectedIndex;
         private int _retailPortalScrollOffset;
+        private int _gangsSelectedIndex;
+        private int _gangsScrollOffset;
         private string _openPropertyId = string.Empty;
         private int _propertyDetailActionIndex;
         private int _contactsSelectedIndex;
@@ -121,6 +125,12 @@ namespace EvoV.Phone
         public int RetailPortalSelectedIndex => _retailPortalSelectedIndex;
 
         public int RetailPortalScrollOffset => _retailPortalScrollOffset;
+
+        public int GangsSelectedIndex => _gangsSelectedIndex;
+
+        public int GangsScrollOffset => _gangsScrollOffset;
+
+        public Func<GangService> GangServiceProvider { get; set; }
 
         public string OpenPropertyId => _openPropertyId;
 
@@ -699,6 +709,15 @@ namespace EvoV.Phone
                     }
                     break;
 
+                case PhoneScreen.GangsHub:
+                    int gangsUpCount = GetGangsHubItemCount();
+                    if (gangsUpCount > 0)
+                    {
+                        _gangsSelectedIndex = Math.Max(0, _gangsSelectedIndex - 1);
+                        EnsureGangsScrollInBounds(gangsUpCount);
+                    }
+                    break;
+
                 case PhoneScreen.ActiveCall:
                     if (_activeCallPhase == PhoneCallPhase.Connected && !_isTypingInput)
                     {
@@ -779,6 +798,15 @@ namespace EvoV.Phone
                     {
                         _retailPortalSelectedIndex = Math.Min(portalDown.Count - 1, _retailPortalSelectedIndex + 1);
                         EnsureRetailPortalScrollInBounds(portalDown.Count);
+                    }
+                    break;
+
+                case PhoneScreen.GangsHub:
+                    int gangsDownCount = GetGangsHubItemCount();
+                    if (gangsDownCount > 0)
+                    {
+                        _gangsSelectedIndex = Math.Min(gangsDownCount - 1, _gangsSelectedIndex + 1);
+                        EnsureGangsScrollInBounds(gangsDownCount);
                     }
                     break;
 
@@ -909,6 +937,9 @@ namespace EvoV.Phone
                 case PhoneScreen.RetailPortal:
                     return ActivateSelectedRetailPortalStore();
 
+                case PhoneScreen.GangsHub:
+                    return ActivateSelectedGangsHubItem();
+
                 case PhoneScreen.ActiveCall:
                     if (_activeCallPhase == PhoneCallPhase.Connected && !_isTypingInput)
                     {
@@ -975,6 +1006,7 @@ namespace EvoV.Phone
                 case PhoneScreen.PropertyList:
                 case PhoneScreen.ContactsList:
                 case PhoneScreen.RetailPortal:
+                case PhoneScreen.GangsHub:
                     _currentScreen = PhoneScreen.Home;
                     return new PhoneActionResult(PhoneActionKind.UiClick);
 
@@ -1126,6 +1158,13 @@ namespace EvoV.Phone
                     EnsureRetailPortalScrollInBounds(managedBiz.Count);
                     return new PhoneActionResult(PhoneActionKind.UiClick);
 
+                case PhoneAppId.Gangs:
+                    _currentScreen = PhoneScreen.GangsHub;
+                    int gangsCount = GetGangsHubItemCount();
+                    _gangsSelectedIndex = EvoVMath.ClampInt(_gangsSelectedIndex, 0, Math.Max(0, gangsCount - 1));
+                    EnsureGangsScrollInBounds(gangsCount);
+                    return new PhoneActionResult(PhoneActionKind.UiClick);
+
                 default:
                     return PhoneActionResult.None;
             }
@@ -1159,6 +1198,98 @@ namespace EvoV.Phone
 
             int maxOffset = Math.Max(0, totalCount - RetailPortalVisibleRows);
             _retailPortalScrollOffset = EvoVMath.ClampInt(_retailPortalScrollOffset, 0, maxOffset);
+        }
+
+        private int GetGangsHubItemCount()
+        {
+            GangService gangService = GangServiceProvider?.Invoke();
+            if (gangService == null)
+            {
+                return 0;
+            }
+
+            if (!gangService.HasGang)
+            {
+                return gangService.GetBuiltinFactions().Count + 1;
+            }
+
+            return 3 + gangService.GetAllZoneDefinitions().Count + 1;
+        }
+
+        private void EnsureGangsScrollInBounds(int totalCount)
+        {
+            if (_gangsSelectedIndex < _gangsScrollOffset)
+            {
+                _gangsScrollOffset = _gangsSelectedIndex;
+            }
+            else if (_gangsSelectedIndex >= _gangsScrollOffset + GangsVisibleRows)
+            {
+                _gangsScrollOffset = _gangsSelectedIndex - GangsVisibleRows + 1;
+            }
+
+            int maxOffset = Math.Max(0, totalCount - GangsVisibleRows);
+            _gangsScrollOffset = EvoVMath.ClampInt(_gangsScrollOffset, 0, maxOffset);
+        }
+
+        private PhoneActionResult ActivateSelectedGangsHubItem()
+        {
+            GangService gangService = GangServiceProvider?.Invoke();
+            if (gangService == null)
+            {
+                return PhoneActionResult.None;
+            }
+
+            if (!gangService.HasGang)
+            {
+                if (_gangsSelectedIndex == 0)
+                {
+                    _gangsSelectedIndex = 0;
+                    _gangsScrollOffset = 0;
+                    return new PhoneActionResult(PhoneActionKind.GangCreateCustom, propertyId: "EvoV Syndicate");
+                }
+
+                IReadOnlyList<GangDefinition> factions = gangService.GetBuiltinFactions();
+                int idx = _gangsSelectedIndex - 1;
+                if (idx >= 0 && idx < factions.Count)
+                {
+                    _gangsSelectedIndex = 0;
+                    _gangsScrollOffset = 0;
+                    return new PhoneActionResult(PhoneActionKind.GangJoinFaction, propertyId: factions[idx].Id);
+                }
+
+                return PhoneActionResult.None;
+            }
+
+            IReadOnlyList<TurfZoneDefinition> zones = gangService.GetAllZoneDefinitions();
+            if (_gangsSelectedIndex == 0)
+            {
+                return new PhoneActionResult(PhoneActionKind.GangToggleIncomeMode);
+            }
+
+            if (_gangsSelectedIndex == 1)
+            {
+                return new PhoneActionResult(PhoneActionKind.GangCollectDirtyCash);
+            }
+
+            if (_gangsSelectedIndex == 2)
+            {
+                return new PhoneActionResult(PhoneActionKind.GangCallBackup);
+            }
+
+            int zoneIdx = _gangsSelectedIndex - 3;
+            if (zoneIdx >= 0 && zoneIdx < zones.Count)
+            {
+                return new PhoneActionResult(PhoneActionKind.GangUpgradeOrWaypointZone, propertyId: zones[zoneIdx].ZoneId);
+            }
+
+            if (_gangsSelectedIndex == 3 + zones.Count)
+            {
+                _gangsSelectedIndex = 0;
+                _gangsScrollOffset = 0;
+                return new PhoneActionResult(PhoneActionKind.GangLeave);
+            }
+
+            return PhoneActionResult.None;
         }
 
         private PhoneActionResult ActivateSelectedBusiness()

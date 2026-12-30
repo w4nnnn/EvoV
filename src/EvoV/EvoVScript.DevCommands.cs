@@ -145,5 +145,25 @@ namespace EvoV
                 EvoVToast.Post("~y~Dev Mode NONAKTIF:~s~ Status normal & tas asli dipulihkan.", false);
             }
         }
+
+        private string HandleDevGangAction(string actionId)
+        {
+            if (!_isSandboxActive || _gangModule == null || string.IsNullOrWhiteSpace(actionId))
+            {
+                return null;
+            }
+
+            long nowMs = _sessionStopwatch != null ? _sessionStopwatch.ElapsedMilliseconds : 0L;
+            switch (actionId)
+            {
+                case "claim": return _gangModule.DevClaimCurrentZone();
+                case "raid": return _gangModule.DevTriggerRivalRaid(nowMs);
+                case "income": return _gangModule.DevForceIncomeTick();
+                case "clear_heat": return _gangModule.DevClearHeat();
+                case "diplo_up": return _gangModule.DevAdjustPrimaryRivalDiplomacy(50);
+                case "diplo_down": return _gangModule.DevAdjustPrimaryRivalDiplomacy(-50);
+                default: return null;
+            }
+        }
     }
 }

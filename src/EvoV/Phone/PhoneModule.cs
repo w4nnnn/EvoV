@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using EvoV.Core;
 using EvoV.Diagnostics;
+using EvoV.Gangs;
 using EvoV.GameBridge;
 using EvoV.Interiors;
 using EvoV.Persistence;
@@ -37,6 +38,7 @@ namespace EvoV.Phone
         private readonly Func<PropertyModule> _propertyModuleProvider;
         private readonly Func<ShopBusinessService> _shopBusinessServiceProvider;
         private readonly Func<string, bool> _openBusinessRemotePortalHandler;
+        private readonly Func<GangModule> _gangModuleProvider;
         private readonly Func<bool> _hasPhoneProvider;
         private readonly EvoVLogger _logger;
 
@@ -85,7 +87,8 @@ namespace EvoV.Phone
             Func<bool> hasPhoneProvider = null,
             string storageRoot = null,
             Func<ShopBusinessService> shopBusinessServiceProvider = null,
-            Func<string, bool> openBusinessRemotePortalHandler = null)
+            Func<string, bool> openBusinessRemotePortalHandler = null,
+            Func<GangModule> gangModuleProvider = null)
         {
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _survivalState = survivalState ?? throw new ArgumentNullException(nameof(survivalState));
@@ -94,13 +97,15 @@ namespace EvoV.Phone
             _propertyModuleProvider = propertyModuleProvider;
             _shopBusinessServiceProvider = shopBusinessServiceProvider;
             _openBusinessRemotePortalHandler = openBusinessRemotePortalHandler;
+            _gangModuleProvider = gangModuleProvider;
             _hasPhoneProvider = hasPhoneProvider ?? (() => true);
             _logger = logger;
 
             _state = new PhoneState
             {
                 PropertyStatusResolver = id => _propertyModuleProvider?.Invoke()?.Service?.GetAccessStatus(id) ?? PropertyAccessStatus.Locked,
-                BusinessStatusResolver = id => _shopBusinessServiceProvider?.Invoke()?.GetStatus(id) ?? ShopBusinessStatus.Available
+                BusinessStatusResolver = id => _shopBusinessServiceProvider?.Invoke()?.GetStatus(id) ?? ShopBusinessStatus.Available,
+                GangServiceProvider = () => _gangModuleProvider?.Invoke()?.Service
             };
             _ui = new PhoneUi(storageRoot);
             _service = new PhoneService(
@@ -370,7 +375,8 @@ namespace EvoV.Phone
                 bankBalance,
                 cashBalance,
                 _propertyModuleProvider?.Invoke()?.Service,
-                _shopBusinessServiceProvider?.Invoke());
+                _shopBusinessServiceProvider?.Invoke(),
+                _gangModuleProvider?.Invoke()?.Service);
         }
 
         private void HandleActionResult(PhoneActionResult result)
@@ -518,6 +524,84 @@ namespace EvoV.Phone
                     else
                     {
                         PlayUiSound("ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                    }
+                    break;
+
+                case PhoneActionKind.GangJoinFaction:
+                    {
+                        GangModule gangMod = _gangModuleProvider?.Invoke();
+                        bool ok = gangMod != null && gangMod.JoinFaction(result.PropertyId).Success;
+                        PlayUiSound(ok ? "SELECT" : "ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                    }
+                    break;
+
+                case PhoneActionKind.GangCreateCustom:
+                    {
+                        GangModule gangMod = _gangModuleProvider?.Invoke();
+                        bool ok = gangMod != null && gangMod.CreateCustomGang(result.PropertyId ?? "EvoV Syndicate").Success;
+                        PlayUiSound(ok ? "SELECT" : "ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                    }
+                    break;
+
+                case PhoneActionKind.GangLeave:
+                    {
+                        GangModule gangMod = _gangModuleProvider?.Invoke();
+                        bool ok = gangMod != null && gangMod.LeaveGang().Success;
+                        PlayUiSound(ok ? "SELECT" : "ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                    }
+                    break;
+
+                case PhoneActionKind.GangToggleIncomeMode:
+                    {
+                        GangModule gangMod = _gangModuleProvider?.Invoke();
+                        if (gangMod != null)
+                        {
+                            gangMod.ToggleIncomeMode();
+                            PlayUiSound("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                        }
+                    }
+                    break;
+
+                case PhoneActionKind.GangCollectDirtyCash:
+                    {
+                        GangModule gangMod = _gangModuleProvider?.Invoke();
+                        bool ok = gangMod != null && gangMod.TryCollectDirtyCash();
+                        PlayUiSound(ok ? "SELECT" : "ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                    }
+                    break;
+
+                case PhoneActionKind.GangCallBackup:
+                    {
+                        GangModule gangMod = _gangModuleProvider?.Invoke();
+                        bool ok = gangMod != null && gangMod.TryCallBackup(_lastNowMs).Success;
+                        PlayUiSound(ok ? "SELECT" : "ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                    }
+                    break;
+
+                case PhoneActionKind.GangUpgradeOrWaypointZone:
+                    {
+                        GangModule gangMod = _gangModuleProvider?.Invoke();
+                        if (gangMod != null && !string.IsNullOrWhiteSpace(result.PropertyId))
+                        {
+                            TurfZoneState zst = gangMod.Service.GetZoneState(result.PropertyId);
+                            bool isOwned = zst != null &&
+                                string.Equals(zst.OwnerGangId, gangMod.Service.PlayerGangId, StringComparison.OrdinalIgnoreCase);
+                            bool ok;
+                            if (isOwned && zst.StrengthLevel < GangService.MaxStrengthLevel)
+                            {
+                                ok = gangMod.UpgradeZone(result.PropertyId).Success;
+                            }
+                            else if (!isOwned)
+                            {
+                                ok = gangMod.TryStartZoneAttack(result.PropertyId, _lastNowMs).Success;
+                            }
+                            else
+                            {
+                                ok = gangMod.SetZoneWaypoint(result.PropertyId);
+                            }
+
+                            PlayUiSound(ok ? "SELECT" : "ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                        }
                     }
                     break;
             }

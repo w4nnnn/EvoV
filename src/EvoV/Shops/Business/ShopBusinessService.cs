@@ -43,6 +43,18 @@ namespace EvoV.Shops
 
         public ActiveShopOperationalEvent ActiveOperationalEvent => _activeEvent;
 
+        public Func<string, ShopTurfModifier> TurfModifierResolver { get; set; }
+
+        public ShopTurfModifier GetTurfModifier(string storeId)
+        {
+            if (TurfModifierResolver == null || string.IsNullOrWhiteSpace(storeId))
+            {
+                return ShopTurfModifier.Neutral;
+            }
+
+            return TurfModifierResolver(storeId);
+        }
+
         public int GetLastSaleAmount(string storeId)
         {
             if (string.IsNullOrWhiteSpace(storeId))
@@ -1173,7 +1185,8 @@ namespace EvoV.Shops
             double actualBurnPercent = (consumedUnits * 100.0) / totalCap;
             double effectiveCycleRev = spec.GetEffectiveRevenuePerCycle(rec.IsOwned);
             double staffValueMult = ShopStaffCatalog.GetSaleValueMultiplier(activeStaff);
-            int scaledDollars = Math.Max(8, (int)Math.Round((actualBurnPercent / 100.0) * effectiveCycleRev * staffValueMult));
+            double turfRevMult = GetTurfModifier(spec.StoreId).RevenueMultiplier;
+            int scaledDollars = Math.Max(8, (int)Math.Round((actualBurnPercent / 100.0) * effectiveCycleRev * staffValueMult * turfRevMult));
 
             int room = Math.Max(0, spec.SafeCapacity - rec.SafeCash);
             int credited = Math.Min(room, scaledDollars);
@@ -1392,7 +1405,8 @@ namespace EvoV.Shops
                         int stolen = 0;
                         ShopStaffMember dutyStaff = target != null ? GetActiveStaffForHour(target.StoreId, inGameHour) : null;
                         double reduction = ShopStaffCatalog.GetThiefLossReductionFraction(dutyStaff);
-                        double effectiveLossPercent = expired.ThiefLossPercent * (1.0 - reduction);
+                        double turfLossMult = target != null ? GetTurfModifier(target.StoreId).ThiefLossMultiplier : 1.0;
+                        double effectiveLossPercent = expired.ThiefLossPercent * (1.0 - reduction) * turfLossMult;
 
                         if (target != null && target.Status != ShopBusinessStatus.Available && target.SafeCash > 0)
                         {
@@ -1422,8 +1436,10 @@ namespace EvoV.Shops
                         ? rng.Next(managedStores.Count)
                         : (_eventRollCounter++ % managedStores.Count);
                     ShopBusinessRecord chosen = managedStores[idx];
+                    double turfRiskMult = GetTurfModifier(chosen.StoreId).ThiefRiskMultiplier;
+                    double thiefChance = Math.Max(0.05, Math.Min(0.85, 0.45 * turfRiskMult));
                     bool rollThief = rng != null
-                        ? rng.NextDouble() < 0.45
+                        ? rng.NextDouble() < thiefChance
                         : ((_eventRollCounter++ % 2) == 1);
                     ShopOperationalEventKind kind = rollThief
                         ? ShopOperationalEventKind.ThiefDisturbance

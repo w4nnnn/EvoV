@@ -11,7 +11,8 @@ namespace EvoV.Phone
         Settings = 2,
         Property = 3,
         Contacts = 4,
-        RetailPortal = 5
+        RetailPortal = 5,
+        Gangs = 6
     }
 
     public enum PhoneScreen
@@ -26,7 +27,8 @@ namespace EvoV.Phone
         ContactsList = 7,
         ActiveCall = 8,
         SmsCompose = 9,
-        RetailPortal = 10
+        RetailPortal = 10,
+        GangsHub = 11
     }
 
     public enum PhoneCallPhase
@@ -69,7 +71,14 @@ namespace EvoV.Phone
         CallActionMeet = 11,
         CallActionChat = 12,
         CallActionHangup = 13,
-        OpenBusinessRemotePortal = 14
+        OpenBusinessRemotePortal = 14,
+        GangJoinFaction = 15,
+        GangCreateCustom = 16,
+        GangLeave = 17,
+        GangUpgradeOrWaypointZone = 18,
+        GangToggleIncomeMode = 19,
+        GangCollectDirtyCash = 20,
+        GangCallBackup = 21
     }
 
     public readonly struct PhoneActionResult

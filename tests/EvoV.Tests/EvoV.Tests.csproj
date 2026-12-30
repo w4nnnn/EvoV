@@ -68,6 +68,7 @@
     <Compile Remove="..\..\src\EvoV\Fishing\FishingShopUi*.cs" />
     <Compile Remove="..\..\src\EvoV\Phone\*Module.cs" />
     <Compile Remove="..\..\src\EvoV\Phone\PhoneUi*.cs" />
+    <Compile Remove="..\..\src\EvoV\Gangs\*Module*.cs" />
     <Compile Remove="..\..\src\EvoV\Phone\*Ui.cs" />
     <Compile Remove="..\..\src\EvoV\Banking\*Module.cs" />
     <Compile Remove="..\..\src\EvoV\Banking\*Ui.cs" />

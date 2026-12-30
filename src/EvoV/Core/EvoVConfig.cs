@@ -113,6 +113,9 @@ namespace EvoV.Core
         [DataMember]
         public bool AiEnableThinking { get; set; }
 
+        [DataMember]
+        public bool SuppressPoliceDuringGangWar { get; set; }
+
         /// <summary>
         /// Creates a new configuration populated with EvoV Step 1 defaults tuned for GTX 1650 / i3-12100F hardware.
         /// </summary>
@@ -171,6 +174,7 @@ namespace EvoV.Core
             AiApiKey = string.Empty;
             AiTimeoutMs = 8000;
             AiEnableThinking = false;
+            SuppressPoliceDuringGangWar = false;
         }
     }
 }

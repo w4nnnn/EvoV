@@ -81,6 +81,8 @@ namespace EvoV.AI
             "GANG_2",
             "GANG_9",
             "GANG_10",
+            "EVOV_WAR_ALLY",
+            "EVOV_WAR_ENEMY",
             "SECURITY_GUARD",
             "PRIVATE_SECURITY"
         };
@@ -90,6 +92,7 @@ namespace EvoV.AI
         private readonly PedCashPickupModule _cashPickupModule;
         private readonly Func<bool> _isCreatorOpen;
         private readonly Func<bool> _isMenuOpen;
+        private readonly Func<int, bool> _isExternalManagedPed;
         private readonly EvoVLogger _logger;
 
         private readonly NpcRegistry _registry = new NpcRegistry();
@@ -164,13 +167,15 @@ namespace EvoV.AI
             PedCashPickupModule cashPickupModule,
             Func<bool> isCreatorOpen = null,
             Func<bool> isMenuOpen = null,
-            EvoVLogger logger = null)
+            EvoVLogger logger = null,
+            Func<int, bool> isExternalManagedPed = null)
         {
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _survivalState = survivalState ?? throw new ArgumentNullException(nameof(survivalState));
             _cashPickupModule = cashPickupModule ?? throw new ArgumentNullException(nameof(cashPickupModule));
             _isCreatorOpen = isCreatorOpen;
             _isMenuOpen = isMenuOpen;
+            _isExternalManagedPed = isExternalManagedPed;
             _logger = logger;
             NpcRegistry.ZoneResolver = (x, y, z) => EvoVNatives.GetNameOfZone(x, y, z);
         }

@@ -9,6 +9,7 @@ using EvoV.Character;
 using EvoV.Core;
 using EvoV.Diagnostics;
 using EvoV.Fishing;
+using EvoV.Gangs;
 using EvoV.GameBridge;
 using EvoV.Interiors;
 using EvoV.Inventory;
@@ -58,6 +59,7 @@ namespace EvoV
         private readonly PropertyModule _propertyModule;
         private readonly ShopModule _shopModule;
         private readonly FishingModule _fishingModule;
+        private readonly GangModule _gangModule;
         private readonly PhoneModule _phoneModule;
         private readonly BankingModule _bankingModule;
         private readonly PlayerWeaponAnimModule _playerWeaponAnimModule;
@@ -139,13 +141,16 @@ namespace EvoV
             var storyIsolation = new StoryIsolationModule(
                 _config,
                 _logger,
-                allowNaturalWanted: () => _npcBrainModule != null && _npcBrainModule.ShouldAllowNaturalWanted(),
+                allowNaturalWanted: () =>
+                    (_npcBrainModule != null && _npcBrainModule.ShouldAllowNaturalWanted()) &&
+                    (_gangModule == null || !_gangModule.ShouldSuppressPolice),
                 isProtectedBlipHandle: blipHandle =>
                     (_npcBrainModule != null && _npcBrainModule.IsProtectedBlipHandle(blipHandle)) ||
                     (_npcInteractionModule != null && _npcInteractionModule.IsProtectedBlipHandle(blipHandle)) ||
                     (_interiorModule != null && _interiorModule.IsProtectedBlipHandle(blipHandle)) ||
                     (_shopModule != null && _shopModule.IsProtectedBlipHandle(blipHandle)) ||
-                    (_fishingModule != null && _fishingModule.IsProtectedBlipHandle(blipHandle)));
+                    (_fishingModule != null && _fishingModule.IsProtectedBlipHandle(blipHandle)) ||
+                    (_gangModule != null && _gangModule.IsProtectedBlipHandle(blipHandle)));
             var worldDensity = new WorldDensityModule(_config, _logger);
             _respawnManager = new RespawnManager(_survivalState, _appearanceService, _logger, () => _inventoryService);
             _cashPickupModule = new PedCashPickupModule(_survivalState, _walletService, _logger);
@@ -155,7 +160,8 @@ namespace EvoV
                 _cashPickupModule,
                 isCreatorOpen: () => _creatorMenu != null && _creatorMenu.IsOpen,
                 isMenuOpen: () => _mainMenu != null && _mainMenu.IsOpen,
-                _logger);
+                _logger,
+                isExternalManagedPed: handle => _gangModule != null && _gangModule.IsProtectedGangPed(handle));
 
             _scheduler.Register(storyIsolation);
             _scheduler.Register(worldDensity);
@@ -222,7 +228,8 @@ namespace EvoV
                 },
                 isProtectedPed: handle =>
                     (_npcInteractionModule != null && _npcInteractionModule.IsProtectedCompanion(handle)) ||
-                    (_npcBrainModule != null && _npcBrainModule.IsPedProtectedInSafehouse(handle)),
+                    (_npcBrainModule != null && _npcBrainModule.IsPedProtectedInSafehouse(handle)) ||
+                    (_gangModule != null && _gangModule.IsProtectedGangPed(handle)),
                 getFollowingCompanionHandles: () => _npcInteractionModule != null
                     ? _npcInteractionModule.GetFollowingCompanionHandles()
                     : Array.Empty<int>());
@@ -306,6 +313,51 @@ namespace EvoV
                 });
             _scheduler.Register(_fishingModule);
 
+            var gangStore = new GangStore(profilesDir, _logger);
+            _gangModule = new GangModule(
+                _config,
+                gangStore,
+                _survivalState,
+                _inventoryService,
+                tryApplyBankDelta: (delta, reason, txTitle) =>
+                    _isSandboxActive && delta != 0 && _survivalState != null && _survivalState.TryApplyBankDelta(
+                        delta,
+                        reason,
+                        (title, d) => _phoneModule?.RecordExternalTransaction(title, d, isBankAccount: true),
+                        txTitle),
+                storageRoot: storageRoot,
+                logger: _logger,
+                zoneHeatProvider: (zoneCode, nowMs) =>
+                    _npcBrainModule != null ? _npcBrainModule.ZoneHeat.GetZoneHeat(zoneCode, nowMs) : 0,
+                isInsideInterior: () =>
+                    !string.IsNullOrWhiteSpace(_survivalState?.ActiveProfile?.ActiveInteriorId),
+                phoneServiceProvider: () => _phoneModule?.Service);
+            _scheduler.Register(_gangModule);
+
+            if (_shopModule?.BusinessService != null)
+            {
+                _shopModule.BusinessService.TurfModifierResolver = storeId =>
+                {
+                    if (_gangModule == null)
+                    {
+                        return ShopTurfModifier.Neutral;
+                    }
+
+                    GangShopTurfImpact impact = _gangModule.Service.EvaluateShopTurfImpact(storeId);
+                    string label = impact.Status == GangShopTurfStatus.ProtectedByPlayerGang
+                        ? $"Dilindungi {impact.OwnerGangName}"
+                        : (impact.Status == GangShopTurfStatus.ExtortedByRivalGang
+                            ? $"Palak {impact.OwnerGangName} (-15%)"
+                            : "Netral");
+
+                    return new ShopTurfModifier(
+                        impact.RevenueMultiplier,
+                        impact.ThiefRiskMultiplier,
+                        impact.ThiefLossMultiplier,
+                        label);
+                };
+            }
+
             var phoneStore = new PhoneStore(profilesDir, _logger);
             _phoneModule = new PhoneModule(
                 _config,
@@ -317,7 +369,8 @@ namespace EvoV
                 hasPhoneProvider: () => _inventoryService != null && _inventoryService.Inventory.GetTotalAmount("phone") > 0,
                 storageRoot: storageRoot,
                 shopBusinessServiceProvider: () => _shopModule?.BusinessService,
-                openBusinessRemotePortalHandler: storeId => _shopModule != null && _shopModule.TryOpenRemotePortal(storeId));
+                openBusinessRemotePortalHandler: storeId => _shopModule != null && _shopModule.TryOpenRemotePortal(storeId),
+                gangModuleProvider: () => _gangModule);
             _scheduler.Register(_phoneModule);
 
             var bankingStore = new BankingStore(profilesDir, _logger);
@@ -466,6 +519,7 @@ namespace EvoV
                     _phoneModule.DeleteProfile(profileId);
                     _fishingModule.DeleteProfile(profileId);
                     _shopModule.DeleteProfile(profileId);
+                    _gangModule.DeleteProfile(profileId);
                 },
                 devAddCash: HandleDevAddCash,
                 devResetCash: HandleDevResetCash,
@@ -475,7 +529,8 @@ namespace EvoV
                 devRefillVitals: HandleDevRefillVitals,
                 devClearInventory: HandleDevClearInventory,
                 onDevModeChanged: HandleDevModeChanged,
-                devDoorLocks: _devDoorLocks);
+                devDoorLocks: _devDoorLocks,
+                devGangAction: HandleDevGangAction);
 
             _sessionStopwatch = Stopwatch.StartNew();
 
@@ -498,6 +553,12 @@ namespace EvoV
                 {
                     _recoveredStartupCashBackup = true;
                     _walletService.RecoverPendingBackupIfPresent();
+                }
+
+                // Skip all module ticks and HUD/menu rendering while GTA V Pause Menu / Map is open.
+                if (Game.IsPaused)
+                {
+                    return;
                 }
 
                 _pool.Process();
@@ -563,6 +624,11 @@ namespace EvoV
                     _isSandboxActive ? _npcBrainModule.CurrentStatusSnapshot : null,
                     contextPrompt,
                     suppressStatusBars);
+
+                if (_isSandboxActive)
+                {
+                    _gangModule?.DrawWarHud(_sessionStopwatch.ElapsedMilliseconds, suppressStatusBars);
+                }
             }
             catch (Exception ex)
             {

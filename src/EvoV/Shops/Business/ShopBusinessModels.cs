@@ -794,4 +794,26 @@ namespace EvoV.Shops
         public long LifetimeNetCashflow { get; }
         public double RoiPercent { get; }
     }
+
+    public readonly struct ShopTurfModifier
+    {
+        public double RevenueMultiplier { get; }
+        public double ThiefRiskMultiplier { get; }
+        public double ThiefLossMultiplier { get; }
+        public string StatusLabel { get; }
+
+        public ShopTurfModifier(
+            double revenueMultiplier,
+            double thiefRiskMultiplier,
+            double thiefLossMultiplier,
+            string statusLabel = null)
+        {
+            RevenueMultiplier = revenueMultiplier > 0.1 ? revenueMultiplier : 1.0;
+            ThiefRiskMultiplier = thiefRiskMultiplier > 0.1 ? thiefRiskMultiplier : 1.0;
+            ThiefLossMultiplier = thiefLossMultiplier > 0.1 ? thiefLossMultiplier : 1.0;
+            StatusLabel = statusLabel ?? string.Empty;
+        }
+
+        public static ShopTurfModifier Neutral => new ShopTurfModifier(1.0, 1.0, 1.0, "Netral");
+    }
 }

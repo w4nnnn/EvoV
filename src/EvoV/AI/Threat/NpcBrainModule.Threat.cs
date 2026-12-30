@@ -272,8 +272,10 @@ namespace EvoV.AI
         private bool IsAimThreatCandidate(int handle)
         {
             if (handle == 0 ||
+                (_isExternalManagedPed != null && _isExternalManagedPed(handle)) ||
                 !_registry.TryGetState(handle, out NpcTrackedState state) ||
                 state.IsCop ||
+                state.IsGangOrSecurity ||
                 state.IsBeingCarried ||
                 state.IsPlayerCompanion ||
                 state.CurrentState == NpcBehaviorState.Restrained)
@@ -306,7 +308,8 @@ namespace EvoV.AI
                 return;
             }
 
-            if (state.IsCop || state.IsBeingCarried || state.IsPlayerCompanion ||
+            if (state.IsCop || state.IsGangOrSecurity || state.IsBeingCarried || state.IsPlayerCompanion ||
+                (_isExternalManagedPed != null && _isExternalManagedPed(handle)) ||
                 state.CurrentState == NpcBehaviorState.Restrained ||
                 state.CurrentState == NpcBehaviorState.Surrendered)
             {

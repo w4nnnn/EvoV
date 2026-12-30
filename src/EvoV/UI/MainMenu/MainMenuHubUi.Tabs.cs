@@ -43,6 +43,7 @@ namespace EvoV.UI
         private static readonly string[] DevHeavyWeaponLabels = { "Shotgun", "Carbine", "Assault", "Sniper" };
         private static readonly string[] DevMeleeGearLabels = { "Pisau", "Bat", "Linggis", "Senter", "Lockpick x3" };
         private static readonly string[] DevUtilityLabels = { "HP", "Radio", "Repair x2", "Joran", "Umpan x10" };
+        private static readonly string[] DevGangLabels = { "Klaim Zona", "Raid Rival", "Setoran", "Heat 0", "Diplo +50" };
 
         private static readonly string[] MenuKeyCandidates = { "F7", "F8", "F9", "F10", "F11" };
         private static readonly string[] InventoryKeyCandidates = { "I", "B", "K", "Tab", "O" };
@@ -254,7 +255,7 @@ namespace EvoV.UI
                 case SettingsCategory.WorldAi: return 12;
                 case SettingsCategory.Mechanics: return 6;
                 case SettingsCategory.DataDiagnostics: return 5;
-                case SettingsCategory.DevInventory: return 14;
+                case SettingsCategory.DevInventory: return 15;
                 default: return 0;
             }
         }
@@ -735,6 +736,18 @@ namespace EvoV.UI
                         {
                             ShowToast("TIDAK ADA PINTU (<5M)", UiColors.Warning);
                         }
+                    }
+                    break;
+                case 14:
+                    int gangBtn = DrawSegmentedRow(x, y, w, h, "Gang & Turf Dev Tools", "Klaim zona saat ini, picu raid rival, paksa setoran turf, reset heat, atau tambah diplomasi.", DevGangLabels, -1);
+                    if (gangBtn >= 0)
+                    {
+                        string actionId = gangBtn == 0 ? "claim"
+                            : (gangBtn == 1 ? "raid"
+                            : (gangBtn == 2 ? "income"
+                            : (gangBtn == 3 ? "clear_heat" : "diplo_up")));
+                        string gangMsg = _host.DevGangAction(actionId);
+                        ShowToast(!string.IsNullOrEmpty(gangMsg) ? gangMsg : "GAGAL", !string.IsNullOrEmpty(gangMsg) ? UiColors.Success : UiColors.Warning);
                     }
                     break;
             }

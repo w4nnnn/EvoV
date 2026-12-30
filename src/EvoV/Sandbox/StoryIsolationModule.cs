@@ -158,7 +158,6 @@ namespace EvoV.Sandbox
                 HideStoryBlips();
             }
 
-            EvoVNatives.SetMinimapHideFow(true);
             ApplyWantedPolicy();
         }
 

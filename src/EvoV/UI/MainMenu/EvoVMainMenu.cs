@@ -47,6 +47,7 @@ namespace EvoV.UI
         private readonly Func<bool> _devClearInventory;
         private readonly Action<bool> _onDevModeChanged;
         private readonly DevDoorLockRegistry _devDoorLocks;
+        private readonly Func<string, string> _devGangAction;
 
         private readonly MainMenuHubUi _hubUi;
         private bool _suppressMenuReopenOnDismiss;
@@ -78,7 +79,8 @@ namespace EvoV.UI
             Func<bool> devRefillVitals = null,
             Func<bool> devClearInventory = null,
             Action<bool> onDevModeChanged = null,
-            DevDoorLockRegistry devDoorLocks = null)
+            DevDoorLockRegistry devDoorLocks = null,
+            Func<string, string> devGangAction = null)
         {
             _pool = pool ?? throw new ArgumentNullException(nameof(pool));
             _config = config ?? throw new ArgumentNullException(nameof(config));
@@ -98,6 +100,7 @@ namespace EvoV.UI
             _devClearInventory = devClearInventory;
             _onDevModeChanged = onDevModeChanged;
             _devDoorLocks = devDoorLocks ?? new DevDoorLockRegistry();
+            _devGangAction = devGangAction;
 
             _isSandboxActive = isSandboxActive;
             _getActiveProfile = getActiveProfile;
@@ -887,6 +890,11 @@ namespace EvoV.UI
         internal bool DevClearInventory()
         {
             return _devClearInventory != null && _devClearInventory();
+        }
+
+        internal string DevGangAction(string actionId)
+        {
+            return _devGangAction != null ? _devGangAction(actionId) : null;
         }
 
         internal string DevLogCoordinates()

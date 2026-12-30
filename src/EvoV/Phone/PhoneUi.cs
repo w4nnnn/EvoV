@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
+using EvoV.Gangs;
 using EvoV.Interiors;
 using EvoV.Shops;
 using EvoV.UI;
@@ -73,7 +74,8 @@ namespace EvoV.Phone
             int bankBalance,
             int cashBalance,
             PropertyService propertyService = null,
-            ShopBusinessService businessService = null)
+            ShopBusinessService businessService = null,
+            GangService gangService = null)
         {
             if (state == null)
             {
@@ -119,7 +121,7 @@ namespace EvoV.Phone
             switch (state.CurrentScreen)
             {
                 case PhoneScreen.Home:
-                    DrawHomeScreen(contentX, contentY, contentW, contentH, state, clockText, dayText, bankBalance, cashBalance, propertyService, businessService);
+                    DrawHomeScreen(contentX, contentY, contentW, contentH, state, clockText, dayText, bankBalance, cashBalance, propertyService, businessService, gangService);
                     break;
 
                 case PhoneScreen.MessagesInbox:
@@ -161,6 +163,10 @@ namespace EvoV.Phone
 
                 case PhoneScreen.RetailPortal:
                     DrawRetailPortalScreen(contentX, contentY, contentW, contentH, state, businessService);
+                    break;
+
+                case PhoneScreen.GangsHub:
+                    DrawGangsHubScreen(contentX, contentY, contentW, contentH, state, gangService);
                     break;
             }
 
@@ -270,7 +276,8 @@ namespace EvoV.Phone
             int bankBalance,
             int cashBalance,
             PropertyService propertyService,
-            ShopBusinessService businessService)
+            ShopBusinessService businessService,
+            GangService gangService)
         {
             // Big minimalist clock & day hero
             _canvas.DrawText(
@@ -361,6 +368,15 @@ namespace EvoV.Phone
                 managedShops > 0 ? managedShops.ToString(CultureInfo.InvariantCulture) : null,
                 state.HomeSelectedIndex == (int)PhoneAppId.RetailPortal);
 
+            int ownedTurf = gangService != null && gangService.HasGang
+                ? gangService.GetOwnedZones(gangService.PlayerGangId).Count
+                : 0;
+            DrawHomeGridTile(
+                6, cols, x + padX, gridY, tileSize, colGap, rowGap, labelH,
+                "TurfNet", "GNG", null, Color.FromArgb(255, 239, 68, 68),
+                ownedTurf > 0 ? ownedTurf.ToString(CultureInfo.InvariantCulture) : null,
+                state.HomeSelectedIndex == (int)PhoneAppId.Gangs);
+
             // Compact selected-app status card at bottom of home screen
             float cardX = x + 14f;
             float cardW = w - 28f;
@@ -400,6 +416,13 @@ namespace EvoV.Phone
                         ? $"{managedShops} toko aktif  |  Kelola restok & sewa"
                         : "Portal web manajemen toko ritel";
                     cardAccent = UiColors.CatConsumable;
+                    break;
+                case PhoneAppId.Gangs:
+                    selectedTitle = "TURFNET";
+                    selectedSummary = gangService != null && gangService.HasGang
+                        ? $"{gangService.GetPlayerGang()?.Name ?? "Gang"}  |  {ownedTurf} zona dikuasai"
+                        : "Gabung faksi atau bentuk gang baru";
+                    cardAccent = Color.FromArgb(255, 239, 68, 68);
                     break;
                 default:
                     selectedTitle = "SETTINGS";
