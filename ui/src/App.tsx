@@ -69,7 +69,6 @@ export const App: React.FC = () => {
         <InventoryOverlay inventory={inventory} onSendCommand={sendCommand} />
         <NotificationToastStack toasts={hud?.toasts} placement="top-center" />
         <BottomFeedbackDock
-          itemToasts={hud?.itemToasts}
           actionProgress={hud?.actionProgress}
         />
       </>

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { OverlayInventoryItem, OverlayInventoryState } from '../types/inventory';
 import { InventoryGrid } from './inventory/InventoryGrid';
 import { ItemIcon } from './inventory/ItemIcon';
@@ -59,8 +59,10 @@ export const InventoryOverlay: React.FC<InventoryOverlayProps> = ({ inventory, o
   const [pendingAction, setPendingAction] = useState<PendingActionMode>(null);
   const [actionAmount, setActionAmount] = useState<number>(1);
   const [draggingItem, setDraggingItem] = useState<{
+    sourceKind: 'grid' | 'hotbar';
     containerId: string;
     slot: number;
+    hotbarIndex?: number;
     item: OverlayInventoryItem;
   } | null>(null);
   const [dropTarget, setDropTarget] = useState<{
@@ -70,12 +72,18 @@ export const InventoryOverlay: React.FC<InventoryOverlayProps> = ({ inventory, o
   } | null>(null);
 
   const dragGhostRef = useRef<HTMLDivElement | null>(null);
+  const hotbarRef = useRef<number[]>(inventory.hotbar);
+  hotbarRef.current = inventory.hotbar;
   const dragStateRef = useRef<{
+    sourceKind: 'grid' | 'hotbar';
     containerId: string;
     fromSlot: number;
+    fromHotbarIndex?: number;
     item: OverlayInventoryItem;
     startX: number;
     startY: number;
+    lastX: number;
+    lastY: number;
     active: boolean;
   } | null>(null);
   const dropTargetRef = useRef<{
@@ -106,11 +114,41 @@ export const InventoryOverlay: React.FC<InventoryOverlayProps> = ({ inventory, o
       if (!item) return;
       setSelectedSlot(slotIdx);
       dragStateRef.current = {
+        sourceKind: 'grid',
         containerId,
         fromSlot: slotIdx,
         item,
         startX: e.clientX,
         startY: e.clientY,
+        lastX: e.clientX,
+        lastY: e.clientY,
+        active: false,
+      };
+    },
+    []
+  );
+
+  const handleMouseDownHotbar = useCallback(
+    (
+      e: React.MouseEvent,
+      hotbarIdx: number,
+      slotIdx: number,
+      item: OverlayInventoryItem | undefined
+    ) => {
+      if (e.button !== 0) return;
+      setPendingAction(null);
+      if (!item || slotIdx < 0) return;
+      setSelectedSlot(slotIdx);
+      dragStateRef.current = {
+        sourceKind: 'hotbar',
+        containerId: PLAYER_CONTAINER_ID,
+        fromSlot: slotIdx,
+        fromHotbarIndex: hotbarIdx,
+        item,
+        startX: e.clientX,
+        startY: e.clientY,
+        lastX: e.clientX,
+        lastY: e.clientY,
         active: false,
       };
     },
@@ -143,18 +181,73 @@ export const InventoryOverlay: React.FC<InventoryOverlayProps> = ({ inventory, o
     }
   }, [inventory.items, itemBySlot, selectedSlot]);
 
+  // Position drag ghost immediately on the frame it mounts (don't wait for an extra mousemove)
+  useLayoutEffect(() => {
+    if (!draggingItem) return;
+    const ghost = dragGhostRef.current;
+    const drag = dragStateRef.current;
+    if (ghost && drag) {
+      ghost.style.opacity = '1';
+      ghost.style.transform = `translate(${drag.lastX}px, ${drag.lastY}px)`;
+    }
+  }, [draggingItem]);
+
   // Update drag ghost & drop targets directly via DOM refs (custom cursor is owned by VisorStage)
   useEffect(() => {
+    const resolveDropTarget = (
+      clientX: number,
+      clientY: number,
+      drag: {
+        sourceKind: 'grid' | 'hotbar';
+        containerId: string;
+        fromSlot: number;
+        fromHotbarIndex?: number;
+        item: OverlayInventoryItem;
+      }
+    ): { kind: 'slot' | 'hotbar'; containerId?: string; index: number } | null => {
+      const hit = document.elementFromPoint(clientX, clientY);
+      const targetEl = hit?.closest('[data-slot-idx], [data-hotbar-idx]') as HTMLElement | null;
+      if (!targetEl) return null;
+
+      if (targetEl.dataset.slotIdx !== undefined && drag.sourceKind === 'grid') {
+        const idx = Number(targetEl.dataset.slotIdx);
+        const targetContainer = targetEl.dataset.containerId ?? PLAYER_CONTAINER_ID;
+        if (
+          Number.isInteger(idx) &&
+          (targetContainer !== drag.containerId || idx !== drag.fromSlot)
+        ) {
+          return { kind: 'slot', containerId: targetContainer, index: idx };
+        }
+      } else if (targetEl.dataset.hotbarIdx !== undefined && drag.item.useable) {
+        const idx = Number(targetEl.dataset.hotbarIdx);
+        if (Number.isInteger(idx) && idx >= 0 && idx < 5) {
+          const mapped = hotbarRef.current[idx] ?? -1;
+          if (drag.sourceKind === 'hotbar' ? idx !== drag.fromHotbarIndex : mapped !== drag.fromSlot) {
+            return { kind: 'hotbar', index: idx };
+          }
+        }
+      }
+      return null;
+    };
+
     const onMove = (e: MouseEvent) => {
       const drag = dragStateRef.current;
       if (!drag) return;
+      drag.lastX = e.clientX;
+      drag.lastY = e.clientY;
 
       if (!drag.active) {
         const dx = e.clientX - drag.startX;
         const dy = e.clientY - drag.startY;
         if (dx * dx + dy * dy < 36) return;
         drag.active = true;
-        setDraggingItem({ containerId: drag.containerId, slot: drag.fromSlot, item: drag.item });
+        setDraggingItem({
+          sourceKind: drag.sourceKind,
+          containerId: drag.containerId,
+          slot: drag.fromSlot,
+          hotbarIndex: drag.fromHotbarIndex,
+          item: drag.item,
+        });
       }
 
       const ghost = dragGhostRef.current;
@@ -163,27 +256,7 @@ export const InventoryOverlay: React.FC<InventoryOverlayProps> = ({ inventory, o
         ghost.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
       }
 
-      const hit = document.elementFromPoint(e.clientX, e.clientY);
-      const targetEl = hit?.closest('[data-slot-idx], [data-hotbar-idx]') as HTMLElement | null;
-      let nextTarget: { kind: 'slot' | 'hotbar'; containerId?: string; index: number } | null = null;
-      if (targetEl) {
-        if (targetEl.dataset.slotIdx !== undefined) {
-          const idx = Number(targetEl.dataset.slotIdx);
-          const targetContainer = targetEl.dataset.containerId ?? PLAYER_CONTAINER_ID;
-          if (
-            Number.isInteger(idx) &&
-            (targetContainer !== drag.containerId || idx !== drag.fromSlot)
-          ) {
-            nextTarget = { kind: 'slot', containerId: targetContainer, index: idx };
-          }
-        } else if (targetEl.dataset.hotbarIdx !== undefined) {
-          const idx = Number(targetEl.dataset.hotbarIdx);
-          if (Number.isInteger(idx) && idx >= 0 && idx < 5) {
-            nextTarget = { kind: 'hotbar', index: idx };
-          }
-        }
-      }
-
+      const nextTarget = resolveDropTarget(e.clientX, e.clientY, drag);
       const prev = dropTargetRef.current;
       if (
         prev?.kind !== nextTarget?.kind ||
@@ -195,10 +268,12 @@ export const InventoryOverlay: React.FC<InventoryOverlayProps> = ({ inventory, o
       }
     };
 
-    const onUp = () => {
+    const onUp = (e: MouseEvent) => {
       const drag = dragStateRef.current;
       if (!drag) return;
-      const target = dropTargetRef.current;
+      const target = drag.active
+        ? resolveDropTarget(e.clientX, e.clientY, drag) ?? dropTargetRef.current
+        : null;
       dragStateRef.current = null;
       dropTargetRef.current = null;
 
@@ -206,6 +281,7 @@ export const InventoryOverlay: React.FC<InventoryOverlayProps> = ({ inventory, o
         setDraggingItem(null);
         setDropTarget(null);
         if (
+          drag.sourceKind === 'grid' &&
           target?.kind === 'slot' &&
           target.containerId === PLAYER_CONTAINER_ID &&
           target.index !== drag.fromSlot
@@ -224,6 +300,18 @@ export const InventoryOverlay: React.FC<InventoryOverlayProps> = ({ inventory, o
             slot: drag.fromSlot,
             hotbarIndex: target.index,
           });
+        } else if (drag.sourceKind === 'hotbar' && typeof drag.fromHotbarIndex === 'number') {
+          const hit = document.elementFromPoint(e.clientX, e.clientY);
+          const stayedOnSameHotbar =
+            hit?.closest('[data-hotbar-idx]')?.getAttribute('data-hotbar-idx') ===
+            String(drag.fromHotbarIndex);
+          if (!stayedOnSameHotbar) {
+            onSendCommand({
+              type: 'inventory_cmd',
+              action: 'hotbar_unbind',
+              hotbarIndex: drag.fromHotbarIndex,
+            });
+          }
         }
       }
     };
@@ -238,7 +326,18 @@ export const InventoryOverlay: React.FC<InventoryOverlayProps> = ({ inventory, o
 
   const displayedSlots = useMemo(() => {
     if (activeTab === 'ALL') {
-      return Array.from({ length: Math.max(18, inventory.maxSlots) }, (_, i) => i);
+      const cols = 5;
+      const maxSlots = Math.max(20, inventory.maxSlots);
+      let highestOccupied = -1;
+      for (const it of inventory.items) {
+        if (it.slot > highestOccupied) highestOccupied = it.slot;
+      }
+      // Show occupied rows + 1 extra empty row for drag-and-drop (min 20 slots, capped at maxSlots)
+      const targetCount = Math.min(
+        maxSlots,
+        Math.max(20, (Math.floor(Math.max(0, highestOccupied) / cols) + 2) * cols)
+      );
+      return Array.from({ length: targetCount }, (_, i) => i);
     }
     return inventory.items
       .filter((it) => matchesCategory(it, activeTab))
@@ -322,12 +421,13 @@ export const InventoryOverlay: React.FC<InventoryOverlayProps> = ({ inventory, o
 
       <InventoryGrid
         containerId={PLAYER_CONTAINER_ID}
-        title="KOMPARTEMEN UTAMA"
         slots={displayedSlots}
         itemBySlot={itemBySlot}
         selectedSlot={selectedSlot}
         draggingSlot={
-          draggingItem?.containerId === PLAYER_CONTAINER_ID ? draggingItem.slot : null
+          draggingItem?.sourceKind === 'grid' && draggingItem.containerId === PLAYER_CONTAINER_ID
+            ? draggingItem.slot
+            : null
         }
         dropTargetSlot={
           dropTarget?.kind === 'slot' && dropTarget.containerId === PLAYER_CONTAINER_ID
@@ -341,13 +441,16 @@ export const InventoryOverlay: React.FC<InventoryOverlayProps> = ({ inventory, o
       />
 
       {/* MINIMALIST HOTBAR DOCK (1-5) */}
-      <div className="inv-panel inv-hotbar-dock">
+      <div className={`inv-panel inv-hotbar-dock ${draggingItem ? 'inv-hotbar-dock--dragging' : ''}`}>
         <div className="inv-hotbar-slots">
           {[0, 1, 2, 3, 4].map((idx) => {
             const mappedSlot = inventory.hotbar[idx] ?? -1;
             const item = mappedSlot >= 0 ? itemBySlot.get(mappedSlot) : undefined;
             const isEquipped = Boolean(item?.equipped);
             const isSelected = Boolean(item && selectedSlot === mappedSlot);
+            const isDraggingThis = Boolean(
+              draggingItem?.sourceKind === 'hotbar' && draggingItem.hotbarIndex === idx
+            );
             const isHotbarDrop = dropTarget?.kind === 'hotbar' && dropTarget.index === idx;
 
             return (
@@ -356,7 +459,12 @@ export const InventoryOverlay: React.FC<InventoryOverlayProps> = ({ inventory, o
                 type="button"
                 data-hotbar-idx={idx}
                 title={item ? `${idx + 1} • ${item.label}` : `Slot ${idx + 1}`}
-                className={`inv-hotbar-slot ${item ? 'inv-hotbar-slot--filled' : ''} ${isSelected ? 'inv-hotbar-slot--selected' : ''} ${isEquipped ? 'inv-hotbar-slot--equipped' : ''} ${isHotbarDrop ? 'inv-hotbar-slot--drop-target' : ''}`}
+                className={`inv-hotbar-slot ${item ? 'inv-hotbar-slot--filled' : ''} ${isSelected ? 'inv-hotbar-slot--selected' : ''} ${isEquipped ? 'inv-hotbar-slot--equipped' : ''} ${isDraggingThis ? 'inv-hotbar-slot--dragging' : ''} ${isHotbarDrop ? 'inv-hotbar-slot--drop-target' : ''}`}
+                onMouseDown={(e) => {
+                  if (mappedSlot >= 0 && item) {
+                    handleMouseDownHotbar(e, idx, mappedSlot, item);
+                  }
+                }}
                 onClick={() => {
                   if (item) {
                     setPendingAction(null);

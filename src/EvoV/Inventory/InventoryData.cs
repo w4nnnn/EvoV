@@ -13,6 +13,7 @@ namespace EvoV.Inventory
     {
         public const int MaxSlots = 30;
         public const int DevMaxSlots = 120;
+        public const int HotbarSize = 5;
         public const float MaxWeightKg = 45f;
         public const float MaxWeightGrams = MaxWeightKg * 1000f;
 
@@ -31,6 +32,17 @@ namespace EvoV.Inventory
         /// Sparse list of occupied slots; unlisted slots are free. Sorted by Slot on mutation.
         /// </summary>
         public List<InventoryItem> Items { get; set; } = new List<InventoryItem>();
+
+        /// <summary>
+        /// Explicit shortcut bindings for Hotbar 1-5 (each entry is a grid slot index or -1 if unbound).
+        /// Rebinding or swapping hotbar entries never moves items inside the inventory grid.
+        /// </summary>
+        public int[] HotbarSlots { get; } = { -1, -1, -1, -1, -1 };
+
+        /// <summary>
+        /// True once hotbar bindings have been explicitly loaded from disk, seeded, or modified.
+        /// </summary>
+        public bool HasExplicitHotbar { get; set; }
 
         public float TotalWeightGrams()
         {
@@ -120,7 +132,13 @@ namespace EvoV.Inventory
         /// </summary>
         public int RemoveFromSlot(int slot, int amount)
         {
-            return SlotContainerOps.RemoveFromSlot(Items, EffectiveMaxSlots, slot, amount, InfiniteMode);
+            int removed = SlotContainerOps.RemoveFromSlot(Items, EffectiveMaxSlots, slot, amount, InfiniteMode);
+            if (removed > 0 && GetSlot(slot) == null)
+            {
+                OnSlotCleared(slot);
+            }
+
+            return removed;
         }
 
         /// <summary>
@@ -133,7 +151,216 @@ namespace EvoV.Inventory
         /// </summary>
         public bool MoveSlot(int from, int to, Func<string, ItemDef> resolveDef = null)
         {
-            return SlotContainerOps.MoveOrSwapSlot(Items, EffectiveMaxSlots, from, to, resolveDef, fallbackStackWithoutDef: true);
+            InventoryItem beforeFrom = GetSlot(from);
+            InventoryItem beforeTo = GetSlot(to);
+            bool moved = SlotContainerOps.MoveOrSwapSlot(Items, EffectiveMaxSlots, from, to, resolveDef, fallbackStackWithoutDef: true);
+            if (moved)
+            {
+                UpdateHotbarBindingsAfterGridMove(from, to, beforeFrom, beforeTo);
+            }
+
+            return moved;
+        }
+
+        public int GetHotbarSlot(int hotbarIndex)
+        {
+            if (hotbarIndex < 0 || hotbarIndex >= HotbarSize)
+            {
+                return -1;
+            }
+
+            int slot = HotbarSlots[hotbarIndex];
+            if (slot < 0 || GetSlot(slot) == null)
+            {
+                return -1;
+            }
+
+            return slot;
+        }
+
+        /// <summary>
+        /// Binds <paramref name="hotbarIndex"/> (0..4) to <paramref name="gridSlot"/> without moving
+        /// any item in the grid. If <paramref name="gridSlot"/> is already bound to another hotbar key,
+        /// swaps the two hotbar bindings so a slot is never bound twice.
+        /// </summary>
+        public bool BindHotbarSlot(int hotbarIndex, int gridSlot)
+        {
+            if (hotbarIndex < 0 || hotbarIndex >= HotbarSize || GetSlot(gridSlot) == null)
+            {
+                return false;
+            }
+
+            HasExplicitHotbar = true;
+            if (HotbarSlots[hotbarIndex] == gridSlot)
+            {
+                return false;
+            }
+
+            int existingIdx = -1;
+            for (int i = 0; i < HotbarSize; i++)
+            {
+                if (HotbarSlots[i] == gridSlot)
+                {
+                    existingIdx = i;
+                    break;
+                }
+            }
+
+            int previousTarget = HotbarSlots[hotbarIndex];
+            HotbarSlots[hotbarIndex] = gridSlot;
+            if (existingIdx >= 0 && existingIdx != hotbarIndex)
+            {
+                HotbarSlots[existingIdx] = previousTarget;
+            }
+
+            return true;
+        }
+
+        /// <summary>Clears the shortcut binding on <paramref name="hotbarIndex"/> without modifying the grid.</summary>
+        public bool UnbindHotbarSlot(int hotbarIndex)
+        {
+            if (hotbarIndex < 0 || hotbarIndex >= HotbarSize)
+            {
+                return false;
+            }
+
+            HasExplicitHotbar = true;
+            if (HotbarSlots[hotbarIndex] < 0)
+            {
+                return false;
+            }
+
+            HotbarSlots[hotbarIndex] = -1;
+            return true;
+        }
+
+        public void ClearHotbarBindings(bool markExplicit = false)
+        {
+            for (int i = 0; i < HotbarSize; i++)
+            {
+                HotbarSlots[i] = -1;
+            }
+
+            HasExplicitHotbar = markExplicit;
+        }
+
+        /// <summary>
+        /// Seeds default hotbar bindings once from the first useable occupied slots when no
+        /// explicit bindings exist yet (e.g. legacy saves or freshly populated Dev Mode).
+        /// </summary>
+        public void SeedDefaultHotbar(Func<string, ItemDef> resolveDef)
+        {
+            if (HasExplicitHotbar)
+            {
+                return;
+            }
+
+            ClearHotbarBindings(markExplicit: true);
+            int bound = 0;
+            int maxSlots = EffectiveMaxSlots;
+            for (int slot = 0; slot < maxSlots && bound < HotbarSize; slot++)
+            {
+                InventoryItem item = GetSlot(slot);
+                if (item == null || string.IsNullOrEmpty(item.DefName))
+                {
+                    continue;
+                }
+
+                ItemDef def = resolveDef?.Invoke(item.DefName);
+                if (def != null && !def.Useable)
+                {
+                    continue;
+                }
+
+                HotbarSlots[bound++] = slot;
+            }
+        }
+
+        public void PruneStaleHotbarBindings(Func<string, ItemDef> resolveDef = null)
+        {
+            for (int i = 0; i < HotbarSize; i++)
+            {
+                int slot = HotbarSlots[i];
+                if (slot < 0)
+                {
+                    continue;
+                }
+
+                InventoryItem item = GetSlot(slot);
+                if (item == null)
+                {
+                    HotbarSlots[i] = -1;
+                    continue;
+                }
+
+                if (resolveDef != null)
+                {
+                    ItemDef def = resolveDef(item.DefName);
+                    if (def == null || !def.Useable)
+                    {
+                        HotbarSlots[i] = -1;
+                    }
+                }
+            }
+        }
+
+        private void OnSlotCleared(int slot)
+        {
+            for (int i = 0; i < HotbarSize; i++)
+            {
+                if (HotbarSlots[i] == slot)
+                {
+                    HotbarSlots[i] = -1;
+                }
+            }
+        }
+
+        private void UpdateHotbarBindingsAfterGridMove(int from, int to, InventoryItem beforeFrom, InventoryItem beforeTo)
+        {
+            InventoryItem afterFrom = GetSlot(from);
+            InventoryItem afterTo = GetSlot(to);
+
+            if (afterFrom == null && afterTo != null)
+            {
+                // Pure move or full stack merge into 'to'
+                bool toAlreadyBound = false;
+                for (int i = 0; i < HotbarSize; i++)
+                {
+                    if (HotbarSlots[i] == to)
+                    {
+                        toAlreadyBound = true;
+                        break;
+                    }
+                }
+
+                for (int i = 0; i < HotbarSize; i++)
+                {
+                    if (HotbarSlots[i] == from)
+                    {
+                        HotbarSlots[i] = toAlreadyBound ? -1 : to;
+                        toAlreadyBound = true;
+                    }
+                }
+
+                return;
+            }
+
+            // Detect true swap (items traded places) vs partial stack merge (same stack stayed at both slots)
+            bool wasSwap = beforeTo != null && ReferenceEquals(afterTo, beforeFrom) && ReferenceEquals(afterFrom, beforeTo);
+            if (wasSwap)
+            {
+                for (int i = 0; i < HotbarSize; i++)
+                {
+                    if (HotbarSlots[i] == from)
+                    {
+                        HotbarSlots[i] = to;
+                    }
+                    else if (HotbarSlots[i] == to)
+                    {
+                        HotbarSlots[i] = from;
+                    }
+                }
+            }
         }
 
         /// <summary>
@@ -297,6 +524,7 @@ namespace EvoV.Inventory
             if (removedAnySlot)
             {
                 SortItems();
+                PruneStaleHotbarBindings();
             }
 
             return true;
@@ -340,6 +568,7 @@ namespace EvoV.Inventory
             if (removedAny)
             {
                 SortItems();
+                PruneStaleHotbarBindings();
             }
 
             return removed >= int.MaxValue ? int.MaxValue : (int)removed;
@@ -463,6 +692,13 @@ namespace EvoV.Inventory
             }
 
             SortItems();
+            ClearHotbarBindings(markExplicit: false);
+            var defByName = new Dictionary<string, ItemDef>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                defByName[ordered[i].Name] = ordered[i];
+            }
+            SeedDefaultHotbar(name => defByName.TryGetValue(name, out ItemDef d) ? d : null);
             return added;
         }
 

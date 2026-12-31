@@ -443,5 +443,49 @@ namespace EvoV.Tests.Inventory
             Assert.Equal(int.MaxValue - 10, inv.GetSlot(0).Amount);
             Assert.Equal(int.MaxValue - 10, inv.GetTotalAmount(ItemDef.NameCash));
         }
+
+        [Fact]
+        public void HotbarBindings_BindUnbindSwapAndFollowGridMoves_WithoutMovingGridItems()
+        {
+            var inv = new InventoryData();
+            var cash = new ItemDef { Name = ItemDef.NameCash, Label = "Cash", WeightGrams = 0f, Type = ItemDef.TypeItem, MaxStack = 0, Unique = false, Useable = false };
+            var pistol = new ItemDef { Name = "pistol", Label = "Pistol", WeightGrams = 1000f, Type = ItemDef.TypeWeapon, MaxStack = 1, Unique = true, Useable = true };
+            var smg = new ItemDef { Name = "smg", Label = "SMG", WeightGrams = 2000f, Type = ItemDef.TypeWeapon, MaxStack = 1, Unique = true, Useable = true };
+            var water = new ItemDef { Name = "water", Label = "Water", WeightGrams = 200f, Type = ItemDef.TypeConsumable, MaxStack = 10, Unique = false, Useable = true };
+
+            Assert.True(inv.TryAddToSlot(cash, 0, 500));
+            Assert.True(inv.TryAddToSlot(pistol, 1, 1));
+            Assert.True(inv.TryAddToSlot(water, 2, 3));
+            Assert.True(inv.TryAddToSlot(smg, 7, 1));
+
+            inv.SeedDefaultHotbar(name => name == "cash" ? cash : (name == "pistol" ? pistol : (name == "water" ? water : smg)));
+
+            // Default seed skips non-useable cash (slot 0) and binds pistol (1), water (2), smg (7).
+            Assert.Equal(1, inv.GetHotbarSlot(0));
+            Assert.Equal(2, inv.GetHotbarSlot(1));
+            Assert.Equal(7, inv.GetHotbarSlot(2));
+            Assert.Equal(-1, inv.GetHotbarSlot(3));
+
+            // Binding SMG (slot 7) onto Hotbar 0 (which held pistol slot 1) swaps hotbar bindings ONLY, leaving grid slots untouched.
+            Assert.True(inv.BindHotbarSlot(0, 7));
+            Assert.Equal(7, inv.GetHotbarSlot(0));
+            Assert.Equal(1, inv.GetHotbarSlot(2));
+            Assert.Equal("pistol", inv.GetSlot(1).DefName);
+            Assert.Equal("smg", inv.GetSlot(7).DefName);
+
+            // Moving SMG from slot 7 -> slot 12 in grid updates Hotbar 0 to follow it to slot 12.
+            Assert.True(inv.MoveSlot(7, 12));
+            Assert.Equal(12, inv.GetHotbarSlot(0));
+            Assert.Equal("smg", inv.GetSlot(12).DefName);
+
+            // Unbinding Hotbar 0 clears the shortcut without removing SMG from slot 12.
+            Assert.True(inv.UnbindHotbarSlot(0));
+            Assert.Equal(-1, inv.GetHotbarSlot(0));
+            Assert.NotNull(inv.GetSlot(12));
+
+            // Removing the last item from a bound slot clears its hotbar binding automatically.
+            Assert.Equal(3, inv.RemoveFromSlot(2, 3));
+            Assert.Equal(-1, inv.GetHotbarSlot(1));
+        }
     }
 }

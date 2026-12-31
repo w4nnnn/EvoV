@@ -3,9 +3,21 @@ import type { OverlayInventoryItem } from '../../types/inventory';
 import { useSmoothWheelScroll } from '../../hooks/useSmoothWheelScroll';
 import { ItemIcon } from './ItemIcon';
 
-const DEFAULT_COLS = 6;
+const DEFAULT_COLS = 5;
 const DEFAULT_GAP = 8;
 const DEFAULT_OVERSCAN_ROWS = 1;
+const VISIBLE_ROWS = 3;
+
+function formatTileQty(item: OverlayInventoryItem): string {
+  const def = item.defName.toLowerCase();
+  if (def === 'cash' || def === 'dirty_money') {
+    return `$${Math.max(0, Math.trunc(item.amount)).toLocaleString('en-US')}`;
+  }
+  if (item.unique) {
+    return item.ammo > 0 ? `${item.ammo} RD` : '1';
+  }
+  return `×${item.amount}`;
+}
 
 function durabilityTier(durability: number): 'high' | 'mid' | 'low' {
   if (durability >= 60) return 'high';
@@ -74,9 +86,7 @@ const SlotTile = React.memo<SlotTileProps>(
         {hotbarNum && <span className="inv-slot-hotkey">{hotbarNum}</span>}
         {item ? (
           <>
-            <span className="inv-slot-qty">
-              {item.unique ? (item.ammo > 0 ? `${item.ammo} RD` : '1') : `×${item.amount}`}
-            </span>
+            <span className="inv-slot-qty">{formatTileQty(item)}</span>
             <div className="inv-slot-icon-wrap">
               <ItemIcon icon={item.icon} label={item.label} size="md" />
             </div>
@@ -103,7 +113,7 @@ const SlotTile = React.memo<SlotTileProps>(
 export interface InventoryGridProps {
   /** Logical container identifier (e.g. "player", "stash", "npc_loot") for cross-grid drag-and-drop. */
   containerId: string;
-  title: string;
+  title?: string;
   hint?: string;
   headerRight?: React.ReactNode;
   slots: number[];
@@ -181,8 +191,9 @@ export const InventoryGrid: React.FC<InventoryGridProps> = ({
 
   const safeCols = Math.max(1, columns);
   const slotSize = useMemo(() => {
-    return Math.max(64, Math.floor((gridMetrics.width - gap * (safeCols - 1)) / safeCols));
-  }, [gridMetrics.width, gap, safeCols]);
+    const usableH = Math.max(240, gridMetrics.height - 8);
+    return Math.max(88, Math.floor((usableH - gap * (VISIBLE_ROWS - 1)) / VISIBLE_ROWS));
+  }, [gridMetrics.height, gap]);
 
   const rowHeight = slotSize + gap;
   useSmoothWheelScroll(scrollRef, {
@@ -202,10 +213,12 @@ export const InventoryGrid: React.FC<InventoryGridProps> = ({
 
   return (
     <div className="inv-panel inv-grid-panel">
-      <div className="inv-panel-head">
-        <span className="inv-panel-title">{title}</span>
-        {headerRight ?? (hint ? <span className="inv-panel-hint">{hint}</span> : null)}
-      </div>
+      {(title || hint || headerRight) && (
+        <div className="inv-panel-head">
+          {title ? <span className="inv-panel-title">{title}</span> : <span />}
+          {headerRight ?? (hint ? <span className="inv-panel-hint">{hint}</span> : null)}
+        </div>
+      )}
       <div className="inv-grid-scroll-wrap">
         <div
           ref={scrollRef}

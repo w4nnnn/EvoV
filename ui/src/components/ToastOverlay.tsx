@@ -91,6 +91,7 @@ export const NotificationToastStack: React.FC<NotificationToastStackProps> = Rea
 const SmoothActionProgress: React.FC<{ actionProgress: OverlayActionProgressState }> = React.memo(
   ({ actionProgress }) => {
     const fillRef = useRef<HTMLDivElement | null>(null);
+    const sparkRef = useRef<HTMLDivElement | null>(null);
     const pctRef = useRef<HTMLSpanElement | null>(null);
 
     const anchorRef = useRef<{
@@ -139,6 +140,9 @@ const SmoothActionProgress: React.FC<{ actionProgress: OverlayActionProgressStat
         if (fillRef.current) {
           fillRef.current.style.transform = `scaleX(${a.display.toFixed(4)})`;
         }
+        if (sparkRef.current) {
+          sparkRef.current.style.left = `${(a.display * 100).toFixed(2)}%`;
+        }
         if (pctRef.current) {
           pctRef.current.textContent = `${Math.round(a.display * 100)}%`;
         }
@@ -172,6 +176,11 @@ const SmoothActionProgress: React.FC<{ actionProgress: OverlayActionProgressStat
               className="action-progress-fill"
               style={{ transform: `scaleX(${Math.max(0, Math.min(1, actionProgress.progress))})` }}
             />
+            <div
+              ref={sparkRef}
+              className="action-progress-spark"
+              style={{ left: `${initialPct}%` }}
+            />
           </div>
         </div>
       </div>
@@ -195,6 +204,10 @@ export const BottomFeedbackDock: React.FC<BottomFeedbackDockProps> = React.memo(
       return null;
     }
 
+    const peekAlpha = hotbarPeek ? Math.max(0, Math.min(1, hotbarPeek.alpha)) : 0;
+    const peekLiftPx = (1 - peekAlpha) * 14;
+    const peekScale = 0.96 + peekAlpha * 0.04;
+
     return (
       <div className="bottom-feedback-dock">
         {hasToasts && (
@@ -207,29 +220,27 @@ export const BottomFeedbackDock: React.FC<BottomFeedbackDockProps> = React.memo(
               const showDetail = trimmedDetail.length > 0 && !isDuplicateCount;
 
               return (
-                <div
-                  key={entry.id}
-                  className={`item-toast-card item-toast-kind--${entry.kind}`}
-                  style={{ opacity: entry.alpha }}
-                >
-                  <div className="item-toast-icon-well">
-                    <ItemIcon icon={entry.icon || entry.defName} label={entry.label} size="sm" />
-                  </div>
-                  <div className="item-toast-content">
-                    <div className="item-toast-top">
-                      <span className="item-toast-badge">{entry.actionBadge}</span>
-                      {entry.count > 1 && <span className="item-toast-count">x{entry.count}</span>}
+                <div key={entry.id} className="item-toast-wrap" style={{ opacity: entry.alpha }}>
+                  <div className={`item-toast-card item-toast-kind--${entry.kind}`}>
+                    <div className="item-toast-icon-well">
+                      <ItemIcon icon={entry.icon || entry.defName} label={entry.label} size="sm" />
                     </div>
-                    <div className="item-toast-label">{entry.label}</div>
-                    {showDetail && (
-                      <div
-                        className={`item-toast-detail ${
-                          detailPositive ? 'item-toast-detail--pos' : ''
-                        }`}
-                      >
-                        {trimmedDetail}
+                    <div className="item-toast-content">
+                      <div className="item-toast-top">
+                        <span className="item-toast-badge">{entry.actionBadge}</span>
+                        {entry.count > 1 && <span className="item-toast-count">x{entry.count}</span>}
                       </div>
-                    )}
+                      <div className="item-toast-label">{entry.label}</div>
+                      {showDetail && (
+                        <div
+                          className={`item-toast-detail ${
+                            detailPositive ? 'item-toast-detail--pos' : ''
+                          }`}
+                        >
+                          {trimmedDetail}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               );
@@ -242,40 +253,50 @@ export const BottomFeedbackDock: React.FC<BottomFeedbackDockProps> = React.memo(
         )}
 
         {hasHotbar && hotbarPeek && (
-          <div className="hotbar-peek-bar" style={{ opacity: hotbarPeek.alpha }}>
-            {hotbarPeek.slots.map((slot) => {
-              const occupied = Boolean(slot.defName);
-              return (
-                <div
-                  key={slot.key}
-                  className={`hotbar-peek-slot ${occupied ? 'hotbar-peek-slot--occupied' : ''} ${
-                    slot.isEquipped ? 'hotbar-peek-slot--equipped' : ''
-                  }`}
-                >
-                  <span
-                    className={`hotbar-peek-key ${
-                      slot.isEquipped ? 'hotbar-peek-key--equipped' : ''
-                    }`}
-                  >
-                    {slot.key}
-                  </span>
-                  {occupied && (
-                    <div className="hotbar-peek-icon">
-                      <ItemIcon icon={slot.icon || slot.defName} label={slot.label} size="sm" />
-                    </div>
-                  )}
-                  {occupied && slot.badge && (
-                    <span
-                      className={`hotbar-peek-badge ${
-                        slot.isMoney ? 'hotbar-peek-badge--money' : ''
+          <div
+            className="hotbar-peek-shell"
+            style={{
+              opacity: peekAlpha,
+              transform: `translate3d(0, ${peekLiftPx.toFixed(2)}px, 0) scale(${peekScale.toFixed(4)})`,
+            }}
+          >
+            <div className="hotbar-peek-bar">
+              {hotbarPeek.slots.map((slot, idx) => {
+                const occupied = Boolean(slot.defName);
+                return (
+                  <div key={slot.key} className="hotbar-slot-arc" data-arc={idx}>
+                    <div
+                      className={`hotbar-peek-slot ${occupied ? 'hotbar-peek-slot--occupied' : ''} ${
+                        slot.isEquipped ? 'hotbar-peek-slot--equipped' : ''
                       }`}
                     >
-                      {slot.badge}
-                    </span>
-                  )}
-                </div>
-              );
-            })}
+                      <span
+                        className={`hotbar-peek-key ${
+                          slot.isEquipped ? 'hotbar-peek-key--equipped' : ''
+                        }`}
+                      >
+                        {slot.key}
+                      </span>
+                      {occupied && (
+                        <div className="hotbar-peek-icon">
+                          <ItemIcon icon={slot.icon || slot.defName} label={slot.label} size="sm" />
+                        </div>
+                      )}
+                      {occupied && slot.badge && (
+                        <span
+                          className={`hotbar-peek-badge ${
+                            slot.isMoney ? 'hotbar-peek-badge--money' : ''
+                          }`}
+                        >
+                          {slot.badge}
+                        </span>
+                      )}
+                      <span className="hotbar-slot-bar" />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>

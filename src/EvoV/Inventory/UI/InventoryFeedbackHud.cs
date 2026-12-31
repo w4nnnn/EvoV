@@ -163,10 +163,10 @@ namespace EvoV.Inventory
                 float sx = panelX + pad + i * (slotSize + gap);
                 float sy = y + pad;
 
-                int invSlot = FindNthOccupiedSlot(inventory, i);
+                int invSlot = inventory != null ? inventory.GetHotbarSlot(i) : -1;
                 InventoryItem item = invSlot >= 0 ? inventory.GetSlot(invSlot) : null;
                 ItemDef def = null;
-                bool hasItem = item != null && catalog.TryGet(item.DefName, out def);
+                bool hasItem = item != null && catalog.TryGet(item.DefName, out def) && def != null && def.Useable;
                 bool isEquipped = hasItem && invSlot == equippedWeaponSlot;
 
                 Color cellBg = hasItem

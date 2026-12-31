@@ -576,6 +576,7 @@ impl VisorRenderer {
         ctx.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
         ctx.VSSetShader(&self.vs, None);
         ctx.PSSetSamplers(0, Some(&[Some(self.sampler_state.clone())]));
+        ctx.PSSetConstantBuffers(0, Some(&[Some(self.params_cb.clone())]));
 
         // Pass 1: Curved Visor Native GTA V Minimap
         if minimap_ready {
@@ -600,7 +601,6 @@ impl VisorRenderer {
 
         // Pass 2: Curved Visor React HUD or GPU 3D Cockpit Inventory
         ctx.OMSetBlendState(&self.blend_premul, Some(&[0.0; 4]), 0xFFFFFFFF);
-        ctx.PSSetConstantBuffers(0, Some(&[Some(self.params_cb.clone())]));
         let ps = if cockpit_3d {
             &self.ps_cockpit
         } else if flat {

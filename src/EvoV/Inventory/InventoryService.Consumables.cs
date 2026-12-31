@@ -261,22 +261,10 @@ namespace EvoV.Inventory
                 {
                     hotbarPeekAlpha = peekAlpha;
                     var slots = new List<EvoV.Overlay.OverlayHotbarPeekSlot>(HotbarSize);
-                    int occupied = 0;
-                    int maxSlots = _inventory.EffectiveMaxSlots;
-                    var foundSlots = new int[HotbarSize];
-                    for (int k = 0; k < HotbarSize; k++) foundSlots[k] = -1;
-
-                    for (int slot = 0; slot < maxSlots && occupied < HotbarSize; slot++)
-                    {
-                        if (_inventory.GetSlot(slot) != null)
-                        {
-                            foundSlots[occupied++] = slot;
-                        }
-                    }
 
                     for (int i = 0; i < HotbarSize; i++)
                     {
-                        int invSlot = foundSlots[i];
+                        int invSlot = GetHotbarSlot(i);
                         InventoryItem item = invSlot >= 0 ? _inventory.GetSlot(invSlot) : null;
                         ItemDef def = null;
                         bool hasItem = item != null && _catalog.TryGet(item.DefName, out def);

@@ -501,9 +501,9 @@ unsafe extern "system" fn hooked_present(
                     }
                 }
 
-                // Smooth GPU enter animation for interactive 3D Visor (220ms ease-out cubic)
+                // Smooth GPU enter animation for interactive 3D Visor (360ms ease-out cubic for readable per-slot GPU stagger)
                 if interactive_open && st.inv_frame_ready {
-                    st.inv_anim = (st.inv_anim + dt / 0.22).min(1.0);
+                    st.inv_anim = (st.inv_anim + dt / 0.36).min(1.0);
                 } else if !interactive_open {
                     st.inv_anim = 0.0;
                     st.inv_frame_ready = false;
@@ -540,7 +540,7 @@ unsafe extern "system" fn hooked_present(
                     [0.0, 0.0]
                 };
 
-                let warp_minimap = !interactive_open && hud_active;
+                let warp_minimap = !interactive_open && (hud_active || st.hud_anim > 0.001);
                 let clean_captured = CLEAN_CAPTURED_FRAME.swap(false, Ordering::AcqRel);
                 let bb_binds = BB_BIND_COUNT_FRAME.swap(0, Ordering::AcqRel);
                 BB_SEEN_NO_DSV_FRAME.store(false, Ordering::Relaxed);

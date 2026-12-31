@@ -62,34 +62,41 @@ float2 cockpitInverseUv(float2 uv) {
 
 float4 PSInventoryCockpit(PSInput input) : SV_TARGET {
     float t = saturate(hudAlpha);
-    float invT = 1.0 - t;
-    float ease = 1.0 - invT * invT * invT; // cubic ease-out
-
     float2 srcUv = cockpitInverseUv(input.uv);
-
-    // 100% GPU open/close scale-in + subtle upward glide around each wing's center
-    // (at ease == 1.0, scale == 1.0 and offset == 0.0 -> bit-exact cursor hit-testing)
-    if (ease < 0.999) {
-        float2 wingCenter = (srcUv.x < 0.5810) ? float2(0.36, 0.50) : float2(0.70, 0.50);
-        float invScale = 1.0 / lerp(0.93, 1.0, ease);
-        srcUv = wingCenter + (srcUv - wingCenter) * invScale;
-        srcUv.y += (1.0 - ease) * 0.016;
-    }
-
-    float4 ui = (srcUv.x >= 0.0 && srcUv.x <= 1.0 && srcUv.y >= 0.0 && srcUv.y <= 1.0)
-        ? uiTex.Sample(uiSampler, srcUv)
-        : float4(0.0, 0.0, 0.0, 0.0);
-
-    // Smooth GPU top-left -> bottom-right reveal sweep while opening (0 ms CPU)
-    float wavePos = saturate(srcUv.y * 0.65 + srcUv.x * 0.35);
-    float reveal = (ease >= 0.999) ? 1.0 : smoothstep(wavePos * 0.40, wavePos * 0.40 + 0.60, ease);
-    ui *= reveal;
 
     // Flat full-screen dark backdrop (zero curved edges at top/bottom of screen)
     const float bgAlpha = 0.44;
     float4 bg = float4(0.0235 * bgAlpha, 0.0314 * bgAlpha, 0.0471 * bgAlpha, bgAlpha);
+
+    // Settled state: bit-exact 1:1 UV match so cursor hit-testing and borders stay crisp
+    if (t >= 0.999) {
+        float4 uiSettled = (srcUv.x >= 0.0 && srcUv.x <= 1.0 && srcUv.y >= 0.0 && srcUv.y <= 1.0)
+            ? uiTex.Sample(uiSampler, srcUv)
+            : float4(0.0, 0.0, 0.0, 0.0);
+        return (uiSettled + bg * (1.0 - uiSettled.a)) * t;
+    }
+
+    // Smooth continuous GPU scale-in + upward glide per wing + diagonal reveal sweep (0 ms CPU, zero card slicing)
+    float lin = 1.0 - pow(max(0.0, 1.0 - t), 0.3333333);
+    float invEase = 1.0 - lin;
+    float ease = 1.0 - invEase * invEase * invEase;
+
+    float2 wingCenter = (srcUv.x < 0.5810) ? float2(0.36, 0.50) : float2(0.70, 0.50);
+    float invScale = 1.0 / lerp(0.93, 1.0, ease);
+    float2 animUv = wingCenter + (srcUv - wingCenter) * invScale;
+    animUv.y += (1.0 - ease) * 0.015;
+
+    float4 ui = (animUv.x >= 0.0 && animUv.x <= 1.0 && animUv.y >= 0.0 && animUv.y <= 1.0)
+        ? uiTex.Sample(uiSampler, animUv)
+        : float4(0.0, 0.0, 0.0, 0.0);
+
+    // Continuous top-left -> bottom-right diagonal wave reveal (no grid boundaries, no torn cards)
+    float wavePos = saturate((animUv.x - 0.16) * 0.55 + (animUv.y - 0.10) * 0.75);
+    float reveal = smoothstep(wavePos * 0.42, wavePos * 0.42 + 0.58, lin);
+    ui *= reveal;
+
     float4 outCol = ui + bg * (1.0 - ui.a);
-    return outCol * t;
+    return outCol * saturate(lin * 2.0);
 }
 
 // Fallback minimap visor when clean world snapshot is not yet captured
@@ -132,7 +139,7 @@ float4 PSMinimapVisor(PSInput input) : SV_TARGET {
     if (onEdge) {
         col = lerp(col, float3(0.55, 0.63, 0.56), 0.42);
     }
-    return float4(col, 1.0);
+    return float4(col, saturate(hudAlpha));
 }
 
 // TRUE 3D Visor Minimap (Clean World Snapshot method, Hot-Reloadable via visor.hlsl):
@@ -173,8 +180,9 @@ float4 PSMinimapVisorClean(PSInput input) : SV_TARGET {
 
     float s = uv.x * 2.0 - 1.0;
     float zDepth = 1.0 + 0.14 * (1.0 - s * s);
-    float vTop = 0.5 + (V0_OUT - 0.5) / zDepth;
-    float vBot = 0.5 + (V1_OUT - 0.5) / zDepth;
+    // Match PSVisor's bottom-half slideUv offset so the 3D minimap glides in unison with header & 4-bar dock
+    float vTop = 0.5 + (V0_OUT + slideUv - 0.5) / zDepth;
+    float vBot = 0.5 + (V1_OUT + slideUv - 0.5) / zDepth;
 
     float2 worldUv = float2(
         saturate(uv.x / COPY_U_MAX),
@@ -183,8 +191,8 @@ float4 PSMinimapVisorClean(PSInput input) : SV_TARGET {
     float3 worldCol = cleanWorldTex.Sample(uiSampler, worldUv).rgb;
 
     if (uv.x >= U0 && uv.x <= U1 && uv.y >= vTop && uv.y <= vBot) {
-        float vInTop = 0.5 + (V_IN0 - 0.5) / zDepth;
-        float vInBot = 0.5 + (V_IN1 - 0.5) / zDepth;
+        float vInTop = 0.5 + (V_IN0 + slideUv - 0.5) / zDepth;
+        float vInBot = 0.5 + (V_IN1 + slideUv - 0.5) / zDepth;
 
         // Aspect-corrected rounded-rectangle SDF (true circular 9px corners in 16:9 screen space)
         float2 halfSize = float2((U_IN1 - U_IN0) * 0.5 * 1920.0, (vInBot - vInTop) * 0.5 * 1080.0);
@@ -210,7 +218,8 @@ float4 PSMinimapVisorClean(PSInput input) : SV_TARGET {
         // Unified translucent Obsidian frame (matches rgba(14, 16, 18, 0.92) of ALTA ST & Tactical Dock)
         float3 obsidianBg = lerp(worldCol, float3(0.055, 0.063, 0.072), 0.92);
         float3 finalCol = lerp(obsidianBg, mapCol, mapMask);
-        return float4(finalCol, 1.0);
+        // Match PSVisor's hudAlpha fade so the 3D minimap never pops in ahead of its header & dock
+        return float4(lerp(worldCol, finalCol, saturate(hudAlpha)), 1.0);
     }
 
     if (uv.y >= ERASE_V0 && uv.y <= ERASE_V1) {

@@ -157,6 +157,12 @@ namespace EvoV.Persistence
                 });
             }
 
+            if (inventory.HasExplicitHotbar)
+            {
+                file.HotbarSlots = new int[InventoryData.HotbarSize];
+                Array.Copy(inventory.HotbarSlots, file.HotbarSlots, InventoryData.HotbarSize);
+            }
+
             return file;
         }
 
@@ -187,6 +193,18 @@ namespace EvoV.Persistence
             }
 
             data.Items.Sort((a, b) => a.Slot.CompareTo(b.Slot));
+
+            if (file.HotbarSlots != null && file.HotbarSlots.Length > 0)
+            {
+                data.ClearHotbarBindings(markExplicit: true);
+                int count = Math.Min(InventoryData.HotbarSize, file.HotbarSlots.Length);
+                for (int i = 0; i < count; i++)
+                {
+                    int slot = file.HotbarSlots[i];
+                    data.HotbarSlots[i] = slot >= 0 && data.GetSlot(slot) != null ? slot : -1;
+                }
+            }
+
             return data;
         }
     }
@@ -200,5 +218,8 @@ namespace EvoV.Persistence
         [DataMember]
         public System.Collections.Generic.List<InventoryItem> Items { get; set; } =
             new System.Collections.Generic.List<InventoryItem>();
+
+        [DataMember(EmitDefaultValue = false)]
+        public int[] HotbarSlots { get; set; }
     }
 }

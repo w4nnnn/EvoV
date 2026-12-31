@@ -268,7 +268,7 @@
   flex: 1;
   overflow-y: auto;
   scroll-behavior: auto;
-  padding: 6px 6px 10px 2px;
+  padding: 4px 6px 4px 2px;
 }
 
 .inv-grid-fade {
@@ -334,18 +334,37 @@
 }
 
 .inv-slot--filled:hover {
-  background: rgba(34, 41, 52, 0.96);
-  border-color: rgba(255, 255, 255, 0.26);
-  border-top-color: rgba(255, 255, 255, 0.44);
+  background: rgba(34, 41, 52, 0.94);
+  border-color: rgba(255, 255, 255, 0.28);
+  border-top-color: rgba(255, 255, 255, 0.45);
 }
 
-.inv-slot--selected {
-  background: rgba(36, 43, 56, 0.96);
+.inv-slot--selected,
+.inv-slot--filled.inv-slot--selected {
+  background: rgba(56, 189, 248, 0.14);
   border-color: #38bdf8;
+  border-top-color: #7dd3fc;
 }
 
-.inv-slot--equipped {
+.inv-slot--filled.inv-slot--selected:hover {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: #7dd3fc;
+  border-top-color: #bae6fd;
+}
+
+.inv-slot--equipped,
+.inv-slot--filled.inv-slot--equipped {
   border-color: #ff1f6d;
+}
+
+.inv-slot--filled.inv-slot--equipped:hover {
+  border-color: #ff4d8d;
+}
+
+.inv-slot--filled.inv-slot--selected.inv-slot--equipped {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: #ff1f6d;
+  border-top-color: #7dd3fc;
 }
 
 .inv-slot-hotkey {
@@ -505,14 +524,26 @@
   background: rgba(255, 255, 255, 0.09);
 }
 
-.inv-hotbar-slot--selected {
-  background: rgba(56, 189, 248, 0.12);
+.inv-hotbar-slot--selected,
+.inv-hotbar-slot--filled.inv-hotbar-slot--selected {
+  background: rgba(56, 189, 248, 0.16);
   border-color: #38bdf8;
 }
 
-.inv-hotbar-slot--equipped {
-  background: rgba(255, 31, 109, 0.14);
-  border-color: rgba(255, 31, 109, 0.65);
+.inv-hotbar-slot--filled.inv-hotbar-slot--selected:hover {
+  background: rgba(56, 189, 248, 0.24);
+  border-color: #7dd3fc;
+}
+
+.inv-hotbar-slot--equipped,
+.inv-hotbar-slot--filled.inv-hotbar-slot--equipped {
+  background: rgba(255, 31, 109, 0.16);
+  border-color: rgba(255, 31, 109, 0.72);
+}
+
+.inv-hotbar-slot--filled.inv-hotbar-slot--equipped:hover {
+  background: rgba(255, 31, 109, 0.24);
+  border-color: #ff4d8d;
 }
 
 .inv-hotbar-slot--equipped::after {
@@ -571,6 +602,10 @@
 
 .inv-hotbar-slot:hover .inv-hotbar-tooltip {
   visibility: visible;
+}
+
+.inv-hotbar-dock--dragging .inv-hotbar-tooltip {
+  visibility: hidden !important;
 }
 
 /* RIGHT WING: ITEM INSPECTOR PANEL */
@@ -796,38 +831,45 @@
 }
 
 /* PHASE 2: DRAG & DROP + INLINE QUANTITY DRAWER (ZERO BLUR) */
-.inv-slot--dragging {
+.inv-slot:focus,
+.inv-hotbar-slot:focus {
+  outline: none;
+}
+
+.inv-slot--dragging,
+.inv-hotbar-slot--dragging {
   opacity: 0.35;
   border-color: rgba(56, 189, 248, 0.45);
 }
 
-.inv-slot--drop-target {
-  background: rgba(56, 189, 248, 0.16);
+.inv-slot.inv-slot--drop-target {
+  background: rgba(56, 189, 248, 0.2);
   border-color: #38bdf8;
   border-style: solid;
 }
 
-.inv-hotbar-slot--drop-target {
-  background: rgba(255, 31, 109, 0.22);
-  border-color: #ff1f6d;
+.inv-hotbar-slot.inv-hotbar-slot--drop-target,
+.inv-hotbar-slot--filled.inv-hotbar-slot--drop-target {
+  background: rgba(56, 189, 248, 0.24);
+  border-color: #38bdf8;
 }
 
 .inv-drag-ghost {
   position: fixed;
   top: 0;
   left: 0;
-  width: 68px;
-  height: 68px;
-  margin-left: -34px;
-  margin-top: -34px;
-  border-radius: 12px;
-  background: rgba(20, 25, 34, 0.94);
+  width: 52px;
+  height: 52px;
+  margin-left: 14px;
+  margin-top: 14px;
+  border-radius: 11px;
+  background: rgba(20, 25, 34, 0.92);
   border: 1.5px solid #38bdf8;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 1px;
   pointer-events: none;
   z-index: 9500;
 }
@@ -916,18 +958,26 @@
   color: #ffffff;
 }
 
-/* CRISP CUSTOM CURSOR (ZERO BOX-SHADOW BLUR) */
+/* CRISP TACTICAL MINIMAL ARROW CURSOR (INLINE SVG, ZERO BLUR) */
 .inv-cursor {
   position: fixed;
   top: 0;
   left: 0;
-  width: 14px;
-  height: 14px;
-  margin-left: -3px;
-  margin-top: -3px;
-  border-radius: 50% 50% 50% 2px;
-  background: #ffffff;
-  border: 2px solid #ff1f6d;
+  width: 24px;
+  height: 24px;
+  margin-left: -2px;
+  margin-top: -2px;
   pointer-events: none;
   z-index: 9999;
+}
+
+.inv-cursor-svg {
+  display: block;
+  width: 24px;
+  height: 24px;
+  transform-origin: 2px 2px;
+}
+
+.inv-cursor--pressed .inv-cursor-svg {
+  transform: scale(0.88);
 }

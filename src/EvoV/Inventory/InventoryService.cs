@@ -70,6 +70,8 @@ namespace EvoV.Inventory
 
         private InventoryData _inventory = new InventoryData();
         private List<InventoryItem> _savedNormalInventoryItems;
+        private int[] _savedNormalHotbarSlots;
+        private bool _savedNormalHasExplicitHotbar;
         private bool _devInventoryActive;
         private string _boundProfileId;
         private string _equippedAmmoDefName;
@@ -336,8 +338,18 @@ namespace EvoV.Inventory
             _boundProfileId = profile?.Id ?? string.Empty;
             _inventory = _store.Load(_boundProfileId);
             _savedNormalInventoryItems = null;
+            _savedNormalHotbarSlots = null;
+            _savedNormalHasExplicitHotbar = false;
             _devInventoryActive = false;
             _catalog.Load();
+            if (!_inventory.HasExplicitHotbar)
+            {
+                _inventory.SeedDefaultHotbar(name => _catalog.TryGet(name, out ItemDef def) ? def : null);
+            }
+            else
+            {
+                _inventory.PruneStaleHotbarBindings(name => _catalog.TryGet(name, out ItemDef def) ? def : null);
+            }
             _equipped.Clear();
             ResetLiveAmmoSyncState();
             _activeAction.Cancel();
@@ -384,6 +396,8 @@ namespace EvoV.Inventory
             _boundProfileId = null;
             _inventory = new InventoryData();
             _savedNormalInventoryItems = null;
+            _savedNormalHotbarSlots = null;
+            _savedNormalHasExplicitHotbar = false;
             _devInventoryActive = false;
         }
 
@@ -408,6 +422,9 @@ namespace EvoV.Inventory
 
                 SaveNow("before-dev-mode");
                 _savedNormalInventoryItems = _inventory.CloneItems();
+                _savedNormalHotbarSlots = new int[InventoryData.HotbarSize];
+                Array.Copy(_inventory.HotbarSlots, _savedNormalHotbarSlots, InventoryData.HotbarSize);
+                _savedNormalHasExplicitHotbar = _inventory.HasExplicitHotbar;
                 if (_catalog.Count == 0)
                 {
                     _catalog.Load();
@@ -447,6 +464,15 @@ namespace EvoV.Inventory
             }
 
             _savedNormalInventoryItems = null;
+            _inventory.ClearHotbarBindings(markExplicit: _savedNormalHasExplicitHotbar);
+            if (_savedNormalHotbarSlots != null)
+            {
+                int count = Math.Min(InventoryData.HotbarSize, _savedNormalHotbarSlots.Length);
+                Array.Copy(_savedNormalHotbarSlots, _inventory.HotbarSlots, count);
+                _inventory.PruneStaleHotbarBindings(name => _catalog.TryGet(name, out ItemDef def) ? def : null);
+            }
+            _savedNormalHotbarSlots = null;
+            _savedNormalHasExplicitHotbar = false;
             _devInventoryActive = false;
         }
 
@@ -653,18 +679,19 @@ namespace EvoV.Inventory
                 {
                     if (TryReadJsonInt(cmd, "slot", out int fromSlot)
                         && TryReadJsonInt(cmd, "hotbarIndex", out int hotbarIndex)
-                        && hotbarIndex >= 0
-                        && hotbarIndex < HotbarSize)
+                        && BindHotbarSlot(hotbarIndex, fromSlot))
                     {
-                        int targetSlot = GetHotbarSlot(hotbarIndex);
-                        if (targetSlot < 0)
-                        {
-                            targetSlot = hotbarIndex;
-                        }
-                        if (fromSlot != targetSlot && MoveSlot(fromSlot, targetSlot))
-                        {
-                            mutated = true;
-                        }
+                        mutated = true;
+                    }
+                    continue;
+                }
+
+                if (string.Equals(action, "hotbar_unbind", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (TryReadJsonInt(cmd, "hotbarIndex", out int hotbarIndex)
+                        && UnbindHotbarSlot(hotbarIndex))
+                    {
+                        mutated = true;
                     }
                 }
             }
@@ -908,6 +935,54 @@ namespace EvoV.Inventory
             return slot >= 0 && UseSlot(slot);
         }
 
+        public bool BindHotbarSlot(int hotbarIndex, int gridSlot)
+        {
+            if (hotbarIndex < 0 || hotbarIndex >= HotbarSize)
+            {
+                return false;
+            }
+
+            InventoryItem item = _inventory.GetSlot(gridSlot);
+            if (!IsHotbarEligible(item))
+            {
+                return false;
+            }
+
+            if (!_inventory.HasExplicitHotbar)
+            {
+                _inventory.SeedDefaultHotbar(name => _catalog.TryGet(name, out ItemDef def) ? def : null);
+            }
+
+            bool changed = _inventory.BindHotbarSlot(hotbarIndex, gridSlot);
+            if (changed)
+            {
+                SaveNow("hotbar-bind");
+            }
+
+            return changed;
+        }
+
+        public bool UnbindHotbarSlot(int hotbarIndex)
+        {
+            if (hotbarIndex < 0 || hotbarIndex >= HotbarSize)
+            {
+                return false;
+            }
+
+            if (!_inventory.HasExplicitHotbar)
+            {
+                _inventory.SeedDefaultHotbar(name => _catalog.TryGet(name, out ItemDef def) ? def : null);
+            }
+
+            bool changed = _inventory.UnbindHotbarSlot(hotbarIndex);
+            if (changed)
+            {
+                SaveNow("hotbar-unbind");
+            }
+
+            return changed;
+        }
+
         public int GetHotbarSlot(int index)
         {
             if (index < 0 || index >= HotbarSize)
@@ -915,22 +990,29 @@ namespace EvoV.Inventory
                 return -1;
             }
 
-            int occupied = 0;
-            int maxSlots = _inventory.EffectiveMaxSlots;
-            for (int slot = 0; slot < maxSlots; slot++)
+            if (!_inventory.HasExplicitHotbar)
             {
-                if (_inventory.GetSlot(slot) != null)
-                {
-                    if (occupied == index)
-                    {
-                        return slot;
-                    }
-
-                    occupied++;
-                }
+                _inventory.SeedDefaultHotbar(name => _catalog.TryGet(name, out ItemDef def) ? def : null);
             }
 
-            return -1;
+            int slot = _inventory.GetHotbarSlot(index);
+            if (slot < 0)
+            {
+                return -1;
+            }
+
+            InventoryItem item = _inventory.GetSlot(slot);
+            return IsHotbarEligible(item) ? slot : -1;
+        }
+
+        private bool IsHotbarEligible(InventoryItem item)
+        {
+            if (item == null || string.IsNullOrEmpty(item.DefName))
+            {
+                return false;
+            }
+
+            return _catalog.TryGet(item.DefName, out ItemDef def) && def != null && def.Useable;
         }
 
         /// <summary>
