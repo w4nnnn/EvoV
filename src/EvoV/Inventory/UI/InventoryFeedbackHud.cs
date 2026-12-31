@@ -33,7 +33,8 @@ namespace EvoV.Inventory
             ItemDef progressItemDef,
             float progressValue,
             bool suppressAll,
-            bool suppressProgressBar)
+            bool suppressProgressBar,
+            bool suppressToasts = false)
         {
             if (suppressAll)
             {
@@ -64,7 +65,7 @@ namespace EvoV.Inventory
             if (toasts != null)
             {
                 toasts.Prune(nowMs);
-                if (toasts.Entries.Count > 0)
+                if (!suppressToasts && toasts.Entries.Count > 0)
                 {
                     float toastY;
                     if (progressVisible)

@@ -267,15 +267,36 @@ namespace EvoV.Inventory
             string safeDef = defName ?? string.Empty;
             string safeLabel = string.IsNullOrWhiteSpace(label) ? safeDef : label.Trim();
 
+            bool isEquipToggle = kind == ItemToastKind.Equipped || kind == ItemToastKind.Holstered;
+            if (isEquipToggle)
+            {
+                ItemToastKind opposite = kind == ItemToastKind.Equipped
+                    ? ItemToastKind.Holstered
+                    : ItemToastKind.Equipped;
+                for (int i = _entries.Count - 1; i >= 0; i--)
+                {
+                    if (_entries[i].Kind == opposite &&
+                        string.Equals(_entries[i].DefName, safeDef, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _entries.RemoveAt(i);
+                    }
+                }
+            }
+
             for (int i = 0; i < _entries.Count; i++)
             {
                 ItemToastEntry existing = _entries[i];
                 if (existing.Kind == kind &&
                     string.Equals(existing.DefName, safeDef, StringComparison.OrdinalIgnoreCase))
                 {
-                    existing.Count++;
+                    if (!isEquipToggle)
+                    {
+                        existing.Count++;
+                    }
                     existing.ActionBadge = actionBadge ?? existing.ActionBadge;
-                    existing.DetailText = string.IsNullOrEmpty(detailText) ? $"x{existing.Count}" : detailText;
+                    existing.DetailText = string.IsNullOrEmpty(detailText)
+                        ? (existing.Count > 1 ? $"x{existing.Count}" : string.Empty)
+                        : detailText;
                     existing.CreatedAtMs = nowMs;
                     existing.ExpiresAtMs = nowMs + safeDuration;
                     return;

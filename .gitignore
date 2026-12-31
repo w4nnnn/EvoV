@@ -12,3 +12,12 @@ TestResults/
 
 # Raw downloaded high-res asset sources (processed outputs live in assets/icons/)
 assets/download/
+
+# Ultralight + React Visor HUD build outputs & SDK binaries
+overlay/target/
+overlay/sdk/
+ui/node_modules/
+ui/dist/
+evov_overlay/
+*.asi
+

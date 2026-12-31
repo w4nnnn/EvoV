@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using EvoV.Core;
 using EvoV.Diagnostics;
 using EvoV.GameBridge;
+using EvoV.Overlay;
 using EvoV.Persistence;
 using EvoV.Survival;
 using EvoV.UI;
@@ -86,6 +87,14 @@ namespace EvoV.Inventory
         private long _reloadStartedAtMs;
         private long _reloadDurationMs = 1600;
         private ItemDef _reloadWeaponDef;
+        private OverlayBridgeServer _overlayBridge;
+        private readonly InteractiveOverlaySession _overlaySession = new InteractiveOverlaySession();
+        private readonly int[] _overlayHotbarScratch = new int[HotbarSize];
+
+        public void SetOverlayBridge(OverlayBridgeServer bridge)
+        {
+            _overlayBridge = bridge;
+        }
 
         public InventoryService(
             InventoryStore store,
@@ -451,15 +460,40 @@ namespace EvoV.Inventory
 
             if (_isOpen)
             {
+                _overlaySession.ApplyGameState(true);
                 _hotbarPeek.Hide();
-                _ui.UpdateAndDraw();
+                if (_overlayBridge != null && _overlayBridge.HasConnectedClients)
+                {
+                    DrainOverlayInventoryCommands();
+                    if (_isOpen && _ui.UpdateOverlayInputOnly(
+                        out int cx,
+                        out int cy,
+                        out bool lbtn,
+                        out bool rbtn,
+                        out int wheel))
+                    {
+                        _overlaySession.SyncState(_overlayBridge, nowMs, BuildOverlayOpenStateJson);
+                        _overlaySession.SyncCursor(_overlayBridge, nowMs, cx, cy, lbtn, rbtn, wheel);
+                    }
+                }
+                else
+                {
+                    _overlaySession.NotifyClosedIfNeeded(_overlayBridge, OverlayInventorySnapshot.ClosedJson(true));
+                    _ui.UpdateAndDraw();
+                }
+
                 if (!_isOpen)
                 {
                     // UI closed itself this frame; persist the resulting state.
+                    _overlaySession.ApplyGameState(false);
+                    _overlaySession.NotifyClosedIfNeeded(_overlayBridge, OverlayInventorySnapshot.ClosedJson(true));
                     SaveNow("ui-close");
                 }
                 return;
             }
+
+            _overlaySession.ApplyGameState(false);
+            _overlaySession.NotifyClosedIfNeeded(_overlayBridge, OverlayInventorySnapshot.ClosedJson(true));
 
             DrawFeedbackHud(nowMs);
 
@@ -501,12 +535,17 @@ namespace EvoV.Inventory
             }
 
             _ui.ResetInputState();
+            _overlaySession.ResetCache();
             _isOpen = true;
+            // Hide native GTA radar on the exact same tick Inventory opens so
+            // SurvivalHud never hides the 3D visor frame 1 frame before DisplayRadar(false).
+            _overlaySession.ApplyGameState(true);
             _logger?.Debug(ComponentName, "Inventory opened.");
         }
 
         public void Close()
         {
+            _overlaySession.ApplyGameState(false);
             if (!_isOpen)
             {
                 return;
@@ -515,7 +554,185 @@ namespace EvoV.Inventory
             _isOpen = false;
             _combatSuppressUntilMs = _nowMs + CombatSuppressAfterCloseMs;
             _ui.ResetInputState();
+            _overlaySession.NotifyClosedIfNeeded(_overlayBridge, OverlayInventorySnapshot.ClosedJson(true));
             _logger?.Debug(ComponentName, "Inventory closed.");
+        }
+
+        private string BuildOverlayOpenStateJson()
+        {
+            for (int i = 0; i < HotbarSize; i++)
+            {
+                _overlayHotbarScratch[i] = GetHotbarSlot(i);
+            }
+
+            CharacterProfile profile = _survivalState.ActiveProfile;
+            int bank = profile != null ? profile.BankBalance : 0;
+            return OverlayInventorySnapshot.BuildOpenStateJson(
+                _inventory,
+                _catalog,
+                GetCashTotal(),
+                bank,
+                _equipped.EquippedSlot,
+                _overlayHotbarScratch);
+        }
+
+        private void DrainOverlayInventoryCommands()
+        {
+            if (_overlayBridge == null)
+            {
+                return;
+            }
+
+            bool mutated = false;
+            while (_overlayBridge.TryDequeueCommand(out string cmd))
+            {
+                if (string.IsNullOrWhiteSpace(cmd))
+                {
+                    continue;
+                }
+
+                if (!TryReadJsonString(cmd, "action", out string action))
+                {
+                    continue;
+                }
+
+                if (string.Equals(action, "close", StringComparison.OrdinalIgnoreCase))
+                {
+                    Close();
+                    return;
+                }
+
+                if (string.Equals(action, "use", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (TryReadJsonInt(cmd, "slot", out int slot) && UseSlot(slot))
+                    {
+                        mutated = true;
+                    }
+                    continue;
+                }
+
+                if (string.Equals(action, "move", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (TryReadJsonInt(cmd, "from", out int fromSlot)
+                        && TryReadJsonInt(cmd, "to", out int toSlot)
+                        && MoveSlot(fromSlot, toSlot))
+                    {
+                        mutated = true;
+                    }
+                    continue;
+                }
+
+                if (string.Equals(action, "split", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (TryReadJsonInt(cmd, "slot", out int slot)
+                        && TryReadJsonInt(cmd, "amount", out int amount)
+                        && amount > 0
+                        && SplitSlot(slot, amount))
+                    {
+                        mutated = true;
+                    }
+                    continue;
+                }
+
+                if (string.Equals(action, "drop", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (TryReadJsonInt(cmd, "slot", out int slot))
+                    {
+                        int? amount = TryReadJsonInt(cmd, "amount", out int parsedAmt) && parsedAmt > 0
+                            ? parsedAmt
+                            : (int?)null;
+                        if (DropSlot(slot, amount))
+                        {
+                            mutated = true;
+                        }
+                    }
+                    continue;
+                }
+
+                if (string.Equals(action, "hotbar_assign", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (TryReadJsonInt(cmd, "slot", out int fromSlot)
+                        && TryReadJsonInt(cmd, "hotbarIndex", out int hotbarIndex)
+                        && hotbarIndex >= 0
+                        && hotbarIndex < HotbarSize)
+                    {
+                        int targetSlot = GetHotbarSlot(hotbarIndex);
+                        if (targetSlot < 0)
+                        {
+                            targetSlot = hotbarIndex;
+                        }
+                        if (fromSlot != targetSlot && MoveSlot(fromSlot, targetSlot))
+                        {
+                            mutated = true;
+                        }
+                    }
+                }
+            }
+
+            if (mutated)
+            {
+                // Force immediate inventory_state push on this exact tick.
+                _overlaySession.InvalidateState();
+            }
+        }
+
+        private static bool TryReadJsonString(string json, string key, out string value)
+        {
+            value = null;
+            string token = "\"" + key + "\":\"";
+            int idx = json.IndexOf(token, StringComparison.OrdinalIgnoreCase);
+            if (idx < 0)
+            {
+                return false;
+            }
+
+            int start = idx + token.Length;
+            int end = json.IndexOf('"', start);
+            if (end <= start)
+            {
+                return false;
+            }
+
+            value = json.Substring(start, end - start);
+            return true;
+        }
+
+        private static bool TryReadJsonInt(string json, string key, out int value)
+        {
+            value = 0;
+            string token = "\"" + key + "\":";
+            int idx = json.IndexOf(token, StringComparison.OrdinalIgnoreCase);
+            if (idx < 0)
+            {
+                return false;
+            }
+
+            int pos = idx + token.Length;
+            while (pos < json.Length && (json[pos] == ' ' || json[pos] == '\t'))
+            {
+                pos++;
+            }
+
+            int start = pos;
+            if (pos < json.Length && json[pos] == '-')
+            {
+                pos++;
+            }
+            while (pos < json.Length && json[pos] >= '0' && json[pos] <= '9')
+            {
+                pos++;
+            }
+
+            if (pos <= start)
+            {
+                return false;
+            }
+
+            return int.TryParse(
+                json.Substring(start, pos - start),
+                System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out value);
         }
 
         /// <summary>

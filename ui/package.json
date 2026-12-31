@@ -1,0 +1,23 @@
+{
+  "name": "evov-visor-hud",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "build": "vite build",
+    "build:deploy": "vite build && rm -rf \"$HOME/.local/share/Steam/steamapps/common/Grand Theft Auto V/evov_overlay/ui\" && mkdir -p \"$HOME/.local/share/Steam/steamapps/common/Grand Theft Auto V/evov_overlay/ui\" && cp -rf dist/* \"$HOME/.local/share/Steam/steamapps/common/Grand Theft Auto V/evov_overlay/ui/\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.7"
+  }
+}

@@ -28,6 +28,10 @@ namespace EvoV.Inventory
         [DataMember]
         public int Ammo { get; set; }
 
+        /// <summary>Optional item durability percentage (0..100); null when item does not track durability.</summary>
+        [DataMember(EmitDefaultValue = false)]
+        public int? Durability { get; set; }
+
         /// <summary>
         /// True when this item is a weapon, judged by its unique serial (the catalog is
         /// not available on the data type itself).

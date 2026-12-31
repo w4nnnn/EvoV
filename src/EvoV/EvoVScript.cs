@@ -13,6 +13,7 @@ using EvoV.Gangs;
 using EvoV.GameBridge;
 using EvoV.Interiors;
 using EvoV.Inventory;
+using EvoV.Overlay;
 using EvoV.Persistence;
 using EvoV.Phone;
 using EvoV.Sandbox;
@@ -67,6 +68,7 @@ namespace EvoV
         private readonly CreatorCameraController _cameraController;
         private readonly CharacterCreatorMenu _creatorMenu;
         private readonly SurvivalHud _survivalHud;
+        private readonly OverlayBridgeServer _overlayBridge;
         private readonly EvoVMainMenu _mainMenu;
         private readonly DevDoorLockRegistry _devDoorLocks = new DevDoorLockRegistry();
         private readonly Stopwatch _sessionStopwatch;
@@ -492,6 +494,9 @@ namespace EvoV
                 _logger);
             _scheduler.Register(driftGuard);
             _survivalHud = new SurvivalHud();
+            _overlayBridge = new OverlayBridgeServer(_logger);
+            _overlayBridge.Start();
+            _inventoryService.SetOverlayBridge(_overlayBridge);
             _mainMenu = new EvoVMainMenu(
                 _pool,
                 _config,
@@ -558,6 +563,7 @@ namespace EvoV
                 // Skip all module ticks and HUD/menu rendering while GTA V Pause Menu / Map is open.
                 if (Game.IsPaused)
                 {
+                    _survivalHud.HideOverlayIfVisible(_overlayBridge, _isSandboxActive);
                     return;
                 }
 
@@ -607,14 +613,28 @@ namespace EvoV
                 bool suppressStatusBars =
                     _creatorMenu.IsOpen ||
                     _mainMenu.IsOpen ||
+                    (_pool != null && _pool.AreAnyVisible) ||
                     (_inventoryService != null && _inventoryService.IsOpen) ||
                     (_npcLootModule != null && _npcLootModule.IsOpen) ||
                     (_stashModule != null && _stashModule.IsOpen) ||
                     (_bankingModule != null && _bankingModule.IsOpen) ||
                     (_shopModule != null && _shopModule.IsOpen) ||
+                    (_npcInteractionModule != null && _npcInteractionModule.IsOpen) ||
+                    (_interiorModule != null && _interiorModule.IsUnitPickerOpen) ||
                     (_fishingModule != null && _fishingModule.IsReeling);
 
                 bool drawDebugOverlay = _config != null && _config.ShowDebugOverlay && !GTA.UI.Screen.IsFadedOut;
+                EvoV.Overlay.OverlayActionProgress overlayActionProgress = default;
+                float overlayHotbarPeekAlpha = 0f;
+                IReadOnlyList<EvoV.Overlay.OverlayHotbarPeekSlot> overlayHotbarPeekSlots = null;
+                IReadOnlyList<EvoV.Overlay.OverlayItemToast> overlayItemToasts = _isSandboxActive && _inventoryService != null
+                    ? _inventoryService.BuildOverlayFeedback(
+                        _sessionStopwatch.ElapsedMilliseconds,
+                        out overlayActionProgress,
+                        out overlayHotbarPeekAlpha,
+                        out overlayHotbarPeekSlots)
+                    : null;
+
                 _survivalHud.Draw(
                     _isSandboxActive,
                     _survivalState.ActiveProfile,
@@ -623,7 +643,13 @@ namespace EvoV
                     drawDebugOverlay ? _logger.GetRecentEntries(RecentOverlayLogCount) : null,
                     _isSandboxActive ? _npcBrainModule.CurrentStatusSnapshot : null,
                     contextPrompt,
-                    suppressStatusBars);
+                    suppressStatusBars,
+                    _overlayBridge,
+                    overlayItemToasts,
+                    0,
+                    overlayActionProgress,
+                    overlayHotbarPeekAlpha,
+                    overlayHotbarPeekSlots);
 
                 if (_isSandboxActive)
                 {
@@ -1036,6 +1062,15 @@ namespace EvoV
             catch (Exception ex)
             {
                 _logger.Error(ComponentName, "Error cleaning up PhoneModule during abort.", ex);
+            }
+
+            try
+            {
+                _overlayBridge?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ComponentName, "Error stopping OverlayBridgeServer during abort.", ex);
             }
 
             try

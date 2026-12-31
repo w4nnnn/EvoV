@@ -197,8 +197,181 @@ namespace EvoV.Inventory
             }
         }
 
+        public IReadOnlyList<EvoV.Overlay.OverlayItemToast> BuildOverlayFeedback(
+            long nowMs,
+            out EvoV.Overlay.OverlayActionProgress actionProgress,
+            out float hotbarPeekAlpha,
+            out IReadOnlyList<EvoV.Overlay.OverlayHotbarPeekSlot> hotbarPeekSlots)
+        {
+            actionProgress = default;
+            hotbarPeekAlpha = 0f;
+            hotbarPeekSlots = null;
+
+            bool suppressAll = (_isBlocked != null && _isBlocked()) ||
+                               (_isExternalHudBlocked != null && _isExternalHudBlocked());
+            bool suppressProgress = _isExternalProgressActive != null && _isExternalProgressActive();
+
+            _toasts.Prune(nowMs);
+            if (suppressAll)
+            {
+                return null;
+            }
+
+            // 1. Timed action / reload progress bar
+            if (!suppressProgress)
+            {
+                if (_activeAction.IsActive)
+                {
+                    ItemDef progressDef = null;
+                    _catalog.TryGet(_activeAction.DefName, out progressDef);
+                    string icon = progressDef != null && !string.IsNullOrWhiteSpace(progressDef.IconName)
+                        ? progressDef.IconName
+                        : _activeAction.DefName;
+                    actionProgress = new EvoV.Overlay.OverlayActionProgress(
+                        active: true,
+                        label: _activeAction.Spec.ProgressLabel,
+                        icon: icon,
+                        progress: _activeAction.Progress,
+                        durationMs: (int)Math.Min(int.MaxValue, Math.Max(0L, _activeAction.DurationMs)));
+                }
+                else if (_reloadHudActive)
+                {
+                    string wLabel = _reloadWeaponDef != null && !string.IsNullOrWhiteSpace(_reloadWeaponDef.Label)
+                        ? _reloadWeaponDef.Label
+                        : "Weapon";
+                    string wIcon = _reloadWeaponDef != null && !string.IsNullOrWhiteSpace(_reloadWeaponDef.IconName)
+                        ? _reloadWeaponDef.IconName
+                        : (_reloadWeaponDef?.Name ?? string.Empty);
+                    long elapsed = nowMs >= _reloadStartedAtMs ? nowMs - _reloadStartedAtMs : 0L;
+                    float val = Math.Max(0f, Math.Min(1f, (float)elapsed / Math.Max(1L, _reloadDurationMs)));
+                    actionProgress = new EvoV.Overlay.OverlayActionProgress(
+                        active: true,
+                        label: $"Reloading {wLabel}...",
+                        icon: wIcon,
+                        progress: val,
+                        durationMs: (int)Math.Min(int.MaxValue, Math.Max(0L, _reloadDurationMs)));
+                }
+            }
+
+            // 2. Tab hotbar peek strip (slots 1..5)
+            if (_hotbarPeek.IsVisible(nowMs) && _inventory != null && _catalog != null)
+            {
+                float peekAlpha = _hotbarPeek.ComputeAlpha(nowMs);
+                if (peekAlpha > 0.01f)
+                {
+                    hotbarPeekAlpha = peekAlpha;
+                    var slots = new List<EvoV.Overlay.OverlayHotbarPeekSlot>(HotbarSize);
+                    int occupied = 0;
+                    int maxSlots = _inventory.EffectiveMaxSlots;
+                    var foundSlots = new int[HotbarSize];
+                    for (int k = 0; k < HotbarSize; k++) foundSlots[k] = -1;
+
+                    for (int slot = 0; slot < maxSlots && occupied < HotbarSize; slot++)
+                    {
+                        if (_inventory.GetSlot(slot) != null)
+                        {
+                            foundSlots[occupied++] = slot;
+                        }
+                    }
+
+                    for (int i = 0; i < HotbarSize; i++)
+                    {
+                        int invSlot = foundSlots[i];
+                        InventoryItem item = invSlot >= 0 ? _inventory.GetSlot(invSlot) : null;
+                        ItemDef def = null;
+                        bool hasItem = item != null && _catalog.TryGet(item.DefName, out def);
+                        if (hasItem && def != null)
+                        {
+                            string icon = !string.IsNullOrWhiteSpace(def.IconName) ? def.IconName : item.DefName;
+                            string label = !string.IsNullOrWhiteSpace(def.Label) ? def.Label : item.DefName;
+                            string badge = def.IsWeaponType
+                                ? (item.Ammo > 0 ? item.Ammo.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty)
+                                : InventoryPalette.FormatCellBadge(def, item.Amount);
+                            bool isEquipped = invSlot == _equipped.EquippedSlot;
+                            slots.Add(new EvoV.Overlay.OverlayHotbarPeekSlot(
+                                key: i + 1,
+                                defName: item.DefName,
+                                label: label,
+                                icon: icon,
+                                badge: badge,
+                                isMoney: def.IsMoneyItem,
+                                isEquipped: isEquipped));
+                        }
+                        else
+                        {
+                            slots.Add(new EvoV.Overlay.OverlayHotbarPeekSlot(
+                                key: i + 1,
+                                defName: string.Empty,
+                                label: string.Empty,
+                                icon: string.Empty,
+                                badge: string.Empty,
+                                isMoney: false,
+                                isEquipped: false));
+                        }
+                    }
+
+                    hotbarPeekSlots = slots;
+                }
+            }
+
+            // 3. Instant item toasts
+            if (_toasts.Entries.Count == 0)
+            {
+                return null;
+            }
+
+            var list = new List<EvoV.Overlay.OverlayItemToast>(_toasts.Entries.Count);
+            for (int i = 0; i < _toasts.Entries.Count; i++)
+            {
+                ItemToastEntry entry = _toasts.Entries[i];
+                float alpha = ItemToastQueue.ComputeAlpha(entry, nowMs);
+                if (alpha <= 0.01f)
+                {
+                    continue;
+                }
+
+                string icon = !string.IsNullOrWhiteSpace(entry.IconName) ? entry.IconName : entry.DefName;
+                string kindStr = MapItemToastKind(entry.Kind);
+                string id = string.Concat(entry.CreatedAtMs.ToString(System.Globalization.CultureInfo.InvariantCulture), "_", entry.DefName, "_", kindStr);
+
+                list.Add(new EvoV.Overlay.OverlayItemToast(
+                    id: id,
+                    defName: entry.DefName,
+                    label: entry.Label,
+                    icon: icon,
+                    kind: kindStr,
+                    actionBadge: entry.ActionBadge,
+                    detailText: entry.DetailText,
+                    count: entry.Count,
+                    alpha: alpha));
+            }
+
+            return list.Count > 0 ? list : null;
+        }
+
+        private static string MapItemToastKind(ItemToastKind kind)
+        {
+            switch (kind)
+            {
+                case ItemToastKind.Equipped: return "equipped";
+                case ItemToastKind.Holstered: return "holstered";
+                case ItemToastKind.Dropped: return "dropped";
+                case ItemToastKind.Received: return "received";
+                case ItemToastKind.Cancelled: return "cancelled";
+                default: return "used";
+            }
+        }
+
         private void DrawFeedbackHud(long nowMs)
         {
+            // When the Ultralight overlay is connected, React renders toasts, progress bar,
+            // and hotbar peek cleanly in one unified bottom-center stack.
+            if (_overlayBridge != null && _overlayBridge.HasConnectedClients)
+            {
+                _toasts.Prune(nowMs);
+                return;
+            }
+
             bool suppressAll = (_isBlocked != null && _isBlocked()) ||
                                (_isExternalHudBlocked != null && _isExternalHudBlocked());
             bool suppressProgress = _isExternalProgressActive != null && _isExternalProgressActive();
@@ -239,7 +412,8 @@ namespace EvoV.Inventory
                 progressDef,
                 progressVal,
                 suppressAll,
-                suppressProgress);
+                suppressProgress,
+                suppressToasts: false);
         }
 
         private bool EnsureAnimDictReady(string dict)

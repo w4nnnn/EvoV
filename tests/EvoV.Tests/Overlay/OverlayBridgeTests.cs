@@ -1,0 +1,162 @@
+using System;
+using System.Net.WebSockets;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using EvoV.Overlay;
+using Xunit;
+
+namespace EvoV.Tests.Overlay
+{
+    public class OverlayBridgeTests
+    {
+        [Fact]
+        public void ComputeAcceptKey_MatchesRfc6455TestVector()
+        {
+            // Standard RFC 6455 Section 1.3 handshake vector
+            string accept = WebSocketProtocol.ComputeAcceptKey("dGhlIHNhbXBsZSBub25jZQ==");
+            Assert.Equal("s3pPLMBiTxaQ9kYGzzhZRbK+xOo=", accept);
+        }
+
+        [Fact]
+        public void OverlayHudSnapshot_ToJson_SerializesAndEscapesFieldsCleanly()
+        {
+            var snap = new OverlayHudSnapshot(
+                visible: true,
+                isSandboxActive: true,
+                health: 0.85f,
+                armor: 0.5f,
+                hunger: 0.72f,
+                thirst: 0.64f,
+                energy: 0.91f,
+                cash: 4250,
+                bank: 18500,
+                street: "DEL PERRO \"FWY\"",
+                zone: "DOWNTOWN\\VINEWOOD",
+                compass: "NE",
+                inVehicle: true,
+                speedKmh: 118,
+                gear: "4",
+                engine: 0.88f,
+                fuel: 0.42f,
+                enginePercent: 88,
+                fuelPercent: 42,
+                boloTag: "PURSUIT",
+                boloText: "KEJAR AKTIF",
+                boloSeverity: "pursuit",
+                vitalsAlpha: 1f,
+                moneyAlpha: 0.75f,
+                streetAlpha: 1f,
+                wantedLevel: 3);
+
+            string json = snap.ToJson();
+            Assert.Contains("\"type\":\"hud_state\"", json);
+            Assert.Contains("\"visible\":true", json);
+            Assert.Contains("\"wantedLevel\":3", json);
+            Assert.Contains("\"health\":0.85", json);
+            Assert.Contains("\"cash\":4250", json);
+            Assert.Contains("\"bank\":18500", json);
+            Assert.Contains("\"street\":\"DEL PERRO \\\"FWY\\\"\"", json);
+            Assert.Contains("\"zone\":\"DOWNTOWN\\\\VINEWOOD\"", json);
+            Assert.Contains("\"speedKmh\":118", json);
+            Assert.Contains("\"gear\":\"4\"", json);
+            Assert.Contains("\"severity\":\"pursuit\"", json);
+            Assert.Contains("\"toasts\":[]", json);
+            Assert.Contains("\"itemToasts\":[]", json);
+        }
+
+        [Fact]
+        public void OverlayHudSnapshot_ToJson_SerializesToastsAndItemToasts()
+        {
+            var toasts = new[]
+            {
+                new OverlayToastItem("1_Bank_OK", "BANK", "Transfer \"$500\" berhasil.", "OK", "success", 0.72f, 1f, false)
+            };
+            var itemToasts = new[]
+            {
+                new OverlayItemToast("2_burger_used", "burger", "Burger", "burger", "used", "DIPAKAI", "+25 HP / +45 Lapar", 1, 0.95f)
+            };
+
+            var snap = new OverlayHudSnapshot(
+                visible: true,
+                isSandboxActive: true,
+                health: 1f,
+                armor: 0f,
+                hunger: 1f,
+                thirst: 1f,
+                energy: 1f,
+                cash: 100,
+                bank: 500,
+                street: "GROVE ST",
+                zone: "DAVIS",
+                compass: "N",
+                inVehicle: false,
+                speedKmh: 0,
+                gear: "N",
+                engine: 1f,
+                fuel: 1f,
+                enginePercent: 100,
+                fuelPercent: 100,
+                boloTag: "",
+                boloText: "",
+                boloSeverity: "none",
+                vitalsAlpha: 1f,
+                moneyAlpha: 1f,
+                streetAlpha: 1f,
+                wantedLevel: 0,
+                toasts: toasts,
+                itemToasts: itemToasts,
+                itemToastLift: 1);
+
+            string json = snap.ToJson();
+            Assert.Contains("\"itemToastLift\":1", json);
+            Assert.Contains("\"title\":\"BANK\"", json);
+            Assert.Contains("\"message\":\"Transfer \\\"$500\\\" berhasil.\"", json);
+            Assert.Contains("\"tone\":\"success\"", json);
+            Assert.Contains("\"defName\":\"burger\"", json);
+            Assert.Contains("\"actionBadge\":\"DIPAKAI\"", json);
+            Assert.Contains("\"detailText\":\"+25 HP / +45 Lapar\"", json);
+        }
+
+        [Fact]
+        public async Task OverlayBridgeServer_AcceptsClientBroadcastsAndReceivesCommand()
+        {
+            using var server = new OverlayBridgeServer();
+            Assert.True(server.Start(17780));
+            Assert.True(server.IsRunning);
+
+            var initial = OverlayHudSnapshot.Hidden(isSandboxActive: true).ToJson();
+            server.BroadcastJson(initial);
+
+            using var client = new ClientWebSocket();
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await client.ConnectAsync(new Uri($"ws://127.0.0.1:{server.BoundPort}/"), cts.Token);
+
+            // Receive initial cached snapshot sent on connect
+            byte[] buf = new byte[4096];
+            WebSocketReceiveResult first = await client.ReceiveAsync(new ArraySegment<byte>(buf), cts.Token);
+            string firstMsg = Encoding.UTF8.GetString(buf, 0, first.Count);
+            Assert.Contains("\"type\":\"hud_state\"", firstMsg);
+            Assert.Contains("\"visible\":false", firstMsg);
+
+            // Broadcast a live update
+            server.BroadcastJson("{\"type\":\"hud_state\",\"visible\":true,\"cash\":999}");
+            WebSocketReceiveResult second = await client.ReceiveAsync(new ArraySegment<byte>(buf), cts.Token);
+            string secondMsg = Encoding.UTF8.GetString(buf, 0, second.Count);
+            Assert.Contains("\"cash\":999", secondMsg);
+
+            // Send a command from client -> server
+            byte[] cmdBytes = Encoding.UTF8.GetBytes("{\"action\":\"ping\"}");
+            await client.SendAsync(new ArraySegment<byte>(cmdBytes), WebSocketMessageType.Text, true, cts.Token);
+
+            string received = null;
+            for (int i = 0; i < 40 && !server.TryDequeueCommand(out received); i++)
+            {
+                await Task.Delay(25, cts.Token);
+            }
+
+            Assert.Equal("{\"action\":\"ping\"}", received);
+            await client.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", cts.Token);
+        }
+    }
+}

@@ -98,6 +98,40 @@ namespace EvoV.Inventory
             _splitFraction = 0.5f;
         }
 
+        /// <summary>
+        /// Suppresses gameplay controls and reads the virtual cursor for the React + Ultralight
+        /// overlay without rendering the legacy SHVDN canvas UI.
+        /// </summary>
+        public bool UpdateOverlayInputOnly(
+            out int cursorXNorm,
+            out int cursorYNorm,
+            out bool leftDown,
+            out bool rightDown,
+            out int wheelDelta)
+        {
+            _ui.BeginFrame(_waitAcceptRelease, out _waitAcceptRelease, useVirtualCursor: true);
+
+            if (EvoVNatives.IsDisabledControlJustPressed(0, (int)Control.FrontendPauseAlternate) ||
+                (_isBlocked != null && _isBlocked()))
+            {
+                cursorXNorm = 5000;
+                cursorYNorm = 5000;
+                leftDown = false;
+                rightDown = false;
+                wheelDelta = 0;
+                _service.Close();
+                return false;
+            }
+
+            float screenW = 1080f * Math.Max(1f, GameScreen.AspectRatio);
+            cursorXNorm = EvoVMath.ClampInt((int)Math.Round((_ui.Cursor.X / screenW) * 10000f), 0, 10000);
+            cursorYNorm = EvoVMath.ClampInt((int)Math.Round((_ui.Cursor.Y / 1080f) * 10000f), 0, 10000);
+            leftDown = _ui.LeftPressed;
+            rightDown = EvoVNatives.IsDisabledControlPressed(0, (int)Control.CursorCancel);
+            wheelDelta = _ui.ScrollUp ? 120 : (_ui.ScrollDown ? -120 : 0);
+            return true;
+        }
+
         public void UpdateAndDraw()
         {
             _ui.BeginFrame(_waitAcceptRelease, out _waitAcceptRelease, useVirtualCursor: true);

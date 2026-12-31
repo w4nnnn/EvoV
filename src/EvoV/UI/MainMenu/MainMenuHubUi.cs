@@ -59,6 +59,7 @@ namespace EvoV.UI
         private readonly List<CachedProfileCard> _filteredProfiles = new List<CachedProfileCard>(16);
 
         private bool _isOpen;
+        private bool _radarHiddenByHub;
         private bool _waitAcceptRelease;
         private bool _inSettingsView;
         private SettingsCategory _activeCategory = SettingsCategory.General;
@@ -119,11 +120,18 @@ namespace EvoV.UI
             _ui.ResetInputState();
             RefreshProfiles();
             _isOpen = true;
+            EvoVNatives.DisplayRadar(false);
+            _radarHiddenByHub = true;
         }
 
         public void Close()
         {
             _isOpen = false;
+            if (_radarHiddenByHub)
+            {
+                EvoVNatives.DisplayRadar(true);
+                _radarHiddenByHub = false;
+            }
             _pendingDeleteProfileId = null;
             _pendingResetConfirm = false;
             _pendingClearInvConfirm = false;
@@ -224,6 +232,8 @@ namespace EvoV.UI
                 return;
             }
 
+            EvoVNatives.DisplayRadar(false);
+            _radarHiddenByHub = true;
             _ui.BeginFrame(_waitAcceptRelease, out _waitAcceptRelease);
 
             if (EvoVNatives.IsDisabledControlJustPressed(0, (int)Control.FrontendPauseAlternate))

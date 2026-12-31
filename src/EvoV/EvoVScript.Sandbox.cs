@@ -306,6 +306,11 @@ namespace EvoV
                     ? (isNewCharacter ? "Created and switched to" : "Switched to")
                     : "Entered Sandbox as";
                 _logger.Info(ComponentName, $"{action} profile '{profile.Id}' ({profile.Name}, New={isNewCharacter}).");
+                if (!wasSandboxActive)
+                {
+                    EvoVToast.Clear();
+                }
+
                 EvoVToast.Post($"~g~EvoV: {action} {profile.Name}.", false);
             }
             catch (Exception ex)
@@ -405,6 +410,7 @@ namespace EvoV
             }
 
             _logger.Info(ComponentName, "Exited Sandbox Mode and restored Story Mode.");
+            EvoVToast.Clear();
             EvoVToast.Post("~b~EvoV: Returned to Story Mode.", false);
         }
 

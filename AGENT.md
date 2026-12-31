@@ -36,6 +36,12 @@
   - Jangan memakai DLL jadi atau API yang hanya ada di SHVDN nightly upstream jika tidak tersedia di SHVDNE `v1.1.0.6` (misalnya tetap pertahankan `Ped.Money` dibanding `Ped.MoneyCarried`).
 - **Target Hardware:** NVIDIA GTX 1650 4GB, Intel Core i3-12100F, RAM 16GB
   - Wajib menjaga efisiensi CPU & frame time (gunakan *tick throttling*, *spatial scanning* radius terbatas, dan *entity pooling/caching*).
+- **Ultralight + React Visor HUD Overlay (`EvoV.Overlay.asi`):**
+  - **Native Host (Rust `.asi`):** Plugin Rust murni (cross-compile dari Linux ke `x86_64-pc-windows-msvc` via `cargo-xwin`, tanpa dependensi C/C++ tambahan) yang meng-hook DX11 `IDXGISwapChain::Present` & `ResizeBuffers` serta `WndProc`, lalu memuat Ultralight 1.4.0 (`evov_overlay/`) dalam CPU Surface API (`is_accelerated = false`) dan merendernya ke bidang **3D Visor HUD** di GPU DX11 (premultiplied-alpha BGRA).
+  - **Frontend UI (React + Vite + TypeScript):** Berkomunikasi dengan `EvoV.dll` (C# SHVDN) melalui bridge lokal (`127.0.0.1` HTTP/WebSocket) sehingga seluruh logika gameplay tetap di C# dan lapisan presentasi 100% di React.
+  - **Workflow Build & Reload UI (Offline Build Only di In-Game):**
+    - **In-Game (Wajib versi Build Offline):** `EvoV.Overlay.asi` **selalu** memuat bundle produksi offline `file:///ui/index.html` (format IIFE klasik / `<script defer>` tanpa ES-module CORS `file://`). **Dilarang** mengarahkan Ultralight di dalam GTA V/Proton ke Vite dev server (`npm run dev` / HMR) karena dapat menyebabkan freeze pada render thread DX11 saat startup.
+    - **Iterasi Cepat Tanpa Restart Game:** Jalankan `npm run typecheck && npm run build:deploy` di folder `ui/` (build ~0.7 detik + salin `dist/` ke `evov_overlay/ui/`), lalu tekan **`F10`** di dalam GTA V untuk reload langsung (`F9` toggle HUD). `npm run dev` hanya digunakan untuk preview cepat di browser biasa (`http://127.0.0.1:5173/?preview=1`).
 
 ---
 
@@ -102,6 +108,20 @@ Sebelum menulis atau memodifikasi kode, **wajib memverifikasi simbol, signature,
 8. **Single-Player saja.** Jangan menambahkan fitur, bypass, atau hook yang menyentuh GTA Online.
 9. **Jujur terhadap batasan scripting.** Jika sebuah mekanik membutuhkan aset baru di luar kemampuan script C# (animasi baru, model 3D, file `.meta`/`.rpf`, atau audio baru via CodeWalker / OpenRPF / Sollumz), nyatakan secara eksplisit bahwa bagian tersebut berada di luar scripting dan jelaskan kebutuhan asetnya—jangan dipaksakan dengan kode fiktif.
 10. **Konvensi HUD, Toast & Batas Tekstur ScriptHookV.** Selalu kirim notifikasi gameplay melalui `EvoVToast.Post(...)` (jangan panggil `Notification.PostTicker` secara langsung). Saat merender custom texture ScriptHookV (`drawTexture`), patuhi batas maksimum **64 draw per tekstur per frame** (alasan gauge radial HUD memakai dekomposisi busur `{180°, 90°, 30°}` maksimal 4 draw per ring).
+11. **Aturan Visor HUD Ultralight + React & Kontrak Performa Overlay:**
+    - **Wajib Versi Build Offline di In-Game (`npm run build:deploy` + `F10`):** `EvoV.Overlay.asi` wajib selalu memuat bundle produksi offline (`file:///ui/index.html`, format IIFE klasik `<script defer>`). Jangan mengarahkan Ultralight di dalam GTA V/Proton ke Vite dev server (`npm run dev`/HMR) karena berisiko membuat game freeze saat startup. Untuk iterasi cepat tanpa restart GTA V, jalankan `npm run typecheck && npm run build:deploy` di `ui/` lalu tekan **`F10`** di dalam game (`F9` untuk toggle HUD; restart GTA V hanya diperlukan saat mengubah kode Rust di `EvoV.Overlay.asi`).
+    - **Proyeksi 3D di DX11 GPU + Worker Thread (`overlay/`):** Karena Ultralight berjalan dalam mode CPU (`is_accelerated = false`), seluruh `ulUpdate`/`ulRender`/JS eval wajib tetap berada di background worker thread (`evov-ultralight-worker`) dengan dirty-rect `UpdateSubresource` non-blocking (`try_lock()`) dan sinkronisasi generasi (`sent_gen`/`uploaded_gen`) agar tidak pernah menahan `Present()` GTA V. Semua efek 3D sayap/visor dikerjakan di DX11 shader (`visor.hlsl` `PSInventoryCockpit`, engsel `SPLIT_U = 0.5810`, `CAM_D = 0.90`, kiri `+9°`, kanan `-13°`) dengan inverse cursor mapping yang identik di `overlay/src/lib.rs` (`cockpit_inverse_uv`).
+    - **Fondasi Reusable Wajib Dipakai untuk Overlay Interaktif Baru (Inventory, Stash, NPC Loot, Shop, dll.):**
+      - **React Shell:** Gunakan `<VisorStage left={...} right={...} />` (`ui/src/components/visor/VisorStage.tsx`) agar layout otomatis presisi dengan engsel 3D GPU dan memakai custom cursor berbasis DOM ref (nol React re-render pada `mousemove`).
+      - **Grid & Ikon:** Gunakan `<InventoryGrid />` + `<ItemIcon />` (`ui/src/components/inventory/`) dengan DOM windowing (`startRow` state + `useLayoutEffect` measurement + `React.memo`).
+      - **Smooth Scroll:** Gunakan hook `useSmoothWheelScroll` (`ui/src/hooks/useSmoothWheelScroll.ts`) dengan exponential lerp yang auto-stop saat diam (`< 0.5px`).
+      - **C# Lifecycle & Bridge:** Gunakan `InteractiveOverlaySession` (`src/EvoV/Overlay/InteractiveOverlaySession.cs`) untuk slow-motion (`0.15x`), sembunyikan/kembalikan minimap (`EvoVNatives.DisplayRadar`), deduplikasi state JSON, dan paket ringan `cursor_state` (~65 byte) yang dibypass di Rust tanpa memicu React.
+    - **Larangan Keras CSS & React di Ultralight CPU Mode:**
+      - **Dilarang** `backdrop-filter: blur(...)`, `box-shadow` dengan blur radius, `filter: drop-shadow(...)`, CSS `perspective`/`rotateY`/`preserve-3d`, dan animasi `transition` multi-frame pada elemen `:hover` yang sering disentuh (slot grid / hotbar).
+      - **Dilarang** toggle `display: none -> block` pada `:hover` (memicu layout reflow); gunakan `visibility: hidden -> visible` + `contain: layout style`.
+      - **Dilarang** memanggil `setState` pada `mousemove` atau per-piksel `onScroll` (pakai DOM ref langsung untuk cursor/drag-ghost, dan update state virtualisasi hanya ketika nomor baris berubah).
+      - **Ikon:** Gunakan PNG 128×128 (bukan SVG kompleks) dan tambahkan ke daftar background pre-decode (`App.tsx`) untuk menghindari pop-in saat *cold start*.
+    - **Kebersihan Repo & Lisensi Ultralight:** Jangan pernah commit binary SDK Ultralight (`WebCore.dll`, `Ultralight*.dll`, `AppCore.dll`, `icudt67l.dat`) atau `node_modules/` ke Git. Patuhi ketentuan lisensi Ultralight Free Edition (non-komersial / indie).
 
 ---
 

@@ -7,6 +7,7 @@ using EvoV.AI;
 using EvoV.Core;
 using EvoV.Diagnostics;
 using EvoV.GameBridge;
+using EvoV.Overlay;
 using EvoV.Persistence;
 using EvoV.UI.Kit;
 using GTA;
@@ -82,6 +83,8 @@ namespace EvoV.UI
         private int _minimapScaleformHandle;
         private bool _nativeBarsHidden;
         private int _lastMinimapApplyFrame = -MinimapReapplyIntervalFrames;
+        private int _pendingRestorePasses;
+        private int _lastMinimapRestoreFrame = -MinimapReapplyIntervalFrames;
 
         private int _lastLocationFrame = -LocationRefreshIntervalFrames;
         private string _cachedStreetName = "LOS SANTOS";
@@ -95,6 +98,13 @@ namespace EvoV.UI
         private int _cachedBoloSeconds = -1;
         private bool _cachedBoloMatch;
         private string _cachedBoloLine = string.Empty;
+
+        private const int OverlayBroadcastIntervalMs = 55;
+        private const int OverlayHeartbeatIntervalMs = 200;
+        private int _lastOverlayBroadcastMs = -OverlayBroadcastIntervalMs;
+        private int _lastOverlayHeartbeatTick;
+        private bool _lastOverlayVisible;
+        private string _lastOverlayJson = string.Empty;
 
         public SurvivalHud()
         {
@@ -148,14 +158,24 @@ namespace EvoV.UI
             IReadOnlyList<LogEntry> recentLogs,
             WitnessStatusSnapshot crimeStatus = null,
             string contextPrompt = null,
-            bool suppressStatusBars = false)
+            bool suppressStatusBars = false,
+            OverlayBridgeServer overlayBridge = null,
+            IReadOnlyList<OverlayItemToast> overlayItemToasts = null,
+            int itemToastLift = 0,
+            OverlayActionProgress actionProgress = default,
+            float hotbarPeekAlpha = 0f,
+            IReadOnlyList<OverlayHotbarPeekSlot> hotbarPeekSlots = null)
         {
+            bool overlayActive = overlayBridge != null && overlayBridge.HasConnectedClients;
             SyncNativeMinimapBars(hideNativeBars: isSandboxActive);
-
             float toastTopY = SafeZone.TopRight.Y + TopMarginPx;
             if (!isSandboxActive)
             {
                 _smartHud.Reset();
+                if (overlayBridge != null && overlayBridge.IsRunning)
+                {
+                    BroadcastOverlaySnapshot(overlayBridge, OverlayHudSnapshot.Hidden(isSandboxActive: false), force: _lastOverlayVisible);
+                }
             }
             else
             {
@@ -196,23 +216,87 @@ namespace EvoV.UI
                         _cachedStreetName,
                         _cachedZoneName));
 
-                    toastTopY = DrawSandboxTopRightHud(activeProfile, crimeStatus, smartAlpha.MoneyAlpha);
-                    if (!suppressStatusBars)
+                    string boloLine = ResolveCachedBoloHudLine(crimeStatus);
+                    int wantedLevel = Game.Player != null ? Game.Player.WantedLevel : 0;
+
+                    if (overlayBridge != null && overlayBridge.IsRunning)
                     {
-                        DrawRadialSurvivalAndVehicleHud(
-                            vitalsSnap,
-                            heading,
-                            inVehicle,
-                            vehSnap,
-                            smartAlpha.VitalsAlpha,
-                            smartAlpha.StreetAlpha);
+                        string boloTag = string.Empty;
+                        string boloSeverity = "none";
+                        if (!string.IsNullOrEmpty(boloLine) && crimeStatus != null)
+                        {
+                            bool isPursuit = crimeStatus.Phase == BoloPhase.HotPursuit;
+                            bool isWitness = crimeStatus.HasActiveWitness;
+                            boloTag = isPursuit ? "PURSUIT" : (isWitness ? "SAKSI" : "BOLO");
+                            boloSeverity = isPursuit
+                                ? "pursuit"
+                                : ((isWitness || crimeStatus.CurrentAppearanceMatchesBolo) ? "warning" : "info");
+                        }
+
+                        IReadOnlyList<OverlayToastItem> overlayToasts = BuildOverlayToasts(Game.GameTime);
+
+                        var snapshot = new OverlayHudSnapshot(
+                            visible: !suppressStatusBars,
+                            isSandboxActive: true,
+                            health: vitalsSnap.HealthNorm,
+                            armor: vitalsSnap.ArmorNorm,
+                            hunger: vitalsSnap.HungerNorm,
+                            thirst: vitalsSnap.ThirstNorm,
+                            energy: vitalsSnap.EnergyNorm,
+                            cash: cash,
+                            bank: bank,
+                            street: _cachedStreetName,
+                            zone: _cachedZoneName,
+                            compass: VehicleHudSnapshot.FormatCompassHeading(heading),
+                            inVehicle: inVehicle,
+                            speedKmh: vehSnap.SpeedKmh,
+                            gear: vehSnap.GearLabel,
+                            engine: vehSnap.EngineNorm,
+                            fuel: vehSnap.FuelNorm,
+                            enginePercent: vehSnap.EnginePercent,
+                            fuelPercent: vehSnap.FuelPercent,
+                            boloTag: boloTag,
+                            boloText: boloLine,
+                            boloSeverity: boloSeverity,
+                            vitalsAlpha: suppressStatusBars ? 0f : smartAlpha.VitalsAlpha,
+                            moneyAlpha: smartAlpha.MoneyAlpha,
+                            streetAlpha: suppressStatusBars ? 0f : smartAlpha.StreetAlpha,
+                            wantedLevel: wantedLevel,
+                            toasts: overlayToasts,
+                            itemToasts: overlayItemToasts,
+                            itemToastLift: itemToastLift,
+                            actionProgress: actionProgress,
+                            hotbarPeekAlpha: hotbarPeekAlpha,
+                            hotbarPeekSlots: hotbarPeekSlots);
+
+                        bool stateChanged = _lastOverlayVisible != snapshot.Visible;
+                        BroadcastOverlaySnapshot(overlayBridge, snapshot, force: stateChanged);
+                    }
+
+                    if (!overlayActive)
+                    {
+                        toastTopY = DrawSandboxTopRightHud(activeProfile, crimeStatus, smartAlpha.MoneyAlpha);
+                        if (!suppressStatusBars)
+                        {
+                            DrawRadialSurvivalAndVehicleHud(
+                                vitalsSnap,
+                                heading,
+                                inVehicle,
+                                vehSnap,
+                                smartAlpha.VitalsAlpha,
+                                smartAlpha.StreetAlpha);
+                        }
                     }
 
                     DrawContextPrompt(contextPrompt);
                 }
+                else if (overlayBridge != null && overlayBridge.IsRunning)
+                {
+                    BroadcastOverlaySnapshot(overlayBridge, OverlayHudSnapshot.Hidden(isSandboxActive: true), force: _lastOverlayVisible);
+                }
             }
 
-            if (Hud.IsVisible && !Screen.IsFadedOut)
+            if (Hud.IsVisible && !Screen.IsFadedOut && !(overlayActive && isSandboxActive))
             {
                 DrawToastStack(toastTopY);
             }
@@ -223,12 +307,91 @@ namespace EvoV.UI
             }
         }
 
+        public void HideOverlayIfVisible(OverlayBridgeServer bridge, bool isSandboxActive)
+        {
+            if (bridge != null && bridge.IsRunning && _lastOverlayVisible)
+            {
+                BroadcastOverlaySnapshot(bridge, OverlayHudSnapshot.Hidden(isSandboxActive: isSandboxActive), force: true);
+            }
+        }
+
+        private static IReadOnlyList<OverlayToastItem> BuildOverlayToasts(int nowMs)
+        {
+            EvoVToast.Feed.PruneExpired(nowMs);
+            IReadOnlyList<EvoVToastEntry> entries = EvoVToast.Feed.Entries;
+            if (entries.Count == 0)
+            {
+                return null;
+            }
+
+            var list = new List<OverlayToastItem>(entries.Count);
+            for (int i = 0; i < entries.Count; i++)
+            {
+                EvoVToastEntry entry = entries[i];
+                float alpha = entry.ComputeAlphaFactor(nowMs);
+                if (alpha <= 0.01f)
+                {
+                    continue;
+                }
+
+                string tone = MapToastTone(entry.Tone);
+                string id = string.Concat(entry.CreatedAtMs.ToString(System.Globalization.CultureInfo.InvariantCulture), "_", entry.Title, "_", entry.Badge);
+
+                list.Add(new OverlayToastItem(
+                    id: id,
+                    title: entry.Title,
+                    message: entry.Message,
+                    badge: entry.Badge,
+                    tone: tone,
+                    remaining: entry.ComputeRemainingFraction(nowMs),
+                    alpha: alpha,
+                    important: entry.IsImportant));
+            }
+
+            return list.Count > 0 ? list : null;
+        }
+
+        private static string MapToastTone(EvoVToastTone tone)
+        {
+            switch (tone)
+            {
+                case EvoVToastTone.Success: return "success";
+                case EvoVToastTone.Warning: return "warning";
+                case EvoVToastTone.Danger: return "danger";
+                case EvoVToastTone.Accent: return "accent";
+                default: return "info";
+            }
+        }
+
+        private void BroadcastOverlaySnapshot(OverlayBridgeServer bridge, OverlayHudSnapshot snapshot, bool force)
+        {
+            int nowMs = Game.GameTime;
+            int nowTick = Environment.TickCount;
+            if (!force && (nowMs - _lastOverlayBroadcastMs) < OverlayBroadcastIntervalMs)
+            {
+                return;
+            }
+
+            string json = snapshot.ToJson();
+            bool heartbeatDue = unchecked(nowTick - _lastOverlayHeartbeatTick) >= OverlayHeartbeatIntervalMs;
+            if (!force && !heartbeatDue && string.Equals(json, _lastOverlayJson, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _lastOverlayBroadcastMs = nowMs;
+            _lastOverlayHeartbeatTick = nowTick;
+            _lastOverlayVisible = snapshot.Visible;
+            _lastOverlayJson = json;
+            bridge.BroadcastJson(json);
+        }
+
         /// <summary>
         /// Restores the stock GTA V minimap health/armor/special bars (called on Sandbox exit and script abort).
         /// </summary>
         public void RestoreNativeMinimapBars()
         {
-            if (!_nativeBarsHidden)
+            if (!_nativeBarsHidden && _pendingRestorePasses <= 0)
             {
                 return;
             }
@@ -238,23 +401,54 @@ namespace EvoV.UI
                 _minimapScaleformHandle = EvoVNatives.RequestScaleformMovie("minimap");
             }
 
+            EvoVNatives.SetMinimapHealthArmorStyle(_minimapScaleformHandle, MinimapStyleDefault);
+            EvoVNatives.SetBigmapActive(true, false);
+            EvoVNatives.SetBigmapActive(false, false);
             if (EvoVNatives.SetMinimapHealthArmorStyle(_minimapScaleformHandle, MinimapStyleDefault))
             {
                 _nativeBarsHidden = false;
+                _pendingRestorePasses = 0;
             }
         }
 
         private void SyncNativeMinimapBars(bool hideNativeBars)
         {
+            int frame = Game.FrameCount;
             if (!hideNativeBars)
             {
                 if (_nativeBarsHidden)
                 {
-                    RestoreNativeMinimapBars();
+                    _nativeBarsHidden = false;
+                    _pendingRestorePasses = 3;
+                    _lastMinimapRestoreFrame = frame - 12;
+                }
+
+                if (_pendingRestorePasses > 0 && !Screen.IsFadedOut && (frame - _lastMinimapRestoreFrame) >= 12)
+                {
+                    if (_minimapScaleformHandle <= 0)
+                    {
+                        _minimapScaleformHandle = EvoVNatives.RequestScaleformMovie("minimap");
+                    }
+
+                    bool firstPass = _pendingRestorePasses == 3;
+                    if (firstPass)
+                    {
+                        // Pulse bigmap once so RAGE redraws the stock Story Mode health/armor/special bars immediately.
+                        EvoVNatives.SetBigmapActive(true, false);
+                        EvoVNatives.SetBigmapActive(false, false);
+                    }
+
+                    if (EvoVNatives.SetMinimapHealthArmorStyle(_minimapScaleformHandle, MinimapStyleDefault))
+                    {
+                        _pendingRestorePasses--;
+                        _lastMinimapRestoreFrame = frame;
+                    }
                 }
 
                 return;
             }
+
+            _pendingRestorePasses = 0;
 
             // Wait until screen fade-in begins before hiding native bars so the minimap
             // scaleform does not initialize its radar tiles in a blank/dark state.
@@ -263,7 +457,6 @@ namespace EvoV.UI
                 return;
             }
 
-            int frame = Game.FrameCount;
             if (_nativeBarsHidden && (frame - _lastMinimapApplyFrame) < MinimapReapplyIntervalFrames)
             {
                 return;
@@ -275,19 +468,21 @@ namespace EvoV.UI
             }
 
             bool wasHidden = _nativeBarsHidden;
+            if (!wasHidden)
+            {
+                // Refresh radar tiles BEFORE calling SETUP_HEALTH_ARMOUR(3), because
+                // SetBigmapActive(false, false) resets the minimap scaleform back to default bars.
+                EvoVNatives.DisplayRadar(true);
+                EvoVNatives.SetBigmapActive(true, false);
+                EvoVNatives.SetBigmapActive(false, false);
+            }
+
             if (EvoVNatives.SetMinimapHealthArmorStyle(_minimapScaleformHandle, MinimapStyleHideBars))
             {
                 _nativeBarsHidden = true;
-                _lastMinimapApplyFrame = frame;
-
-                if (!wasHidden)
-                {
-                    // Force RAGE to refresh radar tiles immediately on Sandbox entry
-                    // so the player never has to open Pause/Map to clear a dark minimap.
-                    EvoVNatives.DisplayRadar(true);
-                    EvoVNatives.SetBigmapActive(true, false);
-                    EvoVNatives.SetBigmapActive(false, false);
-                }
+                _lastMinimapApplyFrame = !wasHidden
+                    ? frame - (MinimapReapplyIntervalFrames - 5)
+                    : frame;
             }
         }
 

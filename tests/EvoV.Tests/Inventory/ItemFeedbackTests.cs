@@ -80,6 +80,24 @@ namespace EvoV.Tests.Inventory
         }
 
         [Fact]
+        public void ItemToastQueue_EquipAndHolsterReplaceEachOtherWithoutStackingCount()
+        {
+            var queue = new ItemToastQueue();
+
+            queue.Push(1000, "assaultrifle", "Assault Rifle", "weapon_assaultrifle", ItemDef.TypeWeapon, ItemToastKind.Equipped, "DILENGKAPI", "30 peluru");
+            queue.Push(1200, "assaultrifle", "Assault Rifle", "weapon_assaultrifle", ItemDef.TypeWeapon, ItemToastKind.Holstered, "DISIMPAN", "");
+            Assert.Single(queue.Entries);
+            Assert.Equal(ItemToastKind.Holstered, queue.Entries[0].Kind);
+            Assert.Equal(1, queue.Entries[0].Count);
+            Assert.Equal(string.Empty, queue.Entries[0].DetailText);
+
+            queue.Push(1400, "assaultrifle", "Assault Rifle", "weapon_assaultrifle", ItemDef.TypeWeapon, ItemToastKind.Equipped, "DILENGKAPI", "30 peluru");
+            Assert.Single(queue.Entries);
+            Assert.Equal(ItemToastKind.Equipped, queue.Entries[0].Kind);
+            Assert.Equal(1, queue.Entries[0].Count);
+        }
+
+        [Fact]
         public void ItemActionProgress_CompletesOrCancelsCleanly()
         {
             var def = new ItemDef { Name = "bandage", Label = "Bandage", IconName = "bandage", Type = ItemDef.TypeConsumable, HealAmount = 25 };
