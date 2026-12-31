@@ -51,6 +51,7 @@ namespace EvoV.Gangs
         private long _lastProvocationScanMs;
         private bool _isWarInIntermission;
         private bool _isPlayerInsideWarZone = true;
+        private bool _hqLieutenantSpawned;
 
         public GangWarEngine WarEngine => _warEngine;
         public bool IsWarActive => _warEngine.IsWarActive;
@@ -91,6 +92,14 @@ namespace EvoV.Gangs
                 return new GangOperationResult(false, "Zona sudah milik sendiri.");
             }
 
+            GangAttackEligibility eligibility = _service.EvaluateAttackEligibility(zoneId, _service.PlayerGangId);
+            if (!eligibility.CanAttack)
+            {
+                SetZoneWaypoint(zoneId);
+                EvoVToast.Post($"TurfNet: {eligibility.Reason}", EvoVToastTone.Warning, isImportant: true);
+                return new GangOperationResult(false, eligibility.Reason);
+            }
+
             long nowUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             if (_service.IsZoneOnWarCooldown(zoneId, nowUnix))
             {
@@ -104,9 +113,7 @@ namespace EvoV.Gangs
                 return new GangOperationResult(false, "Pemain tidak valid.");
             }
 
-            Vector3 zoneCenter = new Vector3(def.CenterX, def.CenterY, def.CenterZ);
-            float dist = player.Position.DistanceTo2D(zoneCenter);
-            if (dist > def.Radius + 40f)
+            if (!def.IsWithinExtendedBounds(player.Position.X, player.Position.Y, 45f))
             {
                 SetZoneWaypoint(zoneId);
                 EvoVToast.Post($"TurfNet: Datangi {def.DisplayName} untuk memulai serangan (GPS disetel).", EvoVToastTone.Info);
@@ -126,21 +133,32 @@ namespace EvoV.Gangs
                 return new GangOperationResult(false, "Gagal memulai perang wilayah.");
             }
 
-            CleanupAmbientTurfPeds();
-            ApplyAmbientGangWarRelationships(isPlayerDefending: false);
-
             _spawnCounter = 0;
             _isWarInIntermission = false;
             _isPlayerInsideWarZone = true;
+            _hqLieutenantSpawned = false;
             PreloadFactionWeaponAssets(state.OwnerGangId);
             PreloadFactionWeaponAssets(_service.PlayerGangId);
+
+            // Direct Wave 1 Conversion (Opsi 1): convert existing rival Hood/hangout members directly into Wave 1.
+            GangDefinition defenderFaction = _service.GetFaction(state.OwnerGangId);
+            int convertedWaveOne = ConvertAmbientTurfPedsToWaveOne(zoneId, defenderFaction, state.StrengthLevel, nowMs);
+            if (convertedWaveOne > 0)
+            {
+                _warEngine.ConsumeEnemySpawnTickets(convertedWaveOne);
+            }
+
+            CleanupAmbientTurfPeds();
+            ApplyAmbientGangWarRelationships(isPlayerDefending: false);
+
             SetZoneBlipFlashing(zoneId, true);
             PlayWarAudioCue("FocusIn", "HintCamSounds");
+            string warLabel = def.IsHoodHq ? "RAID HQ" : "PERANG WILAYAH";
             EvoVToast.Post(
-                $"PERANG WILAYAH: {def.DisplayName} — Wave 1/{GangWarEngine.TotalWaves} dimulai!",
+                $"{warLabel}: {def.DisplayName} — Wave 1/{GangWarEngine.TotalWaves} dimulai!",
                 EvoVToastTone.Warning,
                 isImportant: true);
-            _logger?.Info("GangModule", $"Started turf war at '{zoneId}' (Lv.{state.StrengthLevel}, tickets={_warEngine.Budget.TotalTickets}).");
+            _logger?.Info("GangModule", $"Started turf war at '{zoneId}' (hq={def.IsHoodHq}, Lv.{state.StrengthLevel}, convertedW1={convertedWaveOne}, tickets={_warEngine.Budget.TotalTickets}).");
 
             UpdateTurfWar(nowMs);
             return new GangOperationResult(true, $"Perang di {def.DisplayName} dimulai!");
@@ -165,7 +183,7 @@ namespace EvoV.Gangs
             }
 
             Vector3 zoneCenter = new Vector3(def.CenterX, def.CenterY, def.CenterZ);
-            bool isInsideZone = isPlayerAlive && player.Position.DistanceTo2D(zoneCenter) <= def.Radius + 55f;
+            bool isInsideZone = isPlayerAlive && def.IsWithinExtendedBounds(player.Position.X, player.Position.Y, 55f);
             _isPlayerInsideWarZone = isInsideZone;
 
             int aliveEnemies = UpdateTrackedEnemies(nowMs, player, zoneCenter);
@@ -271,6 +289,13 @@ namespace EvoV.Gangs
                     _countedProvocationDeadHandles.Add(handle);
                 }
 
+                GangAttackEligibility provElig = _service.EvaluateAttackEligibility(currentZone.ZoneId, _service.PlayerGangId);
+                if (!provElig.CanAttack)
+                {
+                    EvoVToast.Post($"TurfNet: {provElig.Reason}", EvoVToastTone.Warning);
+                    return;
+                }
+
                 bool warTriggered = _warEngine.RegisterProvocationKill(
                     currentZone.ZoneId,
                     _service.PlayerGangId,
@@ -280,18 +305,28 @@ namespace EvoV.Gangs
 
                 if (warTriggered)
                 {
-                    CleanupAmbientTurfPeds();
                     EnsureWarRelationshipGroups(player.Handle);
-                    ApplyAmbientGangWarRelationships(isPlayerDefending: false);
                     _spawnCounter = 0;
                     _isWarInIntermission = false;
                     _isPlayerInsideWarZone = true;
+                    _hqLieutenantSpawned = false;
                     PreloadFactionWeaponAssets(state.OwnerGangId);
                     PreloadFactionWeaponAssets(_service.PlayerGangId);
+
+                    GangDefinition defenderFaction = _service.GetFaction(state.OwnerGangId);
+                    int convertedWaveOne = ConvertAmbientTurfPedsToWaveOne(currentZone.ZoneId, defenderFaction, state.StrengthLevel, nowMs);
+                    if (convertedWaveOne > 0)
+                    {
+                        _warEngine.ConsumeEnemySpawnTickets(convertedWaveOne);
+                    }
+
+                    CleanupAmbientTurfPeds();
+                    ApplyAmbientGangWarRelationships(isPlayerDefending: false);
                     SetZoneBlipFlashing(currentZone.ZoneId, true);
                     PlayWarAudioCue("FocusIn", "HintCamSounds");
+                    string provLabel = currentZone.IsHoodHq ? "RAID HQ TERPICU" : "PERANG WILAYAH TERPICU";
                     EvoVToast.Post(
-                        $"PERANG WILAYAH TERPICU: {currentZone.DisplayName} — Wave 1/{GangWarEngine.TotalWaves} dimulai!",
+                        $"{provLabel}: {currentZone.DisplayName} — Wave 1/{GangWarEngine.TotalWaves} dimulai!",
                         EvoVToastTone.Warning,
                         isImportant: true);
                     UpdateTurfWar(nowMs);
@@ -306,20 +341,7 @@ namespace EvoV.Gangs
 
         private TurfZoneDefinition FindZoneContainingPosition(Vector3 pos)
         {
-            IReadOnlyList<TurfZoneDefinition> defs = _service.GetAllZoneDefinitions();
-            for (int i = 0; i < defs.Count; i++)
-            {
-                TurfZoneDefinition def = defs[i];
-                float dx = pos.X - def.CenterX;
-                float dy = pos.Y - def.CenterY;
-                float r = def.Radius + 15f;
-                if ((dx * dx + dy * dy) <= r * r)
-                {
-                    return def;
-                }
-            }
-
-            return null;
+            return GangCatalog.FindZoneContaining(pos.X, pos.Y);
         }
 
         private int UpdateTrackedEnemies(long nowMs, Ped player, Vector3 zoneCenter)
@@ -473,7 +495,24 @@ namespace EvoV.Gangs
 
                     EvoVNatives.SetEntityAsMissionEntity(ped.Handle, true, true);
                     uint weaponHash = ConfigureWarPed(ped, faction, strengthLevel, isEnemy: true, _spawnCounter++);
-                    int blipHandle = CreateProtectedPedBlip(ped.Handle, colour: 1, scale: 0.75f);
+
+                    // Wave 3 HQ Hood Boss / Lieutenant
+                    bool promoteLieutenant = zone.IsHoodHq &&
+                        !_warEngine.IsPlayerDefending &&
+                        _warEngine.CurrentWave == GangWarEngine.TotalWaves &&
+                        !_hqLieutenantSpawned;
+                    if (promoteLieutenant)
+                    {
+                        _hqLieutenantSpawned = true;
+                        ped.MaxHealth = 320;
+                        ped.Health = 320;
+                        EvoVNatives.SetPedArmour(ped.Handle, 100);
+                        EvoVNatives.SetPedAccuracy(ped.Handle, 85);
+                        EvoVNatives.SetPedCombatAbility(ped.Handle, 2);
+                        EvoVToast.Post($"RAID HQ: Letnan {faction.Name} turun mempertahankan markas!", EvoVToastTone.Warning, isImportant: true);
+                    }
+
+                    int blipHandle = CreateProtectedPedBlip(ped.Handle, colour: promoteLieutenant ? 5 : 1, scale: promoteLieutenant ? 0.95f : 0.75f);
                     _enemyPeds.Add(new TrackedWarPed
                     {
                         Ped = ped,
@@ -819,10 +858,26 @@ namespace EvoV.Gangs
                 _warEngine.IsPlayerDefending,
                 nowUnix);
 
+            bool capturedEnemyZone = outcome == GangWarOutcome.Victory && !_warEngine.IsPlayerDefending;
+            string previousDefenderId = _warEngine.DefenderGangId;
+
             if (outcome == GangWarOutcome.Victory)
             {
                 _service.AddGangHeat(_warEngine.IsPlayerDefending ? 10 : 20);
                 PlayWarAudioCue("Mission_Pass_Notify", "DLC_HEISTS_GENERAL_FRONTEND_SOUNDS");
+
+                if (capturedEnemyZone)
+                {
+                    int captureBonus = _service.GetCaptureBonus(zoneId);
+                    TurfZoneDefinition capturedDef = GangCatalog.FindZoneById(zoneId);
+                    string bonusTitle = capturedDef != null && capturedDef.IsHoodHq
+                        ? $"Bonus Raid HQ: {capturedDef.DisplayName}"
+                        : $"Bonus Rebut Wilayah: {capturedDef?.DisplayName ?? zoneId}";
+                    if (captureBonus > 0 && _tryApplyBankDelta != null)
+                    {
+                        _tryApplyBankDelta(captureBonus, "gang-turf-capture", bonusTitle);
+                    }
+                }
             }
             else if (outcome == GangWarOutcome.DefeatPlayerDied || outcome == GangWarOutcome.DefeatLeftZone)
             {
@@ -846,7 +901,34 @@ namespace EvoV.Gangs
             _service.SaveIfDirty();
 
             EvoVToastTone tone = outcome == GangWarOutcome.Victory ? EvoVToastTone.Success : EvoVToastTone.Warning;
-            EvoVToast.Post($"TurfNet: {record.Message}", tone, isImportant: true);
+            if (capturedEnemyZone)
+            {
+                int bonus = _service.GetCaptureBonus(zoneId);
+                EvoVToast.Post($"TurfNet: {record.Message} (+${bonus:N0})", tone, isImportant: true);
+
+                // Notify if reducing enemy buffers just unlocked their HQ Hood!
+                if (!string.IsNullOrWhiteSpace(previousDefenderId) &&
+                    _service.GetBufferZoneCount(previousDefenderId) == GangService.HqProtectionMinBuffers - 1)
+                {
+                    IReadOnlyList<TurfZoneDefinition> allZones = _service.GetAllZoneDefinitions();
+                    for (int i = 0; i < allZones.Count; i++)
+                    {
+                        if (allZones[i].IsHoodHq &&
+                            string.Equals(_service.GetZoneState(allZones[i].ZoneId)?.OwnerGangId, previousDefenderId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            EvoVToast.Post(
+                                $"TurfNet: HQ {allZones[i].DisplayName} sekarang TERBUKA untuk Raid HQ!",
+                                EvoVToastTone.Warning,
+                                isImportant: true);
+                            break;
+                        }
+                    }
+                }
+            }
+            else
+            {
+                EvoVToast.Post($"TurfNet: {record.Message}", tone, isImportant: true);
+            }
         }
 
         public bool StartDefenseWar(string zoneId, string attackerGangId, long nowMs)

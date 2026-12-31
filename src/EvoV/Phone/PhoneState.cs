@@ -59,8 +59,10 @@ namespace EvoV.Phone
         private int _businessScrollOffset;
         private int _retailPortalSelectedIndex;
         private int _retailPortalScrollOffset;
+        private int _gangsTabIndex;
         private int _gangsSelectedIndex;
         private int _gangsScrollOffset;
+        private int _gangsMapZoneIndex;
         private string _openPropertyId = string.Empty;
         private int _propertyDetailActionIndex;
         private int _contactsSelectedIndex;
@@ -126,9 +128,13 @@ namespace EvoV.Phone
 
         public int RetailPortalScrollOffset => _retailPortalScrollOffset;
 
+        public int GangsTabIndex => _gangsTabIndex;
+
         public int GangsSelectedIndex => _gangsSelectedIndex;
 
         public int GangsScrollOffset => _gangsScrollOffset;
+
+        public int GangsMapZoneIndex => _gangsMapZoneIndex;
 
         public Func<GangService> GangServiceProvider { get; set; }
 
@@ -710,11 +716,22 @@ namespace EvoV.Phone
                     break;
 
                 case PhoneScreen.GangsHub:
-                    int gangsUpCount = GetGangsHubItemCount();
-                    if (gangsUpCount > 0)
+                    if (_gangsTabIndex == 1 && GangServiceProvider?.Invoke()?.HasGang == true)
                     {
-                        _gangsSelectedIndex = Math.Max(0, _gangsSelectedIndex - 1);
-                        EnsureGangsScrollInBounds(gangsUpCount);
+                        int zCountUp = GangServiceProvider().GetAllZoneDefinitions().Count;
+                        if (zCountUp > 0)
+                        {
+                            _gangsMapZoneIndex = (_gangsMapZoneIndex + zCountUp - 1) % zCountUp;
+                        }
+                    }
+                    else
+                    {
+                        int gangsUpCount = GetGangsHubItemCount();
+                        if (gangsUpCount > 0)
+                        {
+                            _gangsSelectedIndex = Math.Max(0, _gangsSelectedIndex - 1);
+                            EnsureGangsScrollInBounds(gangsUpCount);
+                        }
                     }
                     break;
 
@@ -802,11 +819,22 @@ namespace EvoV.Phone
                     break;
 
                 case PhoneScreen.GangsHub:
-                    int gangsDownCount = GetGangsHubItemCount();
-                    if (gangsDownCount > 0)
+                    if (_gangsTabIndex == 1 && GangServiceProvider?.Invoke()?.HasGang == true)
                     {
-                        _gangsSelectedIndex = Math.Min(gangsDownCount - 1, _gangsSelectedIndex + 1);
-                        EnsureGangsScrollInBounds(gangsDownCount);
+                        int zCountDown = GangServiceProvider().GetAllZoneDefinitions().Count;
+                        if (zCountDown > 0)
+                        {
+                            _gangsMapZoneIndex = (_gangsMapZoneIndex + 1) % zCountDown;
+                        }
+                    }
+                    else
+                    {
+                        int gangsDownCount = GetGangsHubItemCount();
+                        if (gangsDownCount > 0)
+                        {
+                            _gangsSelectedIndex = Math.Min(gangsDownCount - 1, _gangsSelectedIndex + 1);
+                            EnsureGangsScrollInBounds(gangsDownCount);
+                        }
                     }
                     break;
 
@@ -834,6 +862,10 @@ namespace EvoV.Phone
             {
                 _propertyTabIndex = _propertyTabIndex == 0 ? 1 : 0;
             }
+            else if (_currentScreen == PhoneScreen.GangsHub && GangServiceProvider?.Invoke()?.HasGang == true)
+            {
+                _gangsTabIndex = _gangsTabIndex == 0 ? 1 : 0;
+            }
         }
 
         public void NavigateRight()
@@ -850,6 +882,10 @@ namespace EvoV.Phone
             else if (_currentScreen == PhoneScreen.PropertyList)
             {
                 _propertyTabIndex = _propertyTabIndex == 0 ? 1 : 0;
+            }
+            else if (_currentScreen == PhoneScreen.GangsHub && GangServiceProvider?.Invoke()?.HasGang == true)
+            {
+                _gangsTabIndex = _gangsTabIndex == 0 ? 1 : 0;
             }
         }
 
@@ -1261,6 +1297,12 @@ namespace EvoV.Phone
             }
 
             IReadOnlyList<TurfZoneDefinition> zones = gangService.GetAllZoneDefinitions();
+            if (_gangsTabIndex == 1 && zones.Count > 0)
+            {
+                int mapIdx = EvoVMath.ClampInt(_gangsMapZoneIndex, 0, zones.Count - 1);
+                return new PhoneActionResult(PhoneActionKind.GangUpgradeOrWaypointZone, propertyId: zones[mapIdx].ZoneId);
+            }
+
             if (_gangsSelectedIndex == 0)
             {
                 return new PhoneActionResult(PhoneActionKind.GangToggleIncomeMode);

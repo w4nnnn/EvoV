@@ -140,8 +140,35 @@ Seluruh menu & HUD EvoV (`SurvivalHud`, `MainMenuHubUi`, `InventoryUi`, `NpcLoot
 
 ---
 
-## 7. Kapan Memakai Custom 2D UI (`EvoV.UI.Kit`) vs `NativeMenu` LemonUI
-- **Custom 2D UI (`EvoV.UI.Kit` + `EvoVUiPrimitives`):**
+## 7. Kapan Memakai Visor HUD React (Ultralight), Custom 2D UI (`EvoV.UI.Kit`), vs `NativeMenu` LemonUI
+- **Visor HUD 3D — Ultralight + React (`EvoV.Overlay.asi`):** Standar utama baru untuk UI kaya/interaktif, peta polygon vektor (TurfNet), Phone OS modern, dashboard kompleks, serta HUD 3D bergaya *Visor / One-Point Perspective*.
+- **Custom 2D UI (`EvoV.UI.Kit` + `EvoVUiPrimitives`):** Digunakan oleh modul SHVDN eksisting yang belum dimigrasi:
   - *Obsidian Glass + Teal Accent* (`EvoVUiTheme` + `UiKit`): *Character Studio* (`CreatorStudioUi`) serta *Clothing/Barber Shop*.
   - *Matcha Noir & Hot Pink* (`UiColors` + `UiKit`): *Radial Smart HUD & Centralized Toast* (`SurvivalHud`), *F7 Character Switch & Mod Settings* (`MainMenuHubUi`), *Inventory & Feedback HUD* (`InventoryUi`, `InventoryFeedbackHud`, `StashUi`), *NPC Loot HUD* (`NpcLootUi`), *Store, Banking & Tackle Shop HUD* (`ShopUi`, `FishingShopUi`, `BankingUi`), *Phone OS* (`PhoneUi`), *World Prompt & Context Menus* (`WorldPromptUi`, `ContextActionMenuUi`, `InteriorUnitPickerUi`, `NpcInteractionUi`), dan *Minigame HUD* (`TensionRingMinigameUi`, `CircleClickMinigameUi`, `SafeDialMinigameUi`).
 - **LemonUI `NativeMenu` (Fallback Ringkas):** Gunakan hanya untuk daftar utilitas cepat satu-tingkat atau debug menu sementara yang tidak membutuhkan kartu, slider mouse, atau tata letak dashboard khusus.
+
+---
+
+## 8. Standar Visor HUD 3D (Ultralight + React)
+
+### 8.1 Geometri Perspektif Satu Titik Hilang (*One-Point Perspective* / *Curved Visor*)
+- **Titik Hilang Terpusat (`50%, 50%`):** Seluruh elemen HUD dan card 3D mengarah ke satu titik hilang di pusat pandangan pemain (tengah layar), menciptakan sensasi *Helmet Visor / Spatial HUD*:
+  - **Panel / Card Sisi Kiri:** Tepi kiri lebih dekat/tinggi, mengecil secara perspektif ke arah kanan menuju pusat layar.
+  - **Panel / Card Sisi Kanan:** Simetris—tepi kanan lebih dekat/tinggi, mengecil ke arah kiri menuju pusat layar.
+  - **Overlay Penuh (*Curved Visor*):** Memakai proyeksi silinder/perspektif di **Vertex Shader DX11** agar seluruh elemen pinggir kiri dan kanan melengkung halus ke arah mata pemain.
+- **Batas Sudut Keterbacaan:** Pertahankan sudut kemiringan efektif pada rentang **`12°–18°`** (rasio tinggi tepi jauh sekitar **`78%–85%`** dari tepi dekat). Hindari sudut `> 24°` agar teks kecil dan ikon tidak terdistorsi berlebihan.
+- **Proyeksi di GPU DX11 (Bukan CSS 3D Semata):** Efek perspektif 3D wajib dirender pada level **Vertex Shader DirectX 11** (`EvoV.Overlay.asi`) disertai *inverse unprojection* koordinat mouse, karena Ultralight mode CPU (`is_accelerated = 0`) meratakan CSS `rotateY`/`perspective` menjadi 2D.
+
+### 8.2 Estetika, Transparansi & Keterbacaan
+- **World-First Transparency:** Root container (`html`, `body`, `.overlay-root`) wajib `background: transparent` tanpa backdrop gelap layar penuh agar card 3D melayang langsung di atas dunia GTA V.
+- **Konsistensi Token Warna:** Pertahankan identitas visual **Matcha Noir & Hot Pink** (untuk HUD/Menu/TurfNet) atau **Obsidian Glass + Teal** (untuk panel taktis/studio), dengan border tipis tegas (`1.5px–2px`), sudut membulat (`16px–26px`), dan outer glow halus agar siluet 3D terpisah jelas dari cahaya siang/malam Los Santos.
+- **Tipografi & Vektor Tajam:** Gunakan font sans-serif bersih ukuran minimum `11px–12px` (kontras tinggi, `font-weight >= 600` untuk label HUD) dan **SVG/Canvas vektor** untuk peta polygon, garis batas wilayah, serta ikon agar tetap tajam pada berbagai resolusi.
+- **Kursor Taktis Custom:** Saat mode interaktif aktif (mis. menu/peta dibuka), UI React wajib menggambar kursor SVG custom (`pointer-events: none`) mengikuti posisi mouse hasil *unprojection*, sementara `EvoV.Overlay.asi` memblokir `WM_INPUT` agar kamera GTA V tidak ikut bergerak.
+
+### 8.3 Workflow Build & Reload UI (Offline Build Only di In-Game)
+- **Standar In-Game (`npm run build:deploy` + `F5`):**
+  - `EvoV.Overlay.asi` **selalu** memuat bundle produksi offline `file:///ui/index.html` menggunakan format script klasik (**IIFE** / `<script defer>`, tanpa ES-module `type="module"` yang diblokir CORS di protokol `file://` WebKit Ultralight) dan tanpa ketergantungan CDN eksternal.
+  - **Dilarang** mengarahkan Ultralight di dalam GTA V/Proton ke Vite dev server (`npm run dev` / HMR) karena dapat menyebabkan freeze pada render thread DX11 saat startup.
+  - Untuk iterasi cepat tanpa restart GTA V, jalankan `npm run build:deploy` di folder `ui/` (~0,4 detik) lalu tekan **`F5`** di dalam game untuk memuat ulang bundle terbaru.
+- **Preview Cepat di Browser Luar:**
+  - `npm run dev` (`http://127.0.0.1:5173/?preview=1`) hanya digunakan untuk pratinjau layout cepat di browser desktop biasa, bukan untuk dihubungkan ke GTA V.

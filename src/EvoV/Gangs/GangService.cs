@@ -14,6 +14,10 @@ namespace EvoV.Gangs
         public const int MaxStrengthLevel = 5;
         public const int UpkeepPerOwnedZone = 180;
         public const int BackupCostPerMember = 450;
+        public const double HqIncomeMultiplier = 2.0;
+        public const int HqCaptureBonusCash = 4000;
+        public const int RegularCaptureBonusCash = 1500;
+        public const int HqProtectionMinBuffers = 2;
         public const long DefaultWarCooldownSeconds = 1800; // 30 minutes
         public const float LaunderedBankPayoutRate = 0.65f;
         public const long DefaultIncomeCycleSeconds = 2880; // 48 real minutes = 1 GTA in-game day
@@ -367,7 +371,8 @@ namespace EvoV.Gangs
 
                 int level = ClampStrength(st.StrengthLevel);
                 double levelMultiplier = 1.0 + 0.25 * (level - 1);
-                gross += def.BaseIncomePerCycle * levelMultiplier * clampedHeat;
+                double hqMultiplier = def.IsHoodHq ? HqIncomeMultiplier : 1.0;
+                gross += def.BaseIncomePerCycle * levelMultiplier * hqMultiplier * clampedHeat;
             }
 
             int grossRounded = (int)Math.Round(gross);
@@ -468,6 +473,125 @@ namespace EvoV.Gangs
         {
             TurfZoneState state = GetZoneState(zoneId);
             return state != null && state.UnderAttackCooldownUntilUnix > nowUnix;
+        }
+
+        public int GetBufferZoneCount(string gangId)
+        {
+            if (string.IsNullOrWhiteSpace(gangId))
+            {
+                return 0;
+            }
+
+            int count = 0;
+            IReadOnlyList<TurfZoneDefinition> defs = GangCatalog.GetDefaultZones();
+            for (int i = 0; i < defs.Count; i++)
+            {
+                TurfZoneDefinition def = defs[i];
+                if (def.IsHoodHq)
+                {
+                    continue;
+                }
+
+                if (_zoneMap.TryGetValue(def.ZoneId, out TurfZoneState st) &&
+                    string.Equals(st.OwnerGangId, gangId, StringComparison.OrdinalIgnoreCase))
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+
+        public bool IsZoneAdjacentToGang(string zoneId, string gangId)
+        {
+            if (string.IsNullOrWhiteSpace(zoneId) || string.IsNullOrWhiteSpace(gangId))
+            {
+                return false;
+            }
+
+            TurfZoneDefinition def = GangCatalog.FindZoneById(zoneId);
+            if (def == null || def.NeighborZoneIds == null || def.NeighborZoneIds.Count == 0)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < def.NeighborZoneIds.Count; i++)
+            {
+                if (_zoneMap.TryGetValue(def.NeighborZoneIds[i], out TurfZoneState neighborState) &&
+                    string.Equals(neighborState.OwnerGangId, gangId, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        public int GetCaptureBonus(string zoneId)
+        {
+            TurfZoneDefinition def = GangCatalog.FindZoneById(zoneId);
+            return def != null && def.IsHoodHq ? HqCaptureBonusCash : RegularCaptureBonusCash;
+        }
+
+        public GangAttackEligibility EvaluateAttackEligibility(string zoneId, string attackerGangId)
+        {
+            TurfZoneDefinition def = GangCatalog.FindZoneById(zoneId);
+            TurfZoneState state = GetZoneState(zoneId);
+            if (def == null || state == null)
+            {
+                return new GangAttackEligibility(false, false, false, 0, "Zona tidak ditemukan.");
+            }
+
+            if (string.IsNullOrWhiteSpace(attackerGangId))
+            {
+                return new GangAttackEligibility(false, false, false, 0, "Gabung atau buat gang terlebih dahulu.");
+            }
+
+            if (string.Equals(state.OwnerGangId, attackerGangId, StringComparison.OrdinalIgnoreCase))
+            {
+                return new GangAttackEligibility(false, false, false, 0, $"{def.DisplayName} sudah dikuasai gang kamu.");
+            }
+
+            int attackerOwnedCount = GetOwnedZones(attackerGangId).Count;
+            bool isBorder = attackerOwnedCount == 0 || IsZoneAdjacentToGang(zoneId, attackerGangId);
+            if (!isBorder)
+            {
+                return new GangAttackEligibility(
+                    false,
+                    false,
+                    false,
+                    0,
+                    $"{def.DisplayName} bukan wilayah pinggiran. Rebut zona yang berbatasan langsung dulu.");
+            }
+
+            if (def.IsHoodHq && !string.IsNullOrWhiteSpace(state.OwnerGangId))
+            {
+                int enemyBuffers = GetBufferZoneCount(state.OwnerGangId);
+                if (enemyBuffers >= HqProtectionMinBuffers)
+                {
+                    string ownerName = GetFaction(state.OwnerGangId)?.Name ?? state.OwnerGangId;
+                    return new GangAttackEligibility(
+                        false,
+                        true,
+                        true,
+                        enemyBuffers,
+                        $"HQ {def.DisplayName} terkunci! Kurangi wilayah pinggiran {ownerName} ke <= 1 dulu (sisa {enemyBuffers}).");
+                }
+
+                return new GangAttackEligibility(
+                    true,
+                    true,
+                    false,
+                    enemyBuffers,
+                    $"HQ {def.DisplayName} terbuka! Siap Raid HQ.");
+            }
+
+            return new GangAttackEligibility(
+                true,
+                true,
+                false,
+                0,
+                $"Wilayah pinggiran {def.DisplayName} siap direbut.");
         }
 
         public GangOperationResult RecordWarResult(

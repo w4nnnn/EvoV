@@ -272,6 +272,92 @@ namespace EvoV.Tests.Gangs
                 PhoneActionResult zoneRes = phone.Activate();
                 Assert.Equal(PhoneActionKind.GangUpgradeOrWaypointZone, zoneRes.Kind);
                 Assert.Equal("grove_street", zoneRes.PropertyId);
+
+                // Switch to Tab 1 (Polygon Map) via Right arrow and navigate polygons
+                phone.NavigateRight();
+                Assert.Equal(1, phone.GangsTabIndex);
+                phone.NavigateDown();
+                Assert.Equal(1, phone.GangsMapZoneIndex);
+                PhoneActionResult mapAct = phone.Activate();
+                Assert.Equal(PhoneActionKind.GangUpgradeOrWaypointZone, mapAct.Kind);
+                Assert.Equal("strawberry", mapAct.PropertyId);
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+            }
+        }
+
+        [Fact]
+        public void GangCatalog_PolygonsAndHqHoods_AreValidAndSymmetric()
+        {
+            IReadOnlyList<TurfZoneDefinition> zones = GangCatalog.GetDefaultZones();
+            int hqCount = 0;
+
+            for (int i = 0; i < zones.Count; i++)
+            {
+                TurfZoneDefinition z = zones[i];
+                Assert.True(z.Polygon.Count >= 6, $"Zone '{z.ZoneId}' must have >= 6 polygon vertices.");
+                Assert.True(z.ContainsPoint(z.CenterX, z.CenterY), $"Zone '{z.ZoneId}' polygon must contain its center.");
+                Assert.True(z.NeighborZoneIds.Count >= 2, $"Zone '{z.ZoneId}' must have >= 2 neighbors.");
+
+                if (z.IsHoodHq)
+                {
+                    hqCount++;
+                }
+
+                // Every neighbor link must reference an existing zone symmetrically.
+                for (int n = 0; n < z.NeighborZoneIds.Count; n++)
+                {
+                    TurfZoneDefinition neighbor = GangCatalog.FindZoneById(z.NeighborZoneIds[n]);
+                    Assert.NotNull(neighbor);
+                    Assert.Contains(z.ZoneId, neighbor.NeighborZoneIds);
+                }
+            }
+
+            Assert.Equal(6, hqCount);
+        }
+
+        [Fact]
+        public void GangService_BorderTakeoverAndHqProtection_FollowsTieredProgression()
+        {
+            string tempDir = CreateTempDir();
+            try
+            {
+                var service = new GangService(new GangStore(tempDir));
+                service.Load("slot_hq_rules");
+                Assert.True(service.JoinFaction("families").Success);
+
+                // Ballas owns chamberlain_hills (HQ), la_puerta (buffer), west_vinewood (buffer) -> 2 buffers
+                Assert.Equal(2, service.GetBufferZoneCount("ballas"));
+
+                // Attacking deep non-adjacent zone (e.g. paleto_bay) is blocked
+                GangAttackEligibility deepElig = service.EvaluateAttackEligibility("paleto_bay", "families");
+                Assert.False(deepElig.CanAttack);
+                Assert.False(deepElig.IsBorderZone);
+
+                // Attacking adjacent Ballas HQ while Ballas still has 2 buffers is locked
+                GangAttackEligibility lockedHq = service.EvaluateAttackEligibility("chamberlain_hills", "families");
+                Assert.False(lockedHq.CanAttack);
+                Assert.True(lockedHq.IsBorderZone);
+                Assert.True(lockedHq.IsHqLocked);
+                Assert.Equal(2, lockedHq.RemainingEnemyBuffers);
+
+                // Capture a Ballas buffer zone -> Ballas drops to 1 buffer -> HQ unlocks!
+                service.SetZoneOwner("la_puerta", "families");
+                Assert.Equal(1, service.GetBufferZoneCount("ballas"));
+
+                GangAttackEligibility unlockedHq = service.EvaluateAttackEligibility("chamberlain_hills", "families");
+                Assert.True(unlockedHq.CanAttack);
+                Assert.False(unlockedHq.IsHqLocked);
+
+                // Verify HQ capture bonus vs regular capture bonus and 2x HQ passive income
+                Assert.Equal(GangService.HqCaptureBonusCash, service.GetCaptureBonus("chamberlain_hills"));
+                Assert.Equal(GangService.RegularCaptureBonusCash, service.GetCaptureBonus("la_puerta"));
+
+                // HQ passive income (grove_street is HQ: 850 * 1.25 * 2 = 2125)
+                GangIncomeCycleResult econ = service.ComputeSingleCycleEconomics("families", 1.0f);
+                Assert.True(econ.GrossIncome > 3000);
             }
             finally
             {

@@ -97,7 +97,16 @@ namespace EvoV.Gangs
             public long ExpiresAtMs;
         }
 
+        private sealed class TrackedHqVehicle
+        {
+            public Vehicle Vehicle;
+            public int Handle;
+            public string ZoneId;
+            public string OwnerGangId;
+        }
+
         private readonly List<TrackedAmbientTurfPed> _ambientTurfPeds = new List<TrackedAmbientTurfPed>();
+        private readonly List<TrackedHqVehicle> _hqParkedVehicles = new List<TrackedHqVehicle>();
         private readonly List<ClearedCombatSpot> _clearedCombatSpots = new List<ClearedCombatSpot>();
         private HashSet<uint> _nativeAmbientGangHashes;
         private HashSet<uint> _nativeGangModelHashes;
@@ -185,6 +194,7 @@ namespace EvoV.Gangs
             string currentOwnerId = zoneState != null ? (zoneState.OwnerGangId ?? string.Empty) : string.Empty;
 
             bool anyCombatActive = PruneAndInspectAmbientTurfPeds(playerPos, currentZone?.ZoneId, currentOwnerId, nowMs);
+            PruneHqParkedVehicles(playerPos, currentZone?.ZoneId, currentOwnerId);
 
             if (currentZone == null || zoneState == null || string.IsNullOrWhiteSpace(currentOwnerId))
             {
@@ -201,13 +211,19 @@ namespace EvoV.Gangs
                 return;
             }
 
-            if (_ambientTurfPeds.Count >= MaxTotalAmbientTurfPeds)
+            GangDefinition ownerFaction = _service.GetFaction(currentOwnerId);
+            if (ownerFaction == null)
             {
                 return;
             }
 
-            GangDefinition ownerFaction = _service.GetFaction(currentOwnerId);
-            if (ownerFaction == null)
+            // In an HQ Hood, maintain 1-2 parked faction vehicles near the Hood center.
+            if (currentZone.IsHoodHq && _hqParkedVehicles.Count < 2)
+            {
+                TrySpawnHqParkedVehicle(playerPos, currentZone, ownerFaction);
+            }
+
+            if (_ambientTurfPeds.Count >= MaxTotalAmbientTurfPeds)
             {
                 return;
             }
@@ -673,21 +689,37 @@ namespace EvoV.Gangs
             out Vector3 result)
         {
             Vector3 zoneCenter = new Vector3(zone.CenterX, zone.CenterY, zone.CenterZ);
+            bool anchorAtHq = zone.IsHoodHq && playerPos.DistanceTo2D(zoneCenter) <= 95f;
+            float minClusterSep = anchorAtHq ? 24f : MinHangoutClusterSeparation;
+
             for (int attempt = 0; attempt < 14; attempt++)
             {
                 double angle = SharedRng.Instance.NextDouble() * Math.PI * 2.0;
-                float dist = AmbientSpawnMinDist +
-                    (float)(SharedRng.Instance.NextDouble() * (AmbientSpawnMaxDist - AmbientSpawnMinDist));
-                Vector3 probe = new Vector3(
-                    playerPos.X + (float)Math.Cos(angle) * dist,
-                    playerPos.Y + (float)Math.Sin(angle) * dist,
-                    playerPos.Z);
+                Vector3 probe;
+                if (anchorAtHq)
+                {
+                    float hqDist = 10f + (float)(SharedRng.Instance.NextDouble() * 38f);
+                    probe = new Vector3(
+                        zoneCenter.X + (float)Math.Cos(angle) * hqDist,
+                        zoneCenter.Y + (float)Math.Sin(angle) * hqDist,
+                        zoneCenter.Z);
+                }
+                else
+                {
+                    float dist = AmbientSpawnMinDist +
+                        (float)(SharedRng.Instance.NextDouble() * (AmbientSpawnMaxDist - AmbientSpawnMinDist));
+                    probe = new Vector3(
+                        playerPos.X + (float)Math.Cos(angle) * dist,
+                        playerPos.Y + (float)Math.Sin(angle) * dist,
+                        playerPos.Z);
+                }
 
                 Vector3 sidewalk = World.GetNextPositionOnSidewalk(probe);
+                float minPlayerDist = anchorAtHq ? 16f : (AmbientSpawnMinDist - 4f);
                 if (sidewalk == Vector3.Zero ||
                     Math.Abs(sidewalk.Z - playerPos.Z) > 6.5f ||
-                    sidewalk.DistanceTo2D(playerPos) < AmbientSpawnMinDist - 4f ||
-                    sidewalk.DistanceTo2D(zoneCenter) > zone.Radius - 5f ||
+                    sidewalk.DistanceTo2D(playerPos) < minPlayerDist ||
+                    !zone.ContainsPoint(sidewalk.X, sidewalk.Y) ||
                     EvoVNatives.GetInteriorAtCoords(sidewalk.X, sidewalk.Y, sidewalk.Z) != 0 ||
                     IsInsideClearedSpot(sidewalk, nowMs))
                 {
@@ -697,7 +729,7 @@ namespace EvoV.Gangs
                 bool tooCloseToCluster = false;
                 for (int i = 0; i < existingClusterCenters.Count; i++)
                 {
-                    if (existingClusterCenters[i].DistanceTo2D(sidewalk) < MinHangoutClusterSeparation)
+                    if (existingClusterCenters[i].DistanceTo2D(sidewalk) < minClusterSep)
                     {
                         tooCloseToCluster = true;
                         break;
@@ -872,6 +904,195 @@ namespace EvoV.Gangs
             _ambientTurfPeds.Clear();
             _clearedCombatSpots.Clear();
             _ambientSpawnFreezeUntilMs = 0;
+            CleanupHqParkedVehicles();
+        }
+
+        /// <summary>
+        /// Direct Wave 1 Conversion (Opsi 1): converts living rival ambient/HQ turf peds in the war zone
+        /// directly into tracked Wave 1 war enemies so they seamlessly pull weapons and fight without vanishing
+        /// or spawning duplicate crowds.
+        /// </summary>
+        private int ConvertAmbientTurfPedsToWaveOne(string zoneId, GangDefinition enemyFaction, int strengthLevel, long nowMs)
+        {
+            if (enemyFaction == null || _ambientTurfPeds.Count == 0)
+            {
+                return 0;
+            }
+
+            int maxConvert = Math.Max(0, _warEngine.WaveTicketsRemaining);
+            if (maxConvert == 0)
+            {
+                return 0;
+            }
+
+            int converted = 0;
+            for (int i = _ambientTurfPeds.Count - 1; i >= 0 && converted < maxConvert; i--)
+            {
+                TrackedAmbientTurfPed entry = _ambientTurfPeds[i];
+                if (entry.IsPlayerGang ||
+                    !string.Equals(entry.ZoneId, zoneId, StringComparison.OrdinalIgnoreCase) ||
+                    entry.Ped == null || !entry.Ped.Exists() || entry.Ped.IsDead)
+                {
+                    continue;
+                }
+
+                if (entry.ExpectedModelHash != 0 && entry.Ped.Model.Hash != entry.ExpectedModelHash)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    EvoVNatives.ClearPedTasksImmediately(entry.Handle);
+                    EvoVNatives.SetEntityAsMissionEntity(entry.Handle, true, true);
+                    uint weaponHash = ConfigureWarPed(entry.Ped, enemyFaction, strengthLevel, isEnemy: true, _spawnCounter++);
+                    int blipHandle = CreateProtectedPedBlip(entry.Handle, colour: 1, scale: 0.75f);
+
+                    _enemyPeds.Add(new TrackedWarPed
+                    {
+                        Ped = entry.Ped,
+                        Handle = entry.Handle,
+                        BlipHandle = blipHandle,
+                        ExpectedModelHash = entry.ExpectedModelHash,
+                        WeaponHash = weaponHash,
+                        LastPos = entry.Ped.Position,
+                        LastMovedMs = nowMs,
+                        StuckCount = 0,
+                        CountedDead = false
+                    });
+                    _protectedGangPedHandles.Add(entry.Handle);
+                    _ambientTurfPeds.RemoveAt(i);
+                    converted++;
+                }
+                catch
+                {
+                    // Skip ped if conversion fails.
+                }
+            }
+
+            return converted;
+        }
+
+        private void TrySpawnHqParkedVehicle(Vector3 playerPos, TurfZoneDefinition zone, GangDefinition ownerFaction)
+        {
+            if (ownerFaction.VehicleModels == null || ownerFaction.VehicleModels.Count == 0)
+            {
+                return;
+            }
+
+            Vector3 zoneCenter = new Vector3(zone.CenterX, zone.CenterY, zone.CenterZ);
+            if (playerPos.DistanceTo2D(zoneCenter) > 95f)
+            {
+                return;
+            }
+
+            string modelName = ownerFaction.VehicleModels[SharedRng.Instance.Next(ownerFaction.VehicleModels.Count)];
+            double angle = SharedRng.Instance.NextDouble() * Math.PI * 2.0;
+            float dist = 14f + (float)(SharedRng.Instance.NextDouble() * 26f);
+            float probeX = zoneCenter.X + (float)Math.Cos(angle) * dist;
+            float probeY = zoneCenter.Y + (float)Math.Sin(angle) * dist;
+
+            if (!EvoVNatives.TryGetClosestVehicleNode(probeX, probeY, zoneCenter.Z, out Vector3 roadPos) ||
+                roadPos == Vector3.Zero ||
+                roadPos.DistanceTo2D(playerPos) < 18f ||
+                !zone.ContainsPoint(roadPos.X, roadPos.Y))
+            {
+                return;
+            }
+
+            for (int i = 0; i < _hqParkedVehicles.Count; i++)
+            {
+                Vehicle existing = _hqParkedVehicles[i].Vehicle;
+                if (existing != null && existing.Exists() && existing.Position.DistanceTo2D(roadPos) < 14f)
+                {
+                    return;
+                }
+            }
+
+            try
+            {
+                var model = new Model(modelName);
+                if (!model.IsLoaded)
+                {
+                    model.Request(350);
+                }
+
+                if (!model.IsLoaded)
+                {
+                    return;
+                }
+
+                Vehicle veh = World.CreateVehicle(model, roadPos, (float)(SharedRng.Instance.NextDouble() * 360.0));
+                model.MarkAsNoLongerNeeded();
+                if (veh == null || !veh.Exists())
+                {
+                    return;
+                }
+
+                veh.IsEngineRunning = false;
+                _hqParkedVehicles.Add(new TrackedHqVehicle
+                {
+                    Vehicle = veh,
+                    Handle = veh.Handle,
+                    ZoneId = zone.ZoneId,
+                    OwnerGangId = ownerFaction.Id
+                });
+            }
+            catch
+            {
+                // Ignore transient HQ vehicle spawn errors.
+            }
+        }
+
+        private void PruneHqParkedVehicles(Vector3 playerPos, string activeZoneId, string activeOwnerId)
+        {
+            for (int i = _hqParkedVehicles.Count - 1; i >= 0; i--)
+            {
+                TrackedHqVehicle entry = _hqParkedVehicles[i];
+                bool exists = entry.Vehicle != null && entry.Vehicle.Exists();
+                bool wrongZoneOrOwner = string.IsNullOrEmpty(activeZoneId) ||
+                    !string.Equals(entry.ZoneId, activeZoneId, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(entry.OwnerGangId, activeOwnerId, StringComparison.OrdinalIgnoreCase);
+                bool tooFar = exists && entry.Vehicle.Position.DistanceTo2D(playerPos) > AmbientTurfDespawnRadius + 20f;
+
+                if (!exists || wrongZoneOrOwner || tooFar)
+                {
+                    if (exists)
+                    {
+                        try
+                        {
+                            entry.Vehicle.MarkAsNoLongerNeeded();
+                        }
+                        catch
+                        {
+                            // Ignore cleanup errors.
+                        }
+                    }
+
+                    _hqParkedVehicles.RemoveAt(i);
+                }
+            }
+        }
+
+        private void CleanupHqParkedVehicles()
+        {
+            for (int i = 0; i < _hqParkedVehicles.Count; i++)
+            {
+                try
+                {
+                    Vehicle veh = _hqParkedVehicles[i].Vehicle;
+                    if (veh != null && veh.Exists())
+                    {
+                        veh.MarkAsNoLongerNeeded();
+                    }
+                }
+                catch
+                {
+                    // Ignore cleanup errors.
+                }
+            }
+
+            _hqParkedVehicles.Clear();
         }
     }
 }

@@ -45,7 +45,9 @@ namespace EvoV.Gangs
 
                 TurfZoneDefinition def = GangCatalog.FindZoneById(_warEngine.ActiveZoneId);
                 string zoneLabel = def != null ? def.DisplayName.ToUpperInvariant() : "ZONA TURF";
-                string modeLabel = _warEngine.IsPlayerDefending ? "PERTAHANKAN" : "PERANG WILAYAH";
+                string modeLabel = _warEngine.IsPlayerDefending
+                    ? "PERTAHANKAN"
+                    : (def != null && def.IsHoodHq ? "RAID HQ" : "PERANG WILAYAH");
                 string header = $"{modeLabel} · {zoneLabel}";
                 _warHudCanvas.DrawText(header, x + 12f, y + 9f, 0.30f, WarHudTitleText, Alignment.Left, Font.ChaletComprimeCologne);
 

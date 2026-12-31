@@ -81,6 +81,41 @@ namespace EvoV.Gangs
         public List<GangDefinition> Factions { get; set; } = new List<GangDefinition>();
     }
 
+    public readonly struct TurfPoint
+    {
+        public float X { get; }
+        public float Y { get; }
+
+        public TurfPoint(float x, float y)
+        {
+            X = x;
+            Y = y;
+        }
+    }
+
+    public readonly struct GangAttackEligibility
+    {
+        public bool CanAttack { get; }
+        public bool IsBorderZone { get; }
+        public bool IsHqLocked { get; }
+        public int RemainingEnemyBuffers { get; }
+        public string Reason { get; }
+
+        public GangAttackEligibility(
+            bool canAttack,
+            bool isBorderZone,
+            bool isHqLocked,
+            int remainingEnemyBuffers,
+            string reason)
+        {
+            CanAttack = canAttack;
+            IsBorderZone = isBorderZone;
+            IsHqLocked = isHqLocked;
+            RemainingEnemyBuffers = remainingEnemyBuffers;
+            Reason = reason ?? string.Empty;
+        }
+    }
+
     public sealed class TurfZoneDefinition
     {
         public string ZoneId { get; }
@@ -92,6 +127,9 @@ namespace EvoV.Gangs
         public float CenterZ { get; }
         public float Radius { get; }
         public int BaseIncomePerCycle { get; }
+        public bool IsHoodHq { get; }
+        public IReadOnlyList<TurfPoint> Polygon { get; }
+        public IReadOnlyList<string> NeighborZoneIds { get; }
         public IReadOnlyList<string> LinkedShopIds { get; }
 
         public TurfZoneDefinition(
@@ -104,6 +142,9 @@ namespace EvoV.Gangs
             float centerZ,
             float radius,
             int baseIncomePerCycle,
+            bool isHoodHq,
+            IReadOnlyList<TurfPoint> polygon,
+            IReadOnlyList<string> neighborZoneIds,
             params string[] linkedShopIds)
         {
             ZoneId = zoneId ?? string.Empty;
@@ -115,7 +156,52 @@ namespace EvoV.Gangs
             CenterZ = centerZ;
             Radius = radius > 10f ? radius : 120f;
             BaseIncomePerCycle = Math.Max(0, baseIncomePerCycle);
+            IsHoodHq = isHoodHq;
+            Polygon = polygon ?? Array.Empty<TurfPoint>();
+            NeighborZoneIds = neighborZoneIds ?? Array.Empty<string>();
             LinkedShopIds = linkedShopIds ?? Array.Empty<string>();
+        }
+
+        public bool ContainsPoint(float x, float y)
+        {
+            if (Polygon == null || Polygon.Count < 3)
+            {
+                float dx = x - CenterX;
+                float dy = y - CenterY;
+                return (dx * dx + dy * dy) <= (Radius * Radius);
+            }
+
+            bool inside = false;
+            int count = Polygon.Count;
+            for (int i = 0, j = count - 1; i < count; j = i++)
+            {
+                float xi = Polygon[i].X;
+                float yi = Polygon[i].Y;
+                float xj = Polygon[j].X;
+                float yj = Polygon[j].Y;
+
+                bool crosses = ((yi > y) != (yj > y)) &&
+                    (x < (xj - xi) * (y - yi) / ((yj - yi) == 0f ? 0.00001f : (yj - yi)) + xi);
+                if (crosses)
+                {
+                    inside = !inside;
+                }
+            }
+
+            return inside;
+        }
+
+        public bool IsWithinExtendedBounds(float x, float y, float marginMeters)
+        {
+            if (ContainsPoint(x, y))
+            {
+                return true;
+            }
+
+            float maxR = Radius + Math.Max(0f, marginMeters);
+            float dx = x - CenterX;
+            float dy = y - CenterY;
+            return (dx * dx + dy * dy) <= (maxR * maxR);
         }
     }
 
