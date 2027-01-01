@@ -164,7 +164,8 @@ namespace EvoV.UI
             int itemToastLift = 0,
             OverlayActionProgress actionProgress = default,
             float hotbarPeekAlpha = 0f,
-            IReadOnlyList<OverlayHotbarPeekSlot> hotbarPeekSlots = null)
+            IReadOnlyList<OverlayHotbarPeekSlot> hotbarPeekSlots = null,
+            int? displayCashOverride = null)
         {
             bool overlayActive = overlayBridge != null && overlayBridge.HasConnectedClients;
             SyncNativeMinimapBars(hideNativeBars: isSandboxActive);
@@ -200,7 +201,7 @@ namespace EvoV.UI
                         out bool isCombat,
                         out bool isSprinting);
 
-                    int cash = activeProfile != null ? activeProfile.Cash : 0;
+                    int cash = displayCashOverride ?? (activeProfile != null ? activeProfile.Cash : 0);
                     int bank = activeProfile != null ? activeProfile.BankBalance : 0;
 
                     SmartHudAlphaSnapshot smartAlpha = _smartHud.Update(new SmartHudSignalInput(
@@ -275,7 +276,7 @@ namespace EvoV.UI
 
                     if (!overlayActive)
                     {
-                        toastTopY = DrawSandboxTopRightHud(activeProfile, crimeStatus, smartAlpha.MoneyAlpha);
+                        toastTopY = DrawSandboxTopRightHud(activeProfile, cash, crimeStatus, smartAlpha.MoneyAlpha);
                         if (!suppressStatusBars)
                         {
                             DrawRadialSurvivalAndVehicleHud(
@@ -901,7 +902,7 @@ namespace EvoV.UI
             }
         }
 
-        private float DrawSandboxTopRightHud(CharacterProfile activeProfile, WitnessStatusSnapshot crimeStatus, float moneyAlpha)
+        private float DrawSandboxTopRightHud(CharacterProfile activeProfile, int displayCash, WitnessStatusSnapshot crimeStatus, float moneyAlpha)
         {
             PointF topRight = SafeZone.TopRight;
             float rightX = topRight.X - RightMarginPx;
@@ -912,7 +913,7 @@ namespace EvoV.UI
 
             if (moneyAlpha > 0.01f)
             {
-                string cashText = HudFormatter.FormatCash(activeProfile != null ? activeProfile.Cash : 0);
+                string cashText = HudFormatter.FormatCash(displayCash);
                 string bankText = HudFormatter.FormatCash(activeProfile != null ? activeProfile.BankBalance : 0);
 
                 // Right shard: TUNAI (Cash)

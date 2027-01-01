@@ -47,11 +47,13 @@ namespace EvoV.Gangs
                 string zoneLabel = def != null ? def.DisplayName.ToUpperInvariant() : "ZONA TURF";
                 string modeLabel = _warEngine.IsPlayerDefending
                     ? "PERTAHANKAN"
-                    : (def != null && def.IsHoodHq ? "RAID HQ" : "PERANG WILAYAH");
+                    : (_warEngine.Mode == GangWarMode.Hit
+                        ? "HIT WILAYAH"
+                        : (def != null && def.IsHoodHq ? "RAID HQ" : "TAKEOVER"));
                 string header = $"{modeLabel} · {zoneLabel}";
                 _warHudCanvas.DrawText(header, x + 12f, y + 9f, 0.30f, WarHudTitleText, Alignment.Left, Font.ChaletComprimeCologne);
 
-                string waveTag = $"WAVE {_warEngine.CurrentWave}/{GangWarEngine.TotalWaves}";
+                string waveTag = $"WAVE {_warEngine.CurrentWave}/{_warEngine.TargetWaveCount}";
                 _warHudCanvas.DrawText(waveTag, x + cardW - 12f, y + 9f, 0.30f, accent, Alignment.Right, Font.ChaletComprimeCologne);
 
                 int waveTotal = Math.Max(1, _warEngine.Budget.GetWaveTickets(_warEngine.CurrentWave));

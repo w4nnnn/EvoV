@@ -81,7 +81,7 @@ namespace EvoV.Phone
             float halfW = (w - 4f) * 0.5f;
 
             DrawGangsTabPill(x, y, halfW, h, "KELOLA", activeTab == 0);
-            DrawGangsTabPill(x + halfW + 4f, y, halfW, h, "PETA POLYGON", activeTab == 1);
+            DrawGangsTabPill(x + halfW + 4f, y, halfW, h, "PETA AREA", activeTab == 1);
         }
 
         private void DrawGangsTabPill(float x, float y, float w, float h, string label, bool active)
@@ -261,71 +261,30 @@ namespace EvoV.Phone
             Color fillColor,
             bool highlightOutline)
         {
-            IReadOnlyList<TurfPoint> poly = def.Polygon;
-            if (poly == null || poly.Count < 3)
+            TurfAreaBounds area = def.Area;
+            float left = ProjectWorldX(area.West, mapX, mapW, camX, spanX);
+            float right = ProjectWorldX(area.East, mapX, mapW, camX, spanX);
+            float top = ProjectWorldY(area.North, mapY, mapH, camY, spanY);
+            float bottom = ProjectWorldY(area.South, mapY, mapH, camY, spanY);
+
+            float x0 = Math.Max(mapX, Math.Min(left, right));
+            float x1 = Math.Min(mapX + mapW, Math.Max(left, right));
+            float y0 = Math.Max(mapY, Math.Min(top, bottom));
+            float y1 = Math.Min(mapY + mapH, Math.Max(top, bottom));
+            if (x1 <= x0 || y1 <= y0)
             {
                 return;
             }
 
-            int n = poly.Count;
-            float[] sx = new float[n];
-            float[] sy = new float[n];
-            float minY = float.MaxValue;
-            float maxY = float.MinValue;
-
-            for (int i = 0; i < n; i++)
+            float rectW = x1 - x0;
+            float rectH = y1 - y0;
+            _canvas.DrawRect(x0, y0, rectW, rectH, fillColor);
+            if (highlightOutline)
             {
-                sx[i] = ProjectWorldX(poly[i].X, mapX, mapW, camX, spanX);
-                sy[i] = ProjectWorldY(poly[i].Y, mapY, mapH, camY, spanY);
-                if (sy[i] < minY) minY = sy[i];
-                if (sy[i] > maxY) maxY = sy[i];
-            }
-
-            float clampedMinY = Math.Max(mapY, minY);
-            float clampedMaxY = Math.Min(mapY + mapH, maxY);
-            if (clampedMaxY <= clampedMinY)
-            {
-                return;
-            }
-
-            const float step = 3f;
-            float[] nodes = new float[n];
-
-            for (float py = clampedMinY; py <= clampedMaxY; py += step)
-            {
-                int nodeCount = 0;
-                for (int i = 0, j = n - 1; i < n; j = i++)
-                {
-                    if ((sy[i] < py && sy[j] >= py) || (sy[j] < py && sy[i] >= py))
-                    {
-                        float denom = sy[j] - sy[i];
-                        if (Math.Abs(denom) > 0.0001f)
-                        {
-                            nodes[nodeCount++] = sx[i] + ((py - sy[i]) / denom) * (sx[j] - sx[i]);
-                        }
-                    }
-                }
-
-                if (nodeCount < 2)
-                {
-                    continue;
-                }
-
-                Array.Sort(nodes, 0, nodeCount);
-                for (int k = 0; k + 1 < nodeCount; k += 2)
-                {
-                    float x0 = Math.Max(mapX, nodes[k]);
-                    float x1 = Math.Min(mapX + mapW, nodes[k + 1]);
-                    if (x1 > x0)
-                    {
-                        _canvas.DrawRect(x0, py, x1 - x0, step, fillColor);
-                        if (highlightOutline)
-                        {
-                            _canvas.DrawRect(x0, py, 2f, step, Color.White);
-                            _canvas.DrawRect(x1 - 2f, py, 2f, step, Color.White);
-                        }
-                    }
-                }
+                _canvas.DrawRect(x0, y0, rectW, 2f, Color.White);
+                _canvas.DrawRect(x0, y1 - 2f, rectW, 2f, Color.White);
+                _canvas.DrawRect(x0, y0, 2f, rectH, Color.White);
+                _canvas.DrawRect(x1 - 2f, y0, 2f, rectH, Color.White);
             }
         }
 

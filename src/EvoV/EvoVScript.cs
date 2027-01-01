@@ -649,7 +649,8 @@ namespace EvoV
                     0,
                     overlayActionProgress,
                     overlayHotbarPeekAlpha,
-                    overlayHotbarPeekSlots);
+                    overlayHotbarPeekSlots,
+                    displayCashOverride: _isSandboxActive && _inventoryService != null ? _inventoryService.GetCashTotal() : (int?)null);
 
                 if (_isSandboxActive)
                 {

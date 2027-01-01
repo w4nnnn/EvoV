@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using EvoV.Core;
 using EvoV.GameBridge;
+using EvoV.UI;
 using GTA;
 using GTA.Math;
 
@@ -27,6 +28,8 @@ namespace EvoV.Gangs
         private const long GunshotSpawnFreezeMs = 25_000;
         private const float ClearedSpotRadius = 60f;
         private const long ClearedSpotDurationMs = 180_000;
+        private const long ZoneEntryToastCooldownMs = 15_000;
+        private const float HighSpeedVehicleSpawnGuardMps = 28.0f;
 
         private static readonly string[] NativeVanillaGangPedModels =
         {
@@ -108,12 +111,15 @@ namespace EvoV.Gangs
         private readonly List<TrackedAmbientTurfPed> _ambientTurfPeds = new List<TrackedAmbientTurfPed>();
         private readonly List<TrackedHqVehicle> _hqParkedVehicles = new List<TrackedHqVehicle>();
         private readonly List<ClearedCombatSpot> _clearedCombatSpots = new List<ClearedCombatSpot>();
+        private readonly Dictionary<string, long> _lastZoneToastMsByZone = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         private HashSet<uint> _nativeAmbientGangHashes;
         private HashSet<uint> _nativeGangModelHashes;
         private long _lastNativeGangSweepMs;
         private long _lastAmbientTurfUpdateMs;
         private long _ambientSpawnFreezeUntilMs;
         private int _nextHangoutClusterId = 1;
+        private string _lastEnteredTurfZoneId = string.Empty;
+        private float _lastAppliedWantedMultiplier = 1.0f;
 
         private void SetNativeGangModelsSuppressed(bool suppressed)
         {
@@ -193,6 +199,9 @@ namespace EvoV.Gangs
             TurfZoneState zoneState = currentZone != null ? _service.GetZoneState(currentZone.ZoneId) : null;
             string currentOwnerId = zoneState != null ? (zoneState.OwnerGangId ?? string.Empty) : string.Empty;
 
+            HandleTurfZoneTransition(currentZone, zoneState, nowMs);
+            SyncPoliceWantedMultiplier(currentZone);
+
             bool anyCombatActive = PruneAndInspectAmbientTurfPeds(playerPos, currentZone?.ZoneId, currentOwnerId, nowMs);
             PruneHqParkedVehicles(playerPos, currentZone?.ZoneId, currentOwnerId);
 
@@ -209,6 +218,16 @@ namespace EvoV.Gangs
             if (anyCombatActive || nowMs < _ambientSpawnFreezeUntilMs)
             {
                 return;
+            }
+
+            // Skip spawning ambient clusters/walkers when speeding through turf in a fast vehicle.
+            if (player.IsInVehicle())
+            {
+                Vehicle playerVeh = player.CurrentVehicle;
+                if (playerVeh != null && playerVeh.Exists() && playerVeh.Speed > HighSpeedVehicleSpawnGuardMps)
+                {
+                    return;
+                }
             }
 
             GangDefinition ownerFaction = _service.GetFaction(currentOwnerId);
@@ -426,6 +445,10 @@ namespace EvoV.Gangs
             uint rivalRelHash = !ownedByPlayerGang && !string.IsNullOrWhiteSpace(ownerFaction.RelGroupName)
                 ? EvoVNatives.GetHashKey(ownerFaction.RelGroupName)
                 : 0u;
+            if (rivalRelHash != 0u)
+            {
+                EnsureAmbientRivalCalmRelationship(player.Handle, rivalRelHash);
+            }
 
             uint weaponHash = PrepareTierOneWeaponHash(ownerFaction);
             float baseRadius = groupSize >= 5 ? 1.80f : 1.45f;
@@ -518,6 +541,10 @@ namespace EvoV.Gangs
             uint rivalRelHash = !ownedByPlayerGang && !string.IsNullOrWhiteSpace(ownerFaction.RelGroupName)
                 ? EvoVNatives.GetHashKey(ownerFaction.RelGroupName)
                 : 0u;
+            if (rivalRelHash != 0u)
+            {
+                EnsureAmbientRivalCalmRelationship(player.Handle, rivalRelHash);
+            }
 
             uint weaponHash = PrepareTierOneWeaponHash(ownerFaction);
             float heading = (float)(SharedRng.Instance.NextDouble() * 360.0);
@@ -749,7 +776,6 @@ namespace EvoV.Gangs
 
         private bool TryPickAmbientTurfWalkerPos(Vector3 playerPos, TurfZoneDefinition zone, long nowMs, out Vector3 result)
         {
-            Vector3 zoneCenter = new Vector3(zone.CenterX, zone.CenterY, zone.CenterZ);
             for (int attempt = 0; attempt < 10; attempt++)
             {
                 double angle = SharedRng.Instance.NextDouble() * Math.PI * 2.0;
@@ -764,7 +790,7 @@ namespace EvoV.Gangs
                 if (sidewalk == Vector3.Zero ||
                     Math.Abs(sidewalk.Z - playerPos.Z) > 6.5f ||
                     sidewalk.DistanceTo2D(playerPos) < AmbientSpawnMinDist - 4f ||
-                    sidewalk.DistanceTo2D(zoneCenter) > zone.Radius - 3f ||
+                    !zone.ContainsPoint(sidewalk.X, sidewalk.Y) ||
                     EvoVNatives.GetInteriorAtCoords(sidewalk.X, sidewalk.Y, sidewalk.Z) != 0 ||
                     IsInsideClearedSpot(sidewalk, nowMs))
                 {
@@ -903,8 +929,82 @@ namespace EvoV.Gangs
 
             _ambientTurfPeds.Clear();
             _clearedCombatSpots.Clear();
+            _lastZoneToastMsByZone.Clear();
+            _lastEnteredTurfZoneId = string.Empty;
             _ambientSpawnFreezeUntilMs = 0;
+            if (Math.Abs(_lastAppliedWantedMultiplier - 1.0f) > 0.001f)
+            {
+                EvoVNatives.SetWantedLevelMultiplier(1.0f);
+                _lastAppliedWantedMultiplier = 1.0f;
+            }
             CleanupHqParkedVehicles();
+        }
+
+        private void HandleTurfZoneTransition(TurfZoneDefinition currentZone, TurfZoneState zoneState, long nowMs)
+        {
+            string newZoneId = currentZone != null ? currentZone.ZoneId : string.Empty;
+            if (string.Equals(newZoneId, _lastEnteredTurfZoneId, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            _lastEnteredTurfZoneId = newZoneId;
+            if (currentZone == null)
+            {
+                return;
+            }
+
+            if (_lastZoneToastMsByZone.TryGetValue(newZoneId, out long lastToastMs) &&
+                (nowMs - lastToastMs) < ZoneEntryToastCooldownMs)
+            {
+                return;
+            }
+
+            _lastZoneToastMsByZone[newZoneId] = nowMs;
+
+            string ownerId = zoneState != null ? (zoneState.OwnerGangId ?? string.Empty) : string.Empty;
+            if (string.IsNullOrWhiteSpace(ownerId))
+            {
+                EvoVToast.Post($"Memasuki {currentZone.DisplayName} — Wilayah Netral", EvoVToastTone.Info);
+                return;
+            }
+
+            string ownerName = _service.GetFaction(ownerId)?.Name ?? ownerId;
+            int level = zoneState != null ? zoneState.StrengthLevel : 1;
+            bool isOwn = _service.HasGang &&
+                string.Equals(ownerId, _service.PlayerGangId, StringComparison.OrdinalIgnoreCase);
+
+            EvoVToast.Post(
+                $"Memasuki {currentZone.DisplayName} — Wilayah {ownerName} (Lv.{level})",
+                isOwn ? EvoVToastTone.Success : EvoVToastTone.Warning);
+        }
+
+        private void SyncPoliceWantedMultiplier(TurfZoneDefinition currentZone)
+        {
+            float target = currentZone != null
+                ? _service.GetPoliceWantedMultiplierForZone(currentZone.ZoneId)
+                : 1.0f;
+
+            if (Math.Abs(target - _lastAppliedWantedMultiplier) > 0.001f)
+            {
+                EvoVNatives.SetWantedLevelMultiplier(target);
+                _lastAppliedWantedMultiplier = target;
+            }
+        }
+
+        private static void EnsureAmbientRivalCalmRelationship(int playerHandle, uint rivalRelHash)
+        {
+            if (playerHandle == 0 || rivalRelHash == 0u)
+            {
+                return;
+            }
+
+            uint playerGroup = EvoVNatives.GetPedRelationshipGroupHash(playerHandle);
+            if (playerGroup != 0u)
+            {
+                EvoVNatives.SetRelationshipBetweenGroups(EvoVNatives.RelNeutral, rivalRelHash, playerGroup);
+                EvoVNatives.SetRelationshipBetweenGroups(EvoVNatives.RelNeutral, playerGroup, rivalRelHash);
+            }
         }
 
         /// <summary>

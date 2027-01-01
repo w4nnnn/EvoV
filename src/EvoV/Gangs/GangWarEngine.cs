@@ -21,6 +21,12 @@ namespace EvoV.Gangs
         Aborted = 4
     }
 
+    public enum GangWarMode
+    {
+        Takeover = 0,
+        Hit = 1
+    }
+
     public enum GangCombatMovement
     {
         Stationary = 0,
@@ -68,6 +74,14 @@ namespace EvoV.Gangs
             int w3 = 5 + (level * 2);                              // 7..15 (Total: 18..34)
             return new GangWarBudget(maxEnemy, maxAlly, w1, w2, w3);
         }
+
+        public static GangWarBudget ForHit(int strengthLevel)
+        {
+            int level = strengthLevel < 1 ? 1 : (strengthLevel > 5 ? 5 : strengthLevel);
+            int maxEnemy = Math.Min(7, 4 + level);                 // Lv1=5, Lv2=6, Lv3..5=7
+            int w1 = 4 + level;                                    // 5..9 (1 wave skirmish)
+            return new GangWarBudget(maxEnemy, maxAllyAlive: 4, wave1: w1, wave2: 0, wave3: 0);
+        }
     }
 
     public readonly struct GangWarTickDecision
@@ -99,6 +113,7 @@ namespace EvoV.Gangs
     public sealed class GangWarEngine
     {
         public const int TotalWaves = 3;
+        public const int HitTotalWaves = 1;
         public const int ProvocationKillsRequired = 3;
         public const long ProvocationWindowMs = 60_000;
         public const long OutOfZoneGraceMs = 30_000;
@@ -117,11 +132,13 @@ namespace EvoV.Gangs
 
         public GangWarPhase Phase { get; private set; } = GangWarPhase.Idle;
         public GangWarOutcome Outcome { get; private set; } = GangWarOutcome.None;
+        public GangWarMode Mode { get; private set; } = GangWarMode.Takeover;
         public string ActiveZoneId { get; private set; } = string.Empty;
         public string AttackerGangId { get; private set; } = string.Empty;
         public string DefenderGangId { get; private set; } = string.Empty;
         public bool IsPlayerDefending { get; private set; }
         public int CurrentWave { get; private set; }
+        public int TargetWaveCount => Mode == GangWarMode.Hit ? HitTotalWaves : TotalWaves;
         public int WaveTicketsRemaining { get; private set; }
         public int EnemiesKilled { get; private set; }
         public GangWarBudget Budget { get; private set; }
@@ -138,7 +155,7 @@ namespace EvoV.Gangs
                 }
 
                 int total = Math.Max(0, WaveTicketsRemaining);
-                for (int w = CurrentWave + 1; w <= TotalWaves; w++)
+                for (int w = CurrentWave + 1; w <= TargetWaveCount; w++)
                 {
                     total += Budget.GetWaveTickets(w);
                 }
@@ -187,7 +204,14 @@ namespace EvoV.Gangs
 
             _provocationKillCount = 0;
             _provocationZoneId = string.Empty;
-            return StartWar(zoneId, attackerGangId, defenderGangId, zoneStrengthLevel, nowMs, isPlayerDefending: false);
+            return StartWar(
+                zoneId,
+                attackerGangId,
+                defenderGangId,
+                zoneStrengthLevel,
+                nowMs,
+                isPlayerDefending: false,
+                mode: GangWarMode.Hit);
         }
 
         public bool StartWar(
@@ -196,7 +220,8 @@ namespace EvoV.Gangs
             string defenderGangId,
             int zoneStrengthLevel,
             long nowMs,
-            bool isPlayerDefending = false)
+            bool isPlayerDefending = false,
+            GangWarMode mode = GangWarMode.Takeover)
         {
             if (Phase != GangWarPhase.Idle ||
                 string.IsNullOrWhiteSpace(zoneId) ||
@@ -209,7 +234,10 @@ namespace EvoV.Gangs
             AttackerGangId = attackerGangId;
             DefenderGangId = defenderGangId ?? string.Empty;
             IsPlayerDefending = isPlayerDefending;
-            Budget = GangWarBudget.ForZoneStrength(zoneStrengthLevel);
+            Mode = mode;
+            Budget = mode == GangWarMode.Hit
+                ? GangWarBudget.ForHit(zoneStrengthLevel)
+                : GangWarBudget.ForZoneStrength(zoneStrengthLevel);
             CurrentWave = 1;
             WaveTicketsRemaining = Budget.GetWaveTickets(1);
             EnemiesKilled = 0;
@@ -272,7 +300,7 @@ namespace EvoV.Gangs
             // Check wave completion
             if (WaveTicketsRemaining <= 0 && clampedAlive == 0)
             {
-                if (CurrentWave >= TotalWaves)
+                if (CurrentWave >= TargetWaveCount)
                 {
                     return ResolveWar(GangWarOutcome.Victory);
                 }
@@ -326,6 +354,7 @@ namespace EvoV.Gangs
         {
             Phase = GangWarPhase.Idle;
             Outcome = GangWarOutcome.None;
+            Mode = GangWarMode.Takeover;
             ActiveZoneId = string.Empty;
             AttackerGangId = string.Empty;
             DefenderGangId = string.Empty;

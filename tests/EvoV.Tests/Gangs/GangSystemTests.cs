@@ -28,30 +28,32 @@ namespace EvoV.Tests.Gangs
                 Assert.True(File.Exists(Path.Combine(tempDir, "gangs", "factions.json")));
 
                 IReadOnlyList<TurfZoneDefinition> zones = GangCatalog.GetDefaultZones();
-                Assert.Equal(24, zones.Count);
+                Assert.Equal(10, zones.Count);
 
-                // Ensure no two turf zone circles overlap on the map.
+                // Ensure no two turf zone area rectangles overlap on the map (flush shared borders allowed).
                 for (int i = 0; i < zones.Count; i++)
                 {
                     for (int j = i + 1; j < zones.Count; j++)
                     {
-                        double dx = zones[i].CenterX - zones[j].CenterX;
-                        double dy = zones[i].CenterY - zones[j].CenterY;
-                        double dist = Math.Sqrt(dx * dx + dy * dy);
-                        double minAllowed = zones[i].Radius + zones[j].Radius;
-                        Assert.True(
-                            dist >= minAllowed,
-                            $"Zones '{zones[i].ZoneId}' and '{zones[j].ZoneId}' overlap (dist={dist:F1} < {minAllowed:F1}).");
+                        Assert.False(
+                            zones[i].Area.Overlaps(zones[j].Area),
+                            $"Zones '{zones[i].ZoneId}' and '{zones[j].ZoneId}' area bounds overlap.");
                     }
                 }
 
                 TurfZoneDefinition grove = GangCatalog.FindZoneContaining(95.0f, -1935.0f);
                 Assert.NotNull(grove);
                 Assert.Equal("grove_street", grove.ZoneId);
+                Assert.Equal("ballas", grove.DefaultOwnerGangId);
 
-                TurfZoneDefinition linked = GangCatalog.FindZoneForShop("247_sandy");
+                TurfZoneDefinition chamberlain = GangCatalog.FindZoneContaining(-222.35f, -1692.62f);
+                Assert.NotNull(chamberlain);
+                Assert.Equal("chamberlain_hills", chamberlain.ZoneId);
+                Assert.Equal("families", chamberlain.DefaultOwnerGangId);
+
+                TurfZoneDefinition linked = GangCatalog.FindZoneForShop("247_route68");
                 Assert.NotNull(linked);
-                Assert.Equal("sandy_shores", linked.ZoneId);
+                Assert.Equal("harmony", linked.ZoneId);
             }
             finally
             {
@@ -145,12 +147,12 @@ namespace EvoV.Tests.Gangs
                 service.Load("slot_03");
                 Assert.True(service.JoinFaction("families").Success);
 
-                // Cannot upgrade rival zone
-                Assert.False(service.TryUpgradeZone("chamberlain_hills", (_, __) => true).Success);
+                // Cannot upgrade rival zone (grove_street belongs to ballas in Canon GTA V)
+                Assert.False(service.TryUpgradeZone("grove_street", (_, __) => true).Success);
 
-                // Grove street starts at Lv.2 for families -> upgrade cost at Lv.2 is $5,000
+                // Chamberlain Hills starts at Lv.2 for families -> upgrade cost at Lv.2 is $5,000
                 int bank = 6000;
-                GangOperationResult upg1 = service.TryUpgradeZone("grove_street", (cost, _) =>
+                GangOperationResult upg1 = service.TryUpgradeZone("chamberlain_hills", (cost, _) =>
                 {
                     if (bank < cost) return false;
                     bank -= cost;
@@ -160,17 +162,17 @@ namespace EvoV.Tests.Gangs
                 Assert.True(upg1.Success);
                 Assert.Equal(5000, upg1.CostApplied);
                 Assert.Equal(1000, bank);
-                Assert.Equal(3, service.GetZoneState("grove_street").StrengthLevel);
+                Assert.Equal(3, service.GetZoneState("chamberlain_hills").StrengthLevel);
 
                 // Insufficient funds for Lv.3 -> Lv.4 ($8,500)
-                GangOperationResult upgFail = service.TryUpgradeZone("grove_street", (cost, _) => bank >= cost);
+                GangOperationResult upgFail = service.TryUpgradeZone("chamberlain_hills", (cost, _) => bank >= cost);
                 Assert.False(upgFail.Success);
-                Assert.Equal(3, service.GetZoneState("grove_street").StrengthLevel);
+                Assert.Equal(3, service.GetZoneState("chamberlain_hills").StrengthLevel);
 
                 // Reaching MaxStrengthLevel blocks further upgrades
-                service.SetZoneOwner("grove_street", "families", GangService.MaxStrengthLevel);
-                Assert.Equal(0, service.GetUpgradeCost("grove_street"));
-                Assert.False(service.TryUpgradeZone("grove_street", (_, __) => true).Success);
+                service.SetZoneOwner("chamberlain_hills", "families", GangService.MaxStrengthLevel);
+                Assert.Equal(0, service.GetUpgradeCost("chamberlain_hills"));
+                Assert.False(service.TryUpgradeZone("chamberlain_hills", (_, __) => true).Success);
             }
             finally
             {
@@ -186,7 +188,7 @@ namespace EvoV.Tests.Gangs
             {
                 var service = new GangService(new GangStore(tempDir));
                 service.Load("slot_04");
-                service.JoinFaction("families"); // Owns grove_street (850, Lv.2) & strawberry (920, Lv.2)
+                service.JoinFaction("families"); // Owns chamberlain_hills HQ (900, Lv.2, 2x HQ)
 
                 // First call seeds baseline timestamp without paying
                 int bankCredited = 0;
@@ -195,11 +197,9 @@ namespace EvoV.Tests.Gangs
                 Assert.Equal(0, bankCredited);
 
                 // Advance 2 cycles in LaunderedBank mode (65%)
-                // Per cycle gross: (850 * 1.25) + (920 * 1.25) = 1062.5 + 1150 = 2212.5 -> 2212 (banker's rounding)
-                // Upkeep: 2 * 180 = 360 -> Net = 1852 -> BankCredit = round(1852 * 0.65) = 1204
                 GangIncomeCycleResult bankRes = service.TryProcessIncomeCycle(12_500, 1.0f, (amt, _) => { bankCredited += amt; return true; }, 1000);
                 Assert.Equal(2, bankRes.CyclesProcessed);
-                Assert.Equal(2, bankRes.ZonesCount);
+                Assert.Equal(1, bankRes.ZonesCount);
                 Assert.True(bankRes.BankCredit > 0);
                 Assert.Equal(bankRes.BankCredit, bankCredited);
                 Assert.Equal(0, bankRes.DirtyCashAdded);
@@ -268,19 +268,19 @@ namespace EvoV.Tests.Gangs
                 PhoneActionResult backupRes = phone.Activate();
                 Assert.Equal(PhoneActionKind.GangCallBackup, backupRes.Kind);
 
-                phone.NavigateDown(); // row 3 = First zone (grove_street)
+                phone.NavigateDown(); // row 3 = First zone (chamberlain_hills)
                 PhoneActionResult zoneRes = phone.Activate();
                 Assert.Equal(PhoneActionKind.GangUpgradeOrWaypointZone, zoneRes.Kind);
-                Assert.Equal("grove_street", zoneRes.PropertyId);
+                Assert.Equal("chamberlain_hills", zoneRes.PropertyId);
 
-                // Switch to Tab 1 (Polygon Map) via Right arrow and navigate polygons
+                // Switch to Tab 1 (Area Map) via Right arrow and navigate areas
                 phone.NavigateRight();
                 Assert.Equal(1, phone.GangsTabIndex);
                 phone.NavigateDown();
                 Assert.Equal(1, phone.GangsMapZoneIndex);
                 PhoneActionResult mapAct = phone.Activate();
                 Assert.Equal(PhoneActionKind.GangUpgradeOrWaypointZone, mapAct.Kind);
-                Assert.Equal("strawberry", mapAct.PropertyId);
+                Assert.Equal("grove_street", mapAct.PropertyId);
             }
             finally
             {
@@ -289,37 +289,36 @@ namespace EvoV.Tests.Gangs
         }
 
         [Fact]
-        public void GangCatalog_PolygonsAndHqHoods_AreValidAndSymmetric()
+        public void GangCatalog_AreaBoundsAndHqHoods_AreValidAndNonOverlapping()
         {
             IReadOnlyList<TurfZoneDefinition> zones = GangCatalog.GetDefaultZones();
             int hqCount = 0;
+            int neutralCount = 0;
 
             for (int i = 0; i < zones.Count; i++)
             {
                 TurfZoneDefinition z = zones[i];
-                Assert.True(z.Polygon.Count >= 6, $"Zone '{z.ZoneId}' must have >= 6 polygon vertices.");
-                Assert.True(z.ContainsPoint(z.CenterX, z.CenterY), $"Zone '{z.ZoneId}' polygon must contain its center.");
-                Assert.True(z.NeighborZoneIds.Count >= 2, $"Zone '{z.ZoneId}' must have >= 2 neighbors.");
+                Assert.True(z.Area.Width > 0f && z.Area.Height > 0f, $"Zone '{z.ZoneId}' must have positive area dimensions.");
+                Assert.True(z.ContainsPoint(z.CenterX, z.CenterY), $"Zone '{z.ZoneId}' area bounds must contain its center.");
 
                 if (z.IsHoodHq)
                 {
                     hqCount++;
                 }
 
-                // Every neighbor link must reference an existing zone symmetrically.
-                for (int n = 0; n < z.NeighborZoneIds.Count; n++)
+                if (string.IsNullOrWhiteSpace(z.DefaultOwnerGangId))
                 {
-                    TurfZoneDefinition neighbor = GangCatalog.FindZoneById(z.NeighborZoneIds[n]);
-                    Assert.NotNull(neighbor);
-                    Assert.Contains(z.ZoneId, neighbor.NeighborZoneIds);
+                    neutralCount++;
                 }
             }
 
+            Assert.Equal(10, zones.Count);
             Assert.Equal(6, hqCount);
+            Assert.Equal(4, neutralCount);
         }
 
         [Fact]
-        public void GangService_BorderTakeoverAndHqProtection_FollowsTieredProgression()
+        public void GangService_DirectAttackEligibility_AllowsNeutralAndRivalHoodsWithoutBufferLock()
         {
             string tempDir = CreateTempDir();
             try
@@ -328,36 +327,26 @@ namespace EvoV.Tests.Gangs
                 service.Load("slot_hq_rules");
                 Assert.True(service.JoinFaction("families").Success);
 
-                // Ballas owns chamberlain_hills (HQ), la_puerta (buffer), west_vinewood (buffer) -> 2 buffers
-                Assert.Equal(2, service.GetBufferZoneCount("ballas"));
+                // Own HQ cannot be attacked
+                GangAttackEligibility ownHq = service.EvaluateAttackEligibility("chamberlain_hills", "families");
+                Assert.False(ownHq.CanAttack);
 
-                // Attacking deep non-adjacent zone (e.g. paleto_bay) is blocked
-                GangAttackEligibility deepElig = service.EvaluateAttackEligibility("paleto_bay", "families");
-                Assert.False(deepElig.CanAttack);
-                Assert.False(deepElig.IsBorderZone);
+                // Rival HQ (Ballas Grove Street) can be attacked directly without buffer lock
+                GangAttackEligibility rivalHq = service.EvaluateAttackEligibility("grove_street", "families");
+                Assert.True(rivalHq.CanAttack);
+                Assert.False(rivalHq.IsHqLocked);
 
-                // Attacking adjacent Ballas HQ while Ballas still has 2 buffers is locked
-                GangAttackEligibility lockedHq = service.EvaluateAttackEligibility("chamberlain_hills", "families");
-                Assert.False(lockedHq.CanAttack);
-                Assert.True(lockedHq.IsBorderZone);
-                Assert.True(lockedHq.IsHqLocked);
-                Assert.Equal(2, lockedHq.RemainingEnemyBuffers);
-
-                // Capture a Ballas buffer zone -> Ballas drops to 1 buffer -> HQ unlocks!
-                service.SetZoneOwner("la_puerta", "families");
-                Assert.Equal(1, service.GetBufferZoneCount("ballas"));
-
-                GangAttackEligibility unlockedHq = service.EvaluateAttackEligibility("chamberlain_hills", "families");
-                Assert.True(unlockedHq.CanAttack);
-                Assert.False(unlockedHq.IsHqLocked);
+                // Neutral zone (Paleto Bay) can also be claimed directly
+                GangAttackEligibility neutralZone = service.EvaluateAttackEligibility("paleto_bay", "families");
+                Assert.True(neutralZone.CanAttack);
 
                 // Verify HQ capture bonus vs regular capture bonus and 2x HQ passive income
-                Assert.Equal(GangService.HqCaptureBonusCash, service.GetCaptureBonus("chamberlain_hills"));
-                Assert.Equal(GangService.RegularCaptureBonusCash, service.GetCaptureBonus("la_puerta"));
+                Assert.Equal(GangService.HqCaptureBonusCash, service.GetCaptureBonus("grove_street"));
+                Assert.Equal(GangService.RegularCaptureBonusCash, service.GetCaptureBonus("paleto_bay"));
 
-                // HQ passive income (grove_street is HQ: 850 * 1.25 * 2 = 2125)
+                // HQ passive income (chamberlain_hills is HQ: 900 * 1.25 * 2 = 2250)
                 GangIncomeCycleResult econ = service.ComputeSingleCycleEconomics("families", 1.0f);
-                Assert.True(econ.GrossIncome > 3000);
+                Assert.True(econ.GrossIncome >= 2200);
             }
             finally
             {

@@ -92,6 +92,11 @@ Sebelum menulis atau memodifikasi kode, **wajib memverifikasi simbol, signature,
 | `context/LemonUI/` & `context/LemonUI-Examples/` | Source code dan contoh penggunaan LemonUI. |
 | `context/GameplayFixesV-ScriptHookV/` | Referensi open-source kompatibel Legacy + Enhanced. |
 | `context/NoBoundaryLimitsEnhanced/` | Contoh kode ringkas yang sudah sadar **GTA V Enhanced**. |
+| `context/rsg-gangs/` | Referensi gang system FiveM (Rexshack): turf, raid, fight, diplomasi (Lua). Lisensi GPLv3 — hanya konsep, jangan salin kode. |
+| `context/GTAV-SimpleGangWar/` | Referensi battle dua tim SHVDN (`SimpleGangWar.cs`, `.ini`): spawn, ped team, blip, cleanup. Lisensi ISC. |
+| `context/GTA5GangMod/` | Referensi utama C# SHVDN: `GangAI`, `TurfZone`, `GangWar`, `WarControlPoint`, spawner ambient & vehicle. Lisensi MIT (aman diadaptasi). |
+| `context/GTAV-GangWarReloaded/` | Koleksi variasi script gang war (cops vs gangs, families vs ballas, senjata berbeda). |
+| `context/gang-gpt-gta-v/` | Referensi desain AI faction/gang (backend RAGE:MP + docs `FACTIONS.md`, `AI.md`, `LORE.md`). Berisi `production-secrets/` — jangan dibaca/di-commit ulang. |
 | `libs/ScriptHookVDotNet3.dll` & `libs/LemonUI.SHVDN3.dll` | Assembly referensi **Enhanced** untuk kompilasi C#. |
 | `libs/legacy/ScriptHookVDotNet3.dll` & `libs/legacy/LemonUI.SHVDN3.dll` | Assembly referensi **Legacy** (SHVDN nightly + LemonUI SHVDN3). Wajib diunduh pengguna; lihat `libs/legacy/README.md`. Build Legacy gagal dengan error jelas bila tidak ada. |
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using EvoV.Diagnostics;
 using EvoV.Persistence;
+using EvoV.Shops;
 
 namespace EvoV.Gangs
 {
@@ -17,7 +18,6 @@ namespace EvoV.Gangs
         public const double HqIncomeMultiplier = 2.0;
         public const int HqCaptureBonusCash = 4000;
         public const int RegularCaptureBonusCash = 1500;
-        public const int HqProtectionMinBuffers = 2;
         public const long DefaultWarCooldownSeconds = 1800; // 30 minutes
         public const float LaunderedBankPayoutRate = 0.65f;
         public const long DefaultIncomeCycleSeconds = 2880; // 48 real minutes = 1 GTA in-game day
@@ -475,58 +475,6 @@ namespace EvoV.Gangs
             return state != null && state.UnderAttackCooldownUntilUnix > nowUnix;
         }
 
-        public int GetBufferZoneCount(string gangId)
-        {
-            if (string.IsNullOrWhiteSpace(gangId))
-            {
-                return 0;
-            }
-
-            int count = 0;
-            IReadOnlyList<TurfZoneDefinition> defs = GangCatalog.GetDefaultZones();
-            for (int i = 0; i < defs.Count; i++)
-            {
-                TurfZoneDefinition def = defs[i];
-                if (def.IsHoodHq)
-                {
-                    continue;
-                }
-
-                if (_zoneMap.TryGetValue(def.ZoneId, out TurfZoneState st) &&
-                    string.Equals(st.OwnerGangId, gangId, StringComparison.OrdinalIgnoreCase))
-                {
-                    count++;
-                }
-            }
-
-            return count;
-        }
-
-        public bool IsZoneAdjacentToGang(string zoneId, string gangId)
-        {
-            if (string.IsNullOrWhiteSpace(zoneId) || string.IsNullOrWhiteSpace(gangId))
-            {
-                return false;
-            }
-
-            TurfZoneDefinition def = GangCatalog.FindZoneById(zoneId);
-            if (def == null || def.NeighborZoneIds == null || def.NeighborZoneIds.Count == 0)
-            {
-                return false;
-            }
-
-            for (int i = 0; i < def.NeighborZoneIds.Count; i++)
-            {
-                if (_zoneMap.TryGetValue(def.NeighborZoneIds[i], out TurfZoneState neighborState) &&
-                    string.Equals(neighborState.OwnerGangId, gangId, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
         public int GetCaptureBonus(string zoneId)
         {
             TurfZoneDefinition def = GangCatalog.FindZoneById(zoneId);
@@ -539,59 +487,28 @@ namespace EvoV.Gangs
             TurfZoneState state = GetZoneState(zoneId);
             if (def == null || state == null)
             {
-                return new GangAttackEligibility(false, false, false, 0, "Zona tidak ditemukan.");
+                return new GangAttackEligibility(false, "Zona tidak ditemukan.");
             }
 
             if (string.IsNullOrWhiteSpace(attackerGangId))
             {
-                return new GangAttackEligibility(false, false, false, 0, "Gabung atau buat gang terlebih dahulu.");
+                return new GangAttackEligibility(false, "Gabung atau buat gang terlebih dahulu.");
             }
 
             if (string.Equals(state.OwnerGangId, attackerGangId, StringComparison.OrdinalIgnoreCase))
             {
-                return new GangAttackEligibility(false, false, false, 0, $"{def.DisplayName} sudah dikuasai gang kamu.");
+                return new GangAttackEligibility(false, $"{def.DisplayName} sudah dikuasai gang kamu.");
             }
 
-            int attackerOwnedCount = GetOwnedZones(attackerGangId).Count;
-            bool isBorder = attackerOwnedCount == 0 || IsZoneAdjacentToGang(zoneId, attackerGangId);
-            if (!isBorder)
+            if (string.IsNullOrWhiteSpace(state.OwnerGangId))
             {
-                return new GangAttackEligibility(
-                    false,
-                    false,
-                    false,
-                    0,
-                    $"{def.DisplayName} bukan wilayah pinggiran. Rebut zona yang berbatasan langsung dulu.");
+                return new GangAttackEligibility(true, $"Wilayah netral {def.DisplayName} siap diklaim.");
             }
 
-            if (def.IsHoodHq && !string.IsNullOrWhiteSpace(state.OwnerGangId))
-            {
-                int enemyBuffers = GetBufferZoneCount(state.OwnerGangId);
-                if (enemyBuffers >= HqProtectionMinBuffers)
-                {
-                    string ownerName = GetFaction(state.OwnerGangId)?.Name ?? state.OwnerGangId;
-                    return new GangAttackEligibility(
-                        false,
-                        true,
-                        true,
-                        enemyBuffers,
-                        $"HQ {def.DisplayName} terkunci! Kurangi wilayah pinggiran {ownerName} ke <= 1 dulu (sisa {enemyBuffers}).");
-                }
-
-                return new GangAttackEligibility(
-                    true,
-                    true,
-                    false,
-                    enemyBuffers,
-                    $"HQ {def.DisplayName} terbuka! Siap Raid HQ.");
-            }
-
-            return new GangAttackEligibility(
-                true,
-                true,
-                false,
-                0,
-                $"Wilayah pinggiran {def.DisplayName} siap direbut.");
+            string ownerName = GetFaction(state.OwnerGangId)?.Name ?? state.OwnerGangId;
+            return def.IsHoodHq
+                ? new GangAttackEligibility(true, $"Hood {def.DisplayName} ({ownerName}) siap diserang.")
+                : new GangAttackEligibility(true, $"Wilayah {def.DisplayName} ({ownerName}) siap direbut.");
         }
 
         public GangOperationResult RecordWarResult(
@@ -646,6 +563,54 @@ namespace EvoV.Gangs
             state.OwnerGangId = defenderGangId ?? state.OwnerGangId;
             IsDirty = true;
             return new GangOperationResult(false, $"Serangan ke {def.DisplayName} gagal.");
+        }
+
+        public int GetHitLootBonus(int zoneStrengthLevel)
+        {
+            int level = Math.Max(MinStrengthLevel, Math.Min(MaxStrengthLevel, zoneStrengthLevel));
+            return 750 + (level * 250);
+        }
+
+        /// <summary>
+        /// Resolves a 1-wave Hit skirmish on a rival zone: weakens strength level by 1 (min Lv.1)
+        /// without transferring ownership and without locking out an immediate follow-up Takeover.
+        /// </summary>
+        public GangOperationResult RecordHitResult(
+            string zoneId,
+            string attackerGangId,
+            string defenderGangId,
+            GangWarOutcome outcome)
+        {
+            TurfZoneState state = GetZoneState(zoneId);
+            TurfZoneDefinition def = GangCatalog.FindZoneById(zoneId);
+            if (state == null || def == null)
+            {
+                return new GangOperationResult(false, "Zona tidak ditemukan.");
+            }
+
+            if (outcome == GangWarOutcome.Aborted || outcome == GangWarOutcome.None)
+            {
+                return new GangOperationResult(false, $"Hit di {def.DisplayName} dibatalkan.");
+            }
+
+            if (outcome == GangWarOutcome.Victory)
+            {
+                if (state.StrengthLevel > MinStrengthLevel)
+                {
+                    state.StrengthLevel--;
+                    IsDirty = true;
+                    return new GangOperationResult(
+                        true,
+                        $"Hit di {def.DisplayName} sukses! Level rival turun ke Lv.{state.StrengthLevel}.");
+                }
+
+                IsDirty = true;
+                return new GangOperationResult(
+                    true,
+                    $"Hit di {def.DisplayName} sukses! Pertahanan rival lemah (Lv.1) — siap di-Takeover.");
+            }
+
+            return new GangOperationResult(false, $"Hit di {def.DisplayName} gagal.");
         }
 
         public int AddGangHeat(int delta)
@@ -708,7 +673,37 @@ namespace EvoV.Gangs
         }
 
         /// <summary>
+        /// Returns police wanted-level sensitivity multiplier (SET_WANTED_LEVEL_MULTIPLIER)
+        /// for the given zone: 1.0f outside player-owned turf, scaling down from 0.80f (Lv.1)
+        /// to 0.25f (Lv.5) inside player-owned turf without capping max wanted stars.
+        /// </summary>
+        public float GetPoliceWantedMultiplierForZone(string zoneId)
+        {
+            if (!HasGang || string.IsNullOrWhiteSpace(zoneId))
+            {
+                return 1.0f;
+            }
+
+            TurfZoneState state = GetZoneState(zoneId);
+            if (state == null || !string.Equals(state.OwnerGangId, PlayerGangId, StringComparison.OrdinalIgnoreCase))
+            {
+                return 1.0f;
+            }
+
+            int level = Math.Max(MinStrengthLevel, Math.Min(MaxStrengthLevel, state.StrengthLevel));
+            switch (level)
+            {
+                case 1: return 0.80f;
+                case 2: return 0.65f;
+                case 3: return 0.50f;
+                case 4: return 0.35f;
+                default: return 0.25f;
+            }
+        }
+
+        /// <summary>
         /// Evaluates how gang turf ownership impacts a 24/7 convenience store business.
+        /// Checks physical store coordinates against TurfAreaBounds first, falling back to LinkedShopIds.
         /// Stores in player-owned turf get +8% revenue and -50% thief risk/loss;
         /// stores in rival turf suffer -15% extortion cut and +35% thief risk.
         /// </summary>
@@ -719,7 +714,42 @@ namespace EvoV.Gangs
                 return GangShopTurfImpact.Neutral();
             }
 
-            TurfZoneDefinition zone = GangCatalog.FindZoneForShop(storeId);
+            ShopLocation shopLoc = FindShopLocationById(storeId);
+            if (shopLoc != null)
+            {
+                return EvaluateShopTurfImpact(storeId, shopLoc.CounterX, shopLoc.CounterY);
+            }
+
+            return EvaluateShopTurfImpactForZone(GangCatalog.FindZoneForShop(storeId));
+        }
+
+        /// <summary>
+        /// Evaluates turf impact for a store using explicit world coordinates first,
+        /// falling back to manual LinkedShopIds mapping when outside rectangular bounds.
+        /// </summary>
+        public GangShopTurfImpact EvaluateShopTurfImpact(string storeId, float shopX, float shopY)
+        {
+            TurfZoneDefinition zone = GangCatalog.FindZoneContaining(shopX, shopY)
+                ?? GangCatalog.FindZoneForShop(storeId);
+            return EvaluateShopTurfImpactForZone(zone);
+        }
+
+        private static ShopLocation FindShopLocationById(string storeId)
+        {
+            var locations = ShopCatalog.DefaultLocations;
+            for (int i = 0; i < locations.Count; i++)
+            {
+                if (string.Equals(locations[i].Id, storeId, StringComparison.OrdinalIgnoreCase))
+                {
+                    return locations[i];
+                }
+            }
+
+            return null;
+        }
+
+        private GangShopTurfImpact EvaluateShopTurfImpactForZone(TurfZoneDefinition zone)
+        {
             if (zone == null)
             {
                 return GangShopTurfImpact.Neutral();

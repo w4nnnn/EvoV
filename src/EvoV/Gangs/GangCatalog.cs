@@ -7,7 +7,8 @@ using EvoV.Persistence;
 namespace EvoV.Gangs
 {
     /// <summary>
-    /// Built-in and JSON-backed catalog of EvoV factions and 24 Los Santos / Blaine County turf zones.
+    /// Built-in and JSON-backed catalog of EvoV factions and 10 non-overlapping AddBlipForArea turf zones
+    /// (6 Canon GTA V Hood HQs + 4 Neutral Zones).
     /// </summary>
     public static class GangCatalog
     {
@@ -16,63 +17,59 @@ namespace EvoV.Gangs
 
         private static readonly TurfZoneDefinition[] DefaultZones =
         {
-            // South Los Santos
-            CreateZone("grove_street", "Grove Street", "Davis", "families", 95.0f, -1935.0f, 20.8f, 165f, 850, isHoodHq: true,
-                new[] { "strawberry", "chamberlain_hills", "rancho", "elysian_island" }, 11, "ltd_grove"),
-            CreateZone("strawberry", "Strawberry", "Strawberry", "families", -25.0f, -1380.0f, 30.5f, 175f, 920, isHoodHq: false,
-                new[] { "grove_street", "chamberlain_hills", "pillbox_hill", "la_mesa", "little_seoul" }, 17, "247_innocence"),
-            CreateZone("chamberlain_hills", "Chamberlain Hills", "Chamberlain Hills", "ballas", -290.0f, -1660.0f, 33.0f, 170f, 900, isHoodHq: true,
-                new[] { "grove_street", "strawberry", "la_puerta", "little_seoul" }, 23),
-            CreateZone("rancho", "Rancho", "Rancho", "vagos", 450.0f, -1990.0f, 21.5f, 175f, 880, isHoodHq: true,
-                new[] { "grove_street", "cypress_flats", "el_burro", "la_mesa", "elysian_island" }, 29),
-            CreateZone("la_puerta", "La Puerta", "La Puerta", "ballas", -740.0f, -1660.0f, 19.0f, 200f, 940, isHoodHq: false,
-                new[] { "chamberlain_hills", "little_seoul", "vespucci", "elysian_island" }, 31),
-            CreateZone("cypress_flats", "Cypress Flats", "Cypress Flats", "vagos", 895.0f, -2190.0f, 29.5f, 235f, 920, isHoodHq: false,
-                new[] { "rancho", "el_burro", "elysian_island" }, 37),
-            CreateZone("elysian_island", "Elysian Island", "Port of Los Santos", "marabunta", 150.0f, -2980.0f, 6.0f, 260f, 980, isHoodHq: false,
-                new[] { "grove_street", "rancho", "cypress_flats", "la_puerta" }, 41),
+            // 6 Canon GTA V Hood HQs (flush, non-overlapping AddBlipForArea rectangles)
+            CreateZone(
+                "chamberlain_hills", "Chamberlain Hills", "Chamberlain Hills", "families",
+                -222.35f, -1692.62f, 32.88f,
+                new TurfAreaBounds(-284f, -1762f, -64f, -1425f),
+                900, isHoodHq: true, "247_innocence"),
+            CreateZone(
+                "grove_street", "Davis & Grove Street", "Davis", "ballas",
+                95.0f, -1935.0f, 20.8f,
+                new TurfAreaBounds(-64f, -2023f, 272f, -1425f),
+                900, isHoodHq: true, "ltd_grove"),
+            CreateZone(
+                "rancho", "Rancho", "Rancho", "vagos",
+                450.0f, -1990.0f, 21.5f,
+                new TurfAreaBounds(272f, -2169f, 618f, -1425f),
+                880, isHoodHq: true),
+            CreateZone(
+                "el_burro", "El Burro Heights", "Murrieta Heights", "marabunta",
+                1255.0f, -1605.0f, 52.0f,
+                new TurfAreaBounds(1060f, -1901f, 1768f, -1305f),
+                860, isHoodHq: true, "robs_murrieta"),
+            CreateZone(
+                "little_seoul", "Little Seoul", "Little Seoul", "triads",
+                -705.0f, -920.0f, 19.2f,
+                new TurfAreaBounds(-932f, -1158f, -404f, -465f),
+                1050, isHoodHq: true, "ltd_littleseoul"),
+            CreateZone(
+                "harmony", "Harmony & Route 68", "Grand Senora Desert", "lost_mc",
+                850.0f, 2690.0f, 40.5f,
+                new TurfAreaBounds(160f, 2400f, 1140f, 2820f),
+                880, isHoodHq: true, "247_route68", "robs_harmony", "247_senora_fwy"),
 
-            // East & Central Los Santos
-            CreateZone("el_burro", "El Burro Heights", "Murrieta Heights", "marabunta", 1255.0f, -1605.0f, 52.0f, 235f, 840, isHoodHq: true,
-                new[] { "rancho", "cypress_flats", "la_mesa", "mirror_park" }, 43, "robs_murrieta"),
-            CreateZone("la_mesa", "La Mesa", "La Mesa", "marabunta", 850.0f, -1080.0f, 28.0f, 240f, 950, isHoodHq: false,
-                new[] { "strawberry", "rancho", "el_burro", "pillbox_hill", "mirror_park" }, 47),
-            CreateZone("pillbox_hill", "Pillbox Hill", "Downtown", string.Empty, 185.0f, -920.0f, 30.7f, 230f, 1150, isHoodHq: false,
-                new[] { "strawberry", "la_mesa", "little_seoul", "west_vinewood", "vinewood" }, 53),
-            CreateZone("mirror_park", "Mirror Park", "Mirror Park", "vagos", 1155.0f, -330.0f, 69.0f, 235f, 960, isHoodHq: false,
-                new[] { "el_burro", "la_mesa", "vinewood", "harmony" }, 59, "ltd_mirrorpark"),
-
-            // West Los Santos & Coast
-            CreateZone("little_seoul", "Little Seoul", "Little Seoul", "triads", -705.0f, -920.0f, 19.2f, 220f, 1050, isHoodHq: true,
-                new[] { "strawberry", "chamberlain_hills", "la_puerta", "pillbox_hill", "vespucci", "rockford_hills" }, 61, "ltd_littleseoul"),
-            CreateZone("vespucci", "Vespucci Canals", "Vespucci Canals", string.Empty, -1180.0f, -1220.0f, 4.5f, 225f, 980, isHoodHq: false,
-                new[] { "la_puerta", "little_seoul", "del_perro" }, 67, "robs_vespucci"),
-            CreateZone("del_perro", "Del Perro", "Del Perro", string.Empty, -1640.0f, -920.0f, 8.5f, 230f, 1040, isHoodHq: false,
-                new[] { "vespucci", "morningwood", "chumash" }, 71),
-            CreateZone("morningwood", "Morningwood", "Morningwood", string.Empty, -1480.0f, -380.0f, 40.0f, 220f, 1020, isHoodHq: false,
-                new[] { "del_perro", "rockford_hills", "richman_glen", "chumash" }, 73, "robs_morningwood"),
-
-            // North Los Santos & Vinewood
-            CreateZone("rockford_hills", "Rockford Hills", "Rockford Hills", "triads", -845.0f, -155.0f, 37.8f, 235f, 1200, isHoodHq: false,
-                new[] { "little_seoul", "morningwood", "west_vinewood", "richman_glen" }, 79),
-            CreateZone("west_vinewood", "West Vinewood", "Hawick", "ballas", -260.0f, 225.0f, 87.5f, 230f, 1120, isHoodHq: false,
-                new[] { "pillbox_hill", "rockford_hills", "vinewood" }, 83),
-            CreateZone("vinewood", "Downtown Vinewood", "Downtown Vinewood", "triads", 365.0f, 315.0f, 103.5f, 235f, 1180, isHoodHq: false,
-                new[] { "pillbox_hill", "west_vinewood", "mirror_park", "harmony" }, 89, "247_clinton"),
-            CreateZone("richman_glen", "Richman Glen", "Richman Glen", "triads", -1820.0f, 790.0f, 138.0f, 230f, 1060, isHoodHq: false,
-                new[] { "morningwood", "rockford_hills", "chumash" }, 97, "ltd_richman"),
-
-            // Blaine County & Western Highway
-            CreateZone("chumash", "Chumash Coast", "Chumash", string.Empty, -3080.0f, 640.0f, 14.0f, 265f, 900, isHoodHq: false,
-                new[] { "del_perro", "morningwood", "richman_glen", "paleto_bay" }, 101, "247_ineseno", "247_barbareno", "robs_banham"),
-            CreateZone("harmony", "Harmony & Route 68", "Grand Senora Desert", "lost_mc", 850.0f, 2690.0f, 40.5f, 275f, 880, isHoodHq: true,
-                new[] { "mirror_park", "vinewood", "sandy_shores", "paleto_bay" }, 103, "247_route68", "robs_harmony", "247_senora_fwy"),
-            CreateZone("sandy_shores", "Sandy Shores", "Sandy Shores", "lost_mc", 1745.0f, 3715.0f, 34.2f, 275f, 900, isHoodHq: false,
-                new[] { "harmony", "grapeseed" }, 107, "247_sandy", "ace_sandy"),
-            CreateZone("grapeseed", "Grapeseed", "Grapeseed", "lost_mc", 1700.0f, 4880.0f, 42.0f, 260f, 820, isHoodHq: false,
-                new[] { "sandy_shores", "paleto_bay" }, 109, "ltd_grapeseed"),
-            CreateZone("paleto_bay", "Paleto Bay", "Paleto Bay", string.Empty, -160.0f, 6320.0f, 31.5f, 275f, 920, isHoodHq: false,
-                new[] { "chumash", "harmony", "grapeseed" }, 113, "247_chiliad")
+            // 4 Neutral Zones (claimable territories)
+            CreateZone(
+                "vespucci", "Vespucci", "Vespucci Canals", string.Empty,
+                -1180.0f, -1220.0f, 4.5f,
+                new TurfAreaBounds(-1407f, -1703f, -932f, -849f),
+                980, isHoodHq: false, "robs_vespucci"),
+            CreateZone(
+                "la_mesa", "La Mesa", "La Mesa", string.Empty,
+                689.76f, -954.24f, 22.49f,
+                new TurfAreaBounds(505f, -1392f, 870f, -511f),
+                950, isHoodHq: false),
+            CreateZone(
+                "vinewood", "Downtown Vinewood", "Downtown Vinewood", string.Empty,
+                365.0f, 315.0f, 103.5f,
+                new TurfAreaBounds(49f, -21f, 696f, 445f),
+                1180, isHoodHq: false, "247_clinton"),
+            CreateZone(
+                "paleto_bay", "Paleto Bay", "Paleto Bay", string.Empty,
+                -160.0f, 6320.0f, 31.5f,
+                new TurfAreaBounds(-598f, 6007f, 517f, 6700f),
+                920, isHoodHq: false, "247_chiliad")
         };
 
         private static TurfZoneDefinition CreateZone(
@@ -83,14 +80,11 @@ namespace EvoV.Gangs
             float centerX,
             float centerY,
             float centerZ,
-            float radius,
+            TurfAreaBounds area,
             int baseIncomePerCycle,
             bool isHoodHq,
-            string[] neighbors,
-            int shapeSeed,
             params string[] linkedShopIds)
         {
-            TurfPoint[] polygon = BuildNeighborhoodPolygon(centerX, centerY, radius, shapeSeed);
             return new TurfZoneDefinition(
                 zoneId,
                 displayName,
@@ -99,31 +93,10 @@ namespace EvoV.Gangs
                 centerX,
                 centerY,
                 centerZ,
-                radius,
+                area,
                 baseIncomePerCycle,
                 isHoodHq,
-                polygon,
-                neighbors,
                 linkedShopIds);
-        }
-
-        private static TurfPoint[] BuildNeighborhoodPolygon(float cx, float cy, float radius, int seed)
-        {
-            const int vertexCount = 6;
-            var points = new TurfPoint[vertexCount];
-            double baseAngle = ((seed * 37) % 360) * (Math.PI / 180.0);
-
-            for (int i = 0; i < vertexCount; i++)
-            {
-                double angleJitter = ((((seed * 19 + i * 23) % 11) - 5) * 0.035);
-                double angle = baseAngle + (Math.PI * 2.0 * i / vertexCount) + angleJitter;
-                float radialScale = 0.78f + (((seed * 13 + i * 29) % 21) / 100.0f); // 0.78..0.98 strictly inside radius
-                float px = cx + (float)Math.Cos(angle) * radius * radialScale;
-                float py = cy + (float)Math.Sin(angle) * radius * radialScale;
-                points[i] = new TurfPoint(px, py);
-            }
-
-            return points;
         }
 
         public static IReadOnlyList<TurfZoneDefinition> GetDefaultZones() => DefaultZones;

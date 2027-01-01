@@ -48,15 +48,22 @@ namespace EvoV.Overlay
         /// </summary>
         public void ApplyGameState(bool active)
         {
+            bool shouldModifyTimeScale = _openTimeScale < 0.999f;
             if (active)
             {
-                Game.TimeScale = _openTimeScale;
+                if (shouldModifyTimeScale)
+                {
+                    Game.TimeScale = _openTimeScale;
+                }
                 EvoVNatives.DisplayRadar(false);
                 _gameStateApplied = true;
             }
             else if (_gameStateApplied)
             {
-                Game.TimeScale = 1.0f;
+                if (shouldModifyTimeScale)
+                {
+                    Game.TimeScale = 1.0f;
+                }
                 EvoVNatives.DisplayRadar(true);
                 _gameStateApplied = false;
             }

@@ -59,12 +59,56 @@ namespace EvoV.Tests.Gangs
             Assert.False(engine.RegisterProvocationKill("chamberlain_hills", "families", "ballas", 2, nowMs: 90_000));
             Assert.Equal(GangWarPhase.Idle, engine.Phase);
 
-            // Third kill within window -> war starts immediately
+            // Third kill within window -> triggers 1-wave Hit skirmish (staged escalation)
             Assert.True(engine.RegisterProvocationKill("chamberlain_hills", "families", "ballas", 2, nowMs: 100_000));
             Assert.Equal(GangWarPhase.ActiveWave, engine.Phase);
+            Assert.Equal(GangWarMode.Hit, engine.Mode);
+            Assert.Equal(GangWarEngine.HitTotalWaves, engine.TargetWaveCount);
             Assert.True(engine.IsWarActive);
             Assert.Equal("chamberlain_hills", engine.ActiveZoneId);
             Assert.Equal(1, engine.CurrentWave);
+            Assert.Equal(6, engine.TotalEnemyTicketsRemaining); // Lv2 Hit = 4 + 2 = 6 tickets, 1 wave only
+
+            // Clearing wave 1 immediately resolves Hit as Victory (no Wave 2/3)
+            engine.ConsumeEnemySpawnTickets(6);
+            for (int i = 0; i < 6; i++) engine.RecordEnemyKilled();
+            GangWarTickDecision hitWin = engine.Tick(110_000, isPlayerAlive: true, isPlayerInsideZone: true, aliveEnemies: 0);
+            Assert.Equal(GangWarOutcome.Victory, hitWin.ResolvedOutcome);
+            Assert.Equal(GangWarPhase.Resolved, engine.Phase);
+        }
+
+        [Fact]
+        public void GangService_RecordHitResult_WeakensRivalStrengthWithoutTransferringOwnershipOrCooldown()
+        {
+            string tempDir = CreateTempDir();
+            try
+            {
+                var service = new GangService(new GangStore(tempDir));
+                service.Load("slot_hit");
+                service.JoinFaction("families");
+                service.SetZoneOwner("grove_street", "ballas", strengthLevel: 3);
+
+                long nowUnix = 1_700_000_000;
+                Assert.Equal(1500, service.GetHitLootBonus(3));
+
+                // First Hit victory drops Lv.3 -> Lv.2, keeps Ballas as owner, no 30-min war cooldown
+                GangOperationResult hit1 = service.RecordHitResult("grove_street", "families", "ballas", GangWarOutcome.Victory);
+                Assert.True(hit1.Success);
+                Assert.Equal("ballas", service.GetZoneState("grove_street").OwnerGangId);
+                Assert.Equal(2, service.GetZoneState("grove_street").StrengthLevel);
+                Assert.False(service.IsZoneOnWarCooldown("grove_street", nowUnix + 10));
+
+                // Second Hit drops Lv.2 -> Lv.1; third Hit at Lv.1 still succeeds without flipping ownership
+                Assert.True(service.RecordHitResult("grove_street", "families", "ballas", GangWarOutcome.Victory).Success);
+                Assert.Equal(1, service.GetZoneState("grove_street").StrengthLevel);
+                Assert.True(service.RecordHitResult("grove_street", "families", "ballas", GangWarOutcome.Victory).Success);
+                Assert.Equal("ballas", service.GetZoneState("grove_street").OwnerGangId);
+                Assert.Equal(1, service.GetZoneState("grove_street").StrengthLevel);
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+            }
         }
 
         [Fact]

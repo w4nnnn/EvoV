@@ -90,7 +90,7 @@ namespace EvoV.Inventory
         private long _reloadDurationMs = 1600;
         private ItemDef _reloadWeaponDef;
         private OverlayBridgeServer _overlayBridge;
-        private readonly InteractiveOverlaySession _overlaySession = new InteractiveOverlaySession();
+        private readonly InteractiveOverlaySession _overlaySession = new InteractiveOverlaySession(openTimeScale: 1.0f);
         private readonly int[] _overlayHotbarScratch = new int[HotbarSize];
 
         public void SetOverlayBridge(OverlayBridgeServer bridge)

@@ -81,15 +81,54 @@ namespace EvoV.Gangs
         public List<GangDefinition> Factions { get; set; } = new List<GangDefinition>();
     }
 
-    public readonly struct TurfPoint
+    public readonly struct TurfAreaBounds
     {
-        public float X { get; }
-        public float Y { get; }
+        public float West { get; }
+        public float South { get; }
+        public float East { get; }
+        public float North { get; }
+        public int Rotation { get; }
 
-        public TurfPoint(float x, float y)
+        public float AreaCenterX => (West + East) * 0.5f;
+        public float AreaCenterY => (South + North) * 0.5f;
+        public float Width => Math.Abs(East - West);
+        public float Height => Math.Abs(North - South);
+
+        public TurfAreaBounds(float west, float south, float east, float north, int rotation = 0)
         {
-            X = x;
-            Y = y;
+            West = Math.Min(west, east);
+            East = Math.Max(west, east);
+            South = Math.Min(south, north);
+            North = Math.Max(south, north);
+            Rotation = rotation;
+        }
+
+        public bool ContainsPoint(float x, float y, float marginMeters = 0f)
+        {
+            float margin = Math.Max(0f, marginMeters);
+            if (Rotation == 0)
+            {
+                return x >= West - margin && x <= East + margin &&
+                       y >= South - margin && y <= North + margin;
+            }
+
+            double rad = -Rotation * (Math.PI / 180.0);
+            float dx = x - AreaCenterX;
+            float dy = y - AreaCenterY;
+            float localX = (float)(dx * Math.Cos(rad) - dy * Math.Sin(rad));
+            float localY = (float)(dx * Math.Sin(rad) + dy * Math.Cos(rad));
+            float halfW = (Width * 0.5f) + margin;
+            float halfH = (Height * 0.5f) + margin;
+            return Math.Abs(localX) <= halfW && Math.Abs(localY) <= halfH;
+        }
+
+        /// <summary>
+        /// Returns true if the interiors of two area bounds overlap (flush shared borders do not count as overlap).
+        /// </summary>
+        public bool Overlaps(TurfAreaBounds other)
+        {
+            return West < other.East && East > other.West &&
+                   South < other.North && North > other.South;
         }
     }
 
@@ -100,6 +139,13 @@ namespace EvoV.Gangs
         public bool IsHqLocked { get; }
         public int RemainingEnemyBuffers { get; }
         public string Reason { get; }
+
+        public GangAttackEligibility(
+            bool canAttack,
+            string reason)
+            : this(canAttack, canAttack, false, 0, reason)
+        {
+        }
 
         public GangAttackEligibility(
             bool canAttack,
@@ -128,8 +174,7 @@ namespace EvoV.Gangs
         public float Radius { get; }
         public int BaseIncomePerCycle { get; }
         public bool IsHoodHq { get; }
-        public IReadOnlyList<TurfPoint> Polygon { get; }
-        public IReadOnlyList<string> NeighborZoneIds { get; }
+        public TurfAreaBounds Area { get; }
         public IReadOnlyList<string> LinkedShopIds { get; }
 
         public TurfZoneDefinition(
@@ -140,11 +185,9 @@ namespace EvoV.Gangs
             float centerX,
             float centerY,
             float centerZ,
-            float radius,
+            TurfAreaBounds area,
             int baseIncomePerCycle,
             bool isHoodHq,
-            IReadOnlyList<TurfPoint> polygon,
-            IReadOnlyList<string> neighborZoneIds,
             params string[] linkedShopIds)
         {
             ZoneId = zoneId ?? string.Empty;
@@ -154,54 +197,21 @@ namespace EvoV.Gangs
             CenterX = centerX;
             CenterY = centerY;
             CenterZ = centerZ;
-            Radius = radius > 10f ? radius : 120f;
+            Area = area;
+            Radius = Math.Max(60f, Math.Max(area.Width, area.Height) * 0.5f);
             BaseIncomePerCycle = Math.Max(0, baseIncomePerCycle);
             IsHoodHq = isHoodHq;
-            Polygon = polygon ?? Array.Empty<TurfPoint>();
-            NeighborZoneIds = neighborZoneIds ?? Array.Empty<string>();
             LinkedShopIds = linkedShopIds ?? Array.Empty<string>();
         }
 
         public bool ContainsPoint(float x, float y)
         {
-            if (Polygon == null || Polygon.Count < 3)
-            {
-                float dx = x - CenterX;
-                float dy = y - CenterY;
-                return (dx * dx + dy * dy) <= (Radius * Radius);
-            }
-
-            bool inside = false;
-            int count = Polygon.Count;
-            for (int i = 0, j = count - 1; i < count; j = i++)
-            {
-                float xi = Polygon[i].X;
-                float yi = Polygon[i].Y;
-                float xj = Polygon[j].X;
-                float yj = Polygon[j].Y;
-
-                bool crosses = ((yi > y) != (yj > y)) &&
-                    (x < (xj - xi) * (y - yi) / ((yj - yi) == 0f ? 0.00001f : (yj - yi)) + xi);
-                if (crosses)
-                {
-                    inside = !inside;
-                }
-            }
-
-            return inside;
+            return Area.ContainsPoint(x, y, 0f);
         }
 
         public bool IsWithinExtendedBounds(float x, float y, float marginMeters)
         {
-            if (ContainsPoint(x, y))
-            {
-                return true;
-            }
-
-            float maxR = Radius + Math.Max(0f, marginMeters);
-            float dx = x - CenterX;
-            float dy = y - CenterY;
-            return (dx * dx + dy * dy) <= (maxR * maxR);
+            return Area.ContainsPoint(x, y, marginMeters);
         }
     }
 

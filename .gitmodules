@@ -1,3 +1,18 @@
 [submodule "context/bob74_ipl"]
 	path = context/bob74_ipl
 	url = https://github.com/Bob74/bob74_ipl.git
+[submodule "context/rsg-gangs"]
+	path = context/rsg-gangs
+	url = https://github.com/Rexshack-FiveM/rsg-gangs.git
+[submodule "context/GTAV-SimpleGangWar"]
+	path = context/GTAV-SimpleGangWar
+	url = https://github.com/David-Lor/GTAV-SimpleGangWar.git
+[submodule "context/GTA5GangMod"]
+	path = context/GTA5GangMod
+	url = https://github.com/lucasvinbr/GTA5GangMod.git
+[submodule "context/GTAV-GangWarReloaded"]
+	path = context/GTAV-GangWarReloaded
+	url = https://github.com/David-Lor/GTAV-GangWarReloaded.git
+[submodule "context/gang-gpt-gta-v"]
+	path = context/gang-gpt-gta-v
+	url = https://github.com/dragoscv/gang-gpt-gta-v.git

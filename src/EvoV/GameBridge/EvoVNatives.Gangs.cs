@@ -41,6 +41,19 @@ namespace EvoV.GameBridge
             }
         }
 
+        public static int AddBlipForArea(float x, float y, float z, float width, float height)
+        {
+            return Function.Call<int>(Hash.ADD_BLIP_FOR_AREA, x, y, z, width, height);
+        }
+
+        public static void SetBlipRotation(int blipHandle, int rotation)
+        {
+            if (blipHandle != 0)
+            {
+                Function.Call(Hash.SET_BLIP_ROTATION, blipHandle, rotation);
+            }
+        }
+
         public static void SetPedArmour(int pedHandle, int amount)
         {
             if (pedHandle != 0)
@@ -146,6 +159,12 @@ namespace EvoV.GameBridge
             {
                 Function.Call(Hash.TASK_START_SCENARIO_IN_PLACE, pedHandle, scenarioName, unkDelay, playEnterAnim);
             }
+        }
+
+        public static void SetWantedLevelMultiplier(float multiplier)
+        {
+            float clamped = multiplier < 0.1f ? 0.1f : (multiplier > 1.0f ? 1.0f : multiplier);
+            Function.Call(Hash.SET_WANTED_LEVEL_MULTIPLIER, clamped);
         }
     }
 }

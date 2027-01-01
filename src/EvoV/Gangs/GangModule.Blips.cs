@@ -8,8 +8,13 @@ namespace EvoV.Gangs
     {
         private const int HqBlipSprite = 437; // Gang HQ / Turf Attack icon
         private const int ActiveWarBlipSprite = 84; // Rampage / Active conflict icon
+        private const int NeutralAreaBlipAlpha = 65;
+        private const int BaseOwnedAreaBlipAlpha = 75;
+        private const int AreaBlipAlphaPerLevel = 15;
+        private const int AreaBlipDisplayPauseMapOnly = 3; // Pause Map only (GTA V rotating minimap glitches AddBlipForArea)
 
         private readonly Dictionary<string, int> _zoneBlipHandles = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, int> _zoneAreaBlipHandles = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<int> _protectedBlipHandles = new HashSet<int>();
         private int _activeWarTempBlipHandle;
 
@@ -23,6 +28,18 @@ namespace EvoV.Gangs
             if (string.IsNullOrWhiteSpace(zoneId))
             {
                 return;
+            }
+
+            if (_zoneAreaBlipHandles.TryGetValue(zoneId, out int areaHandle) && areaHandle != 0)
+            {
+                try
+                {
+                    EvoVNatives.SetBlipFlashes(areaHandle, flashes);
+                }
+                catch
+                {
+                    // Ignore native errors during script shutdown.
+                }
             }
 
             if (_zoneBlipHandles.TryGetValue(zoneId, out int handle) && handle != 0)
@@ -74,8 +91,8 @@ namespace EvoV.Gangs
         }
 
         /// <summary>
-        /// Opsi A Clean Pause Map: renders only the 6 HQ Hood center blips on the native GTA V map
-        /// (no cluttered radius circles). Full polygon borders live inside TurfNet on EvoV Mobile.
+        /// Renders all 10 gang turf zones as flush AddBlipForArea rectangles on the Pause Map
+        /// (with level-scaled alpha) paired with center meeting-point / HQ blips.
         /// </summary>
         public void RefreshAllTurfBlips()
         {
@@ -90,37 +107,57 @@ namespace EvoV.Gangs
             for (int i = 0; i < defs.Count; i++)
             {
                 TurfZoneDefinition def = defs[i];
-                if (!def.IsHoodHq)
-                {
-                    continue;
-                }
-
                 try
                 {
+                    TurfZoneState zst = _service.GetZoneState(def.ZoneId);
+                    bool hasOwner = zst != null && !string.IsNullOrWhiteSpace(zst.OwnerGangId);
+                    int level = zst != null ? Math.Max(GangService.MinStrengthLevel, Math.Min(GangService.MaxStrengthLevel, zst.StrengthLevel)) : 1;
+                    int color = _service.GetZoneBlipColor(def.ZoneId);
+
                     int handle = EvoVNatives.AddBlipForCoord(def.CenterX, def.CenterY, def.CenterZ);
-                    if (handle == 0)
+                    if (handle != 0)
                     {
-                        continue;
+                        EvoVNatives.SetBlipSprite(handle, HqBlipSprite);
+                        EvoVNatives.SetBlipColour(handle, color);
+                        EvoVNatives.SetBlipScale(handle, def.IsHoodHq ? 0.92f : 0.78f);
+                        EvoVNatives.SetBlipAsShortRange(handle, true);
+
+                        string blipLabel;
+                        if (hasOwner)
+                        {
+                            string ownerName = _service.GetFaction(zst.OwnerGangId)?.Name ?? zst.OwnerGangId;
+                            string hqTag = def.IsHoodHq ? " HQ" : string.Empty;
+                            blipLabel = $"{def.DisplayName}{hqTag} ({ownerName} · Lv.{level})";
+                        }
+                        else
+                        {
+                            blipLabel = $"{def.DisplayName} (Netral)";
+                        }
+
+                        EvoVNatives.SetBlipName(handle, blipLabel);
+                        _zoneBlipHandles[def.ZoneId] = handle;
+                        _protectedBlipHandles.Add(handle);
                     }
 
-                    int color = _service.GetZoneBlipColor(def.ZoneId);
-                    EvoVNatives.SetBlipSprite(handle, HqBlipSprite);
-                    EvoVNatives.SetBlipColour(handle, color);
-                    EvoVNatives.SetBlipScale(handle, 0.92f);
-                    EvoVNatives.SetBlipAsShortRange(handle, false);
-
-                    TurfZoneState zst = _service.GetZoneState(def.ZoneId);
-                    string ownerName = zst != null && !string.IsNullOrWhiteSpace(zst.OwnerGangId)
-                        ? (_service.GetFaction(zst.OwnerGangId)?.Name ?? zst.OwnerGangId)
-                        : "Netral";
-                    EvoVNatives.SetBlipName(handle, $"{def.DisplayName} HQ ({ownerName})");
-
-                    _zoneBlipHandles[def.ZoneId] = handle;
-                    _protectedBlipHandles.Add(handle);
+                    TurfAreaBounds area = def.Area;
+                    int areaHandle = EvoVNatives.AddBlipForArea(area.AreaCenterX, area.AreaCenterY, 0f, area.Width, area.Height);
+                    if (areaHandle != 0)
+                    {
+                        int alpha = hasOwner
+                            ? BaseOwnedAreaBlipAlpha + ((level - 1) * AreaBlipAlphaPerLevel)
+                            : NeutralAreaBlipAlpha;
+                        EvoVNatives.SetBlipRotation(areaHandle, area.Rotation);
+                        EvoVNatives.SetBlipColour(areaHandle, color);
+                        EvoVNatives.SetBlipAlpha(areaHandle, alpha);
+                        EvoVNatives.SetBlipAsShortRange(areaHandle, true);
+                        EvoVNatives.SetBlipDisplay(areaHandle, AreaBlipDisplayPauseMapOnly);
+                        _zoneAreaBlipHandles[def.ZoneId] = areaHandle;
+                        _protectedBlipHandles.Add(areaHandle);
+                    }
                 }
                 catch (Exception ex)
                 {
-                    _logger?.Warn("GangModule", $"Failed creating HQ blip for '{def.ZoneId}': {ex.Message}");
+                    _logger?.Warn("GangModule", $"Failed creating turf blip for '{def.ZoneId}': {ex.Message}");
                 }
             }
         }
@@ -128,6 +165,24 @@ namespace EvoV.Gangs
         public void RemoveAllTurfBlips()
         {
             RemoveActiveWarTempBlip();
+
+            foreach (KeyValuePair<string, int> pair in _zoneAreaBlipHandles)
+            {
+                try
+                {
+                    if (pair.Value != 0)
+                    {
+                        _protectedBlipHandles.Remove(pair.Value);
+                        EvoVNatives.RemoveBlip(pair.Value);
+                    }
+                }
+                catch
+                {
+                    // Ignore cleanup errors during script abort or unload.
+                }
+            }
+
+            _zoneAreaBlipHandles.Clear();
 
             foreach (KeyValuePair<string, int> pair in _zoneBlipHandles)
             {

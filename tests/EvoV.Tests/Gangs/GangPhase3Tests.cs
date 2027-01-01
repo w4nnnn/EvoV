@@ -72,15 +72,15 @@ namespace EvoV.Tests.Gangs
                 service.Load("slot_shop_turf");
                 service.JoinFaction("families");
 
-                // Owned turf store (grove_street -> ltd_grove)
-                GangShopTurfImpact ownedImpact = service.EvaluateShopTurfImpact("ltd_grove");
+                // Owned turf store (chamberlain_hills -> 247_innocence)
+                GangShopTurfImpact ownedImpact = service.EvaluateShopTurfImpact("247_innocence");
                 Assert.Equal(GangShopTurfStatus.ProtectedByPlayerGang, ownedImpact.Status);
                 Assert.Equal(GangService.OwnedTurfShopRevenueMultiplier, ownedImpact.RevenueMultiplier);
                 Assert.Equal(GangService.OwnedTurfShopThiefRiskMultiplier, ownedImpact.ThiefRiskMultiplier);
                 Assert.Equal(GangService.OwnedTurfShopThiefLossMultiplier, ownedImpact.ThiefLossMultiplier);
 
-                // Rival turf store (sandy_shores owned by lost_mc -> 247_sandy)
-                GangShopTurfImpact rivalImpact = service.EvaluateShopTurfImpact("247_sandy");
+                // Rival turf store (harmony owned by lost_mc -> 247_route68)
+                GangShopTurfImpact rivalImpact = service.EvaluateShopTurfImpact("247_route68");
                 Assert.Equal(GangShopTurfStatus.ExtortedByRivalGang, rivalImpact.Status);
                 Assert.Equal(GangService.RivalTurfShopRevenueMultiplier, rivalImpact.RevenueMultiplier);
                 Assert.Equal(GangService.RivalTurfShopThiefRiskMultiplier, rivalImpact.ThiefRiskMultiplier);
@@ -146,9 +146,9 @@ namespace EvoV.Tests.Gangs
             {
                 var service = new GangService(new GangStore(tempDir));
                 service.Load("slot_raid");
-                service.JoinFaction("families"); // Owns grove_street (Lv.2) & strawberry (Lv.2)
-                service.SetZoneOwner("grove_street", "families", strengthLevel: 4);
-                service.SetZoneOwner("strawberry", "families", strengthLevel: 1);
+                service.JoinFaction("families"); // Owns chamberlain_hills (Lv.2)
+                service.SetZoneOwner("chamberlain_hills", "families", strengthLevel: 4);
+                service.SetZoneOwner("vespucci", "families", strengthLevel: 1);
 
                 var ai = new GangRivalAiEngine();
                 long nowUnix = 1_700_000_000;
@@ -158,11 +158,11 @@ namespace EvoV.Tests.Gangs
                 GangRivalRaidDecision lowHeat = ai.EvaluatePassiveRaid(service, nowUnix, rollZeroToOne: 0.0);
                 Assert.False(lowHeat.ShouldTriggerRaid);
 
-                // High heat -> triggers on low roll and picks weakest zone (strawberry Lv.1)
+                // High heat -> triggers on low roll and picks weakest zone (vespucci Lv.1)
                 service.AddGangHeat(65); // total 75
                 GangRivalRaidDecision triggered = ai.EvaluatePassiveRaid(service, nowUnix, rollZeroToOne: 0.05);
                 Assert.True(triggered.ShouldTriggerRaid);
-                Assert.Equal("strawberry", triggered.TargetZoneId);
+                Assert.Equal("vespucci", triggered.TargetZoneId);
                 Assert.NotEqual("families", triggered.AttackerGangId);
                 Assert.True(triggered.ComputedProbability > GangRivalAiEngine.BaseRaidProbability);
 
@@ -177,6 +177,68 @@ namespace EvoV.Tests.Gangs
                     nowUnix + GangRivalAiEngine.DefaultRaidCooldownSeconds + 10,
                     rollZeroToOne: 0.01);
                 Assert.True(afterCooldown.ShouldTriggerRaid);
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+            }
+        }
+
+        [Fact]
+        public void GangService_PoliceWantedMultiplier_ScalesWithOwnedTurfLevelAndStaysDefaultElsewhere()
+        {
+            string tempDir = CreateTempDir();
+            try
+            {
+                var service = new GangService(new GangStore(tempDir));
+                service.Load("slot_police_mult");
+
+                // No gang -> always 1.0
+                Assert.Equal(1.0f, service.GetPoliceWantedMultiplierForZone("chamberlain_hills"), precision: 3);
+
+                service.JoinFaction("families"); // Owns chamberlain_hills at Lv.2
+                Assert.Equal(0.65f, service.GetPoliceWantedMultiplierForZone("chamberlain_hills"), precision: 3);
+
+                // Rival & neutral zones stay 1.0
+                Assert.Equal(1.0f, service.GetPoliceWantedMultiplierForZone("grove_street"), precision: 3);
+                Assert.Equal(1.0f, service.GetPoliceWantedMultiplierForZone("vespucci"), precision: 3);
+                Assert.Equal(1.0f, service.GetPoliceWantedMultiplierForZone(string.Empty), precision: 3);
+
+                // Level progression Lv.1 -> Lv.5
+                service.SetZoneOwner("chamberlain_hills", "families", strengthLevel: 1);
+                Assert.Equal(0.80f, service.GetPoliceWantedMultiplierForZone("chamberlain_hills"), precision: 3);
+                service.SetZoneOwner("chamberlain_hills", "families", strengthLevel: 3);
+                Assert.Equal(0.50f, service.GetPoliceWantedMultiplierForZone("chamberlain_hills"), precision: 3);
+                service.SetZoneOwner("chamberlain_hills", "families", strengthLevel: 4);
+                Assert.Equal(0.35f, service.GetPoliceWantedMultiplierForZone("chamberlain_hills"), precision: 3);
+                service.SetZoneOwner("chamberlain_hills", "families", strengthLevel: 5);
+                Assert.Equal(0.25f, service.GetPoliceWantedMultiplierForZone("chamberlain_hills"), precision: 3);
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+            }
+        }
+
+        [Fact]
+        public void GangService_EvaluateShopTurfImpact_ResolvesByCoordinatesFirstThenFallsBackToLinkedShop()
+        {
+            string tempDir = CreateTempDir();
+            try
+            {
+                var service = new GangService(new GangStore(tempDir));
+                service.Load("slot_shop_coords");
+                service.JoinFaction("families"); // Owns chamberlain_hills, Ballas owns grove_street
+
+                // Coordinate inside grove_street bounds even for an unlinked custom store id -> Ballas rival
+                GangShopTurfImpact byCoord = service.EvaluateShopTurfImpact("unlinked_store", 95.0f, -1935.0f);
+                Assert.Equal(GangShopTurfStatus.ExtortedByRivalGang, byCoord.Status);
+                Assert.Equal("grove_street", byCoord.ZoneId);
+
+                // Coordinate outside all zones but linked via LinkedShopIds (247_innocence -> chamberlain_hills) -> Families protected
+                GangShopTurfImpact byFallback = service.EvaluateShopTurfImpact("247_innocence", 25.74f, -1346.84f);
+                Assert.Equal(GangShopTurfStatus.ProtectedByPlayerGang, byFallback.Status);
+                Assert.Equal("chamberlain_hills", byFallback.ZoneId);
             }
             finally
             {
