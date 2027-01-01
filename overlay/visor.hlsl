@@ -105,13 +105,16 @@ float4 PSFlat(PSInput input) : SV_TARGET {
     return uiTex.Sample(uiSampler, input.uv) * hudAlpha;
 }
 
-// GPU Dual-Wing 3D Cockpit Perspective for Inventory (matches lib.rs inverse cursor math)
+// GPU Dual-Wing 3D Cockpit Perspective for Inventory & Split Containers (matches lib.rs inverse cursor math)
 float2 cockpitInverseUv(float2 uv) {
-    const float SPLIT_U = 0.5810;
+    bool isSym = (npcPrompt.w > 0.1 && npcPrompt.w < 0.54);
+    float SPLIT_U = isSym ? 0.50 : 0.5810;
     const float CAM_D = 0.90;
     float dx = uv.x - SPLIT_U;
-    float cosT = (dx < 0.0) ? 0.98768834 : 0.97437006; // +9 deg left, -13 deg right
-    float sinT = (dx < 0.0) ? 0.15643447 : -0.22495105;
+    float cosT = isSym ? 0.98768834 : ((dx < 0.0) ? 0.98768834 : 0.97437006);
+    float sinT = isSym
+        ? ((dx < 0.0) ? 0.15643447 : -0.15643447)
+        : ((dx < 0.0) ? 0.15643447 : -0.22495105);
     float denom = max(0.05, CAM_D * cosT - dx * sinT);
     float srcU = SPLIT_U + (dx * CAM_D) / denom;
     float srcV = 0.5 + (uv.y - 0.5) * (CAM_D * cosT) / denom;
@@ -139,7 +142,10 @@ float4 PSInventoryCockpit(PSInput input) : SV_TARGET {
     float invEase = 1.0 - lin;
     float ease = 1.0 - invEase * invEase * invEase;
 
-    float2 wingCenter = (srcUv.x < 0.5810) ? float2(0.36, 0.50) : float2(0.70, 0.50);
+    bool isSymAnim = (npcPrompt.w > 0.1 && npcPrompt.w < 0.54);
+    float2 wingCenter = isSymAnim
+        ? ((srcUv.x < 0.50) ? float2(0.32, 0.50) : float2(0.68, 0.50))
+        : ((srcUv.x < 0.5810) ? float2(0.36, 0.50) : float2(0.70, 0.50));
     float invScale = 1.0 / lerp(0.93, 1.0, ease);
     float2 animUv = wingCenter + (srcUv - wingCenter) * invScale;
     animUv.y += (1.0 - ease) * 0.015;

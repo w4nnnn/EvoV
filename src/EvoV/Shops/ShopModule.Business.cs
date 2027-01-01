@@ -102,6 +102,7 @@ namespace EvoV.Shops
             _activeWarehouseStore = null;
             _activeWarehouseStash = null;
             _returnToBusinessUiOnWarehouseClose = false;
+            _warehouseStashUi.NotifyOverlayClosed();
             if (!string.IsNullOrWhiteSpace(storeId))
             {
                 _businessService.SyncFromWarehouseStash(storeId);

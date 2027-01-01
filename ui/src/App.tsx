@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useEvoVBridge } from './hooks/useEvoVBridge';
 import { SurvivalHud } from './components/SurvivalHud';
 import { InventoryOverlay } from './components/InventoryOverlay';
+import { ContainerOverlay } from './components/ContainerOverlay';
 import { NpcOverlay } from './components/NpcOverlay';
 import { NpcTradeOverlay } from './components/NpcTradeOverlay';
 import { BottomFeedbackDock, NotificationToastStack } from './components/ToastOverlay';
@@ -132,7 +133,15 @@ export const App: React.FC = () => {
   if (inventory && inventory.sandbox && inventory.interactiveOpen) {
     return (
       <>
-        <InventoryOverlay inventory={inventory} onSendCommand={sendCommand} />
+        {inventory.container ? (
+          <ContainerOverlay
+            inventory={inventory}
+            container={inventory.container}
+            onSendCommand={sendCommand}
+          />
+        ) : (
+          <InventoryOverlay inventory={inventory} onSendCommand={sendCommand} />
+        )}
         <NotificationToastStack toasts={hud?.toasts} placement="top-center" />
         <BottomFeedbackDock
           actionProgress={hud?.actionProgress}

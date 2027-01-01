@@ -192,17 +192,23 @@ fn spawn_hotkey_and_watcher_thread() {
     });
 }
 
-fn cockpit_inverse_uv(u: f32, v: f32) -> (f32, f32) {
-    const SPLIT_U: f32 = 0.5810;
+fn cockpit_inverse_uv(u: f32, v: f32, symmetric: bool) -> (f32, f32) {
+    let split_u: f32 = if symmetric { 0.50 } else { 0.5810 };
     const CAM_D: f32 = 0.90;
-    let dx = u - SPLIT_U;
-    let (cos_t, sin_t) = if dx < 0.0 {
+    let dx = u - split_u;
+    let (cos_t, sin_t) = if symmetric {
+        if dx < 0.0 {
+            (0.98768834_f32, 0.15643447_f32)
+        } else {
+            (0.98768834_f32, -0.15643447_f32)
+        }
+    } else if dx < 0.0 {
         (0.98768834_f32, 0.15643447_f32)
     } else {
         (0.97437006_f32, -0.22495105_f32)
     };
     let denom = (CAM_D * cos_t - dx * sin_t).max(0.05);
-    let src_u = SPLIT_U + (dx * CAM_D) / denom;
+    let src_u = split_u + (dx * CAM_D) / denom;
     let src_v = 0.5 + (v - 0.5) * (CAM_D * cos_t) / denom;
     (src_u.clamp(0.0, 1.0), src_v.clamp(0.0, 1.0))
 }
@@ -210,7 +216,11 @@ fn cockpit_inverse_uv(u: f32, v: f32) -> (f32, f32) {
 unsafe fn pump_pause_mouse_and_commands(st: &mut OverlayState, cockpit_3d: bool) {
     let (cx_norm, cy_norm, lbtn, rbtn, wheel) = bridge_client::take_cursor_state();
     let (u, v) = if cockpit_3d {
-        cockpit_inverse_uv(cx_norm as f32 / 10000.0, cy_norm as f32 / 10000.0)
+        cockpit_inverse_uv(
+            cx_norm as f32 / 10000.0,
+            cy_norm as f32 / 10000.0,
+            bridge_client::is_cockpit_symmetric(),
+        )
     } else {
         (cx_norm as f32 / 10000.0, cy_norm as f32 / 10000.0)
     };
@@ -573,7 +583,7 @@ unsafe extern "system" fn hooked_present(
                     prompt_x,
                     prompt_y,
                     if !interactive_open && hud_active && prompt_open { 1.0 } else { 0.0 },
-                    0.0,
+                    if inventory_3d && bridge_client::is_cockpit_symmetric() { 0.50 } else { 0.0 },
                 ];
 
                 let should_draw = (interactive_open && st.inv_frame_ready) || (!interactive_open && st.hud_anim > 0.001);

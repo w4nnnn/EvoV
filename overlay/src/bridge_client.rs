@@ -17,6 +17,7 @@ static SANDBOX_ACTIVE: AtomicBool = AtomicBool::new(false);
 static HUD_VISIBLE: AtomicBool = AtomicBool::new(false);
 static INTERACTIVE_OPEN: AtomicBool = AtomicBool::new(false);
 static INVENTORY_OPEN: AtomicBool = AtomicBool::new(false);
+static COCKPIT_SYMMETRIC: AtomicBool = AtomicBool::new(false);
 static NPC_MENU_OPEN: AtomicBool = AtomicBool::new(false);
 static NPC_PROMPT_ACTIVE: AtomicBool = AtomicBool::new(false);
 static LAST_RX_MS: AtomicU64 = AtomicU64::new(0);
@@ -59,6 +60,10 @@ pub fn is_interactive_open() -> bool {
 
 pub fn is_inventory_open() -> bool {
     INVENTORY_OPEN.load(Ordering::Acquire)
+}
+
+pub fn is_cockpit_symmetric() -> bool {
+    COCKPIT_SYMMETRIC.load(Ordering::Acquire)
 }
 
 pub fn is_npc_menu_open() -> bool {
@@ -174,6 +179,7 @@ fn publish_json(json: String) {
         HUD_VISIBLE.store(false, Ordering::Release);
         INTERACTIVE_OPEN.store(false, Ordering::Release);
         INVENTORY_OPEN.store(false, Ordering::Release);
+        COCKPIT_SYMMETRIC.store(false, Ordering::Release);
         NPC_MENU_OPEN.store(false, Ordering::Release);
         NPC_PROMPT_ACTIVE.store(false, Ordering::Release);
         CURSOR_L.store(false, Ordering::Release);
@@ -235,6 +241,7 @@ fn publish_json(json: String) {
     if json.contains("\"type\":\"inventory_state\"") {
         let active = json.contains("\"sandbox\":true");
         let interactive_open = active && json.contains("\"interactiveOpen\":true");
+        let symmetric = interactive_open && json.contains("\"container\":{");
         if interactive_open {
             parse_cursor_from_json(&json);
         } else {
@@ -251,6 +258,7 @@ fn publish_json(json: String) {
         if active {
             SANDBOX_ACTIVE.store(true, Ordering::Release);
         }
+        COCKPIT_SYMMETRIC.store(symmetric, Ordering::Release);
         INVENTORY_OPEN.store(interactive_open, Ordering::Release);
         INTERACTIVE_OPEN.store(interactive_open, Ordering::Release);
         return;

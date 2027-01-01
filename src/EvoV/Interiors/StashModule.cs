@@ -286,6 +286,7 @@ namespace EvoV.Interiors
 
             _isOpen = false;
             _activeStash = null;
+            _ui.NotifyOverlayClosed();
             _combatSuppressUntilMs = _lastNowMs + CombatSuppressAfterCloseMs;
             EvoVUiCanvas.SuppressCombatControls();
             SaveNow();

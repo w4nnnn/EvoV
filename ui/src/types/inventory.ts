@@ -21,6 +21,18 @@ export interface OverlayInventoryItem {
   energy: number;
 }
 
+export interface OverlayContainerState {
+  mode: 'stash' | 'loot' | string;
+  title: string;
+  maxSlots: number;
+  weightGrams: number;
+  maxWeightGrams: number;
+  supportsPartial: boolean;
+  npcCash: number;
+  notice?: string;
+  items: OverlayInventoryItem[];
+}
+
 export interface OverlayInventoryState {
   type: 'inventory_state';
   sandbox: boolean;
@@ -35,6 +47,7 @@ export interface OverlayInventoryState {
   equippedSlot: number;
   hotbar: number[];
   items: OverlayInventoryItem[];
+  container?: OverlayContainerState | null;
 }
 
 export const PREVIEW_INVENTORY_STATE: OverlayInventoryState = {

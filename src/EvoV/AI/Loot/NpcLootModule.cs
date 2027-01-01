@@ -288,6 +288,7 @@ namespace EvoV.AI
             _openHandle = 0;
             _openModelHash = 0;
             _openIsDeadBody = false;
+            _ui.NotifyOverlayClosed();
             _combatSuppressUntilMs = 0;
             _lastPreGenerateMs = 0;
             _lastPruneMs = 0;
@@ -981,6 +982,7 @@ namespace EvoV.AI
             _openIsDeadBody = false;
             _uiClosedAtMs = nowMs;
             _combatSuppressUntilMs = nowMs + CombatSuppressAfterCloseMs;
+            _ui.NotifyOverlayClosed();
             _ui.ResetInputState();
             StopKneelAnimation(Game.Player?.Character);
             PruneLoot();

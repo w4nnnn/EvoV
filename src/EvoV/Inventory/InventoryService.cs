@@ -98,6 +98,10 @@ namespace EvoV.Inventory
             _overlayBridge = bridge;
         }
 
+        internal OverlayBridgeServer OverlayBridge => _overlayBridge;
+        internal int CurrentBankBalance => _survivalState.ActiveProfile != null ? _survivalState.ActiveProfile.BankBalance : 0;
+        internal int EquippedSlotIndex => _equipped.EquippedSlot;
+
         public InventoryService(
             InventoryStore store,
             ItemDefCatalog catalog,
@@ -703,7 +707,7 @@ namespace EvoV.Inventory
             }
         }
 
-        private static bool TryReadJsonString(string json, string key, out string value)
+        internal static bool TryReadJsonString(string json, string key, out string value)
         {
             value = null;
             string token = "\"" + key + "\":\"";
@@ -724,7 +728,7 @@ namespace EvoV.Inventory
             return true;
         }
 
-        private static bool TryReadJsonInt(string json, string key, out int value)
+        internal static bool TryReadJsonInt(string json, string key, out int value)
         {
             value = 0;
             string token = "\"" + key + "\":";
