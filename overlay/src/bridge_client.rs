@@ -7,15 +7,21 @@ use std::time::{Duration, Instant};
 static START_INSTANT: OnceLock<Instant> = OnceLock::new();
 static LATEST_HUD_JSON: Mutex<Option<String>> = Mutex::new(None);
 static LATEST_INVENTORY_JSON: Mutex<Option<String>> = Mutex::new(None);
+static LATEST_NPC_JSON: Mutex<Option<String>> = Mutex::new(None);
 static OUTGOING_QUEUE: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static DIRTY_HUD: AtomicBool = AtomicBool::new(false);
 static DIRTY_INVENTORY: AtomicBool = AtomicBool::new(false);
+static DIRTY_NPC: AtomicBool = AtomicBool::new(false);
 static STARTED: AtomicBool = AtomicBool::new(false);
 static SANDBOX_ACTIVE: AtomicBool = AtomicBool::new(false);
 static HUD_VISIBLE: AtomicBool = AtomicBool::new(false);
 static INTERACTIVE_OPEN: AtomicBool = AtomicBool::new(false);
 static INVENTORY_OPEN: AtomicBool = AtomicBool::new(false);
+static NPC_MENU_OPEN: AtomicBool = AtomicBool::new(false);
+static NPC_PROMPT_ACTIVE: AtomicBool = AtomicBool::new(false);
 static LAST_RX_MS: AtomicU64 = AtomicU64::new(0);
+static NPC_PROMPT_X: AtomicI32 = AtomicI32::new(5000);
+static NPC_PROMPT_Y: AtomicI32 = AtomicI32::new(5000);
 
 fn now_ms() -> u64 {
     START_INSTANT
@@ -53,6 +59,17 @@ pub fn is_interactive_open() -> bool {
 
 pub fn is_inventory_open() -> bool {
     INVENTORY_OPEN.load(Ordering::Acquire)
+}
+
+pub fn is_npc_menu_open() -> bool {
+    NPC_MENU_OPEN.load(Ordering::Acquire)
+}
+
+pub fn get_npc_prompt_anchor() -> (f32, f32, bool) {
+    let active = NPC_PROMPT_ACTIVE.load(Ordering::Acquire);
+    let x = (NPC_PROMPT_X.load(Ordering::Acquire) as f32) / 10000.0;
+    let y = (NPC_PROMPT_Y.load(Ordering::Acquire) as f32) / 10000.0;
+    (x, y, active)
 }
 
 pub fn take_cursor_state() -> (i32, i32, bool, bool, i32) {
@@ -137,9 +154,17 @@ pub fn take_pending_inventory_json() -> Option<String> {
     LATEST_INVENTORY_JSON.lock().ok().and_then(|g| g.clone())
 }
 
+pub fn take_pending_npc_json() -> Option<String> {
+    if !DIRTY_NPC.swap(false, Ordering::SeqCst) {
+        return None;
+    }
+    LATEST_NPC_JSON.lock().ok().and_then(|g| g.clone())
+}
+
 pub fn mark_dirty() {
     DIRTY_HUD.store(true, Ordering::SeqCst);
     DIRTY_INVENTORY.store(true, Ordering::SeqCst);
+    DIRTY_NPC.store(true, Ordering::SeqCst);
 }
 
 fn publish_json(json: String) {
@@ -149,6 +174,8 @@ fn publish_json(json: String) {
         HUD_VISIBLE.store(false, Ordering::Release);
         INTERACTIVE_OPEN.store(false, Ordering::Release);
         INVENTORY_OPEN.store(false, Ordering::Release);
+        NPC_MENU_OPEN.store(false, Ordering::Release);
+        NPC_PROMPT_ACTIVE.store(false, Ordering::Release);
         CURSOR_L.store(false, Ordering::Release);
         CURSOR_R.store(false, Ordering::Release);
         CURSOR_WHEEL.store(0, Ordering::Release);
@@ -158,12 +185,34 @@ fn publish_json(json: String) {
         if let Ok(mut g) = LATEST_INVENTORY_JSON.lock() {
             *g = Some("null".to_string());
         }
+        if let Ok(mut g) = LATEST_NPC_JSON.lock() {
+            *g = Some("null".to_string());
+        }
         DIRTY_HUD.store(true, Ordering::SeqCst);
         DIRTY_INVENTORY.store(true, Ordering::SeqCst);
+        DIRTY_NPC.store(true, Ordering::SeqCst);
         return;
     }
 
     LAST_RX_MS.store(now_ms().max(1), Ordering::Release);
+
+    if json.contains("\"type\":\"npc_anchor\"") {
+        parse_npc_anchor_from_json(&json);
+        return;
+    }
+
+    if json.contains("\"type\":\"npc_state\"") {
+        let active = json.contains("\"sandbox\":true");
+        let menu_open = active && json.contains("\"menu\":{");
+        let prompt_open = active && json.contains("\"prompt\":{");
+        NPC_MENU_OPEN.store(menu_open, Ordering::Release);
+        NPC_PROMPT_ACTIVE.store(prompt_open, Ordering::Release);
+        if let Ok(mut g) = LATEST_NPC_JSON.lock() {
+            *g = Some(json);
+        }
+        DIRTY_NPC.store(true, Ordering::SeqCst);
+        return;
+    }
 
     if json.contains("\"type\":\"cursor_state\"") {
         let active = json.contains("\"sandbox\":true");
@@ -186,11 +235,6 @@ fn publish_json(json: String) {
     if json.contains("\"type\":\"inventory_state\"") {
         let active = json.contains("\"sandbox\":true");
         let interactive_open = active && json.contains("\"interactiveOpen\":true");
-        if active {
-            SANDBOX_ACTIVE.store(true, Ordering::Release);
-        }
-        INTERACTIVE_OPEN.store(interactive_open, Ordering::Release);
-        INVENTORY_OPEN.store(interactive_open, Ordering::Release);
         if interactive_open {
             parse_cursor_from_json(&json);
         } else {
@@ -198,29 +242,57 @@ fn publish_json(json: String) {
             CURSOR_R.store(false, Ordering::Release);
             CURSOR_WHEEL.store(0, Ordering::Release);
         }
+        // Publish JSON & dirty flag BEFORE flipping INTERACTIVE_OPEN so the DX11 Present thread
+        // never observes interactive_open=true before the corresponding eval_js payload is queued.
         if let Ok(mut g) = LATEST_INVENTORY_JSON.lock() {
             *g = Some(json);
         }
         DIRTY_INVENTORY.store(true, Ordering::SeqCst);
+        if active {
+            SANDBOX_ACTIVE.store(true, Ordering::Release);
+        }
+        INVENTORY_OPEN.store(interactive_open, Ordering::Release);
+        INTERACTIVE_OPEN.store(interactive_open, Ordering::Release);
         return;
     }
 
     let active = json.contains("\"sandbox\":true");
     let hud_visible = active && json.contains("\"visible\":true");
-    SANDBOX_ACTIVE.store(active, Ordering::Release);
-    HUD_VISIBLE.store(hud_visible, Ordering::Release);
-    if !active {
-        INTERACTIVE_OPEN.store(false, Ordering::Release);
-        INVENTORY_OPEN.store(false, Ordering::Release);
-    } else if json.contains("\"pauseOpen\":true") {
-        INTERACTIVE_OPEN.store(true, Ordering::Release);
-        INVENTORY_OPEN.store(false, Ordering::Release);
+    let pause_open = active && json.contains("\"pauseOpen\":true");
+    if pause_open {
         parse_cursor_from_json(&json);
     }
     if let Ok(mut g) = LATEST_HUD_JSON.lock() {
         *g = Some(json);
     }
     DIRTY_HUD.store(true, Ordering::SeqCst);
+    SANDBOX_ACTIVE.store(active, Ordering::Release);
+    HUD_VISIBLE.store(hud_visible, Ordering::Release);
+    if !active {
+        INTERACTIVE_OPEN.store(false, Ordering::Release);
+        INVENTORY_OPEN.store(false, Ordering::Release);
+    } else if pause_open {
+        INVENTORY_OPEN.store(false, Ordering::Release);
+        INTERACTIVE_OPEN.store(true, Ordering::Release);
+    }
+}
+
+fn parse_npc_anchor_from_json(json: &str) {
+    let px = extract_json_i32(json, "\"px\":");
+    let py = extract_json_i32(json, "\"py\":");
+    if let (Some(x), Some(y)) = (px, py) {
+        NPC_PROMPT_X.store(x.clamp(0, 10000), Ordering::Release);
+        NPC_PROMPT_Y.store(y.clamp(0, 10000), Ordering::Release);
+    }
+}
+
+fn extract_json_i32(json: &str, key: &str) -> Option<i32> {
+    let start = json.find(key)? + key.len();
+    let rest = json[start..].trim_start();
+    let end = rest
+        .find(|c: char| !c.is_ascii_digit() && c != '-')
+        .unwrap_or(rest.len());
+    rest[..end].parse::<i32>().ok()
 }
 
 fn parse_cursor_from_json(json: &str) {

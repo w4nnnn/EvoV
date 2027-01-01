@@ -74,6 +74,24 @@ namespace EvoV.AI
             _toastTag = string.Empty;
         }
 
+        public bool TryGetActiveToast(long nowMs, out string speaker, out string text, out string tag, out bool isHostile)
+        {
+            if (_toastExpireMs > nowMs && !string.IsNullOrEmpty(_toastText))
+            {
+                speaker = _toastSpeaker;
+                text = _toastText;
+                tag = _toastTag;
+                isHostile = _toastIsHostile;
+                return true;
+            }
+
+            speaker = string.Empty;
+            text = string.Empty;
+            tag = string.Empty;
+            isHostile = false;
+            return false;
+        }
+
         public void Draw(
             long nowMs,
             bool isMenuOpen,
@@ -112,8 +130,15 @@ namespace EvoV.AI
             bool isConfirmingAiTrade = false,
             NpcTradeProposal? pendingAiTrade = null,
             NpcContextSnapshot aiTradeSnapshot = null,
-            int aiTradeConfirmSelectedIndex = 0)
+            int aiTradeConfirmSelectedIndex = 0,
+            bool skipStage1Draw = false)
         {
+            if (skipStage1Draw)
+            {
+                _contextMenuUi.ResetSmoothing();
+                return;
+            }
+
             float screenW = 1080f * Math.Max(1f, GameScreen.AspectRatio);
 
             if (activeQuest != null)

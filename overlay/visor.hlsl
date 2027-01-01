@@ -12,6 +12,7 @@ cbuffer VisorParams : register(b0) {
     float hudAlpha;
     float slideUv;
     float2 parallaxUv;
+    float4 npcPrompt; // xy = live screen anchor UV (0..1), z = active (0 or 1), w = unused
 };
 
 Texture2D uiTex : register(t0);
@@ -33,14 +34,71 @@ float visorInverseV(float2 uv) {
 }
 
 float4 PSVisor(PSInput input) : SV_TARGET {
+    float npcT = saturate(parallaxUv.x);
+
     float srcV = visorInverseV(input.uv);
     // Subtle edge-directional enter/exit slide: top elements glide down, bottom elements glide up
     float dir = (input.uv.y < 0.5) ? 1.0 : -1.0;
     srcV += dir * slideUv;
-    if (srcV < 0.0 || srcV > 1.0) {
-        return float4(0.0, 0.0, 0.0, 0.0);
+
+    float4 outCol = float4(0.0, 0.0, 0.0, 0.0);
+    bool inPromptStage = (npcPrompt.z > 0.5 && input.uv.x >= 0.72 && input.uv.x <= 0.995 && srcV >= 0.915 && srcV <= 0.995);
+    bool inMenuStage = (npcT > 0.001 && input.uv.x >= 0.36 && input.uv.x <= 0.64 && srcV >= 0.14 && srcV <= 0.82);
+    if (!inPromptStage && !inMenuStage && srcV >= 0.0 && srcV <= 1.0) {
+        outCol = uiTex.Sample(uiSampler, float2(input.uv.x, srcV)) * hudAlpha;
     }
-    return uiTex.Sample(uiSampler, float2(input.uv.x, srcV)) * hudAlpha;
+
+    // 100% GPU-tracked Persona-style 3D Visor NPC Command Menu (auto left/right of NPC, native FPS)
+    if (npcT > 0.001) {
+        bool placeLeft = (npcPrompt.x > 0.58);
+        float sideSign = placeLeft ? -1.0 : 1.0;
+        float2 targetCenter = float2(
+            clamp(npcPrompt.x + sideSign * 0.125, 0.15, 0.85),
+            clamp(npcPrompt.y, 0.28, 0.72)
+        );
+        float2 dm = input.uv - targetCenter;
+        if (abs(dm.x) < 0.145 && abs(dm.y) < 0.35) {
+            const float cosM = 0.96592583; // cos(15 deg)
+            float sinM = placeLeft ? 0.25881905 : -0.25881905; // +15 deg on left, -15 deg on right
+            const float camM = 0.90;
+            float denomM = max(0.12, camM * cosM - dm.x * sinM);
+            float2 srcOff = float2((dm.x * camM) / denomM, (dm.y * camM * cosM) / denomM);
+
+            float invScale = 1.0 / lerp(0.92, 1.0, npcT);
+            srcOff *= invScale;
+            srcOff.x -= sideSign * (1.0 - npcT) * 0.018;
+
+            float2 mUv = float2(0.50, 0.48) + srcOff;
+            if (mUv.x >= 0.365 && mUv.x <= 0.635 && mUv.y >= 0.145 && mUv.y <= 0.815) {
+                float4 mCol = uiTex.Sample(uiSampler, mUv) * (hudAlpha * npcT);
+                outCol = mCol + outCol * (1.0 - mCol.a);
+            }
+        }
+    }
+
+    // 100% GPU-tracked 3D Visor World Prompt (0 ms Ultralight CPU redraw, native game FPS)
+    if (npcPrompt.z > 0.5) {
+        float2 targetCenter = float2(
+            clamp(npcPrompt.x + 0.072, 0.11, 0.88),
+            clamp(npcPrompt.y - 0.004, 0.07, 0.90)
+        );
+        float2 d = input.uv - targetCenter;
+        if (abs(d.x) < 0.135 && abs(d.y) < 0.048) {
+            // Match EvoV 3D Visor Right-Wing projection (-15 deg, CAM_D = 0.90) for clean, subtle depth
+            const float cosP = 0.96592583; // cos(-15 deg)
+            const float sinP = -0.25881905; // sin(-15 deg)
+            const float camP = 0.90;
+            float denomP = max(0.12, camP * cosP - d.x * sinP);
+            float2 srcOff = float2((d.x * camP) / denomP, (d.y * camP * cosP) / denomP);
+            float2 pUv = float2(0.855, 0.955) + srcOff;
+            if (pUv.x >= 0.722 && pUv.x <= 0.988 && pUv.y >= 0.918 && pUv.y <= 0.992) {
+                float4 pCol = uiTex.Sample(uiSampler, pUv) * hudAlpha;
+                outCol = pCol + outCol * (1.0 - pCol.a);
+            }
+        }
+    }
+
+    return outCol;
 }
 
 float4 PSFlat(PSInput input) : SV_TARGET {

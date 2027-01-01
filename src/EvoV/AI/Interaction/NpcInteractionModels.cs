@@ -229,6 +229,7 @@ namespace EvoV.AI
         public int PedHandle { get; set; }
         public uint ModelHash { get; set; }
         public NpcArchetype Archetype { get; set; }
+        public NpcSocioTier SocioTier { get; set; } = NpcSocioTier.Low;
         public NpcPersonalityTrait Personality { get; set; }
         public bool IsFemale { get; set; }
         public string NpcName { get; set; } = string.Empty;

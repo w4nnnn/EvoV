@@ -95,6 +95,7 @@ struct OverlayState {
     frames_after_load: u32,
     hud_anim: f32,
     inv_anim: f32,
+    npc_menu_anim: f32,
     parallax_x: f32,
     parallax_y: f32,
     last_frame_time: Instant,
@@ -391,6 +392,7 @@ unsafe extern "system" fn hooked_present(
                                         frames_after_load: 0,
                                         hud_anim: 0.0,
                                         inv_anim: 0.0,
+                                        npc_menu_anim: 0.0,
                                         parallax_x: 0.0,
                                         parallax_y: 0.0,
                                         last_frame_time: Instant::now(),
@@ -454,6 +456,17 @@ unsafe extern "system" fn hooked_present(
                     bridge_client::mark_dirty();
                 }
 
+                let t0 = Instant::now();
+                let dt = st.last_frame_time.elapsed().as_secs_f32().clamp(0.001, 0.05);
+                st.last_frame_time = t0;
+
+                // Snapshot interactive flags BEFORE draining pending JSON so any bridge message
+                // that flipped INTERACTIVE_OPEN=true (after setting DIRTY_INVENTORY/DIRTY_HUD)
+                // is guaranteed to be dispatched via eval_js in this exact frame before capturing inv_wait_gen.
+                let interactive_open =
+                    bridge_client::is_interactive_open() && bridge_client::is_hud_fresh(550);
+                let inventory_3d = interactive_open && bridge_client::is_inventory_open();
+
                 if let Some(json) = bridge_client::take_pending_hud_json() {
                     let script = format!("window.__EVOV_HUD__&&window.__EVOV_HUD__({json});");
                     st.ul.eval_js(&script);
@@ -464,13 +477,10 @@ unsafe extern "system" fn hooked_present(
                     st.ul.eval_js(&script);
                 }
 
-                let t0 = Instant::now();
-                let dt = st.last_frame_time.elapsed().as_secs_f32().clamp(0.001, 0.05);
-                st.last_frame_time = t0;
-
-                let interactive_open =
-                    bridge_client::is_interactive_open() && bridge_client::is_hud_fresh(550);
-                let inventory_3d = interactive_open && bridge_client::is_inventory_open();
+                if let Some(json) = bridge_client::take_pending_npc_json() {
+                    let script = format!("window.__EVOV_NPC__&&window.__EVOV_NPC__({json});");
+                    st.ul.eval_js(&script);
+                }
 
                 if interactive_open && !st.prev_interactive_open {
                     st.inv_wait_gen = st.ul.current_gen();
@@ -491,13 +501,16 @@ unsafe extern "system" fn hooked_present(
                     st.ul.tick_and_upload(&st.context, st.renderer.texture());
                 }
 
-                // Wait until the worker uploads the first interactive frame (or 80ms safety cap)
-                // so GPU fade-in never flashes the stale SurvivalHud texture.
+                // Strictly wait until the Ultralight worker uploads the interactive frame matching
+                // inv_wait_gen so PSInventoryCockpit never draws the stale SurvivalHud texture
+                // during cold-start mount/layout.
                 if interactive_open && !st.inv_frame_ready {
-                    if st.ul.uploaded_gen() >= st.inv_wait_gen
-                        || st.inv_opened_at.elapsed() >= Duration::from_millis(80)
-                    {
+                    if st.ul.uploaded_gen() >= st.inv_wait_gen {
                         st.inv_frame_ready = true;
+                        let wait_ms = st.inv_opened_at.elapsed().as_millis();
+                        if wait_ms >= 150 {
+                            log_line(&format!("Interactive frame ready after {wait_ms}ms"));
+                        }
                     }
                 }
 
@@ -534,16 +547,34 @@ unsafe extern "system" fn hooked_present(
                 } else {
                     (1.0 - eased) * 0.016
                 };
+                let npc_menu_open = !interactive_open
+                    && hud_active
+                    && bridge_client::is_npc_menu_open();
+                if npc_menu_open {
+                    st.npc_menu_anim = (st.npc_menu_anim + dt / 0.26).min(1.0);
+                } else {
+                    st.npc_menu_anim = 0.0;
+                }
+                let npc_menu_eased = 1.0 - (1.0 - st.npc_menu_anim).powi(3);
+
                 let parallax_uv = if interactive_open {
                     [st.parallax_x, st.parallax_y]
                 } else {
-                    [0.0, 0.0]
+                    [npc_menu_eased, 0.0]
                 };
 
                 let warp_minimap = !interactive_open && (hud_active || st.hud_anim > 0.001);
                 let clean_captured = CLEAN_CAPTURED_FRAME.swap(false, Ordering::AcqRel);
                 let bb_binds = BB_BIND_COUNT_FRAME.swap(0, Ordering::AcqRel);
                 BB_SEEN_NO_DSV_FRAME.store(false, Ordering::Relaxed);
+
+                let (prompt_x, prompt_y, prompt_open) = bridge_client::get_npc_prompt_anchor();
+                let npc_prompt = [
+                    prompt_x,
+                    prompt_y,
+                    if !interactive_open && hud_active && prompt_open { 1.0 } else { 0.0 },
+                    0.0,
+                ];
 
                 let should_draw = (interactive_open && st.inv_frame_ready) || (!interactive_open && st.hud_anim > 0.001);
                 if should_draw {
@@ -559,6 +590,7 @@ unsafe extern "system" fn hooked_present(
                         hud_alpha,
                         slide_uv,
                         parallax_uv,
+                        npc_prompt,
                     );
                     IN_OVERLAY_DRAW.store(false, Ordering::SeqCst);
 

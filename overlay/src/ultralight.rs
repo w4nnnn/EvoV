@@ -221,6 +221,7 @@ struct WorkerState {
     force_full_upload: bool,
     last_refresh: Instant,
     processed_gen: u64,
+    last_rendered_gen: u64,
 }
 
 impl WorkerState {
@@ -318,6 +319,7 @@ impl WorkerState {
             force_full_upload: true,
             last_refresh: Instant::now() - Duration::from_millis(50),
             processed_gen: 0,
+            last_rendered_gen: 0,
         };
         st.load_url(initial_url);
         Ok(st)
@@ -413,7 +415,9 @@ impl WorkerState {
         }
 
         let now = Instant::now();
+        let has_unrendered_js = self.processed_gen > self.last_rendered_gen;
         if !self.force_full_upload
+            && !has_unrendered_js
             && now.duration_since(self.last_refresh) < Duration::from_millis(16)
         {
             return;
@@ -468,6 +472,7 @@ impl WorkerState {
                     fb.dirty_right = sw;
                     fb.dirty_bottom = sh;
                     fb.rendered_gen = self.processed_gen;
+                    self.last_rendered_gen = self.processed_gen;
                     self.force_full_upload = false;
                 } else {
                     let left = (dirty.left.max(0) as u32).min(sw);
@@ -486,6 +491,7 @@ impl WorkerState {
                         }
                         fb.union_dirty(left, top, right, bottom);
                         fb.rendered_gen = self.processed_gen;
+                        self.last_rendered_gen = self.processed_gen;
                     }
                 }
             }

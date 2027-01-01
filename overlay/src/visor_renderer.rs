@@ -31,6 +31,7 @@ struct VisorParams {
     hud_alpha: f32,
     slide_uv: f32,
     parallax_uv: [f32; 2],
+    npc_prompt: [f32; 4],
 }
 
 pub struct VisorRenderer {
@@ -207,6 +208,7 @@ impl VisorRenderer {
             hud_alpha: 1.0,
             slide_uv: 0.0,
             parallax_uv: [0.0, 0.0],
+            npc_prompt: [0.5, 0.5, 0.0, 0.0],
         };
         let cb_init = D3D11_SUBRESOURCE_DATA {
             pSysMem: &cb_init_data as *const _ as *const _,
@@ -479,6 +481,7 @@ impl VisorRenderer {
         hud_alpha: f32,
         slide_uv: f32,
         parallax_uv: [f32; 2],
+        npc_prompt: [f32; 4],
     ) -> usize {
         let Ok(backbuffer) = swap_chain.GetBuffer::<ID3D11Texture2D>(0) else {
             return 0;
@@ -552,6 +555,7 @@ impl VisorRenderer {
                 hud_alpha: hud_alpha.clamp(0.0, 1.0),
                 slide_uv,
                 parallax_uv,
+                npc_prompt,
             };
             ctx.Unmap(&self.params_cb, 0);
         }

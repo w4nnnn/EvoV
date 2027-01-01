@@ -1,0 +1,2121 @@
+/* ============================================================================
+   EvoV Stage 1 NPC Interaction — 3D Obsidian Visor (Ultralight Zero-Blur)
+   - ZERO backdrop-filter, ZERO box-shadow blur, ZERO filter: drop-shadow, ZERO preserve-3d
+   - Direct-DOM 60+ FPS AR 3D Visor callout (reticle + leader line + glass plate + back-frame)
+   - GPU -15 deg 3D Right-Wing perspective & scale-in handled natively by visor.hlsl
+   ============================================================================ */
+
+.npc-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 35;
+}
+
+/* ---------- 1. Simple 3D Visor World Prompt ([E] / [G]) ---------- */
+
+.npc-ar-wrap {
+  --prompt-accent: var(--accent-pink);
+  position: fixed;
+  top: 0;
+  left: 0;
+}
+
+/* In-game static GPU staging slot at bottom-right UV (0.855, 0.955); masked & projected by visor.hlsl */
+.npc-ar-wrap--gpu-stage {
+  left: 85.5vw;
+  top: 95.5vh;
+  transform: translate(-50%, -50%);
+}
+
+.npc-ar-wrap--safehouse {
+  --prompt-accent: var(--accent-success);
+}
+
+.npc-ar-wrap--warning {
+  --prompt-accent: var(--accent-warning);
+}
+
+.npc-ar-callout {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px 5px 6px;
+  background: rgba(13, 16, 21, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 9px;
+}
+
+/* Browser ?preview=npc fallback tilt (in-game 3D tilt is computed per-pixel by visor.hlsl) */
+.npc-ar-callout--preview {
+  transform-origin: left center;
+  transform: perspective(900px) rotateY(-15deg);
+}
+
+.npc-ar-keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--prompt-accent);
+  color: var(--on-accent);
+  font-size: 12.5px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+}
+
+.npc-ar-meta {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.npc-ar-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.npc-ar-sub {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--accent-matcha);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-top: 1px;
+  white-space: nowrap;
+}
+
+.npc-ar-wrap--warning .npc-ar-sub {
+  color: var(--accent-warning);
+}
+
+.npc-ar-wrap--safehouse .npc-ar-sub {
+  color: var(--accent-success);
+}
+
+/* ---------- 2. Persona-Style Floating World-Anchored Command Menu ---------- */
+
+.npc-menu-stack {
+  position: fixed;
+  width: 268px;
+  padding: 6px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  background: transparent;
+  border: none;
+}
+
+.npc-menu-stack--wide {
+  width: 304px;
+}
+
+/* In-game static GPU staging slot centered at UV (0.50, 0.48); masked & tracked by visor.hlsl */
+.npc-menu-stack--gpu-stage {
+  left: 50%;
+  top: 48vh;
+  transform: translate(-50%, -50%);
+}
+
+/* Browser ?preview=npc fallback placement */
+.npc-menu-stack--preview {
+  right: 8vw;
+  top: 50%;
+  transform: translateY(-50%) perspective(900px) rotateY(-15deg);
+}
+
+.npc-menu-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(11, 14, 19, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.npc-menu-title {
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: var(--text-primary);
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.npc-menu-badge {
+  flex-shrink: 0;
+  padding: 1.5px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: var(--accent-matcha);
+  text-transform: uppercase;
+}
+
+.npc-menu-badge--success {
+  color: var(--accent-success);
+  background: rgba(74, 222, 128, 0.16);
+}
+
+.npc-menu-badge--warning {
+  color: var(--accent-warning);
+  background: rgba(251, 191, 36, 0.16);
+}
+
+.npc-menu-subline {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 3.5px 10px;
+  border-radius: 6px;
+  background: rgba(11, 14, 19, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--accent-matcha);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.npc-menu-subline--success {
+  color: var(--accent-success);
+  border-color: rgba(74, 222, 128, 0.3);
+}
+
+.npc-menu-subline--warning {
+  color: var(--accent-warning);
+  border-color: rgba(251, 191, 36, 0.32);
+}
+
+.npc-menu-list {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.npc-menu-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 11px 6px 6px;
+  border-radius: 7px;
+  background: rgba(11, 14, 19, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.npc-menu-row--selected {
+  background: var(--accent-pink);
+  border-color: var(--accent-pink);
+  transform: translateX(10px);
+}
+
+.npc-menu-row--hostile {
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.npc-menu-row--hostile.npc-menu-row--selected {
+  background: #ef4444;
+  border-color: #ef4444;
+}
+
+.npc-row-key {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 900;
+  border-radius: 4px;
+}
+
+.npc-menu-row--selected .npc-row-key {
+  background: #0b0e13;
+  color: var(--accent-pink);
+}
+
+.npc-menu-row--hostile.npc-menu-row--selected .npc-row-key {
+  background: #0b0e13;
+  color: #f87171;
+}
+
+.npc-row-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.015em;
+}
+
+.npc-menu-row--selected .npc-row-body {
+  color: #0b0e13;
+  font-weight: 900;
+}
+
+.npc-menu-row--hostile .npc-row-body {
+  color: #fca5a5;
+}
+
+.npc-menu-row--hostile.npc-menu-row--selected .npc-row-body {
+  color: #ffffff;
+}
+
+.npc-menu-row--back .npc-row-body {
+  color: var(--text-muted);
+}
+
+.npc-menu-row--back.npc-menu-row--selected .npc-row-body {
+  color: #0b0e13;
+}
+
+.npc-row-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.npc-row-tag {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--accent-matcha);
+  letter-spacing: 0.04em;
+}
+
+.npc-menu-row--selected .npc-row-tag {
+  color: #0b0e13;
+}
+
+.npc-menu-row--hostile.npc-menu-row--selected .npc-row-tag {
+  color: #ffffff;
+}
+
+.npc-menu-footer {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 9px;
+  border-radius: 5px;
+  background: rgba(11, 14, 19, 0.78);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+/* ---------- 3. Dialogue Subtitle & AI Thinking Visor Toast ---------- */
+
+.npc-dialogue-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 108px;
+  transform: translateX(-50%);
+  width: min(620px, 74vw);
+  padding: 10px 15px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: rgba(13, 16, 21, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+}
+
+.npc-dialogue-toast--hostile {
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.npc-dialogue-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.npc-dialogue-speaker {
+  display: inline-flex;
+  align-items: center;
+  height: 21px;
+  padding: 0 9px;
+  border-radius: 5px;
+  background: var(--accent-pink);
+  color: var(--on-accent);
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.npc-dialogue-toast--hostile .npc-dialogue-speaker {
+  background: #ef4444;
+  color: #ffffff;
+}
+
+.npc-dialogue-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 21px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: rgba(74, 222, 128, 0.12);
+  border: 1px solid rgba(74, 222, 128, 0.3);
+  color: var(--accent-success);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.npc-dialogue-toast--hostile .npc-dialogue-tag {
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.3);
+  color: #fca5a5;
+}
+
+.npc-dialogue-body {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.42;
+}
+
+.npc-thinking-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.npc-thinking-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.npc-thinking-dots span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent-pink);
+  animation: npc-dot-pulse 1.05s infinite ease-in-out;
+}
+
+.npc-thinking-dots span:nth-child(2) {
+  animation-delay: 0.18s;
+}
+
+.npc-thinking-dots span:nth-child(3) {
+  animation-delay: 0.36s;
+}
+
+@keyframes npc-dot-pulse {
+  0%, 80%, 100% {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+/* ---------- 4. Active NPC Quest Card (Top-Right Visor Card below Money HUD) ---------- */
+
+.npc-quest-card {
+  position: fixed;
+  top: 124px;
+  right: 30px;
+  width: 308px;
+  padding: 9px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: rgba(13, 16, 21, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 12px;
+}
+
+.npc-quest-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.npc-quest-title {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--text-primary);
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.npc-quest-reward {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(74, 222, 128, 0.14);
+  border: 1px solid rgba(74, 222, 128, 0.32);
+  color: var(--accent-success);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+
+.npc-quest-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.npc-quest-desc {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.32;
+}
+
+.npc-quest-sub {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--accent-matcha);
+  line-height: 1.25;
+}
+
+/* ---------- 5. Stage 2 — AI Free Chat Composer ---------- */
+
+.npc-chat-composer {
+  position: fixed;
+  left: 50%;
+  bottom: 72px;
+  transform: translateX(-50%);
+  width: min(640px, 76vw);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.npc-chat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: rgba(11, 14, 19, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+.npc-chat-speaker-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.npc-chat-pill {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--accent-pink);
+  color: var(--on-accent);
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.npc-chat-speaker {
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--text-primary);
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.npc-chat-mood {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--accent-matcha);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.npc-chat-mood--success {
+  color: var(--accent-success);
+  background: rgba(74, 222, 128, 0.14);
+}
+
+.npc-chat-mood--warning {
+  color: var(--accent-warning);
+  background: rgba(251, 191, 36, 0.14);
+}
+
+.npc-chat-provider {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text-muted);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.npc-chat-provider--live {
+  background: rgba(74, 222, 128, 0.14);
+  border-color: rgba(74, 222, 128, 0.32);
+  color: var(--accent-success);
+}
+
+.npc-chat-history {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.npc-chat-turn {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  background: rgba(11, 14, 19, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.npc-chat-turn--player {
+  background: rgba(28, 12, 20, 0.9);
+  border-color: rgba(255, 31, 109, 0.42);
+}
+
+.npc-chat-turn-role {
+  flex-shrink: 0;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-matcha);
+}
+
+.npc-chat-turn--player .npc-chat-turn-role {
+  color: var(--accent-pink);
+}
+
+.npc-chat-turn-text {
+  color: var(--text-primary);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.npc-chat-input-bar {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(11, 14, 19, 0.95);
+  border: 1.5px solid rgba(255, 31, 109, 0.65);
+}
+
+.npc-chat-prompt-glyph {
+  flex-shrink: 0;
+  color: var(--accent-pink);
+  font-size: 15px;
+  font-weight: 900;
+}
+
+.npc-chat-input-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.npc-chat-buffer {
+  color: #ffffff;
+}
+
+.npc-chat-placeholder {
+  color: rgba(255, 255, 255, 0.38);
+  font-weight: 500;
+}
+
+.npc-chat-caret {
+  display: inline-block;
+  width: 2px;
+  height: 17px;
+  margin-left: 2px;
+  background: var(--accent-pink);
+  flex-shrink: 0;
+  animation: npc-caret-blink 0.95s steps(2, start) infinite;
+}
+
+@keyframes npc-caret-blink {
+  0%, 49% {
+    opacity: 1;
+  }
+  50%, 100% {
+    opacity: 0;
+  }
+}
+
+.npc-chat-counter {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.npc-chat-footer {
+  display: inline-flex;
+  align-self: flex-end;
+  align-items: center;
+  gap: 12px;
+  padding: 3px 10px;
+  border-radius: 6px;
+  background: rgba(11, 14, 19, 0.78);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+/* ---------- 6. Stage 3 — Dual-Wing Street Deal (Trade Picker, Haggle, AI Confirm) ---------- */
+
+.npc-deal-stage {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.npc-deal-wings {
+  position: fixed;
+  left: 50%;
+  top: 46vh;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: clamp(190px, 16vw, 270px);
+}
+
+.npc-deal-wing {
+  width: 344px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.npc-deal-wing--narrow {
+  width: 306px;
+}
+
+.npc-deal-wing--grid {
+  width: 392px;
+}
+
+/* Inventory-Style Obsidian Grid Panel (Zero Blur) */
+
+.npc-grid-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px 12px 12px;
+  border-radius: 14px;
+  background: rgba(14, 16, 20, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-top-color: rgba(255, 255, 255, 0.16);
+}
+
+.npc-grid-panel--active {
+  border-color: rgba(255, 31, 109, 0.42);
+  border-top-color: rgba(255, 107, 161, 0.65);
+}
+
+.npc-grid-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.npc-grid-empty {
+  padding: 18px 12px;
+  border-radius: 10px;
+  background: rgba(16, 19, 25, 0.56);
+  border: 1px dashed rgba(255, 255, 255, 0.08);
+  text-align: center;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.npc-deal-grid {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.npc-cash-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.npc-grid-slot {
+  position: relative;
+  height: 86px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(24, 28, 36, 0.86);
+  padding: 6px 5px 5px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  overflow: hidden;
+  contain: layout style paint;
+}
+
+.npc-grid-slot--cash {
+  height: 102px;
+  padding: 8px 8px 7px;
+}
+
+.npc-grid-slot--empty {
+  background: rgba(16, 19, 25, 0.44);
+  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.055);
+}
+
+.npc-grid-slot--selected {
+  background: rgba(255, 31, 109, 0.18);
+  border-color: #ff1f6d;
+  border-top-color: #ff6ba1;
+}
+
+.npc-grid-icon-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+
+.npc-grid-qty {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(9, 11, 16, 0.84);
+  color: #cbd5e1;
+  font-size: 9px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.npc-grid-heal {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(74, 222, 128, 0.2);
+  color: var(--accent-success);
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+}
+
+.npc-grid-flag {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.npc-grid-flag--illegal {
+  background: rgba(239, 68, 68, 0.24);
+  color: #fca5a5;
+}
+
+.npc-grid-flag--bank {
+  background: rgba(56, 189, 248, 0.22);
+  color: #7dd3fc;
+}
+
+.npc-grid-price {
+  width: 100%;
+  text-align: center;
+  font-size: 10.5px;
+  font-weight: 900;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.npc-grid-price--sell {
+  color: var(--accent-success);
+}
+
+.npc-grid-name {
+  width: 100%;
+  text-align: center;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.15;
+}
+
+.npc-grid-slot--selected .npc-grid-name {
+  color: #ffffff;
+}
+
+.npc-grid-cash-sub {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+/* Unified Active Item Inspector Bar (above Footer) */
+
+.npc-deal-inspector {
+  position: fixed;
+  left: 50%;
+  bottom: 108px;
+  transform: translateX(-50%);
+  width: min(460px, 56vw);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 13px 8px 10px;
+  border-radius: 11px;
+  background: rgba(14, 16, 20, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-top-color: rgba(255, 31, 109, 0.55);
+}
+
+.npc-deal-inspector-icon {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: rgba(24, 28, 36, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.npc-deal-inspector-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.npc-deal-inspector-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.npc-deal-inspector-sub {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.npc-deal-inspector-price {
+  flex-shrink: 0;
+  font-size: 15px;
+  font-weight: 900;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 7. Split Inventory Cockpit (Give, Trade, Haggle, AI Confirm) ---------- */
+
+.npc-inv-slot {
+  height: 92px;
+  font-family: inherit;
+}
+
+.npc-inv-tag {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.npc-inv-tag--hp {
+  background: rgba(74, 222, 128, 0.22);
+  color: var(--accent-success);
+}
+
+.npc-inv-tag--illegal {
+  background: rgba(239, 68, 68, 0.24);
+  color: #fca5a5;
+}
+
+.npc-inv-tag--bank {
+  background: rgba(56, 189, 248, 0.22);
+  color: #7dd3fc;
+}
+
+.npc-inv-slot-label {
+  width: 100%;
+  text-align: center;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.npc-inv-slot-price {
+  width: 100%;
+  text-align: center;
+  font-size: 10.5px;
+  font-weight: 900;
+  color: #f4f7fb;
+  font-variant-numeric: tabular-nums;
+}
+
+.npc-inv-slot-price--sell {
+  color: #34d399;
+}
+
+.npc-cockpit-empty {
+  padding: 36px 18px;
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+/* Give Mode Bottom Quick-Cash Dock */
+
+.npc-cash-dock {
+  flex-shrink: 0;
+  padding: 9px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.npc-cash-dock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.npc-cash-dock-empty {
+  font-size: 11.5px;
+  color: #94a3b8;
+  padding: 4px 2px;
+}
+
+.npc-cash-dock-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.npc-cash-dock-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(24, 28, 36, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #f4f7fb;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.npc-cash-dock-btn:hover {
+  background: rgba(34, 41, 52, 0.94);
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.npc-cash-dock-btn--selected {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: #38bdf8;
+  border-top-color: #7dd3fc;
+}
+
+.npc-cash-dock-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.npc-cash-dock-amt {
+  font-size: 13.5px;
+  font-weight: 900;
+  color: #34d399;
+  font-variant-numeric: tabular-nums;
+}
+
+.npc-cash-dock-sub {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  color: #94a3b8;
+}
+
+.npc-stat-v--sell {
+  color: #34d399;
+}
+
+.npc-stat-v--dirty {
+  color: #f59e0b;
+}
+
+.npc-stat-v--bank {
+  color: #7dd3fc;
+}
+
+.npc-inv-slot--blocked {
+  opacity: 0.45;
+}
+
+.npc-inv-slot-price--dirty {
+  color: #f59e0b;
+}
+
+.npc-deal-pay-tag--dirty {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fbbf24;
+}
+
+.npc-qty-single-badge {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 10px;
+  font-weight: 800;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Quantity Stepper & Preset Pills (Zero-Blur Ultralight) */
+
+.npc-qty-box {
+  margin-top: 10px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: rgba(17, 20, 27, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.npc-qty-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.npc-qty-label {
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #94a3b8;
+}
+
+.npc-qty-max {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+}
+
+.npc-qty-stepper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.npc-qty-step-btn {
+  width: 34px;
+  height: 30px;
+  border-radius: 8px;
+  background: rgba(34, 41, 52, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f4f7fb;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.npc-qty-step-btn:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: #38bdf8;
+}
+
+.npc-qty-step-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.npc-qty-val {
+  flex: 1;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 900;
+  color: #f4f7fb;
+  font-variant-numeric: tabular-nums;
+}
+
+.npc-qty-presets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.npc-qty-preset-btn {
+  flex: 1;
+  padding: 5px 6px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  color: #cbd5e1;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.npc-qty-preset-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.npc-qty-preset-btn--active {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+
+.npc-cockpit-btn--disabled {
+  background: rgba(100, 116, 139, 0.28);
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #94a3b8;
+  cursor: default;
+}
+
+.npc-cockpit-btn--disabled:hover {
+  background: rgba(100, 116, 139, 0.28);
+}
+
+/* Inspector Primary Action Buttons */
+
+.npc-insp-actions {
+  margin-top: auto;
+  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.npc-cockpit-btn {
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.npc-cockpit-btn--primary {
+  background: #ff1f6d;
+  border: 1px solid #ff4d8d;
+  color: #ffffff;
+}
+
+.npc-cockpit-btn--primary:hover {
+  background: #ff337b;
+}
+
+.npc-cockpit-btn--ghost {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  color: #cbd5e1;
+}
+
+.npc-cockpit-btn--ghost:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+/* Haggle & AI Confirm Cockpit Panels */
+
+.npc-haggle-stage-panel {
+  flex: 1;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 16px;
+}
+
+.npc-haggle-hero-box {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 16px;
+  border-radius: 12px;
+  background: rgba(24, 28, 36, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.npc-haggle-hero-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.npc-haggle-item-name {
+  font-size: 20px;
+  font-weight: 900;
+  color: #f4f7fb;
+  line-height: 1.2;
+}
+
+.npc-haggle-actions-panel {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.npc-haggle-opt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.npc-haggle-opt-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px 11px 9px;
+  border-radius: 10px;
+  background: rgba(24, 28, 36, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #f4f7fb;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.npc-haggle-opt-btn:hover {
+  background: rgba(34, 41, 52, 0.96);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.npc-haggle-opt-btn--risky {
+  border-color: rgba(239, 68, 68, 0.42);
+}
+
+.npc-haggle-opt-btn--risky:hover {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.72);
+}
+
+.npc-haggle-opt-btn--selected {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: #38bdf8;
+  border-top-color: #7dd3fc;
+}
+
+.npc-haggle-opt-btn--risky.npc-haggle-opt-btn--selected {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: #ef4444;
+}
+
+.npc-deal-wing--left {
+  transform-origin: right center;
+}
+
+.npc-deal-wing--right {
+  transform-origin: left center;
+}
+
+.npc-deal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  background: rgba(11, 14, 19, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.npc-deal-header-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.npc-deal-header-right {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.npc-deal-count-pill {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text-primary);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.npc-deal-count-pill--active {
+  background: rgba(255, 31, 109, 0.18);
+  border-color: rgba(255, 31, 109, 0.48);
+  color: #ff6ba1;
+}
+
+.npc-deal-pill {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.npc-deal-pill--buy {
+  background: var(--accent-pink);
+  color: var(--on-accent);
+}
+
+.npc-deal-pill--sell {
+  background: var(--accent-success);
+  color: #09120c;
+}
+
+.npc-deal-title {
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.07em;
+  color: var(--text-primary);
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.npc-deal-wallet {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--accent-matcha);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.npc-deal-pay-tag {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-muted);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.npc-deal-pay-tag--transfer {
+  background: rgba(74, 222, 128, 0.16);
+  color: var(--accent-success);
+}
+
+.npc-deal-list-wrap {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.npc-deal-list {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.npc-deal-scrollbar {
+  position: relative;
+  flex-shrink: 0;
+  width: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.npc-deal-scrollthumb {
+  position: absolute;
+  left: 0;
+  right: 0;
+  min-height: 20px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.34);
+}
+
+.npc-deal-scrollthumb--active {
+  background: var(--accent-pink);
+}
+
+.npc-deal-empty {
+  padding: 14px 12px;
+  border-radius: 9px;
+  background: rgba(11, 14, 19, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.npc-deal-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 11px 6px 7px;
+  border-radius: 9px;
+  background: rgba(11, 14, 19, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+.npc-deal-row--selected {
+  background: var(--accent-pink);
+  border-color: var(--accent-pink);
+  transform: translateX(6px);
+}
+
+.npc-deal-wing--right .npc-deal-row--selected {
+  transform: translateX(-6px);
+}
+
+.npc-deal-row--selected .npc-row-key {
+  background: #0b0e13;
+  color: var(--accent-pink);
+}
+
+.npc-deal-icon-box {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.npc-deal-row--selected .npc-deal-icon-box {
+  background: rgba(11, 14, 19, 0.86);
+  border-color: rgba(11, 14, 19, 0.9);
+}
+
+.npc-deal-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.npc-deal-name-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.npc-deal-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.npc-deal-row--selected .npc-deal-name {
+  color: #0b0e13;
+  font-weight: 900;
+}
+
+.npc-deal-qty {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.npc-deal-row--selected .npc-deal-qty {
+  background: rgba(11, 14, 19, 0.22);
+  color: #0b0e13;
+}
+
+.npc-deal-illegal {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+}
+
+.npc-deal-row--selected .npc-deal-illegal {
+  background: #0b0e13;
+  color: #f87171;
+}
+
+.npc-deal-method {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: var(--accent-success);
+}
+
+.npc-deal-row--selected .npc-deal-method {
+  color: #0b0e13;
+}
+
+.npc-deal-price {
+  flex-shrink: 0;
+  font-size: 13.5px;
+  font-weight: 900;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.npc-deal-price--sell {
+  color: var(--accent-success);
+}
+
+.npc-deal-row--selected .npc-deal-price,
+.npc-deal-row--selected .npc-deal-price--sell {
+  color: #0b0e13;
+}
+
+/* Deal & Patience Card (Left Wing in Haggle / AI Confirm) */
+
+.npc-deal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background: rgba(11, 14, 19, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+.npc-deal-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.npc-deal-hero-icon {
+  flex-shrink: 0;
+  width: 56px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.npc-deal-hero-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.npc-deal-hero-name {
+  font-size: 16px;
+  font-weight: 900;
+  color: var(--text-primary);
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.npc-deal-hero-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-matcha);
+}
+
+.npc-deal-price-block {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.npc-deal-price-label {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+.npc-deal-price-row {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+}
+
+.npc-deal-price-big {
+  font-size: 24px;
+  font-weight: 900;
+  color: #ffffff;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.npc-deal-price-old {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-decoration: line-through;
+  font-variant-numeric: tabular-nums;
+}
+
+.npc-deal-price-delta {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(74, 222, 128, 0.16);
+  color: var(--accent-success);
+  font-size: 10px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.npc-deal-patience {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.npc-deal-patience-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  color: var(--text-muted);
+}
+
+.npc-deal-pips {
+  display: flex;
+  gap: 5px;
+}
+
+.npc-deal-pip {
+  flex: 1;
+  height: 7px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.npc-deal-pip--good {
+  background: var(--accent-success);
+}
+
+.npc-deal-pip--warning {
+  background: var(--accent-warning);
+}
+
+.npc-deal-pip--danger {
+  background: #ef4444;
+}
+
+.npc-deal-wallets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+.npc-deal-wallet-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.npc-deal-wallet-cell--solid {
+  background: rgba(11, 14, 19, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+.npc-deal-sub-label {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.npc-deal-row--selected .npc-deal-sub-label {
+  color: rgba(11, 14, 19, 0.78);
+}
+
+.npc-deal-heal-tag {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(74, 222, 128, 0.16);
+  color: var(--accent-success);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+}
+
+.npc-deal-row--selected .npc-deal-heal-tag {
+  background: #0b0e13;
+  color: var(--accent-success);
+}
+
+.npc-deal-wallet-k {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  color: var(--text-muted);
+}
+
+.npc-deal-wallet-v {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Action Rows (Right Wing in Haggle / AI Confirm) */
+
+.npc-deal-opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px 9px 8px;
+  border-radius: 9px;
+  background: rgba(11, 14, 19, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.npc-deal-opt--risky {
+  border-color: rgba(239, 68, 68, 0.36);
+}
+
+.npc-deal-opt--selected {
+  background: var(--accent-pink);
+  border-color: var(--accent-pink);
+  transform: translateX(-6px);
+}
+
+.npc-deal-opt--risky.npc-deal-opt--selected {
+  background: #ef4444;
+  border-color: #ef4444;
+}
+
+.npc-deal-opt--selected .npc-row-key {
+  background: #0b0e13;
+  color: var(--accent-pink);
+}
+
+.npc-deal-opt--risky.npc-deal-opt--selected .npc-row-key {
+  background: #0b0e13;
+  color: #f87171;
+}
+
+.npc-deal-opt-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.npc-deal-opt--risky .npc-deal-opt-label {
+  color: #fca5a5;
+}
+
+.npc-deal-opt--selected .npc-deal-opt-label {
+  color: #0b0e13;
+  font-weight: 900;
+}
+
+.npc-deal-opt--risky.npc-deal-opt--selected .npc-deal-opt-label {
+  color: #ffffff;
+}
+
+.npc-deal-opt-right {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.npc-deal-opt-price {
+  font-size: 13.5px;
+  font-weight: 900;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.npc-deal-opt--selected .npc-deal-opt-price {
+  color: #0b0e13;
+}
+
+.npc-deal-opt--risky.npc-deal-opt--selected .npc-deal-opt-price {
+  color: #ffffff;
+}
+
+.npc-deal-opt-delta {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--accent-matcha);
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.npc-deal-opt--risky .npc-deal-opt-delta {
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+}
+
+.npc-deal-opt--selected .npc-deal-opt-delta {
+  background: rgba(11, 14, 19, 0.22);
+  color: #0b0e13;
+}
+
+.npc-deal-opt--risky.npc-deal-opt--selected .npc-deal-opt-delta {
+  background: rgba(11, 14, 19, 0.35);
+  color: #ffffff;
+}
+
+.npc-deal-footer {
+  position: fixed;
+  left: 50%;
+  bottom: 72px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding: 5px 14px;
+  border-radius: 7px;
+  background: rgba(11, 14, 19, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.npc-deal-wing-footer {
+  display: inline-flex;
+  align-self: flex-end;
+  align-items: center;
+  gap: 11px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(11, 14, 19, 0.82);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+/* ---------- Browser-Only ?preview=npc Switcher Bar ---------- */
+
+.npc-preview-bar {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 90;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(14, 16, 20, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.npc-preview-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-pink);
+  margin-right: 4px;
+}
+
+.npc-preview-btn {
+  pointer-events: auto;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 6px;
+}
+
+.npc-preview-btn:hover {
+  background: rgba(255, 31, 109, 0.2);
+  border-color: rgba(255, 31, 109, 0.55);
+}
+
+.npc-preview-btn--active {
+  background: var(--accent-pink);
+  border-color: var(--accent-pink);
+  color: var(--on-accent);
+  font-weight: 800;
+}

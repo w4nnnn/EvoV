@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { PREVIEW_HUD_STATE, type OverlayHudState } from '../types/hud';
 import { PREVIEW_INVENTORY_STATE, type OverlayInventoryState } from '../types/inventory';
+import { PREVIEW_NPC_STATE, type OverlayNpcState } from '../types/npc';
 
 declare global {
   interface Window {
@@ -8,6 +9,8 @@ declare global {
     __EVOV_LAST_HUD__?: OverlayHudState | null;
     __EVOV_INVENTORY__?: (state: OverlayInventoryState | null) => void;
     __EVOV_LAST_INVENTORY__?: OverlayInventoryState | null;
+    __EVOV_NPC__?: (state: OverlayNpcState | null) => void;
+    __EVOV_LAST_NPC__?: OverlayNpcState | null;
     __EVOV_CMD_QUEUE__?: string[];
     __EVOV_DRAIN_CMDS__?: () => string;
   }
@@ -35,10 +38,11 @@ export function useEvoVBridge() {
   const previewParam = search?.get('preview');
   const isHudPreview = previewParam === '1' || previewParam === 'hud';
   const isInventoryPreview = previewParam === 'inventory';
-  const isBrowserPreview = isHudPreview || isInventoryPreview;
+  const isNpcPreview = previewParam === 'npc';
+  const isBrowserPreview = isHudPreview || isInventoryPreview || isNpcPreview;
 
   const [hud, setHud] = useState<OverlayHudState | null>(() => {
-    if (isHudPreview || isInventoryPreview) {
+    if (isHudPreview || isInventoryPreview || isNpcPreview) {
       return PREVIEW_HUD_STATE;
     }
     if (typeof window !== 'undefined' && window.__EVOV_LAST_HUD__) {
@@ -53,6 +57,16 @@ export function useEvoVBridge() {
     }
     if (typeof window !== 'undefined' && window.__EVOV_LAST_INVENTORY__) {
       return window.__EVOV_LAST_INVENTORY__;
+    }
+    return null;
+  });
+
+  const [npc, setNpc] = useState<OverlayNpcState | null>(() => {
+    if (isNpcPreview) {
+      return PREVIEW_NPC_STATE;
+    }
+    if (typeof window !== 'undefined' && window.__EVOV_LAST_NPC__) {
+      return window.__EVOV_LAST_NPC__;
     }
     return null;
   });
@@ -95,8 +109,18 @@ export function useEvoVBridge() {
       }
     };
 
+    const npcHandler = (state: OverlayNpcState | null) => {
+      window.__EVOV_LAST_NPC__ = state;
+      if (state && state.type === 'npc_state') {
+        setNpc(state);
+      } else {
+        setNpc(null);
+      }
+    };
+
     window.__EVOV_HUD__ = hudHandler;
     window.__EVOV_INVENTORY__ = invHandler;
+    window.__EVOV_NPC__ = npcHandler;
     return () => {
       if (window.__EVOV_HUD__ === hudHandler) {
         delete window.__EVOV_HUD__;
@@ -104,8 +128,11 @@ export function useEvoVBridge() {
       if (window.__EVOV_INVENTORY__ === invHandler) {
         delete window.__EVOV_INVENTORY__;
       }
+      if (window.__EVOV_NPC__ === npcHandler) {
+        delete window.__EVOV_NPC__;
+      }
     };
   }, [isBrowserPreview]);
 
-  return { hud, inventory, sendCommand, connected: hud !== null };
+  return { hud, inventory, npc, setNpc, isNpcPreview, sendCommand, connected: hud !== null };
 }

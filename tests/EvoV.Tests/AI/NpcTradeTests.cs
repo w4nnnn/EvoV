@@ -184,10 +184,11 @@ namespace EvoV.Tests.AI
             Assert.True(NpcTradeEvaluator.ComputeTradeBounds(NpcTradeDirection.PlayerSellsToNpc, "ammo_pistol", 1, gangLowTrust).IsRejectedByRole);
             Assert.True(NpcTradeEvaluator.ComputeTradeBounds(NpcTradeDirection.PlayerSellsToNpc, "armor", 1, gangLowTrust).IsRejectedByRole);
 
-            // High-trust gang accepts weapon, ammo, armor (and uses transfer when price > pocket)
+            // High-trust gang accepts weapon, ammo, armor (illegal weapon pays DirtyMoney, cash only)
             NpcTradeBounds gangWeapon = NpcTradeEvaluator.ComputeTradeBounds(NpcTradeDirection.PlayerSellsToNpc, "weapon_pistol", 1, gangHighTrust);
             Assert.False(gangWeapon.IsRejectedByRole);
-            Assert.Equal(NpcTradePaymentMethod.BankTransfer, gangWeapon.SuggestedPaymentMethod);
+            Assert.Equal(NpcTradePaymentMethod.DirtyMoney, gangWeapon.SuggestedPaymentMethod);
+            Assert.True(gangWeapon.MaxAcceptablePrice <= gangHighTrust.NpcPocketCash);
 
             // Trusted Security accepts armor, rejects weapon
             Assert.False(NpcTradeEvaluator.ComputeTradeBounds(NpcTradeDirection.PlayerSellsToNpc, "armor", 1, securityTrusted).IsRejectedByRole);
@@ -439,6 +440,70 @@ namespace EvoV.Tests.AI
             Assert.Equal(10, NpcTradeEvaluator.ComputeLootableCashAddedToNpc(50));
             Assert.Equal(20, NpcTradeEvaluator.ComputeLootableCashAddedToNpc(100));
             Assert.Equal(20, NpcTradeEvaluator.ComputeLootableCashAddedToNpc(1500));
+        }
+
+        [Fact]
+        public void IllegalSell_RequiresDirtyMoneyCashAndRejectsBankTransfer()
+        {
+            var gang = new NpcContextSnapshot
+            {
+                Archetype = NpcArchetype.GangMember,
+                TrustScore = 60,
+                NpcPocketCash = 200,
+                NpcHasPhone = true,
+                PlayerHasPhone = true
+            };
+
+            Assert.True(NpcTradeEvaluator.TryResolvePaymentMethod(NpcTradeDirection.PlayerSellsToNpc, 180, gang, out NpcTradePaymentMethod m1, out _, isIllegalItem: true));
+            Assert.Equal(NpcTradePaymentMethod.DirtyMoney, m1);
+
+            Assert.False(NpcTradeEvaluator.TryResolvePaymentMethod(NpcTradeDirection.PlayerSellsToNpc, 350, gang, out _, out string reason, isIllegalItem: true));
+            Assert.Contains("uang kotor", reason, System.StringComparison.OrdinalIgnoreCase);
+        }
+
+        [Fact]
+        public void SocioTierTransferLimits_PocketCapacity_AndGiftTrustAntiSpam()
+        {
+            var lowCiv = new NpcContextSnapshot { Archetype = NpcArchetype.Civilian, SocioTier = NpcSocioTier.Low, NpcHasPhone = true };
+            var midCiv = new NpcContextSnapshot { Archetype = NpcArchetype.Civilian, SocioTier = NpcSocioTier.Mid, NpcHasPhone = true };
+            var highCiv = new NpcContextSnapshot { Archetype = NpcArchetype.Civilian, SocioTier = NpcSocioTier.High, NpcHasPhone = true };
+
+            Assert.Equal(300, NpcTradeEvaluator.GetNpcTransferLimit(lowCiv));
+            Assert.Equal(1000, NpcTradeEvaluator.GetNpcTransferLimit(midCiv));
+            Assert.Equal(3500, NpcTradeEvaluator.GetNpcTransferLimit(highCiv));
+
+            var pocket = new System.Collections.Generic.Dictionary<string, int>(System.StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < NpcTradeEvaluator.MaxNpcPocketSlots; i++)
+            {
+                pocket[$"item_{i}"] = 1;
+            }
+            // Full 10 unique slots rejects new item, allows stacking existing item within 12kg
+            Assert.Equal(0, NpcTradeEvaluator.ComputeMaxNpcPocketAddQty(pocket, "new_item", 500f, _ => 500f, 5));
+            Assert.Equal(5, NpcTradeEvaluator.ComputeMaxNpcPocketAddQty(pocket, "item_0", 500f, _ => 500f, 5));
+
+            // Weight cap 12 kg (12000g)
+            var heavyPocket = new System.Collections.Generic.Dictionary<string, int>(System.StringComparer.OrdinalIgnoreCase) { ["medkit"] = 5 }; // 10 kg
+            Assert.Equal(1, NpcTradeEvaluator.ComputeMaxNpcPocketAddQty(heavyPocket, "medkit", 2000f, _ => 2000f, 4));
+
+            // Gift trust anti-spam
+            long t0 = 500_000L;
+            int firstGain = NpcTradeEvaluator.ComputeGiftTrustGain(150, 0, 0, t0);
+            int spamGain = NpcTradeEvaluator.ComputeGiftTrustGain(150, firstGain, t0, t0 + 10_000L);
+            Assert.True(firstGain >= 4);
+            Assert.True(spamGain < firstGain);
+            Assert.Equal(0, NpcTradeEvaluator.ComputeGiftTrustGain(500, NpcTradeEvaluator.MaxGiftTrustPerNpc, 0, t0));
+        }
+
+        [Fact]
+        public void GenerateInitialNpcInventory_ScalesVarietyAndQuantityBySocioTier()
+        {
+            var low = NpcInteractionEngine.GenerateInitialNpcInventory(101, 0x1111u, NpcArchetype.Civilian, NpcSocioTier.Low);
+            var high = NpcInteractionEngine.GenerateInitialNpcInventory(102, 0x2222u, NpcArchetype.Civilian, NpcSocioTier.High);
+            var gang = NpcInteractionEngine.GenerateInitialNpcInventory(103, 0x3333u, NpcArchetype.GangMember, NpcSocioTier.HostileGang);
+
+            Assert.InRange(low.Count, 2, 4);
+            Assert.InRange(high.Count, 4, 6);
+            Assert.InRange(gang.Count, 3, 5);
         }
     }
 }

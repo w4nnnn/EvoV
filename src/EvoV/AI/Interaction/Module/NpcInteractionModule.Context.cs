@@ -452,7 +452,18 @@ namespace EvoV.AI
                 npcPocketCash = 0;
             }
 
-            string npcInventorySummary = BuildNpcInventorySummary(ped.Handle, modelHash, archetype);
+            NpcSocioTier socioTier = NpcSocioTier.Mid;
+            if (_npcRegistry != null && _npcRegistry.TryGetState(ped.Handle, out NpcTrackedState trackedTierState))
+            {
+                socioTier = trackedTierState.SocioTier;
+            }
+            else
+            {
+                bool isGangOrSec = archetype == NpcArchetype.GangMember || archetype == NpcArchetype.Security;
+                socioTier = NpcProfileClassifier.ClassifySocioTier(zoneCode, 4, npcPocketCash, isGangOrSec);
+            }
+
+            string npcInventorySummary = BuildNpcInventorySummary(ped.Handle, modelHash, archetype, socioTier);
             string memorySummary = _memoryByPedHandle.TryGetValue(ped.Handle, out string mem) ? mem : string.Empty;
             bool isSavedContact = _contactIdByPedHandle.ContainsKey(ped.Handle);
             string incident = DetectRecentWorldIncident(player, wantedLevel);
@@ -462,6 +473,7 @@ namespace EvoV.AI
                 PedHandle = ped.Handle,
                 ModelHash = modelHash,
                 Archetype = archetype,
+                SocioTier = socioTier,
                 Personality = personality,
                 IsFemale = isFemale,
                 NpcName = identity.Name,
@@ -534,15 +546,29 @@ namespace EvoV.AI
             };
         }
 
-        private Dictionary<string, int> GetOrInitNpcInventory(int pedHandle, uint modelHash, NpcArchetype archetype)
+        private Dictionary<string, int> GetOrInitNpcInventory(int pedHandle, uint modelHash, NpcArchetype archetype, NpcSocioTier socioTier = NpcSocioTier.Mid)
         {
             if (!_npcInventoryByPedHandle.TryGetValue(pedHandle, out Dictionary<string, int> pocket))
             {
-                pocket = NpcInteractionEngine.GenerateInitialNpcInventory(pedHandle, modelHash, archetype);
+                pocket = NpcInteractionEngine.GenerateInitialNpcInventory(pedHandle, modelHash, archetype, socioTier);
                 _npcInventoryByPedHandle[pedHandle] = pocket;
             }
 
             return pocket;
+        }
+
+        private float ResolveItemUnitWeightGrams(string defName)
+        {
+            if (_inventoryService != null &&
+                _inventoryService.Catalog != null &&
+                _inventoryService.Catalog.TryGet(defName, out ItemDef def) &&
+                def != null &&
+                def.WeightGrams > 0f)
+            {
+                return def.WeightGrams;
+            }
+
+            return 0f;
         }
 
         private string TakeItemFromNpcPocket(int pedHandle, uint modelHash, NpcArchetype archetype, string preferredDefName)
@@ -601,9 +627,9 @@ namespace EvoV.AI
             return Math.Max(0, Math.Min(100, (int)Math.Round(normalized * 100.0)));
         }
 
-        private string BuildNpcInventorySummary(int pedHandle, uint modelHash, NpcArchetype archetype)
+        private string BuildNpcInventorySummary(int pedHandle, uint modelHash, NpcArchetype archetype, NpcSocioTier socioTier = NpcSocioTier.Mid)
         {
-            Dictionary<string, int> pocket = GetOrInitNpcInventory(pedHandle, modelHash, archetype);
+            Dictionary<string, int> pocket = GetOrInitNpcInventory(pedHandle, modelHash, archetype, socioTier);
             if (pocket.Count == 0)
             {
                 return string.Empty;

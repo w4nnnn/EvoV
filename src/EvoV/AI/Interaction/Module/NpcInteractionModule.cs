@@ -6,6 +6,7 @@ using EvoV.Core;
 using EvoV.Diagnostics;
 using EvoV.GameBridge;
 using EvoV.Inventory;
+using EvoV.Overlay;
 using EvoV.Phone;
 using EvoV.UI;
 using GTA;
@@ -60,6 +61,17 @@ namespace EvoV.AI
         private readonly NpcInteractionUi _ui = new NpcInteractionUi();
         private readonly NpcAiChatClient _aiClient;
         private readonly Random _rng = new Random();
+        private readonly List<OverlayNpcMenuItem> _overlayMenuItemBuffer = new List<OverlayNpcMenuItem>(10);
+        private readonly List<OverlayNpcChatTurn> _overlayChatTurnBuffer = new List<OverlayNpcChatTurn>(4);
+        private readonly List<OverlayNpcTradeItem> _overlayTradeItemBuffer = new List<OverlayNpcTradeItem>(8);
+        private readonly List<OverlayNpcTradeOption> _overlayTradeOptionBuffer = new List<OverlayNpcTradeOption>(4);
+        private readonly InteractiveOverlaySession _dealOverlaySession = new InteractiveOverlaySession(openTimeScale: 1.0f);
+        private readonly EvoVUiCanvas _dealCursorCanvas = new EvoVUiCanvas();
+        private bool _dealWaitAcceptRelease;
+        private OverlayBridgeServer _overlayBridge;
+        private string _lastNpcOverlayJson;
+        private int _lastPromptAnchorXNorm = int.MinValue;
+        private int _lastPromptAnchorYNorm = int.MinValue;
 
         private readonly Dictionary<int, NpcCompanionRecord> _companions = new Dictionary<int, NpcCompanionRecord>();
         private readonly Dictionary<int, int> _companionBlips = new Dictionary<int, int>();
@@ -217,6 +229,28 @@ namespace EvoV.AI
 
         public int IntervalMs => 0;
 
+        public void SetOverlayBridge(OverlayBridgeServer bridge)
+        {
+            _overlayBridge = bridge;
+            _lastNpcOverlayJson = null;
+        }
+
+        private void ClearNpcOverlayState(bool isSandboxActive)
+        {
+            _dealOverlaySession.ApplyGameState(false);
+            _dealOverlaySession.NotifyClosedIfNeeded(_overlayBridge, OverlayInventorySnapshot.ClosedJson(isSandboxActive));
+            _dealWaitAcceptRelease = false;
+            _lastNpcOverlayJson = null;
+            _lastPromptAnchorXNorm = int.MinValue;
+            _lastPromptAnchorYNorm = int.MinValue;
+            if (_overlayBridge != null && _overlayBridge.HasConnectedClients)
+            {
+                string empty = OverlayNpcSnapshot.BuildEmptyJson(isSandboxActive);
+                _lastNpcOverlayJson = empty;
+                _overlayBridge.BroadcastJson(empty);
+            }
+        }
+
         public bool IsTypingChat => _isTypingChat && _activePed != null && _activeSnapshot != null;
 
         public bool IsPickingGive => _isPickingGive && _activePed != null && _activeSnapshot != null && _giveChoices.Count > 0;
@@ -228,6 +262,10 @@ namespace EvoV.AI
             IsPickingTrade ||
             IsHagglingTrade ||
             IsConfirmingAiTrade;
+
+        // All NPC interaction stages (World Prompt, Command Menu, Chat, Give, Trade, Haggle, AI Trade Confirm)
+        // are rendered by the React/Ultralight 3D Visor when connected (LemonUI remains as automatic fallback).
+        public bool IsLegacyModalOpen => false;
 
         public string CurrentContextPrompt { get; private set; }
 
@@ -303,12 +341,14 @@ namespace EvoV.AI
             _candidateDisplayName = string.Empty;
             _lastScanMs = 0;
             _lastCompanionTickMs = 0;
+            ClearNpcOverlayState(isSandboxActive: true);
         }
 
         public void OnSandboxExit()
         {
             CloseMenu(suppressCombat: false);
             _ui.ClearToast();
+            ClearNpcOverlayState(isSandboxActive: false);
             ReleaseAllCompanions();
             ClearApproachingContacts();
             _postRobberyReactions.Clear();

@@ -497,6 +497,7 @@ namespace EvoV
             _overlayBridge = new OverlayBridgeServer(_logger);
             _overlayBridge.Start();
             _inventoryService.SetOverlayBridge(_overlayBridge);
+            _npcInteractionModule.SetOverlayBridge(_overlayBridge);
             _mainMenu = new EvoVMainMenu(
                 _pool,
                 _config,
@@ -619,7 +620,9 @@ namespace EvoV
                     (_stashModule != null && _stashModule.IsOpen) ||
                     (_bankingModule != null && _bankingModule.IsOpen) ||
                     (_shopModule != null && _shopModule.IsOpen) ||
-                    (_npcInteractionModule != null && _npcInteractionModule.IsOpen) ||
+                    (_npcInteractionModule != null &&
+                     (_npcInteractionModule.IsLegacyModalOpen ||
+                      (_npcInteractionModule.IsOpen && (_overlayBridge == null || !_overlayBridge.HasConnectedClients)))) ||
                     (_interiorModule != null && _interiorModule.IsUnitPickerOpen) ||
                     (_fishingModule != null && _fishingModule.IsReeling);
 

@@ -108,47 +108,91 @@ namespace EvoV.AI
         }
 
         /// <summary>
-        /// Deterministically generates an NPC's own starting pocket inventory based on handle, model, and archetype.
+        /// Deterministically generates an NPC's own starting pocket inventory based on handle, model, archetype, and socio-tier.
         /// Uses valid EvoV catalog item IDs so items given to the player integrate directly with InventoryService.
         /// </summary>
-        public static Dictionary<string, int> GenerateInitialNpcInventory(int pedHandle, uint modelHash, NpcArchetype archetype)
+        public static Dictionary<string, int> GenerateInitialNpcInventory(
+            int pedHandle,
+            uint modelHash,
+            NpcArchetype archetype,
+            NpcSocioTier socioTier = NpcSocioTier.Mid)
         {
             var pocket = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             unchecked
             {
-                uint h = (uint)pedHandle * 2654435761u ^ (modelHash * 2246822519u) ^ ((uint)archetype * 374761393u);
-                int roll = (int)(h % 100u);
+                uint seed = (uint)pedHandle * 2654435761u ^ (modelHash * 2246822519u) ^ ((uint)archetype * 374761393u) ^ ((uint)socioTier * 668265263u);
 
-                switch (archetype)
+                uint NextRand()
                 {
-                    case NpcArchetype.Worker:
-                        pocket["water"] = 1;
-                        if (roll < 55) pocket["snack"] = 1;
-                        if (roll >= 70) pocket["lockpick"] = 1;
-                        break;
+                    seed ^= seed << 13;
+                    seed ^= seed >> 17;
+                    seed ^= seed << 5;
+                    return seed;
+                }
 
-                    case NpcArchetype.GangMember:
-                        pocket["bandage"] = 1;
-                        if (roll < 60) pocket["energy_drink"] = 1;
-                        if (roll >= 65) pocket["painkillers"] = 1;
-                        break;
+                int NextRange(int minInclusive, int maxInclusive)
+                {
+                    if (maxInclusive <= minInclusive) return minInclusive;
+                    return minInclusive + (int)(NextRand() % (uint)(maxInclusive - minInclusive + 1));
+                }
 
-                    case NpcArchetype.Security:
-                        pocket["water"] = 1;
-                        pocket["bandage"] = 1;
-                        break;
+                void PickFromPool(string[] pool, int targetCount, int minQty, int maxQty)
+                {
+                    int attempts = 0;
+                    while (pocket.Count < targetCount && attempts < pool.Length * 3)
+                    {
+                        attempts++;
+                        string id = pool[NextRand() % (uint)pool.Length];
+                        if (pocket.ContainsKey(id))
+                        {
+                            continue;
+                        }
 
-                    case NpcArchetype.Police:
-                        pocket["coffee"] = 1;
-                        pocket["bandage"] = 1;
-                        break;
+                        int qty = id.StartsWith("ammo_", StringComparison.OrdinalIgnoreCase)
+                            ? NextRange(5, 20)
+                            : NextRange(minQty, maxQty);
+                        pocket[id] = qty;
+                    }
+                }
 
-                    default:
-                        if (roll < 45) pocket["water"] = 1;
-                        else if (roll < 75) pocket["coffee"] = 1;
-                        else pocket["burger"] = 1;
-                        if (roll % 3 == 0) pocket["snack"] = 1;
-                        break;
+                if (archetype == NpcArchetype.GangMember || socioTier == NpcSocioTier.HostileGang)
+                {
+                    string[] gangPool = { "bandage", "energy_drink", "painkillers", "medkit", "lockpick", "ammo_pistol", "ammo_smg", "burger", "water" };
+                    int count = NextRange(3, 5);
+                    pocket["bandage"] = NextRange(1, 3);
+                    PickFromPool(gangPool, count, 1, 5);
+                }
+                else if (archetype == NpcArchetype.Police || archetype == NpcArchetype.Security)
+                {
+                    string[] validDutyPool = { "coffee", "water", "bandage", "painkillers", "energy_drink", "snack", "flashlight" };
+                    int count = NextRange(2, 4);
+                    pocket[archetype == NpcArchetype.Police ? "coffee" : "water"] = NextRange(1, 2);
+                    PickFromPool(validDutyPool, count, 1, 3);
+                }
+                else if (socioTier == NpcSocioTier.High)
+                {
+                    string[] highPool = { "coffee", "energy_drink", "burger", "painkillers", "medkit", "repair_kit", "radio", "bandage", "water" };
+                    int count = NextRange(4, 6);
+                    PickFromPool(highPool, count, 1, 5);
+                }
+                else if (socioTier == NpcSocioTier.Low)
+                {
+                    string[] lowPool = { "water", "snack", "coffee", "burger", "fishing_bait", "bandage", "rope" };
+                    int count = NextRange(2, 4);
+                    PickFromPool(lowPool, count, 1, 3);
+                }
+                else
+                {
+                    // Mid tier (Civilian / Worker)
+                    string[] midPool = archetype == NpcArchetype.Worker
+                        ? new[] { "water", "snack", "coffee", "burger", "bandage", "repair_kit", "rope", "flashlight", "energy_drink" }
+                        : new[] { "water", "snack", "coffee", "burger", "bandage", "painkillers", "energy_drink", "flashlight", "fishing_bait" };
+                    int count = NextRange(3, 5);
+                    if (archetype == NpcArchetype.Worker)
+                    {
+                        pocket["water"] = NextRange(1, 3);
+                    }
+                    PickFromPool(midPool, count, 1, 4);
                 }
             }
 

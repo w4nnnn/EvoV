@@ -21,7 +21,8 @@ namespace EvoV.AI
     public enum NpcTradePaymentMethod
     {
         Cash = 0,
-        BankTransfer = 1
+        BankTransfer = 1,
+        DirtyMoney = 2
     }
 
     public readonly struct NpcTradeProposal
@@ -169,8 +170,10 @@ namespace EvoV.AI
     /// </summary>
     public static class NpcTradeEvaluator
     {
-        public const int MaxTradeQuantity = 10;
-        public const int MaxSingleTradePrice = 5000;
+        public const int MaxTradeQuantity = 50;
+        public const int MaxSingleTradePrice = 25000;
+        public const int MaxNpcPocketSlots = 10;
+        public const float MaxNpcPocketWeightGrams = 12000f;
 
         public const int WeaponMinTrust = 40;
         public const int AmmoMinTrust = 20;
@@ -180,6 +183,97 @@ namespace EvoV.AI
         public const long TradeTrustCooldownMs = 300_000L;
         public const int MaxTradeTrustPerNpc = 8;
         public const long TradeLockoutDurationMs = 180_000L;
+        public const int MaxGiftTrustPerNpc = 12;
+        public const long GiftTrustCooldownMs = 180_000L;
+
+        public static float ComputeNpcPocketWeightGrams(
+            System.Collections.Generic.IDictionary<string, int> pocket,
+            Func<string, float> unitWeightGramsResolver)
+        {
+            if (pocket == null || pocket.Count == 0 || unitWeightGramsResolver == null)
+            {
+                return 0f;
+            }
+
+            float total = 0f;
+            foreach (System.Collections.Generic.KeyValuePair<string, int> kv in pocket)
+            {
+                if (string.IsNullOrWhiteSpace(kv.Key) || kv.Value <= 0)
+                {
+                    continue;
+                }
+
+                float w = unitWeightGramsResolver(kv.Key);
+                if (w > 0f)
+                {
+                    total += w * kv.Value;
+                }
+            }
+
+            return total;
+        }
+
+        public static int ComputeMaxNpcPocketAddQty(
+            System.Collections.Generic.IDictionary<string, int> pocket,
+            string itemDefName,
+            float unitWeightGrams,
+            Func<string, float> unitWeightGramsResolver,
+            int maxDesired)
+        {
+            if (maxDesired <= 0 || string.IsNullOrWhiteSpace(itemDefName))
+            {
+                return 0;
+            }
+
+            if (pocket != null)
+            {
+                bool alreadyHasSlot = pocket.TryGetValue(itemDefName, out int existing) && existing > 0;
+                if (!alreadyHasSlot && pocket.Count >= MaxNpcPocketSlots)
+                {
+                    return 0;
+                }
+            }
+
+            float currentWeight = ComputeNpcPocketWeightGrams(pocket, unitWeightGramsResolver);
+            float remainingWeight = Math.Max(0f, MaxNpcPocketWeightGrams - currentWeight);
+            if (unitWeightGrams > 0f)
+            {
+                int byWeight = (int)Math.Floor((remainingWeight + 0.01f) / unitWeightGrams);
+                return Math.Max(0, Math.Min(maxDesired, byWeight));
+            }
+
+            return maxDesired;
+        }
+
+        public static int ComputeGiftTrustGain(int totalGiftValue, int priorGiftTrustEarned, long lastGiftTrustMs, long nowMs)
+        {
+            if (totalGiftValue <= 0)
+            {
+                return 0;
+            }
+
+            int remainingCap = MaxGiftTrustPerNpc - Math.Max(0, priorGiftTrustEarned);
+            if (remainingCap <= 0)
+            {
+                return 0;
+            }
+
+            int rawGain = totalGiftValue < 25 ? 1
+                : (totalGiftValue < 100 ? 2
+                : (totalGiftValue < 300 ? 4 : 6));
+
+            // Diminishing returns when gifting repeatedly within cooldown window
+            if (lastGiftTrustMs > 0 && nowMs >= lastGiftTrustMs && (nowMs - lastGiftTrustMs) < GiftTrustCooldownMs)
+            {
+                rawGain = Math.Max(0, rawGain / 3);
+            }
+            else if (priorGiftTrustEarned >= 6)
+            {
+                rawGain = Math.Max(1, rawGain / 2);
+            }
+
+            return Math.Min(rawGain, remainingCap);
+        }
 
         public static bool IsRestrictedWeapon(string itemDefName)
         {
@@ -377,8 +471,7 @@ namespace EvoV.AI
                 return 0;
             }
 
-            if (ctx.Archetype == NpcArchetype.Security ||
-                (ctx.IsSavedContact && ctx.TrustScore >= 30 && ctx.Archetype != NpcArchetype.Police))
+            if (ctx.Archetype == NpcArchetype.Security)
             {
                 return 2500;
             }
@@ -393,7 +486,26 @@ namespace EvoV.AI
                 return 1000;
             }
 
-            return 300;
+            int tierLimit;
+            switch (ctx.SocioTier)
+            {
+                case NpcSocioTier.High:
+                    tierLimit = 3500;
+                    break;
+                case NpcSocioTier.Mid:
+                    tierLimit = 1000;
+                    break;
+                default:
+                    tierLimit = 300;
+                    break;
+            }
+
+            if (ctx.IsSavedContact && ctx.TrustScore >= 30)
+            {
+                return Math.Max(tierLimit, 2500);
+            }
+
+            return tierLimit;
         }
 
         public static int GetRemainingNpcTransferLimit(NpcContextSnapshot ctx)
@@ -450,7 +562,8 @@ namespace EvoV.AI
             int price,
             NpcContextSnapshot ctx,
             out NpcTradePaymentMethod method,
-            out string failureReason)
+            out string failureReason,
+            bool isIllegalItem = false)
         {
             method = NpcTradePaymentMethod.Cash;
             failureReason = string.Empty;
@@ -458,11 +571,27 @@ namespace EvoV.AI
             int safePrice = Math.Max(1, price);
             if (ctx == null)
             {
+                if (direction == NpcTradeDirection.PlayerSellsToNpc && isIllegalItem)
+                {
+                    method = NpcTradePaymentMethod.DirtyMoney;
+                }
                 return true;
             }
 
             if (direction == NpcTradeDirection.PlayerSellsToNpc)
             {
+                if (isIllegalItem)
+                {
+                    if (ctx.NpcPocketCash >= safePrice)
+                    {
+                        method = NpcTradePaymentMethod.DirtyMoney;
+                        return true;
+                    }
+
+                    failureReason = $"Uang tunai NPC kurang (tersedia ${ctx.NpcPocketCash}) — barang ilegal hanya bisa dibayar tunai uang kotor.";
+                    return false;
+                }
+
                 if (ctx.NpcPocketCash >= safePrice)
                 {
                     method = NpcTradePaymentMethod.Cash;
@@ -744,9 +873,9 @@ namespace EvoV.AI
                 int rawMax = Math.Max(1, (int)Math.Floor(totalBase * ceilMult));
                 int rawOpening = Math.Max(1, Math.Min(rawMax, (int)Math.Round(totalBase * openMult)));
 
-                // NPC spending capacity: pocket cash, or remaining cumulative bank transfer budget
+                // NPC spending capacity: illegal items are paid strictly in cash (DirtyMoney), no bank transfer.
                 int maxSpendingPower = npcCash;
-                if (canTransfer)
+                if (!isIllegal && canTransfer)
                 {
                     maxSpendingPower = Math.Max(maxSpendingPower, GetRemainingNpcTransferLimit(ctx));
                 }
@@ -759,9 +888,11 @@ namespace EvoV.AI
                 }
 
                 int minReasonable = Math.Max(1, Math.Min(cappedOpening, (int)Math.Round(totalBase * 0.35)));
-                NpcTradePaymentMethod suggested = (cappedOpening > npcCash && canTransfer)
-                    ? NpcTradePaymentMethod.BankTransfer
-                    : NpcTradePaymentMethod.Cash;
+                NpcTradePaymentMethod suggested = isIllegal
+                    ? NpcTradePaymentMethod.DirtyMoney
+                    : ((cappedOpening > npcCash && canTransfer)
+                        ? NpcTradePaymentMethod.BankTransfer
+                        : NpcTradePaymentMethod.Cash);
 
                 return new NpcTradeBounds(unitBase, Math.Max(1, cappedOpening), minReasonable, cappedMax, maxPatience, isIllegal, false, string.Empty, suggested);
             }
@@ -876,10 +1007,12 @@ namespace EvoV.AI
                 // Player sells to NPC
                 if (safeProposed <= bounds.MaxAcceptablePrice)
                 {
-                    bool viaTransfer = ctx != null && safeProposed > ctx.NpcPocketCash;
-                    string acceptMsg = viaTransfer
-                        ? $"Sip, saya ambil {itemLabel}-nya ${safeProposed}, langsung saya transfer ya!"
-                        : $"Sip, saya ambil {itemLabel}-nya seharga ${safeProposed}!";
+                    bool viaTransfer = !bounds.IsIllegalItem && ctx != null && safeProposed > ctx.NpcPocketCash;
+                    string acceptMsg = bounds.IsIllegalItem
+                        ? $"Sip, saya ambil {itemLabel}-nya ${safeProposed} pakai uang kotor!"
+                        : (viaTransfer
+                            ? $"Sip, saya ambil {itemLabel}-nya ${safeProposed}, langsung saya transfer ya!"
+                            : $"Sip, saya ambil {itemLabel}-nya seharga ${safeProposed}!");
                     return new NpcTradeHaggleResult(
                         NpcTradeStatus.Accepted,
                         safeProposed,
