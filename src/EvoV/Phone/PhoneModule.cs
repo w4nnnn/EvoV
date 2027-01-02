@@ -1489,41 +1489,10 @@ namespace EvoV.Phone
         }
 
         private static bool TryReadPhoneCmdString(string json, string key, out string value)
-        {
-            value = null;
-            string token = "\"" + key + "\"";
-            int keyIdx = json.IndexOf(token, StringComparison.Ordinal);
-            if (keyIdx < 0) return false;
-            int colonIdx = json.IndexOf(':', keyIdx + token.Length);
-            if (colonIdx < 0) return false;
-            int startQuote = json.IndexOf('"', colonIdx + 1);
-            if (startQuote < 0) return false;
-            int endQuote = json.IndexOf('"', startQuote + 1);
-            if (endQuote < 0) return false;
-            value = json.Substring(startQuote + 1, endQuote - startQuote - 1);
-            return true;
-        }
+            => OverlayHudSnapshot.TryReadJsonString(json, key, out value);
 
         private static bool TryReadPhoneCmdInt(string json, string key, out int value)
-        {
-            value = 0;
-            string token = "\"" + key + "\"";
-            int keyIdx = json.IndexOf(token, StringComparison.Ordinal);
-            if (keyIdx < 0) return false;
-            int colonIdx = json.IndexOf(':', keyIdx + token.Length);
-            if (colonIdx < 0) return false;
-            int i = colonIdx + 1;
-            while (i < json.Length && (json[i] == ' ' || json[i] == '\t')) i++;
-            int start = i;
-            if (i < json.Length && json[i] == '-') i++;
-            while (i < json.Length && json[i] >= '0' && json[i] <= '9') i++;
-            if (i == start) return false;
-            return int.TryParse(
-                json.Substring(start, i - start),
-                System.Globalization.NumberStyles.Integer,
-                System.Globalization.CultureInfo.InvariantCulture,
-                out value);
-        }
+            => OverlayHudSnapshot.TryReadJsonInt(json, key, out value);
 
         private static string BuildCallGreeting(PhoneNpcContact contact, int hour)
         {

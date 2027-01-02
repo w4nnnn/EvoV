@@ -28,13 +28,13 @@ namespace EvoV.Overlay
         private readonly EvoVLogger _logger;
         private readonly object _clientsLock = new object();
         private readonly List<ClientConnection> _clients = new List<ClientConnection>();
+        private readonly Dictionary<string, string> _lastBroadcastByType = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private readonly ConcurrentQueue<string> _incomingCommands = new ConcurrentQueue<string>();
 
         private TcpListener _listener;
         private Thread _acceptThread;
         private volatile bool _running;
         private volatile bool _disposed;
-        private volatile string _lastBroadcastJson;
 
         public OverlayBridgeServer(EvoVLogger logger = null)
         {
@@ -113,11 +113,18 @@ namespace EvoV.Overlay
                 return;
             }
 
-            _lastBroadcastJson = json;
+            string msgType = ExtractMessageType(json);
+            bool cacheable = !string.Equals(msgType, "cursor_state", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(msgType, "npc_anchor", StringComparison.OrdinalIgnoreCase);
 
             ClientConnection[] snapshot;
             lock (_clientsLock)
             {
+                if (cacheable)
+                {
+                    _lastBroadcastByType[msgType ?? "default"] = json;
+                }
+
                 if (_clients.Count == 0)
                 {
                     return;
@@ -206,9 +213,18 @@ namespace EvoV.Overlay
                 NetworkStream stream = tcp.GetStream();
                 stream.ReadTimeout = 5000;
 
-                string request = ReadHttpHeaders(stream);
+                string request = ReadHttpHeaders(stream, out byte[] leftover, out int leftoverCount);
                 if (string.IsNullOrEmpty(request))
                 {
+                    return;
+                }
+
+                // Reject browser-originated upgrades (CSWSH protection); native Rust overlay sends no Origin.
+                string origin = WebSocketProtocol.ExtractHeaderValue(request, "Origin");
+                if (!string.IsNullOrEmpty(origin))
+                {
+                    byte[] forbidden = Encoding.ASCII.GetBytes("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+                    stream.Write(forbidden, 0, forbidden.Length);
                     return;
                 }
 
@@ -235,6 +251,7 @@ namespace EvoV.Overlay
                 stream.WriteTimeout = ClientWriteTimeoutMs;
                 conn = new ClientConnection(tcp, stream);
 
+                List<string> initialPayloads = null;
                 lock (_clientsLock)
                 {
                     if (_disposed)
@@ -242,18 +259,38 @@ namespace EvoV.Overlay
                         return;
                     }
                     _clients.Add(conn);
+                    if (_lastBroadcastByType.Count > 0)
+                    {
+                        initialPayloads = new List<string>(_lastBroadcastByType.Count);
+                        if (_lastBroadcastByType.TryGetValue("hud_state", out string hudJson))
+                        {
+                            initialPayloads.Add(hudJson);
+                        }
+                        foreach (KeyValuePair<string, string> kv in _lastBroadcastByType)
+                        {
+                            if (!string.Equals(kv.Key, "hud_state", StringComparison.OrdinalIgnoreCase))
+                            {
+                                initialPayloads.Add(kv.Value);
+                            }
+                        }
+                    }
                 }
 
                 _logger?.Info(ComponentName, $"Overlay client connected (active={ClientCount}).");
 
-                // Immediately push latest HUD snapshot so the overlay renders without waiting for next change.
-                string initialJson = _lastBroadcastJson;
-                if (!string.IsNullOrEmpty(initialJson))
+                // Replay latest cached snapshot per message type so reconnects restore full UI state.
+                if (initialPayloads != null)
                 {
-                    conn.TrySendRaw(WebSocketProtocol.EncodeTextFrame(initialJson));
+                    for (int i = 0; i < initialPayloads.Count; i++)
+                    {
+                        if (!conn.TrySendRaw(WebSocketProtocol.EncodeTextFrame(initialPayloads[i])))
+                        {
+                            return;
+                        }
+                    }
                 }
 
-                ReadClientFrames(conn);
+                ReadClientFrames(conn, leftover, leftoverCount);
             }
             catch (IOException)
             {
@@ -283,15 +320,16 @@ namespace EvoV.Overlay
             }
         }
 
-        private void ReadClientFrames(ClientConnection conn)
+        private void ReadClientFrames(ClientConnection conn, byte[] leftover, int leftoverCount)
         {
             NetworkStream stream = conn.Stream;
+            int leftoverPos = 0;
             byte[] header = new byte[2];
             byte[] maskKey = new byte[4];
 
             while (_running && !_disposed && !conn.IsClosed)
             {
-                if (!ReadExact(stream, header, 0, 2))
+                if (!ReadExact(stream, leftover, ref leftoverPos, leftoverCount, header, 0, 2))
                 {
                     break;
                 }
@@ -303,13 +341,13 @@ namespace EvoV.Overlay
                 if (payloadLen == 126)
                 {
                     byte[] ext = new byte[2];
-                    if (!ReadExact(stream, ext, 0, 2)) break;
+                    if (!ReadExact(stream, leftover, ref leftoverPos, leftoverCount, ext, 0, 2)) break;
                     payloadLen = (ext[0] << 8) | ext[1];
                 }
                 else if (payloadLen == 127)
                 {
                     byte[] ext = new byte[8];
-                    if (!ReadExact(stream, ext, 0, 8)) break;
+                    if (!ReadExact(stream, leftover, ref leftoverPos, leftoverCount, ext, 0, 8)) break;
                     payloadLen = 0;
                     for (int i = 0; i < 8; i++)
                     {
@@ -322,13 +360,13 @@ namespace EvoV.Overlay
                     break;
                 }
 
-                if (masked && !ReadExact(stream, maskKey, 0, 4))
+                if (masked && !ReadExact(stream, leftover, ref leftoverPos, leftoverCount, maskKey, 0, 4))
                 {
                     break;
                 }
 
                 byte[] payload = payloadLen > 0 ? new byte[payloadLen] : Array.Empty<byte>();
-                if (payloadLen > 0 && !ReadExact(stream, payload, 0, (int)payloadLen))
+                if (payloadLen > 0 && !ReadExact(stream, leftover, ref leftoverPos, leftoverCount, payload, 0, (int)payloadLen))
                 {
                     break;
                 }
@@ -340,7 +378,7 @@ namespace EvoV.Overlay
 
                 if (opcode == 0x08) // Close
                 {
-                    conn.TrySendRaw(WebSocketProtocol.EncodeFrame(0x08, Array.Empty<byte>()));
+                    conn.TrySendImmediate(WebSocketProtocol.EncodeFrame(0x08, Array.Empty<byte>()));
                     break;
                 }
 
@@ -361,8 +399,10 @@ namespace EvoV.Overlay
             }
         }
 
-        private static string ReadHttpHeaders(NetworkStream stream)
+        private static string ReadHttpHeaders(NetworkStream stream, out byte[] leftover, out int leftoverCount)
         {
+            leftover = null;
+            leftoverCount = 0;
             byte[] buffer = new byte[4096];
             int total = 0;
             while (total < buffer.Length)
@@ -374,20 +414,60 @@ namespace EvoV.Overlay
                 }
 
                 total += read;
-                string text = Encoding.ASCII.GetString(buffer, 0, total);
-                if (text.IndexOf("\r\n\r\n", StringComparison.Ordinal) >= 0)
+                int hdrEnd = FindHeaderEnd(buffer, total);
+                if (hdrEnd >= 0)
                 {
-                    return text;
+                    int bodyStart = hdrEnd + 4;
+                    if (total > bodyStart)
+                    {
+                        leftoverCount = total - bodyStart;
+                        leftover = new byte[leftoverCount];
+                        Buffer.BlockCopy(buffer, bodyStart, leftover, 0, leftoverCount);
+                    }
+                    return Encoding.ASCII.GetString(buffer, 0, bodyStart);
                 }
             }
 
             return null;
         }
 
-        private static bool ReadExact(Stream stream, byte[] buffer, int offset, int count)
+        private static int FindHeaderEnd(byte[] buffer, int length)
+        {
+            for (int i = 0; i <= length - 4; i++)
+            {
+                if (buffer[i] == '\r' && buffer[i + 1] == '\n' && buffer[i + 2] == '\r' && buffer[i + 3] == '\n')
+                {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        private static string ExtractMessageType(string json)
+        {
+            const string token = "\"type\":\"";
+            int idx = json.IndexOf(token, StringComparison.OrdinalIgnoreCase);
+            if (idx < 0)
+            {
+                return null;
+            }
+            int start = idx + token.Length;
+            int end = json.IndexOf('"', start);
+            return end > start ? json.Substring(start, end - start) : null;
+        }
+
+        private static bool ReadExact(Stream stream, byte[] leftover, ref int leftoverPos, int leftoverCount, byte[] buffer, int offset, int count)
         {
             int remaining = count;
             int pos = offset;
+            if (leftover != null && leftoverPos < leftoverCount)
+            {
+                int take = Math.Min(remaining, leftoverCount - leftoverPos);
+                Buffer.BlockCopy(leftover, leftoverPos, buffer, pos, take);
+                leftoverPos += take;
+                pos += take;
+                remaining -= take;
+            }
             while (remaining > 0)
             {
                 int read = stream.Read(buffer, pos, remaining);
@@ -443,14 +523,24 @@ namespace EvoV.Overlay
 
         private sealed class ClientConnection
         {
+            private const int MaxPendingFrames = 32;
             private readonly TcpClient _tcp;
             private readonly object _sendLock = new object();
+            private readonly object _writeLock = new object();
+            private readonly Queue<byte[]> _sendQueue = new Queue<byte[]>(MaxPendingFrames);
+            private readonly ManualResetEventSlim _sendSignal = new ManualResetEventSlim(false);
             private volatile bool _closed;
 
             public ClientConnection(TcpClient tcp, NetworkStream stream)
             {
                 _tcp = tcp;
                 Stream = stream;
+                var sendThread = new Thread(SendLoop)
+                {
+                    IsBackground = true,
+                    Name = "EvoV-OverlayBridge-Send"
+                };
+                sendThread.Start();
             }
 
             public NetworkStream Stream { get; }
@@ -470,16 +560,74 @@ namespace EvoV.Overlay
                         return false;
                     }
 
+                    if (_sendQueue.Count >= MaxPendingFrames)
+                    {
+                        _sendQueue.Dequeue();
+                    }
+                    _sendQueue.Enqueue(bytes);
+                    _sendSignal.Set();
+                    return true;
+                }
+            }
+
+            public void TrySendImmediate(byte[] bytes)
+            {
+                if (_closed || bytes == null || bytes.Length == 0)
+                {
+                    return;
+                }
+
+                lock (_writeLock)
+                {
+                    if (_closed)
+                    {
+                        return;
+                    }
                     try
                     {
                         Stream.Write(bytes, 0, bytes.Length);
-                        return true;
                     }
                     catch
                     {
-                        _closed = true;
-                        return false;
+                        // Ignore write errors during close handshake
                     }
+                }
+            }
+
+            private void SendLoop()
+            {
+                try
+                {
+                    while (!_closed)
+                    {
+                        _sendSignal.Wait();
+                        while (!_closed)
+                        {
+                            byte[] frame;
+                            lock (_sendLock)
+                            {
+                                if (_sendQueue.Count == 0)
+                                {
+                                    _sendSignal.Reset();
+                                    break;
+                                }
+                                frame = _sendQueue.Dequeue();
+                            }
+
+                            lock (_writeLock)
+                            {
+                                if (_closed)
+                                {
+                                    break;
+                                }
+                                Stream.Write(frame, 0, frame.Length);
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                    Close();
                 }
             }
 
@@ -491,6 +639,11 @@ namespace EvoV.Overlay
                 }
 
                 _closed = true;
+                lock (_sendLock)
+                {
+                    _sendQueue.Clear();
+                    try { _sendSignal.Set(); } catch { }
+                }
                 try { Stream?.Close(); } catch { }
                 try { _tcp?.Close(); } catch { }
             }

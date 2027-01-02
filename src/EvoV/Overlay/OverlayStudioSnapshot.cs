@@ -192,32 +192,6 @@ namespace EvoV.Overlay
         }
 
         private static void AppendJsonString(StringBuilder sb, string value)
-        {
-            sb.Append('"');
-            if (!string.IsNullOrEmpty(value))
-            {
-                for (int i = 0; i < value.Length; i++)
-                {
-                    char c = value[i];
-                    if (c == '"' || c == '\\')
-                    {
-                        sb.Append('\\').Append(c);
-                    }
-                    else if (c == '\n')
-                    {
-                        sb.Append("\\n");
-                    }
-                    else if (c == '\r')
-                    {
-                        sb.Append("\\r");
-                    }
-                    else if (c >= 32)
-                    {
-                        sb.Append(c);
-                    }
-                }
-            }
-            sb.Append('"');
-        }
+            => OverlayHudSnapshot.AppendJsonString(sb, value);
     }
 }

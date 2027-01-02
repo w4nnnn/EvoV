@@ -156,12 +156,12 @@ pub fn spawn_bridge_thread() {
                     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
                     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
 
-                    if perform_ws_handshake(&mut stream, port).is_ok() {
+                    if let Ok(initial_buf) = perform_ws_handshake(&mut stream, port) {
                         connected = true;
                         // Short read poll lets us flush outgoing UI commands with <40ms latency
                         // while still dropping stale/half-open sockets after 2.5s of silence.
                         let _ = stream.set_read_timeout(Some(Duration::from_millis(40)));
-                        read_ws_loop(&mut stream);
+                        read_ws_loop(&mut stream, initial_buf);
                         // Disconnected: immediately hide overlay so it never overlaps fallback HUD
                         SANDBOX_ACTIVE.store(false, Ordering::Release);
                         HUD_VISIBLE.store(false, Ordering::Release);
@@ -363,14 +363,11 @@ fn publish_json(json: String) {
             return;
         }
         Some("cursor_state") => {
-            let active = top_level_bool(&json, "sandbox");
+            let active = SANDBOX_ACTIVE.load(Ordering::Acquire) || top_level_bool(&json, "sandbox");
             let menu_open = MENU_OPEN.load(Ordering::Acquire);
             let studio_open = STUDIO_OPEN.load(Ordering::Acquire);
             let interactive_open =
                 (active || menu_open || studio_open) && top_level_bool(&json, "interactiveOpen");
-            if active && !menu_open && !studio_open {
-                SANDBOX_ACTIVE.store(true, Ordering::Release);
-            }
             if !interactive_open {
                 FLAT_MODAL.store(false, Ordering::Release);
                 INVENTORY_OPEN.store(false, Ordering::Release);
@@ -626,7 +623,7 @@ fn parse_cursor_from_json(json: &str) {
     }
 }
 
-fn perform_ws_handshake(stream: &mut TcpStream, port: u16) -> Result<(), ()> {
+fn perform_ws_handshake(stream: &mut TcpStream, port: u16) -> Result<Vec<u8>, ()> {
     let req = format!(
         "GET / HTTP/1.1\r\n\
          Host: 127.0.0.1:{port}\r\n\
@@ -638,7 +635,7 @@ fn perform_ws_handshake(stream: &mut TcpStream, port: u16) -> Result<(), ()> {
     stream.write_all(req.as_bytes()).map_err(|_| ())?;
     stream.flush().map_err(|_| ())?;
 
-    let mut buf = [0u8; 1024];
+    let mut buf = [0u8; 2048];
     let mut total = 0usize;
     while total < buf.len() {
         let n = stream.read(&mut buf[total..]).map_err(|_| ())?;
@@ -646,17 +643,34 @@ fn perform_ws_handshake(stream: &mut TcpStream, port: u16) -> Result<(), ()> {
             return Err(());
         }
         total += n;
-        if let Ok(text) = std::str::from_utf8(&buf[..total]) {
-            if text.contains("\r\n\r\n") {
-                return if text.starts_with("HTTP/1.1 101") {
-                    Ok(())
-                } else {
-                    Err(())
-                };
+        if let Some(hdr_end) = buf[..total].windows(4).position(|w| w == b"\r\n\r\n") {
+            let header_text = std::str::from_utf8(&buf[..hdr_end]).map_err(|_| ())?;
+            if header_text.starts_with("HTTP/1.1 101") {
+                return Ok(buf[hdr_end + 4..total].to_vec());
             }
+            return Err(());
         }
     }
     Err(())
+}
+
+fn read_exact_buffered(
+    stream: &mut TcpStream,
+    buf: &[u8],
+    pos: &mut usize,
+    mut dst: &mut [u8],
+) -> Result<(), ()> {
+    if *pos < buf.len() {
+        let avail = (buf.len() - *pos).min(dst.len());
+        dst[..avail].copy_from_slice(&buf[*pos..*pos + avail]);
+        *pos += avail;
+        dst = &mut dst[avail..];
+    }
+    if dst.is_empty() {
+        Ok(())
+    } else {
+        stream.read_exact(dst).map_err(|_| ())
+    }
 }
 
 fn send_ws_text_frame(stream: &mut TcpStream, text: &str) -> Result<(), ()> {
@@ -682,9 +696,10 @@ fn send_ws_text_frame(stream: &mut TcpStream, text: &str) -> Result<(), ()> {
     stream.flush().map_err(|_| ())
 }
 
-fn read_ws_loop(stream: &mut TcpStream) {
+fn read_ws_loop(stream: &mut TcpStream, initial_buf: Vec<u8>) {
     let mut header = [0u8; 2];
     let mut last_rx = Instant::now();
+    let mut init_pos = 0usize;
 
     loop {
         for cmd in drain_outgoing() {
@@ -693,22 +708,28 @@ fn read_ws_loop(stream: &mut TcpStream) {
             }
         }
 
-        // Read first byte with short poll timeout; if we get a byte, read the rest of the frame.
-        match stream.read(&mut header[0..1]) {
-            Ok(0) => break,
-            Ok(_) => {}
-            Err(e) if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::TimedOut => {
-                if last_rx.elapsed() > Duration::from_millis(2500) {
-                    break;
+        // Consume any bytes coalesced with the HTTP 101 handshake first.
+        if init_pos < initial_buf.len() {
+            header[0] = initial_buf[init_pos];
+            init_pos += 1;
+        } else {
+            // Read first byte with short poll timeout; if we get a byte, read the rest of the frame.
+            match stream.read(&mut header[0..1]) {
+                Ok(0) => break,
+                Ok(_) => {}
+                Err(e) if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::TimedOut => {
+                    if last_rx.elapsed() > Duration::from_millis(2500) {
+                        break;
+                    }
+                    continue;
                 }
-                continue;
+                Err(_) => break,
             }
-            Err(_) => break,
         }
 
         // Once a frame starts, allow up to 1s for the remainder of the frame.
         let _ = stream.set_read_timeout(Some(Duration::from_millis(1000)));
-        if stream.read_exact(&mut header[1..2]).is_err() {
+        if read_exact_buffered(stream, &initial_buf, &mut init_pos, &mut header[1..2]).is_err() {
             break;
         }
 
@@ -718,13 +739,13 @@ fn read_ws_loop(stream: &mut TcpStream) {
 
         if len == 126 {
             let mut ext = [0u8; 2];
-            if stream.read_exact(&mut ext).is_err() {
+            if read_exact_buffered(stream, &initial_buf, &mut init_pos, &mut ext).is_err() {
                 break;
             }
             len = u16::from_be_bytes(ext) as usize;
         } else if len == 127 {
             let mut ext = [0u8; 8];
-            if stream.read_exact(&mut ext).is_err() {
+            if read_exact_buffered(stream, &initial_buf, &mut init_pos, &mut ext).is_err() {
                 break;
             }
             len = u64::from_be_bytes(ext) as usize;
@@ -735,12 +756,12 @@ fn read_ws_loop(stream: &mut TcpStream) {
         }
 
         let mut mask = [0u8; 4];
-        if masked && stream.read_exact(&mut mask).is_err() {
+        if masked && read_exact_buffered(stream, &initial_buf, &mut init_pos, &mut mask).is_err() {
             break;
         }
 
         let mut payload = vec![0u8; len];
-        if len > 0 && stream.read_exact(&mut payload).is_err() {
+        if len > 0 && read_exact_buffered(stream, &initial_buf, &mut init_pos, &mut payload).is_err() {
             break;
         }
 
@@ -836,5 +857,54 @@ mod tests {
         assert!(active);
         assert!((x - 0.42).abs() < 0.001);
         assert!((y - 0.61).abs() < 0.001);
+    }
+
+    #[test]
+    fn handshake_preserves_coalesced_binary_ws_frame() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let payload = br#"{"type":"hud_state","visible":true}"#;
+        let server = std::thread::spawn(move || {
+            let (mut srv, _) = listener.accept().unwrap();
+            let mut req = [0u8; 512];
+            let _ = srv.read(&mut req);
+            let mut resp = b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n".to_vec();
+            // Coalesce binary WS text frame (0x81 is invalid UTF-8) in the same write
+            resp.push(0x81);
+            resp.push(payload.len() as u8);
+            resp.extend_from_slice(payload);
+            srv.write_all(&resp).unwrap();
+            srv.flush().unwrap();
+        });
+
+        let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let leftover = perform_ws_handshake(&mut client, port).expect("handshake should succeed");
+        let mut pos = 0usize;
+        let mut hdr = [0u8; 2];
+        read_exact_buffered(&mut client, &leftover, &mut pos, &mut hdr).unwrap();
+        assert_eq!(hdr[0], 0x81);
+        assert_eq!(hdr[1] as usize, payload.len());
+        let mut body = vec![0u8; payload.len()];
+        read_exact_buffered(&mut client, &leftover, &mut pos, &mut body).unwrap();
+        assert_eq!(&body[..], payload);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn cursor_state_without_sandbox_does_not_enable_sandbox_in_story_mode() {
+        let _g = TEST_LOCK.lock().unwrap();
+        publish_json("null".to_string());
+        publish_json(r#"{"type":"menu_state","visible":true}"#.to_string());
+        assert!(!is_sandbox_active());
+        assert!(is_menu_open());
+
+        publish_json(r#"{"type":"cursor_state","interactiveOpen":true,"cursor":[1000,2000,0,0,0]}"#.to_string());
+        assert!(!is_sandbox_active());
+        assert!(is_interactive_open());
+
+        publish_json(r#"{"type":"menu_state","visible":false}"#.to_string());
+        publish_json(r#"{"type":"cursor_state","interactiveOpen":true,"cursor":[1000,2000,0,0,0]}"#.to_string());
+        assert!(!is_sandbox_active());
+        assert!(!is_interactive_open());
     }
 }

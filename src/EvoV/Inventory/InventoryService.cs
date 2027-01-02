@@ -708,63 +708,10 @@ namespace EvoV.Inventory
         }
 
         internal static bool TryReadJsonString(string json, string key, out string value)
-        {
-            value = null;
-            string token = "\"" + key + "\":\"";
-            int idx = json.IndexOf(token, StringComparison.OrdinalIgnoreCase);
-            if (idx < 0)
-            {
-                return false;
-            }
-
-            int start = idx + token.Length;
-            int end = json.IndexOf('"', start);
-            if (end <= start)
-            {
-                return false;
-            }
-
-            value = json.Substring(start, end - start);
-            return true;
-        }
+            => OverlayHudSnapshot.TryReadJsonString(json, key, out value);
 
         internal static bool TryReadJsonInt(string json, string key, out int value)
-        {
-            value = 0;
-            string token = "\"" + key + "\":";
-            int idx = json.IndexOf(token, StringComparison.OrdinalIgnoreCase);
-            if (idx < 0)
-            {
-                return false;
-            }
-
-            int pos = idx + token.Length;
-            while (pos < json.Length && (json[pos] == ' ' || json[pos] == '\t'))
-            {
-                pos++;
-            }
-
-            int start = pos;
-            if (pos < json.Length && json[pos] == '-')
-            {
-                pos++;
-            }
-            while (pos < json.Length && json[pos] >= '0' && json[pos] <= '9')
-            {
-                pos++;
-            }
-
-            if (pos <= start)
-            {
-                return false;
-            }
-
-            return int.TryParse(
-                json.Substring(start, pos - start),
-                System.Globalization.NumberStyles.Integer,
-                System.Globalization.CultureInfo.InvariantCulture,
-                out value);
-        }
+            => OverlayHudSnapshot.TryReadJsonInt(json, key, out value);
 
         /// <summary>
         /// Uses (or toggles equip/holster for) the stack in the given slot. Consumables

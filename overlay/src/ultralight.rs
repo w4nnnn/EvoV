@@ -461,6 +461,12 @@ impl WorkerState {
         let dirty = (self.api.surface_get_dirty_bounds)(surface);
         let is_empty = (self.api.int_rect_is_empty)(dirty);
         if is_empty && !self.force_full_upload {
+            if self.processed_gen > self.last_rendered_gen {
+                if let Ok(mut fb) = shared.lock() {
+                    fb.rendered_gen = self.processed_gen;
+                }
+                self.last_rendered_gen = self.processed_gen;
+            }
             return;
         }
 
@@ -721,6 +727,7 @@ impl UltralightHost {
             return;
         };
         if !fb.has_dirty || fb.width != self.width || fb.height != self.height || fb.row_bytes == 0 {
+            self.uploaded_gen = self.uploaded_gen.max(fb.rendered_gen);
             return;
         }
 

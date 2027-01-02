@@ -580,6 +580,145 @@ namespace EvoV.Overlay
             }
             sb.Append('"');
         }
+
+        public static bool TryReadJsonString(string json, string key, out string value)
+        {
+            value = null;
+            if (string.IsNullOrEmpty(json) || string.IsNullOrEmpty(key))
+            {
+                return false;
+            }
+
+            string token = "\"" + key + "\"";
+            int idx = json.IndexOf(token, StringComparison.OrdinalIgnoreCase);
+            if (idx < 0)
+            {
+                return false;
+            }
+
+            int pos = idx + token.Length;
+            while (pos < json.Length && (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\r' || json[pos] == '\n'))
+            {
+                pos++;
+            }
+            if (pos >= json.Length || json[pos] != ':')
+            {
+                return false;
+            }
+            pos++;
+            while (pos < json.Length && (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\r' || json[pos] == '\n'))
+            {
+                pos++;
+            }
+            if (pos >= json.Length || json[pos] != '"')
+            {
+                return false;
+            }
+            pos++;
+
+            var sb = new StringBuilder();
+            while (pos < json.Length)
+            {
+                char c = json[pos++];
+                if (c == '"')
+                {
+                    value = sb.ToString();
+                    return true;
+                }
+                if (c == '\\')
+                {
+                    if (pos >= json.Length)
+                    {
+                        return false;
+                    }
+                    char esc = json[pos++];
+                    switch (esc)
+                    {
+                        case '"': sb.Append('"'); break;
+                        case '\\': sb.Append('\\'); break;
+                        case '/': sb.Append('/'); break;
+                        case 'b': sb.Append('\b'); break;
+                        case 'f': sb.Append('\f'); break;
+                        case 'n': sb.Append('\n'); break;
+                        case 'r': sb.Append('\r'); break;
+                        case 't': sb.Append('\t'); break;
+                        case 'u':
+                            if (pos + 4 <= json.Length &&
+                                int.TryParse(json.Substring(pos, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int code))
+                            {
+                                sb.Append((char)code);
+                                pos += 4;
+                            }
+                            else
+                            {
+                                return false;
+                            }
+                            break;
+                        default:
+                            sb.Append(esc);
+                            break;
+                    }
+                }
+                else
+                {
+                    sb.Append(c);
+                }
+            }
+
+            return false;
+        }
+
+        public static bool TryReadJsonInt(string json, string key, out int value)
+        {
+            value = 0;
+            if (string.IsNullOrEmpty(json) || string.IsNullOrEmpty(key))
+            {
+                return false;
+            }
+
+            string token = "\"" + key + "\"";
+            int idx = json.IndexOf(token, StringComparison.OrdinalIgnoreCase);
+            if (idx < 0)
+            {
+                return false;
+            }
+
+            int pos = idx + token.Length;
+            while (pos < json.Length && (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\r' || json[pos] == '\n'))
+            {
+                pos++;
+            }
+            if (pos >= json.Length || json[pos] != ':')
+            {
+                return false;
+            }
+            pos++;
+            while (pos < json.Length && (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\r' || json[pos] == '\n'))
+            {
+                pos++;
+            }
+
+            int start = pos;
+            if (pos < json.Length && json[pos] == '-')
+            {
+                pos++;
+            }
+            while (pos < json.Length && json[pos] >= '0' && json[pos] <= '9')
+            {
+                pos++;
+            }
+
+            if (pos <= start)
+            {
+                return false;
+            }
+
+            return int.TryParse(
+                json.Substring(start, pos - start),
+                NumberStyles.Integer,
+                CultureInfo.InvariantCulture,
+                out value);
+        }
     }
 
     /// <summary>

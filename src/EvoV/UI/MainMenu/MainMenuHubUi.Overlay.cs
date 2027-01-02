@@ -204,6 +204,10 @@ namespace EvoV.UI
                         break;
 
                     case "menu_dev_action":
+                        if (!_host.DevModeEnabled)
+                        {
+                            break;
+                        }
                         if (InventoryService.TryReadJsonString(cmd, "devAction", out string devAction))
                         {
                             ExecuteOverlayDevAction(devAction);

@@ -264,5 +264,65 @@ namespace EvoV.Tests.Overlay
                 }
             }
         }
+
+        [Fact]
+        public async Task OverlayBridgeServer_RejectsBrowserOriginHeader()
+        {
+            using var server = new OverlayBridgeServer();
+            Assert.True(server.Start(17792));
+
+            using var client = new ClientWebSocket();
+            client.Options.SetRequestHeader("Origin", "https://evil.example");
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await Assert.ThrowsAnyAsync<Exception>(() =>
+                client.ConnectAsync(new Uri($"ws://127.0.0.1:{server.BoundPort}/"), cts.Token));
+        }
+
+        [Fact]
+        public async Task OverlayBridgeServer_ReplaysPerTypeSnapshotsWithoutCursorClobber()
+        {
+            using var server = new OverlayBridgeServer();
+            Assert.True(server.Start(17796));
+
+            server.BroadcastJson("{\"type\":\"hud_state\",\"visible\":true}");
+            server.BroadcastJson("{\"type\":\"menu_state\",\"visible\":true}");
+            server.BroadcastJson("{\"type\":\"cursor_state\",\"cursor\":[5000,5000,0,0,0]}");
+
+            using var client = new ClientWebSocket();
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await client.ConnectAsync(new Uri($"ws://127.0.0.1:{server.BoundPort}/"), cts.Token);
+
+            byte[] buf = new byte[4096];
+            var first = await client.ReceiveAsync(new ArraySegment<byte>(buf), cts.Token);
+            string msg1 = Encoding.UTF8.GetString(buf, 0, first.Count);
+            var second = await client.ReceiveAsync(new ArraySegment<byte>(buf), cts.Token);
+            string msg2 = Encoding.UTF8.GetString(buf, 0, second.Count);
+
+            Assert.Contains("\"type\":\"hud_state\"", msg1);
+            Assert.Contains("\"type\":\"menu_state\"", msg2);
+            await client.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", cts.Token);
+        }
+
+        [Fact]
+        public void TryReadJsonHelpers_HandleEscapesEmptyStringsAndInts()
+        {
+            string json = "{\"name\":\"Al \\\"Ace\\\" \\\\ \\u0041\",\"model\":\"\",\"slot\": -3}";
+            Assert.True(OverlayHudSnapshot.TryReadJsonString(json, "name", out string name));
+            Assert.Equal("Al \"Ace\" \\ A", name);
+
+            Assert.True(OverlayHudSnapshot.TryReadJsonString(json, "model", out string model));
+            Assert.Equal(string.Empty, model);
+
+            Assert.True(OverlayHudSnapshot.TryReadJsonInt(json, "slot", out int slot));
+            Assert.Equal(-3, slot);
+        }
+
+        [Fact]
+        public void BuildCursorOnlyJson_DoesNotForceSandboxTrue()
+        {
+            string cursorJson = OverlayInventorySnapshot.BuildCursorOnlyJson(5000, 2500, true, false, 0);
+            Assert.Contains("\"type\":\"cursor_state\"", cursorJson);
+            Assert.DoesNotContain("\"sandbox\"", cursorJson);
+        }
     }
 }

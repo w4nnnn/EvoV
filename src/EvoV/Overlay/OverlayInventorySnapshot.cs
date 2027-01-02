@@ -43,7 +43,7 @@ namespace EvoV.Overlay
             int wheelDelta)
         {
             var sb = new StringBuilder(96);
-            sb.Append("{\"type\":\"cursor_state\",\"sandbox\":true,\"interactiveOpen\":true,\"cursor\":[")
+            sb.Append("{\"type\":\"cursor_state\",\"interactiveOpen\":true,\"cursor\":[")
               .Append(cursorXNorm.ToString(CultureInfo.InvariantCulture)).Append(',')
               .Append(cursorYNorm.ToString(CultureInfo.InvariantCulture)).Append(',')
               .Append(leftDown ? '1' : '0').Append(',')
