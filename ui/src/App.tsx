@@ -8,6 +8,8 @@ import { FishingShopOverlay } from './components/FishingShopOverlay';
 import { NpcOverlay } from './components/NpcOverlay';
 import { NpcTradeOverlay } from './components/NpcTradeOverlay';
 import { PhoneOverlay } from './components/PhoneOverlay';
+import { MainMenuOverlay } from './components/MainMenuOverlay';
+import { CreatorStudioOverlay } from './components/CreatorStudioOverlay';
 import { BottomFeedbackDock, NotificationToastStack } from './components/ToastOverlay';
 import {
   PREVIEW_NPC_CHAT_STATE,
@@ -35,6 +37,8 @@ import {
 import './styles/inventory.css';
 import './styles/npc.css';
 import './styles/phone.css';
+import './styles/mainMenu.css';
+import './styles/studio.css';
 
 const PRELOAD_INVENTORY_ICONS: readonly string[] = [
   'cash', 'dirty_money', 'armor', 'bandage', 'medkit', 'painkillers',
@@ -118,6 +122,12 @@ export const App: React.FC = () => {
     phone,
     setPhone,
     isPhonePreview,
+    menu,
+    setMenu,
+    isMenuPreview,
+    studio,
+    setStudio,
+    isStudioPreview,
     sendCommand,
   } = useEvoVBridge();
   const [npcPreset, setNpcPreset] = useState<NpcPreviewPreset>('full');
@@ -248,6 +258,82 @@ export const App: React.FC = () => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isPhonePreview, setPhone]);
+
+  if (studio && studio.visible) {
+    return (
+      <CreatorStudioOverlay
+        studio={studio}
+        onSendCommand={sendCommand}
+        onPreviewUpdate={
+          isStudioPreview
+            ? (updater) => setStudio((prev) => (prev ? updater(prev) : prev))
+            : undefined
+        }
+      />
+    );
+  }
+
+  if (menu && menu.visible) {
+    return (
+      <>
+        <MainMenuOverlay
+          menu={menu}
+          onSendCommand={sendCommand}
+          onPreviewUpdate={
+            isMenuPreview
+              ? (updater) => setMenu((prev) => (prev ? updater(prev) : prev))
+              : undefined
+          }
+        />
+        {isMenuPreview && (
+          <div className="mm-preview-bar">
+            <span className="mm-preview-label">Preview F7 Menu</span>
+            <button
+              type="button"
+              className={`mm-pill ${menu.sandbox ? 'mm-pill--active' : ''}`}
+              onClick={() =>
+                setMenu((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        sandbox: !prev.sandbox,
+                        profiles: prev.profiles.map((p, idx) => ({
+                          ...p,
+                          isActiveInSandbox: !prev.sandbox && idx === 0,
+                          isLastPlayed: prev.sandbox && idx === 0,
+                        })),
+                      }
+                    : prev,
+                )
+              }
+            >
+              {menu.sandbox ? 'Mode: Sandbox' : 'Mode: Cerita'}
+            </button>
+            <button
+              type="button"
+              className="mm-pill"
+              onClick={() =>
+                setMenu((prev) => {
+                  if (!prev) return prev;
+                  if (prev.profiles.length > 6) {
+                    return { ...prev, profiles: prev.profiles.slice(0, 4) };
+                  }
+                  const extra = [
+                    { id: 'prof_5', name: 'Dimas Arya', gender: 'male' as const, cash: 500, bank: 2100, metaLine: 'Pria • Sandy Shores • 3j main', isActiveInSandbox: false, isLastPlayed: false },
+                    { id: 'prof_6', name: 'Laras Putri', gender: 'female' as const, cash: 120, bank: 8400, metaLine: 'Wanita • Vinewood • 9j main', isActiveInSandbox: false, isLastPlayed: false },
+                    { id: 'prof_7', name: 'Tegar Wijaya', gender: 'male' as const, cash: 2300, bank: 15000, metaLine: 'Pria • Del Perro • 11j main', isActiveInSandbox: false, isLastPlayed: false },
+                  ];
+                  return { ...prev, profiles: [...prev.profiles, ...extra] };
+                })
+              }
+            >
+              {menu.profiles.length > 6 ? 'Profil: 7 (Filter ON)' : 'Profil: 4 (Tes >6)'}
+            </button>
+          </div>
+        )}
+      </>
+    );
+  }
 
   if (inventory && inventory.sandbox && inventory.interactiveOpen) {
     return (

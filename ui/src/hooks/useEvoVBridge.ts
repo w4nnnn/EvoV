@@ -3,6 +3,8 @@ import { PREVIEW_HUD_STATE, type OverlayHudState } from '../types/hud';
 import { PREVIEW_INVENTORY_STATE, type OverlayInventoryState } from '../types/inventory';
 import { PREVIEW_NPC_STATE, type OverlayNpcState } from '../types/npc';
 import { PREVIEW_PHONE_HOME, type OverlayPhoneState } from '../types/phone';
+import { PREVIEW_MAIN_MENU_STATE, type OverlayMainMenuState } from '../types/mainMenu';
+import { PREVIEW_STUDIO_STATE, type OverlayStudioState } from '../types/studio';
 
 declare global {
   interface Window {
@@ -14,6 +16,10 @@ declare global {
     __EVOV_LAST_NPC__?: OverlayNpcState | null;
     __EVOV_PHONE__?: (state: OverlayPhoneState | null) => void;
     __EVOV_LAST_PHONE__?: OverlayPhoneState | null;
+    __EVOV_MENU__?: (state: OverlayMainMenuState | null) => void;
+    __EVOV_LAST_MENU__?: OverlayMainMenuState | null;
+    __EVOV_STUDIO__?: (state: OverlayStudioState | null) => void;
+    __EVOV_LAST_STUDIO__?: OverlayStudioState | null;
     __EVOV_CMD_QUEUE__?: string[];
     __EVOV_DRAIN_CMDS__?: () => string;
   }
@@ -43,7 +49,10 @@ export function useEvoVBridge() {
   const isInventoryPreview = previewParam === 'inventory';
   const isNpcPreview = previewParam === 'npc';
   const isPhonePreview = previewParam === 'phone';
-  const isBrowserPreview = isHudPreview || isInventoryPreview || isNpcPreview || isPhonePreview;
+  const isMenuPreview = previewParam === 'menu';
+  const isStudioPreview = previewParam === 'studio';
+  const isBrowserPreview =
+    isHudPreview || isInventoryPreview || isNpcPreview || isPhonePreview || isMenuPreview || isStudioPreview;
 
   const [hud, setHud] = useState<OverlayHudState | null>(() => {
     if (isHudPreview || isInventoryPreview || isNpcPreview || isPhonePreview) {
@@ -81,6 +90,26 @@ export function useEvoVBridge() {
     }
     if (typeof window !== 'undefined' && window.__EVOV_LAST_PHONE__) {
       return window.__EVOV_LAST_PHONE__;
+    }
+    return null;
+  });
+
+  const [menu, setMenu] = useState<OverlayMainMenuState | null>(() => {
+    if (isMenuPreview) {
+      return PREVIEW_MAIN_MENU_STATE;
+    }
+    if (typeof window !== 'undefined' && window.__EVOV_LAST_MENU__) {
+      return window.__EVOV_LAST_MENU__;
+    }
+    return null;
+  });
+
+  const [studio, setStudio] = useState<OverlayStudioState | null>(() => {
+    if (isStudioPreview) {
+      return PREVIEW_STUDIO_STATE;
+    }
+    if (typeof window !== 'undefined' && window.__EVOV_LAST_STUDIO__) {
+      return window.__EVOV_LAST_STUDIO__;
     }
     return null;
   });
@@ -141,10 +170,30 @@ export function useEvoVBridge() {
       }
     };
 
+    const menuHandler = (state: OverlayMainMenuState | null) => {
+      window.__EVOV_LAST_MENU__ = state;
+      if (state && state.type === 'menu_state') {
+        setMenu(state);
+      } else {
+        setMenu(null);
+      }
+    };
+
+    const studioHandler = (state: OverlayStudioState | null) => {
+      window.__EVOV_LAST_STUDIO__ = state;
+      if (state && state.type === 'studio_state') {
+        setStudio(state);
+      } else {
+        setStudio(null);
+      }
+    };
+
     window.__EVOV_HUD__ = hudHandler;
     window.__EVOV_INVENTORY__ = invHandler;
     window.__EVOV_NPC__ = npcHandler;
     window.__EVOV_PHONE__ = phoneHandler;
+    window.__EVOV_MENU__ = menuHandler;
+    window.__EVOV_STUDIO__ = studioHandler;
     return () => {
       if (window.__EVOV_HUD__ === hudHandler) {
         delete window.__EVOV_HUD__;
@@ -158,6 +207,12 @@ export function useEvoVBridge() {
       if (window.__EVOV_PHONE__ === phoneHandler) {
         delete window.__EVOV_PHONE__;
       }
+      if (window.__EVOV_MENU__ === menuHandler) {
+        delete window.__EVOV_MENU__;
+      }
+      if (window.__EVOV_STUDIO__ === studioHandler) {
+        delete window.__EVOV_STUDIO__;
+      }
     };
   }, [isBrowserPreview]);
 
@@ -170,6 +225,12 @@ export function useEvoVBridge() {
     phone,
     setPhone,
     isPhonePreview,
+    menu,
+    setMenu,
+    isMenuPreview,
+    studio,
+    setStudio,
+    isStudioPreview,
     sendCommand,
     connected: hud !== null,
   };

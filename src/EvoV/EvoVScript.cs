@@ -539,6 +539,8 @@ namespace EvoV
                 onDevModeChanged: HandleDevModeChanged,
                 devDoorLocks: _devDoorLocks,
                 devGangAction: HandleDevGangAction);
+            _mainMenu.SetOverlayBridge(_overlayBridge);
+            _creatorMenu.SetOverlayBridge(_overlayBridge);
 
             _sessionStopwatch = Stopwatch.StartNew();
 

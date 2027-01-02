@@ -106,16 +106,21 @@ float4 PSFlat(PSInput input) : SV_TARGET {
     return uiTex.Sample(uiSampler, input.uv) * hudAlpha;
 }
 
-// GPU Dual-Wing 3D Cockpit Perspective for Inventory & Split Containers (matches lib.rs inverse cursor math)
+// GPU 3D Cockpit Perspective for Inventory, F7 Menu, and Single-Wing EvoV Studio (matches lib.rs inverse cursor math)
 float2 cockpitInverseUv(float2 uv) {
-    bool isSym = (npcPrompt.w > 0.1 && npcPrompt.w < 0.54);
-    float SPLIT_U = isSym ? 0.50 : 0.5810;
+    bool isStudio = (npcPrompt.w > 0.75);
+    bool isSym = (!isStudio && npcPrompt.w > 0.1 && npcPrompt.w < 0.54);
+    float SPLIT_U = isStudio ? 0.34 : (isSym ? 0.50 : 0.5810);
     const float CAM_D = 0.90;
     float dx = uv.x - SPLIT_U;
-    float cosT = isSym ? 0.98768834 : ((dx < 0.0) ? 0.98768834 : 0.97437006);
-    float sinT = isSym
-        ? ((dx < 0.0) ? 0.15643447 : -0.15643447)
-        : ((dx < 0.0) ? 0.15643447 : -0.22495105);
+    float cosT = isStudio
+        ? ((dx < 0.0) ? 0.98768834 : 1.0)
+        : (isSym ? 0.98768834 : ((dx < 0.0) ? 0.98768834 : 0.97437006));
+    float sinT = isStudio
+        ? ((dx < 0.0) ? 0.15643447 : 0.0)
+        : (isSym
+            ? ((dx < 0.0) ? 0.15643447 : -0.15643447)
+            : ((dx < 0.0) ? 0.15643447 : -0.22495105));
     float denom = max(0.05, CAM_D * cosT - dx * sinT);
     float srcU = SPLIT_U + (dx * CAM_D) / denom;
     float srcV = 0.5 + (uv.y - 0.5) * (CAM_D * cosT) / denom;
@@ -126,8 +131,9 @@ float4 PSInventoryCockpit(PSInput input) : SV_TARGET {
     float t = saturate(hudAlpha);
     float2 srcUv = cockpitInverseUv(input.uv);
 
-    // Flat full-screen dark backdrop (zero curved edges at top/bottom of screen)
-    const float bgAlpha = 0.44;
+    bool isStudio = (npcPrompt.w > 0.75);
+    // Flat full-screen dark backdrop for Inventory/Menu; 0% backdrop for Studio so the 3D ped stays true-color
+    float bgAlpha = isStudio ? 0.0 : 0.44;
     float4 bg = float4(0.0235 * bgAlpha, 0.0314 * bgAlpha, 0.0471 * bgAlpha, bgAlpha);
 
     // Settled state: bit-exact 1:1 UV match so cursor hit-testing and borders stay crisp
@@ -143,10 +149,12 @@ float4 PSInventoryCockpit(PSInput input) : SV_TARGET {
     float invEase = 1.0 - lin;
     float ease = 1.0 - invEase * invEase * invEase;
 
-    bool isSymAnim = (npcPrompt.w > 0.1 && npcPrompt.w < 0.54);
-    float2 wingCenter = isSymAnim
-        ? ((srcUv.x < 0.50) ? float2(0.32, 0.50) : float2(0.68, 0.50))
-        : ((srcUv.x < 0.5810) ? float2(0.36, 0.50) : float2(0.70, 0.50));
+    bool isSymAnim = (!isStudio && npcPrompt.w > 0.1 && npcPrompt.w < 0.54);
+    float2 wingCenter = isStudio
+        ? float2(0.16, 0.50)
+        : (isSymAnim
+            ? ((srcUv.x < 0.50) ? float2(0.32, 0.50) : float2(0.68, 0.50))
+            : ((srcUv.x < 0.5810) ? float2(0.36, 0.50) : float2(0.70, 0.50)));
     float invScale = 1.0 / lerp(0.93, 1.0, ease);
     float2 animUv = wingCenter + (srcUv - wingCenter) * invScale;
     animUv.y += (1.0 - ease) * 0.015;

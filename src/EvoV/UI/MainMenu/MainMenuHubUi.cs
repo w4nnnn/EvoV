@@ -118,6 +118,7 @@ namespace EvoV.UI
             _statusToastUntilMs = 0;
             _waitAcceptRelease = true;
             _ui.ResetInputState();
+            _overlaySession.ResetCache();
             RefreshProfiles();
             _isOpen = true;
             EvoVNatives.DisplayRadar(false);
@@ -127,6 +128,8 @@ namespace EvoV.UI
         public void Close()
         {
             _isOpen = false;
+            _overlaySession.ApplyGameState(false);
+            _overlaySession.NotifyClosedIfNeeded(_host.OverlayBridge, EvoV.Overlay.OverlayMainMenuSnapshot.ClosedJson(_host.IsSandboxActive));
             if (_radarHiddenByHub)
             {
                 EvoVNatives.DisplayRadar(true);
@@ -144,6 +147,12 @@ namespace EvoV.UI
         {
             if (!_isOpen)
             {
+                return;
+            }
+
+            if (_host.OverlayBridge != null && _host.OverlayBridge.HasConnectedClients)
+            {
+                Close();
                 return;
             }
 
@@ -228,6 +237,11 @@ namespace EvoV.UI
         public void UpdateAndDraw()
         {
             if (!_isOpen)
+            {
+                return;
+            }
+
+            if (TryUpdateReactOverlay())
             {
                 return;
             }

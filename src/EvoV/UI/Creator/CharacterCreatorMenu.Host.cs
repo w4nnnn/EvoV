@@ -78,6 +78,31 @@ namespace EvoV.UI
             PromptForCharacterName();
         }
 
+        internal void SetCharacterName(string rawName)
+        {
+            if (_isEditMode)
+            {
+                return;
+            }
+
+            if (string.IsNullOrEmpty(rawName))
+            {
+                _workingName = string.Empty;
+                return;
+            }
+
+            var sb = new System.Text.StringBuilder(Math.Min(rawName.Length, 24));
+            for (int i = 0; i < rawName.Length && sb.Length < 24; i++)
+            {
+                char ch = rawName[i];
+                if (!char.IsControl(ch))
+                {
+                    sb.Append(ch);
+                }
+            }
+            _workingName = sb.ToString();
+        }
+
         internal void SetGender(CharacterGender gender)
         {
             if (gender == _workingGender)

@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using EvoV.Core;
 using EvoV.Diagnostics;
+using EvoV.Overlay;
 using EvoV.Persistence;
 using GTA;
 using GTA.Math;
@@ -50,6 +51,7 @@ namespace EvoV.UI
         private readonly Func<string, string> _devGangAction;
 
         private readonly MainMenuHubUi _hubUi;
+        private OverlayBridgeServer _overlayBridge;
         private bool _suppressMenuReopenOnDismiss;
 
         public EvoVMainMenu(
@@ -116,6 +118,13 @@ namespace EvoV.UI
         }
 
         public bool IsOpen => _hubUi.IsOpen;
+
+        internal OverlayBridgeServer OverlayBridge => _overlayBridge;
+
+        public void SetOverlayBridge(OverlayBridgeServer bridge)
+        {
+            _overlayBridge = bridge;
+        }
 
         public bool IsMenuReopenSuppressed => _suppressMenuReopenOnDismiss;
 

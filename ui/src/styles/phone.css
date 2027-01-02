@@ -1007,6 +1007,11 @@
   animation: phone-blink 0.9s steps(2, start) infinite;
 }
 
+.phone-caret--leading {
+  margin-left: 0;
+  margin-right: 2px;
+}
+
 @keyframes phone-blink {
   to {
     visibility: hidden;

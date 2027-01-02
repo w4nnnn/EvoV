@@ -31,6 +31,7 @@ type ULView = *mut c_void;
 type ULSurface = *mut c_void;
 type ULMouseEvent = *mut c_void;
 type ULScrollEvent = *mut c_void;
+type ULKeyEvent = *mut c_void;
 
 type FnEnableDefaultLogger = unsafe extern "C" fn(ULString);
 type FnEnablePlatformFontLoader = unsafe extern "C" fn();
@@ -65,6 +66,10 @@ type FnViewFireMouseEvent = unsafe extern "C" fn(ULView, ULMouseEvent);
 type FnCreateScrollEvent = unsafe extern "C" fn(i32, i32, i32) -> ULScrollEvent;
 type FnDestroyScrollEvent = unsafe extern "C" fn(ULScrollEvent);
 type FnViewFireScrollEvent = unsafe extern "C" fn(ULView, ULScrollEvent);
+type FnCreateKeyEventWindows = unsafe extern "C" fn(i32, usize, isize, bool) -> ULKeyEvent;
+type FnDestroyKeyEvent = unsafe extern "C" fn(ULKeyEvent);
+type FnViewFireKeyEvent = unsafe extern "C" fn(ULView, ULKeyEvent);
+type FnViewFocus = unsafe extern "C" fn(ULView);
 
 type FnSurfaceGetWidth = unsafe extern "C" fn(ULSurface) -> u32;
 type FnSurfaceGetHeight = unsafe extern "C" fn(ULSurface) -> u32;
@@ -109,6 +114,10 @@ struct UlApi {
     create_scroll_event: FnCreateScrollEvent,
     destroy_scroll_event: FnDestroyScrollEvent,
     view_fire_scroll_event: FnViewFireScrollEvent,
+    create_key_event_windows: FnCreateKeyEventWindows,
+    destroy_key_event: FnDestroyKeyEvent,
+    view_fire_key_event: FnViewFireKeyEvent,
+    view_focus: FnViewFocus,
     surface_get_width: FnSurfaceGetWidth,
     surface_get_height: FnSurfaceGetHeight,
     surface_get_row_bytes: FnSurfaceGetRowBytes,
@@ -143,6 +152,7 @@ enum UlCommand {
     Resize(u32, u32),
     Mouse { event_type: i32, x: i32, y: i32, button: i32 },
     Scroll { delta_x: i32, delta_y: i32 },
+    Key { event_type: i32, wparam: usize, lparam: isize, is_system: bool },
     Shutdown,
 }
 
@@ -265,6 +275,10 @@ impl WorkerState {
             create_scroll_event: load_sym(ultralight, "ulCreateScrollEvent")?,
             destroy_scroll_event: load_sym(ultralight, "ulDestroyScrollEvent")?,
             view_fire_scroll_event: load_sym(ultralight, "ulViewFireScrollEvent")?,
+            create_key_event_windows: load_sym(ultralight, "ulCreateKeyEventWindows")?,
+            destroy_key_event: load_sym(ultralight, "ulDestroyKeyEvent")?,
+            view_fire_key_event: load_sym(ultralight, "ulViewFireKeyEvent")?,
+            view_focus: load_sym(ultralight, "ulViewFocus")?,
             surface_get_width: load_sym(ultralight, "ulSurfaceGetWidth")?,
             surface_get_height: load_sym(ultralight, "ulSurfaceGetHeight")?,
             surface_get_row_bytes: load_sym(ultralight, "ulSurfaceGetRowBytes")?,
@@ -309,6 +323,7 @@ impl WorkerState {
             (api.destroy_renderer)(renderer);
             return Err("ulCreateView returned null".to_string());
         }
+        (api.view_focus)(view);
 
         let mut st = Self {
             api,
@@ -372,6 +387,9 @@ impl WorkerState {
     }
 
     unsafe fn fire_mouse_event(&mut self, event_type: i32, x: i32, y: i32, button: i32) {
+        if event_type == 1 {
+            (self.api.view_focus)(self.view);
+        }
         let evt = (self.api.create_mouse_event)(event_type, x, y, button);
         if !evt.is_null() {
             (self.api.view_fire_mouse_event)(self.view, evt);
@@ -384,6 +402,14 @@ impl WorkerState {
         if !evt.is_null() {
             (self.api.view_fire_scroll_event)(self.view, evt);
             (self.api.destroy_scroll_event)(evt);
+        }
+    }
+
+    unsafe fn fire_key_event(&mut self, event_type: i32, wparam: usize, lparam: isize, is_system: bool) {
+        let evt = (self.api.create_key_event_windows)(event_type, wparam, lparam, is_system);
+        if !evt.is_null() {
+            (self.api.view_fire_key_event)(self.view, evt);
+            (self.api.destroy_key_event)(evt);
         }
     }
 
@@ -568,6 +594,9 @@ fn run_worker_loop(
                             UlCommand::Mouse { event_type, x, y, button } => {
                                 worker.fire_mouse_event(event_type, x, y, button);
                             }
+                            UlCommand::Key { event_type, wparam, lparam, is_system } => {
+                                worker.fire_key_event(event_type, wparam, lparam, is_system);
+                            }
                             UlCommand::Shutdown => {
                                 shutdown = true;
                                 break;
@@ -669,6 +698,10 @@ impl UltralightHost {
 
     pub unsafe fn fire_scroll_event(&mut self, delta_x: i32, delta_y: i32) {
         let _ = self.tx.send(UlCommand::Scroll { delta_x, delta_y });
+    }
+
+    pub unsafe fn fire_key_event(&mut self, event_type: i32, wparam: usize, lparam: isize, is_system: bool) {
+        let _ = self.tx.send(UlCommand::Key { event_type, wparam, lparam, is_system });
     }
 
     pub unsafe fn resize(&mut self, width: u32, height: u32) {

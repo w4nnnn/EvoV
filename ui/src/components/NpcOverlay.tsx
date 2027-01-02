@@ -255,11 +255,16 @@ export const NpcOverlay: React.FC<NpcOverlayProps> = ({ npc }) => {
             <span className="npc-chat-prompt-glyph" aria-hidden="true">&gt;</span>
             <div className="npc-chat-input-content">
               {chat.buffer ? (
-                <span className="npc-chat-buffer">{chat.buffer}</span>
+                <>
+                  <span className="npc-chat-buffer">{chat.buffer}</span>
+                  <span className="npc-chat-caret" aria-hidden="true" />
+                </>
               ) : (
-                <span className="npc-chat-placeholder">Ketik pesan untuk NPC...</span>
+                <>
+                  <span className="npc-chat-caret npc-chat-caret--leading" aria-hidden="true" />
+                  <span className="npc-chat-placeholder">Ketik pesan untuk NPC...</span>
+                </>
               )}
-              <span className="npc-chat-caret" aria-hidden="true" />
             </div>
             <span className="npc-chat-counter">
               {chat.buffer.length}/{chat.maxLength || 110}

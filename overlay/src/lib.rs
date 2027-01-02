@@ -8,7 +8,7 @@ use std::io::Write;
 use std::mem::ManuallyDrop;
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -16,7 +16,7 @@ use ultralight::UltralightHost;
 use visor_renderer::VisorRenderer;
 
 use windows::core::{s, HRESULT, Interface};
-use windows::Win32::Foundation::{BOOL, HINSTANCE};
+use windows::Win32::Foundation::{BOOL, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL_11_0};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11CreateDeviceAndSwapChain, ID3D11Device, ID3D11DeviceContext, ID3D11RenderTargetView,
@@ -31,7 +31,10 @@ use windows::Win32::Graphics::Dxgi::{
 use windows::Win32::System::LibraryLoader::GetModuleFileNameA;
 use windows::Win32::System::Memory::{VirtualProtect, PAGE_EXECUTE_READWRITE, PAGE_PROTECTION_FLAGS};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_F10, VK_F9};
-use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExA, DestroyWindow, WS_OVERLAPPEDWINDOW};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CallWindowProcW, CreateWindowExA, DestroyWindow, SetWindowLongPtrW, GWLP_WNDPROC, WM_CHAR,
+    WM_KEYDOWN, WM_KEYUP, WNDPROC, WS_OVERLAPPEDWINDOW,
+};
 
 const DLL_PROCESS_ATTACH: u32 = 1;
 const DEV_HUD_URL: &str = "http://127.0.0.1:5173/";
@@ -65,6 +68,9 @@ type FnOMSetRenderTargets = unsafe extern "system" fn(
 
 static ORIG_PRESENT: AtomicUsize = AtomicUsize::new(0);
 static ORIG_OM_SET_RT: AtomicUsize = AtomicUsize::new(0);
+static ORIG_WNDPROC: AtomicIsize = AtomicIsize::new(0);
+static HOOKED_HWND: AtomicIsize = AtomicIsize::new(0);
+static PENDING_KEYS: Mutex<Vec<(i32, usize, isize, bool)>> = Mutex::new(Vec::new());
 
 // Clean-world snapshot state shared between Present and OMSetRenderTargets hook (same DX11 render thread)
 static IN_OVERLAY_DRAW: AtomicBool = AtomicBool::new(false);
@@ -192,11 +198,23 @@ fn spawn_hotkey_and_watcher_thread() {
     });
 }
 
-fn cockpit_inverse_uv(u: f32, v: f32, symmetric: bool) -> (f32, f32) {
-    let split_u: f32 = if symmetric { 0.50 } else { 0.5810 };
+fn cockpit_inverse_uv(u: f32, v: f32, symmetric: bool, studio_single_wing: bool) -> (f32, f32) {
+    let split_u: f32 = if studio_single_wing {
+        0.34
+    } else if symmetric {
+        0.50
+    } else {
+        0.5810
+    };
     const CAM_D: f32 = 0.90;
     let dx = u - split_u;
-    let (cos_t, sin_t) = if symmetric {
+    let (cos_t, sin_t) = if studio_single_wing {
+        if dx < 0.0 {
+            (0.98768834_f32, 0.15643447_f32)
+        } else {
+            (1.0_f32, 0.0_f32)
+        }
+    } else if symmetric {
         if dx < 0.0 {
             (0.98768834_f32, 0.15643447_f32)
         } else {
@@ -213,13 +231,18 @@ fn cockpit_inverse_uv(u: f32, v: f32, symmetric: bool) -> (f32, f32) {
     (src_u.clamp(0.0, 1.0), src_v.clamp(0.0, 1.0))
 }
 
-unsafe fn pump_pause_mouse_and_commands(st: &mut OverlayState, cockpit_3d: bool) {
+unsafe fn pump_pause_mouse_and_commands(
+    st: &mut OverlayState,
+    cockpit_3d: bool,
+    studio_single_wing: bool,
+) {
     let (cx_norm, cy_norm, lbtn, rbtn, wheel) = bridge_client::take_cursor_state();
     let (u, v) = if cockpit_3d {
         cockpit_inverse_uv(
             cx_norm as f32 / 10000.0,
             cy_norm as f32 / 10000.0,
             bridge_client::is_cockpit_symmetric(),
+            studio_single_wing,
         )
     } else {
         (cx_norm as f32 / 10000.0, cy_norm as f32 / 10000.0)
@@ -245,6 +268,72 @@ unsafe fn pump_pause_mouse_and_commands(st: &mut OverlayState, cockpit_3d: bool)
 
     if wheel != 0 {
         st.ul.fire_scroll_event(0, wheel);
+    }
+
+    if let Ok(mut keys) = PENDING_KEYS.try_lock() {
+        for (event_type, wparam, lparam, is_system) in keys.drain(..) {
+            st.ul.fire_key_event(event_type, wparam, lparam, is_system);
+        }
+    }
+}
+
+unsafe extern "system" fn hooked_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if bridge_client::is_studio_open()
+        && bridge_client::is_interactive_open()
+        && bridge_client::is_hud_fresh(550)
+    {
+        match msg {
+            WM_KEYDOWN | WM_KEYUP => {
+                let vk = wparam.0 as u32;
+                let is_passthrough = vk == 0x1B || (0x70..=0x7B).contains(&vk);
+                if !is_passthrough {
+                    let event_type = if msg == WM_KEYDOWN { 2 } else { 1 };
+                    if let Ok(mut q) = PENDING_KEYS.try_lock() {
+                        if q.len() < 128 {
+                            q.push((event_type, wparam.0, lparam.0, false));
+                        }
+                    }
+                    return LRESULT(0);
+                }
+            }
+            WM_CHAR => {
+                if wparam.0 >= 0x20 {
+                    if let Ok(mut q) = PENDING_KEYS.try_lock() {
+                        if q.len() < 128 {
+                            q.push((3, wparam.0, lparam.0, false));
+                        }
+                    }
+                }
+                return LRESULT(0);
+            }
+            _ => {}
+        }
+    }
+
+    let orig_raw = ORIG_WNDPROC.load(Ordering::Acquire);
+    let orig: WNDPROC = if orig_raw != 0 {
+        Some(std::mem::transmute(orig_raw))
+    } else {
+        None
+    };
+    CallWindowProcW(orig, hwnd, msg, wparam, lparam)
+}
+
+unsafe fn ensure_wndproc_hook(hwnd: HWND) {
+    let raw = hwnd.0 as isize;
+    if raw == 0 || HOOKED_HWND.load(Ordering::Acquire) == raw {
+        return;
+    }
+    let prev = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, hooked_wnd_proc as *const () as isize);
+    if prev != 0 {
+        ORIG_WNDPROC.store(prev, Ordering::Release);
+        HOOKED_HWND.store(raw, Ordering::Release);
+        log_line("Installed WndProc keyboard hook for React text input.");
     }
 }
 
@@ -342,8 +431,8 @@ unsafe extern "system" fn hooked_present(
 ) -> HRESULT {
     let orig: FnPresent = std::mem::transmute(ORIG_PRESENT.load(Ordering::SeqCst));
 
-    // Only render while player is actively inside EvoV Sandbox
-    if bridge_client::is_sandbox_active() {
+    // Render while player is inside EvoV Sandbox, or has F7 Main Menu or EvoV Studio open (even in Story Mode)
+    if bridge_client::is_sandbox_active() || bridge_client::is_menu_open() || bridge_client::is_studio_open() {
         if let Ok(mut guard) = STATE.try_lock() {
             let sc_addr = swap_chain_ptr as usize;
             let swap_chain: &IDXGISwapChain = std::mem::transmute(&swap_chain_ptr);
@@ -387,6 +476,7 @@ unsafe extern "system" fn hooked_present(
                             ) {
                                 (Ok(renderer), Ok(ul)) => {
                                     ensure_om_set_rt_hook(&context);
+                                    ensure_wndproc_hook(desc.OutputWindow);
                                     log_line(&format!(
                                         "Initialized Curved Visor HUD in Sandbox at {}x{} (sc={:#x}, url={})",
                                         width, height, sc_addr, initial_url
@@ -475,7 +565,9 @@ unsafe extern "system" fn hooked_present(
                 // is guaranteed to be dispatched via eval_js in this exact frame before capturing inv_wait_gen.
                 let interactive_open =
                     bridge_client::is_interactive_open() && bridge_client::is_hud_fresh(550);
+                let studio_3d = interactive_open && bridge_client::is_studio_open();
                 let inventory_3d = interactive_open && bridge_client::is_inventory_open();
+                let cockpit_3d = inventory_3d || studio_3d;
 
                 if let Some(json) = bridge_client::take_pending_hud_json() {
                     let script = format!("window.__EVOV_HUD__&&window.__EVOV_HUD__({json});");
@@ -494,6 +586,16 @@ unsafe extern "system" fn hooked_present(
 
                 if let Some(json) = bridge_client::take_pending_phone_json() {
                     let script = format!("window.__EVOV_PHONE__&&window.__EVOV_PHONE__({json});");
+                    st.ul.eval_js(&script);
+                }
+
+                if let Some(json) = bridge_client::take_pending_menu_json() {
+                    let script = format!("window.__EVOV_MENU__&&window.__EVOV_MENU__({json});");
+                    st.ul.eval_js(&script);
+                }
+
+                if let Some(json) = bridge_client::take_pending_studio_json() {
+                    let script = format!("window.__EVOV_STUDIO__&&window.__EVOV_STUDIO__({json});");
                     st.ul.eval_js(&script);
                 }
 
@@ -539,12 +641,15 @@ unsafe extern "system" fn hooked_present(
                     st.parallax_y = 0.0;
                     st.prev_lbutton = false;
                     st.prev_rbutton = false;
+                    if let Ok(mut q) = PENDING_KEYS.try_lock() {
+                        q.clear();
+                    }
                 }
                 let inv_eased = 1.0 - (1.0 - st.inv_anim).powi(3);
                 let inv_zoom_offset = (1.0 - inv_eased) * 0.045;
 
                 if interactive_open {
-                    pump_pause_mouse_and_commands(st, inventory_3d);
+                    pump_pause_mouse_and_commands(st, cockpit_3d, studio_3d);
                 }
 
                 // Smooth GPU enter (260ms) & exit (180ms) transition for the entire HUD overlay
@@ -589,7 +694,13 @@ unsafe extern "system" fn hooked_present(
                     prompt_x,
                     prompt_y,
                     if !interactive_open && hud_active && prompt_open { 1.0 } else { 0.0 },
-                    if inventory_3d && bridge_client::is_cockpit_symmetric() { 0.50 } else { 0.0 },
+                    if studio_3d {
+                        1.0
+                    } else if inventory_3d && bridge_client::is_cockpit_symmetric() {
+                        0.50
+                    } else {
+                        0.0
+                    },
                 ];
 
                 let should_draw = (interactive_open && st.inv_frame_ready) || (!interactive_open && st.hud_anim > 0.001);
@@ -600,7 +711,7 @@ unsafe extern "system" fn hooked_present(
                         &st.context,
                         swap_chain,
                         interactive_open,
-                        inventory_3d,
+                        cockpit_3d,
                         warp_minimap,
                         clean_captured,
                         hud_alpha,
@@ -769,8 +880,8 @@ pub unsafe extern "system" fn DllMain(
             log_line("EvoV.Overlay.asi attached (dormant until EvoV Sandbox is entered).");
             bridge_client::spawn_bridge_thread();
 
-            // Stay 100% dormant (zero DX11/Ultralight calls) until player enters EvoV Sandbox
-            while !bridge_client::is_sandbox_active() {
+            // Stay dormant (zero DX11/Ultralight calls) until player enters EvoV Sandbox or opens F7 Menu
+            while !bridge_client::is_sandbox_active() && !bridge_client::is_menu_open() {
                 std::thread::sleep(Duration::from_millis(300));
             }
 

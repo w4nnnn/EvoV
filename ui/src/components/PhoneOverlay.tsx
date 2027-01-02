@@ -552,11 +552,16 @@ const MessageDetailView: React.FC<{ detail: PhoneDetailState }> = ({ detail }) =
           <div className="phone-input-pill lg-surface">
             <div className="phone-input-text">
               {detail.inputBuffer.length === 0 ? (
-                <span className="phone-input-placeholder">Ketik pesan...</span>
+                <>
+                  <span className="phone-caret phone-caret--leading" />
+                  <span className="phone-input-placeholder">Ketik pesan...</span>
+                </>
               ) : (
-                detail.inputBuffer
+                <>
+                  {detail.inputBuffer}
+                  <span className="phone-caret" />
+                </>
               )}
-              <span className="phone-caret" />
             </div>
             <span className="phone-send-orb">
               <AppIconSvg id="send" size={13} />
@@ -592,11 +597,16 @@ const SmsComposeView: React.FC<{ compose: PhoneComposeState }> = ({ compose }) =
       <div className="phone-compose-editor lg-surface">
         <div className="phone-input-text">
           {compose.inputBuffer.length === 0 ? (
-            <span className="phone-input-placeholder">Tulis pesan singkat...</span>
+            <>
+              <span className="phone-caret phone-caret--leading" />
+              <span className="phone-input-placeholder">Tulis pesan singkat...</span>
+            </>
           ) : (
-            compose.inputBuffer
+            <>
+              {compose.inputBuffer}
+              <span className="phone-caret" />
+            </>
           )}
-          <span className="phone-caret" />
         </div>
         <span className="phone-input-count">
           {compose.inputBuffer.length}/{compose.maxInputLength}
@@ -1046,11 +1056,16 @@ const ActiveCallScreenView: React.FC<{ call: PhoneCallState }> = ({ call }) => {
               <div className="phone-call-input-label">KATAKAN DI TELEPON</div>
               <div className="phone-input-text">
                 {call.inputBuffer.length === 0 ? (
-                  <span className="phone-input-placeholder">Ketik ucapan...</span>
+                  <>
+                    <span className="phone-caret phone-caret--leading" />
+                    <span className="phone-input-placeholder">Ketik ucapan...</span>
+                  </>
                 ) : (
-                  call.inputBuffer
+                  <>
+                    {call.inputBuffer}
+                    <span className="phone-caret" />
+                  </>
                 )}
-                <span className="phone-caret" />
               </div>
               <span className="phone-input-count">
                 {call.inputBuffer.length}/{call.maxInputLength}

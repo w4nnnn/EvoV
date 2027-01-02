@@ -123,6 +123,7 @@ namespace EvoV.UI
             _ui.ResetInputState();
 
             RefreshColorPalettes();
+            RebuildPaletteHexCache();
             EvoVNatives.DisplayRadar(false);
             _radarHiddenByCreator = true;
         }
@@ -134,6 +135,7 @@ namespace EvoV.UI
             _isGridDragging = false;
             _isOrbitDragging = false;
             _ui.ResetInputState();
+            NotifyOverlayClosed();
 
             if (_radarHiddenByCreator)
             {
@@ -145,6 +147,11 @@ namespace EvoV.UI
         public void UpdateAndDraw()
         {
             if (!_isOpen)
+            {
+                return;
+            }
+
+            if (TryUpdateReactOverlay())
             {
                 return;
             }

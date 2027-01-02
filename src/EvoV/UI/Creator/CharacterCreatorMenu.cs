@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using EvoV.Character;
 using EvoV.Core;
 using EvoV.Diagnostics;
+using EvoV.Overlay;
 using EvoV.Persistence;
 using GTA;
 using LemonUI;
@@ -27,6 +28,7 @@ namespace EvoV.UI
         private readonly CreatorStudioEnvironment _studioEnvironment;
         private readonly CreatorStudioUi _studioUi;
         private readonly Random _rng = new Random();
+        private OverlayBridgeServer _overlayBridge;
 
         private readonly IReadOnlyList<SpawnPointPreset> _spawnOptions = SpawnPresets.All;
         private IReadOnlyList<CreatorPreset> _presetOptions = CreatorPresets.GetPresets(CharacterGender.Male);
@@ -82,6 +84,13 @@ namespace EvoV.UI
         }
 
         public bool IsOpen => _isSessionOpen;
+
+        internal OverlayBridgeServer OverlayBridge => _overlayBridge;
+
+        public void SetOverlayBridge(OverlayBridgeServer bridge)
+        {
+            _overlayBridge = bridge;
+        }
 
         public void OpenForNewProfile(Action<CharacterProfile, SpawnPointPreset> onConfirm, Action onCancel = null)
         {

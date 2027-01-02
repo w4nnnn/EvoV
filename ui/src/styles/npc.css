@@ -698,6 +698,11 @@
   animation: npc-caret-blink 0.95s steps(2, start) infinite;
 }
 
+.npc-chat-caret--leading {
+  margin-left: 0;
+  margin-right: 2px;
+}
+
 @keyframes npc-caret-blink {
   0%, 49% {
     opacity: 1;
