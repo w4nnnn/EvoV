@@ -498,6 +498,7 @@ namespace EvoV
             _overlayBridge.Start();
             _inventoryService.SetOverlayBridge(_overlayBridge);
             _npcInteractionModule.SetOverlayBridge(_overlayBridge);
+            _phoneModule?.SetOverlayBridge(_overlayBridge);
             _mainMenu = new EvoVMainMenu(
                 _pool,
                 _config,
@@ -583,6 +584,9 @@ namespace EvoV
                 if (_isSandboxActive)
                 {
                     long nowMs = _sessionStopwatch.ElapsedMilliseconds;
+                    EvoV.Overlay.WorldOverlayFeed.BeginFrame(
+                        _isSandboxActive && !_creatorMenu.IsOpen && !_mainMenu.IsOpen
+                        && _overlayBridge != null && _overlayBridge.HasConnectedClients);
                     if (_creatorMenu.IsOpen)
                     {
                         _npcBrainModule.NotifyCreatorPauseTick(nowMs);
@@ -591,6 +595,7 @@ namespace EvoV
                     {
                         _scheduler.Tick(nowMs);
                     }
+                    _npcInteractionModule?.FlushOverlay(_isSandboxActive && !_creatorMenu.IsOpen && !_mainMenu.IsOpen);
                 }
 
                 string contextPrompt = null;

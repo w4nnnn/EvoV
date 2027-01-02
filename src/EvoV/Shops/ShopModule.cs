@@ -615,6 +615,7 @@ namespace EvoV.Shops
 
             _isShopUiOpen = false;
             _activeStore = null;
+            _ui.NotifyOverlayClosed();
             _ui.ResetInputState();
             _combatSuppressUntilMs = _lastNowMs + CombatSuppressAfterCloseMs;
             EvoVUiCanvas.SuppressCombatControls();

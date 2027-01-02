@@ -74,8 +74,7 @@ namespace EvoV.Tests.Phone
         {
             var state = new PhoneState();
             state.Open(1000);
-            state.NavigateRight(); // Bank (col 1)
-            state.NavigateRight(); // Settings (col 2)
+            state.NavigateLeft(); // Settings (dock col 3)
             Assert.Equal((int)PhoneAppId.Settings, state.HomeSelectedIndex);
             state.Activate();
             Assert.Equal(PhoneScreen.Settings, state.CurrentScreen);
@@ -154,22 +153,22 @@ namespace EvoV.Tests.Phone
             var state = new PhoneState();
             state.Open(1000);
 
-            // 3-column single row: Left/Right wraps across columns 0..2
-            Assert.Equal(0, state.HomeSelectedIndex);
+            // Bottom 4-icon iOS dock: [Messages, Contacts, Bank, Settings]
+            Assert.Equal((int)PhoneAppId.Messages, state.HomeSelectedIndex);
             state.NavigateLeft();
-            Assert.Equal(2, state.HomeSelectedIndex);
+            Assert.Equal((int)PhoneAppId.Settings, state.HomeSelectedIndex);
             state.NavigateRight();
-            Assert.Equal(0, state.HomeSelectedIndex);
+            Assert.Equal((int)PhoneAppId.Messages, state.HomeSelectedIndex);
             state.NavigateRight();
-            Assert.Equal(1, state.HomeSelectedIndex);
-
-            // Up/Down on 5-app 3-column grid ([0,1,2] and [3,4]): from col 1 (Bank) moves to row 1 col 1 (Contacts) and back
-            state.NavigateDown();
             Assert.Equal((int)PhoneAppId.Contacts, state.HomeSelectedIndex);
+
+            // Up/Down toggles between bottom dock (col 1 = Contacts) and top 3-app row (col 1 = RetailPortal)
+            state.NavigateUp();
+            Assert.Equal((int)PhoneAppId.RetailPortal, state.HomeSelectedIndex);
             state.NavigateLeft();
             Assert.Equal((int)PhoneAppId.Property, state.HomeSelectedIndex);
-            state.NavigateUp();
-            Assert.Equal(0, state.HomeSelectedIndex);
+            state.NavigateDown();
+            Assert.Equal((int)PhoneAppId.Messages, state.HomeSelectedIndex);
 
             // Multi-row 3-column grid (e.g. 5 apps: [0,1,2] and [3,4])
             Assert.Equal(3, PhoneState.ComputeGridMove(0, count: 5, columns: 3, dRow: 1, dCol: 0));
@@ -303,10 +302,9 @@ namespace EvoV.Tests.Phone
                 Assert.Single(state.Contacts);
                 Assert.NotNull(service.FindNpcContact("npc_01"));
 
-                // Open Contacts app (row 1 col 1 -> index 4) and call the contact
+                // Open Contacts app (dock col 1 -> index 4) and call the contact
                 state.Open(1000);
-                state.NavigateRight(); // Bank (col 1)
-                state.NavigateDown();  // Contacts (row 1 col 1)
+                state.NavigateRight(); // Contacts (dock col 1)
                 Assert.Equal((int)PhoneAppId.Contacts, state.HomeSelectedIndex);
 
                 state.Activate();
@@ -327,10 +325,9 @@ namespace EvoV.Tests.Phone
                 Assert.Equal("water:2,coffee:1", reloaded.Contacts[0].InventorySnapshot);
                 Assert.Equal(45, reloaded.Contacts[0].TrustScore);
 
-                // Remove contact from ContactsList
+                // Remove contact from ContactsList (dock col 1)
                 reloaded.Open(2000);
                 reloaded.NavigateRight();
-                reloaded.NavigateDown();
                 reloaded.Activate();
                 Assert.True(reloaded.RemoveSelectedContact());
                 Assert.Empty(reloaded.Contacts);

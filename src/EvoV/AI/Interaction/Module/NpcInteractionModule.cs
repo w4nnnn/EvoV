@@ -72,6 +72,11 @@ namespace EvoV.AI
         private string _lastNpcOverlayJson;
         private int _lastPromptAnchorXNorm = int.MinValue;
         private int _lastPromptAnchorYNorm = int.MinValue;
+        private bool _hasStagedOverlay;
+        private OverlayNpcSnapshot _stagedOverlay;
+        private bool _stagedHasAnchor;
+        private int _stagedAnchorXNorm = 5000;
+        private int _stagedAnchorYNorm = 5000;
 
         private readonly Dictionary<int, NpcCompanionRecord> _companions = new Dictionary<int, NpcCompanionRecord>();
         private readonly Dictionary<int, int> _companionBlips = new Dictionary<int, int>();

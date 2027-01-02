@@ -235,7 +235,7 @@ namespace EvoV.Tests.Shops
         {
             var state = new PhoneState();
             state.Open(1000);
-            // Navigate from Home index 0 -> index 3 (Property / Dynasty 8)
+            // Navigate from Home index 0 -> index 3 (Dynasty 8)
             state.NavigateDown();
             PhoneActionResult openDynasty8 = state.Activate();
             Assert.Equal(PhoneActionKind.UiClick, openDynasty8.Kind);
@@ -265,10 +265,9 @@ namespace EvoV.Tests.Shops
             };
             state.Open(1000);
 
-            // Navigate to EvoBiz (row 1, col 2 = index 5)
-            state.NavigateDown();   // 0 -> 3 (Dynasty 8)
-            state.NavigateRight();  // 3 -> 4 (Kontak)
-            state.NavigateRight();  // 4 -> 5 (EvoBiz)
+            // Navigate to EvoBiz (top row, col 1 = index 5)
+            state.NavigateUp();     // 0 (Messages) -> 3 (Dynasty 8)
+            state.NavigateRight();  // 3 (Dynasty 8) -> 5 (EvoBiz)
             Assert.Equal((int)PhoneAppId.RetailPortal, state.HomeSelectedIndex);
 
             PhoneActionResult openPortal = state.Activate();
@@ -290,9 +289,8 @@ namespace EvoV.Tests.Shops
             // Going back returns to Home, and Dynasty 8 BISNIS RITEL still sets GPS waypoint
             state.GoBack(1200);
             Assert.Equal(PhoneScreen.Home, state.CurrentScreen);
-            state.NavigateLeft(); // 5 -> 4
-            state.NavigateLeft(); // 4 -> 3 (Dynasty 8)
-            state.Activate();
+            state.NavigateLeft(); // EvoBiz (top col 1) -> Dynasty 8 (top col 0)
+            state.Activate();     // PropertyList
             state.NavigateRight(); // BISNIS RITEL tab
             PhoneActionResult wp = state.Activate();
             Assert.Equal(PhoneActionKind.SetWaypoint, wp.Kind);

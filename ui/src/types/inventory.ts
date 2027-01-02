@@ -33,6 +33,80 @@ export interface OverlayContainerState {
   items: OverlayInventoryItem[];
 }
 
+export interface OverlayRetailShopOffer {
+  itemName: string;
+  label: string;
+  category: 'FOOD' | 'MEDICAL' | 'UTILITY' | 'ALL' | string;
+  icon: string;
+  price: number;
+  weightGrams: number;
+  maxPerPurchase: number;
+  effects: string;
+  description: string;
+  stock: number;
+  capacity: number;
+}
+
+export interface OverlayRetailShopState {
+  storeId: string;
+  title: string;
+  isPharmacy: boolean;
+  notice?: string;
+  noticeIsError?: boolean;
+  offers: OverlayRetailShopOffer[];
+}
+
+export interface OverlayFishingFishEntry {
+  itemName: string;
+  label: string;
+  icon: string;
+  description: string;
+  tier: string;
+  isIllegal: boolean;
+  quantity: number;
+  unitPrice: number;
+  trophyCount: number;
+  totalPayout: number;
+}
+
+export interface OverlayFishingBaitEntry {
+  itemName: string;
+  label: string;
+  icon: string;
+  description: string;
+  unitPrice: number;
+  ownedQuantity: number;
+  dirtyOnly: boolean;
+}
+
+export interface OverlayFishingUpgradeEntry {
+  kind: 'Rod' | 'Line' | 'Hook' | 'Bobber' | string;
+  displayName: string;
+  currentLevel: number;
+  shopMaxLevel: number;
+  displayMaxLevel: number;
+  isMax: boolean;
+  tierName: string;
+  nextTierName: string;
+  currentBonus: string;
+  nextBonus: string;
+  cost: number;
+  dirtyOnly: boolean;
+}
+
+export interface OverlayFishingShopState {
+  buyerName: string;
+  isIllegalFence: boolean;
+  dirtyMoney: number;
+  totalFishCount: number;
+  totalFishPayout: number;
+  notice?: string;
+  noticeIsError?: boolean;
+  fish: OverlayFishingFishEntry[];
+  baits: OverlayFishingBaitEntry[];
+  upgrades: OverlayFishingUpgradeEntry[];
+}
+
 export interface OverlayInventoryState {
   type: 'inventory_state';
   sandbox: boolean;
@@ -48,6 +122,8 @@ export interface OverlayInventoryState {
   hotbar: number[];
   items: OverlayInventoryItem[];
   container?: OverlayContainerState | null;
+  shop?: OverlayRetailShopState | null;
+  fishingShop?: OverlayFishingShopState | null;
 }
 
 export const PREVIEW_INVENTORY_STATE: OverlayInventoryState = {

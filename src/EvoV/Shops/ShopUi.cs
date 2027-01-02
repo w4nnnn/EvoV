@@ -6,6 +6,7 @@ using EvoV.Core;
 using EvoV.Diagnostics;
 using EvoV.GameBridge;
 using EvoV.Inventory;
+using EvoV.Overlay;
 using EvoV.UI;
 using EvoV.UI.Kit;
 using GTA;
@@ -93,6 +94,7 @@ namespace EvoV.Shops
         private readonly ItemDefCatalog _catalog;
         private readonly EvoVLogger _logger;
         private readonly EvoVUiCanvas _ui = new EvoVUiCanvas();
+        private readonly InteractiveOverlaySession _overlaySession = new InteractiveOverlaySession(openTimeScale: 1.0f);
         private readonly Func<bool> _isBlocked;
         private readonly Func<ShopOffer, int, ShopPaymentMethod, ShopPurchaseResult> _onPurchase;
         private readonly Action _onClose;
@@ -157,8 +159,15 @@ namespace EvoV.Shops
             _noticeIsError = false;
             _noticeUntilMs = 0;
             _ui.ResetInputState();
+            _overlaySession.ResetCache();
             _waitAcceptRelease = true;
             RebuildOffers();
+        }
+
+        public void NotifyOverlayClosed()
+        {
+            _overlaySession.ApplyGameState(false);
+            _overlaySession.NotifyClosedIfNeeded(_inventory?.OverlayBridge, OverlayInventorySnapshot.ClosedJson(true));
         }
 
         public void ResetInputState()
@@ -184,6 +193,30 @@ namespace EvoV.Shops
                 _onClose();
                 return;
             }
+
+            OverlayBridgeServer bridge = _inventory?.OverlayBridge;
+            if (bridge != null && bridge.HasConnectedClients)
+            {
+                _overlaySession.ApplyGameState(true);
+                if (DrainOverlayCommands(bridge, nowMs))
+                {
+                    return;
+                }
+
+                float screenW = 1080f * Math.Max(1f, GameScreen.AspectRatio);
+                int cx = EvoVMath.ClampInt((int)Math.Round((_ui.Cursor.X / screenW) * 10000f), 0, 10000);
+                int cy = EvoVMath.ClampInt((int)Math.Round((_ui.Cursor.Y / 1080f) * 10000f), 0, 10000);
+                bool lbtn = _ui.LeftPressed;
+                bool rbtn = EvoVNatives.IsDisabledControlPressed(0, (int)Control.CursorCancel);
+                int wheel = _ui.ScrollUp ? 120 : (_ui.ScrollDown ? -120 : 0);
+
+                _overlaySession.SyncState(bridge, nowMs, () => BuildOverlayStateJson(nowMs));
+                _overlaySession.SyncCursor(bridge, nowMs, cx, cy, lbtn, rbtn, wheel);
+                return;
+            }
+
+            _overlaySession.ApplyGameState(false);
+            _overlaySession.NotifyClosedIfNeeded(bridge, OverlayInventorySnapshot.ClosedJson(true));
 
             ShopBounds layout = ComputeShopBounds(GameScreen.AspectRatio);
 
@@ -1195,6 +1228,170 @@ namespace EvoV.Shops
             if (def.EnergyAmount > 0) parts.Add("Energi +" + def.EnergyAmount);
 
             return parts.Count > 0 ? string.Join("  |  ", parts) : string.Empty;
+        }
+
+        private string BuildOverlayStateJson(long nowMs)
+        {
+            IReadOnlyList<ShopOffer> sourceOffers = ShopCatalog.OffersForBrand(_activeStore?.Brand ?? ShopBrand.Store247);
+            var offerDtos = new List<OverlayRetailShopOffer>(sourceOffers.Count);
+
+            for (int i = 0; i < sourceOffers.Count; i++)
+            {
+                ShopOffer offer = sourceOffers[i];
+                if (offer == null) continue;
+                _catalog.TryGet(offer.ItemName, out ItemDef def);
+                int stock = GetLiveStock(offer.ItemName, out int capacity);
+                offerDtos.Add(new OverlayRetailShopOffer
+                {
+                    ItemName = offer.ItemName,
+                    Label = def != null && !string.IsNullOrWhiteSpace(def.Label) ? def.Label : offer.ItemName,
+                    Category = MapCategoryKey(offer.Category),
+                    Icon = def != null && !string.IsNullOrWhiteSpace(def.IconName) ? def.IconName : offer.ItemName,
+                    Price = offer.Price,
+                    WeightGrams = def != null ? def.WeightGrams : 0f,
+                    MaxPerPurchase = Math.Max(1, offer.MaxPerPurchase),
+                    Effects = BuildEffectsSummary(def),
+                    Description = def != null ? (def.Description ?? string.Empty) : string.Empty,
+                    Stock = stock,
+                    Capacity = capacity
+                });
+            }
+
+            string activeNotice = !string.IsNullOrEmpty(_notice) && nowMs <= _noticeUntilMs ? _notice : string.Empty;
+            var desc = new OverlayRetailShopDescriptor
+            {
+                StoreId = _activeStore?.Id ?? string.Empty,
+                Title = _activeStore != null && !string.IsNullOrWhiteSpace(_activeStore.Name)
+                    ? _activeStore.Name
+                    : "Toko 24/7",
+                IsPharmacy = _activeStore != null && _activeStore.Brand == ShopBrand.HospitalPharmacy,
+                Notice = activeNotice,
+                NoticeIsError = _noticeIsError,
+                Offers = offerDtos
+            };
+
+            return OverlayShopSnapshot.BuildRetailShopStateJson(
+                _inventory.Inventory,
+                _inventory.GetCashTotal(),
+                GetBankBalance(),
+                desc);
+        }
+
+        private bool DrainOverlayCommands(OverlayBridgeServer bridge, long nowMs)
+        {
+            bool mutated = false;
+            while (bridge.TryDequeueCommand(out string cmd))
+            {
+                if (string.IsNullOrWhiteSpace(cmd) || !InventoryService.TryReadJsonString(cmd, "action", out string action))
+                {
+                    continue;
+                }
+
+                if (string.Equals(action, "close", StringComparison.OrdinalIgnoreCase))
+                {
+                    _onClose?.Invoke();
+                    return true;
+                }
+
+                if (string.Equals(action, "checkout", StringComparison.OrdinalIgnoreCase))
+                {
+                    ShopPaymentMethod method = ShopPaymentMethod.Cash;
+                    if (InventoryService.TryReadJsonString(cmd, "paymentMethod", out string pm)
+                        && string.Equals(pm, "bank", StringComparison.OrdinalIgnoreCase))
+                    {
+                        method = ShopPaymentMethod.BankTransfer;
+                    }
+
+                    if (InventoryService.TryReadJsonString(cmd, "cart", out string cartSpec) && !string.IsNullOrWhiteSpace(cartSpec))
+                    {
+                        ExecuteOverlayCheckout(cartSpec, method, nowMs);
+                        mutated = true;
+                    }
+                }
+            }
+
+            if (mutated)
+            {
+                _overlaySession.InvalidateState();
+            }
+
+            return false;
+        }
+
+        private void ExecuteOverlayCheckout(string cartSpec, ShopPaymentMethod method, long nowMs)
+        {
+            IReadOnlyList<ShopOffer> sourceOffers = ShopCatalog.OffersForBrand(_activeStore?.Brand ?? ShopBrand.Store247);
+            int boughtUnits = 0;
+            int spentCash = 0;
+            string lastError = string.Empty;
+
+            string[] pairs = cartSpec.Split(',');
+            for (int i = 0; i < pairs.Length; i++)
+            {
+                string pair = pairs[i];
+                int sep = pair.IndexOf(':');
+                if (sep <= 0 || sep >= pair.Length - 1) continue;
+
+                string itemName = pair.Substring(0, sep).Trim();
+                if (!int.TryParse(pair.Substring(sep + 1).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int qty) || qty <= 0)
+                {
+                    continue;
+                }
+
+                ShopOffer matched = null;
+                for (int j = 0; j < sourceOffers.Count; j++)
+                {
+                    if (string.Equals(sourceOffers[j].ItemName, itemName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        matched = sourceOffers[j];
+                        break;
+                    }
+                }
+
+                if (matched == null) continue;
+
+                ShopPurchaseResult res = _onPurchase(matched, qty, method);
+                if (res.Success)
+                {
+                    boughtUnits += qty;
+                    spentCash += matched.Price * qty;
+                }
+                else
+                {
+                    lastError = res.Message;
+                    break;
+                }
+            }
+
+            string methodLabel = method == ShopPaymentMethod.BankTransfer ? "Transfer Bank" : "Tunai";
+            if (string.IsNullOrEmpty(lastError) && boughtUnits > 0)
+            {
+                _notice = $"Pembelian berhasil: {boughtUnits} item ({InventoryPalette.Cash(spentCash)} {methodLabel})";
+                _noticeIsError = false;
+            }
+            else if (boughtUnits > 0)
+            {
+                _notice = $"Sebagian dibeli ({boughtUnits} item) · {lastError}";
+                _noticeIsError = true;
+            }
+            else if (!string.IsNullOrEmpty(lastError))
+            {
+                _notice = lastError;
+                _noticeIsError = true;
+            }
+
+            _noticeUntilMs = nowMs + 2800;
+        }
+
+        private static string MapCategoryKey(ShopCategory cat)
+        {
+            switch (cat)
+            {
+                case ShopCategory.FoodAndDrink: return "FOOD";
+                case ShopCategory.Medical: return "MEDICAL";
+                case ShopCategory.Utility: return "UTILITY";
+                default: return "ALL";
+            }
         }
     }
 }

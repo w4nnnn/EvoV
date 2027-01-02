@@ -28,7 +28,8 @@ namespace EvoV.Phone
         ActiveCall = 8,
         SmsCompose = 9,
         RetailPortal = 10,
-        GangsHub = 11
+        GangsHub = 11,
+        BrowserHome = 12
     }
 
     public enum PhoneCallPhase

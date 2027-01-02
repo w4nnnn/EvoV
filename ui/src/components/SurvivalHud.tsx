@@ -288,7 +288,10 @@ export const SurvivalHud: React.FC<SurvivalHudProps> = ({ hud }) => {
         </div>
       </div>
 
-      {/* Bottom-Center: Unified Item Toasts + Action Progress + Hotbar Peek */}
+      {/* Bottom-Center: Context Prompt + Unified Item Toasts + Action Progress + Hotbar Peek */}
+      {hud.contextPrompt && (
+        <div className="hud-context-prompt">{hud.contextPrompt}</div>
+      )}
       <BottomFeedbackDock
         itemToasts={hud.itemToasts}
         actionProgress={hud.actionProgress}

@@ -90,6 +90,8 @@ namespace EvoV.Phone
 
         public PhoneScreen CurrentScreen => _currentScreen;
 
+        public bool IsLandscapeBrowserScreen => false;
+
         public PhoneSettings Settings => _settings;
 
         public IReadOnlyList<PhoneMessage> Messages => _messages;
@@ -653,7 +655,7 @@ namespace EvoV.Phone
             switch (_currentScreen)
             {
                 case PhoneScreen.Home:
-                    _homeSelectedIndex = ComputeGridMove(_homeSelectedIndex, HomeAppCount, HomeGridColumns, dRow: -1, dCol: 0);
+                    _homeSelectedIndex = ComputeHomeLayoutMove(_homeSelectedIndex, dRow: -1, dCol: 0);
                     break;
 
                 case PhoneScreen.MessagesInbox:
@@ -754,7 +756,7 @@ namespace EvoV.Phone
             switch (_currentScreen)
             {
                 case PhoneScreen.Home:
-                    _homeSelectedIndex = ComputeGridMove(_homeSelectedIndex, HomeAppCount, HomeGridColumns, dRow: 1, dCol: 0);
+                    _homeSelectedIndex = ComputeHomeLayoutMove(_homeSelectedIndex, dRow: 1, dCol: 0);
                     break;
 
                 case PhoneScreen.MessagesInbox:
@@ -856,7 +858,7 @@ namespace EvoV.Phone
 
             if (_currentScreen == PhoneScreen.Home)
             {
-                _homeSelectedIndex = ComputeGridMove(_homeSelectedIndex, HomeAppCount, HomeGridColumns, dRow: 0, dCol: -1);
+                _homeSelectedIndex = ComputeHomeLayoutMove(_homeSelectedIndex, dRow: 0, dCol: -1);
             }
             else if (_currentScreen == PhoneScreen.PropertyList)
             {
@@ -877,7 +879,7 @@ namespace EvoV.Phone
 
             if (_currentScreen == PhoneScreen.Home)
             {
-                _homeSelectedIndex = ComputeGridMove(_homeSelectedIndex, HomeAppCount, HomeGridColumns, dRow: 0, dCol: 1);
+                _homeSelectedIndex = ComputeHomeLayoutMove(_homeSelectedIndex, dRow: 0, dCol: 1);
             }
             else if (_currentScreen == PhoneScreen.PropertyList)
             {
@@ -887,6 +889,52 @@ namespace EvoV.Phone
             {
                 _gangsTabIndex = _gangsTabIndex == 0 ? 1 : 0;
             }
+        }
+
+        private static readonly int[][] HomeLayoutRows =
+        {
+            new[] { (int)PhoneAppId.Property, (int)PhoneAppId.RetailPortal, (int)PhoneAppId.Gangs },
+            new[] { (int)PhoneAppId.Messages, (int)PhoneAppId.Contacts, (int)PhoneAppId.Bank, (int)PhoneAppId.Settings }
+        };
+
+        /// <summary>
+        /// Computes the next focused app index across the 2-row Home layout:
+        /// Row 0 = 3-app upper grid (Dynasty 8, EvoBiz, TurfNet),
+        /// Row 1 = 4-app iOS bottom dock (Pesan, Kontak, Maze Bank, Pengaturan).
+        /// </summary>
+        public static int ComputeHomeLayoutMove(int currentIndex, int dRow, int dCol)
+        {
+            int curRow = 1;
+            int curCol = 0;
+            for (int r = 0; r < HomeLayoutRows.Length; r++)
+            {
+                for (int c = 0; c < HomeLayoutRows[r].Length; c++)
+                {
+                    if (HomeLayoutRows[r][c] == currentIndex)
+                    {
+                        curRow = r;
+                        curCol = c;
+                        break;
+                    }
+                }
+            }
+
+            if (dCol != 0)
+            {
+                int[] row = HomeLayoutRows[curRow];
+                int nextCol = ((curCol + dCol) % row.Length + row.Length) % row.Length;
+                return row[nextCol];
+            }
+
+            if (dRow != 0)
+            {
+                int nextRow = ((curRow + dRow) % HomeLayoutRows.Length + HomeLayoutRows.Length) % HomeLayoutRows.Length;
+                int[] target = HomeLayoutRows[nextRow];
+                int nextCol = Math.Min(curCol, target.Length - 1);
+                return target[nextCol];
+            }
+
+            return currentIndex;
         }
 
         /// <summary>
@@ -955,6 +1003,9 @@ namespace EvoV.Phone
 
                 case PhoneScreen.Settings:
                     return ToggleSelectedSetting();
+
+                case PhoneScreen.BrowserHome:
+                    return OpenBrowserSite("dynasty8");
 
                 case PhoneScreen.PropertyList:
                     return _propertyTabIndex == 1 ? ActivateSelectedBusiness() : OpenSelectedProperty();
@@ -1036,10 +1087,19 @@ namespace EvoV.Phone
                     _openPropertyId = string.Empty;
                     return new PhoneActionResult(PhoneActionKind.UiClick);
 
+                case PhoneScreen.PropertyList:
+                    _currentScreen = PhoneScreen.Home;
+                    _openPropertyId = string.Empty;
+                    return new PhoneActionResult(PhoneActionKind.UiClick);
+
+                case PhoneScreen.BrowserHome:
+                    _currentScreen = PhoneScreen.Home;
+                    _openPropertyId = string.Empty;
+                    return new PhoneActionResult(PhoneActionKind.UiClick);
+
                 case PhoneScreen.MessagesInbox:
                 case PhoneScreen.Bank:
                 case PhoneScreen.Settings:
-                case PhoneScreen.PropertyList:
                 case PhoneScreen.ContactsList:
                 case PhoneScreen.RetailPortal:
                 case PhoneScreen.GangsHub:
@@ -1176,9 +1236,13 @@ namespace EvoV.Phone
 
                 case PhoneAppId.Property:
                     _currentScreen = PhoneScreen.PropertyList;
-                    IReadOnlyList<InteriorSpec> managed = InteriorCatalog.GetManagedProperties();
-                    _propertySelectedIndex = EvoVMath.ClampInt(_propertySelectedIndex, 0, Math.Max(0, managed.Count - 1));
-                    EnsurePropertyScrollInBounds(managed.Count);
+                    _openPropertyId = string.Empty;
+                    int propCount = GetOrderedProperties().Count;
+                    _propertySelectedIndex = EvoVMath.ClampInt(_propertySelectedIndex, 0, Math.Max(0, propCount - 1));
+                    EnsurePropertyScrollInBounds(propCount);
+                    int bizCount = GetOrderedBusinesses().Count;
+                    _businessSelectedIndex = EvoVMath.ClampInt(_businessSelectedIndex, 0, Math.Max(0, bizCount - 1));
+                    EnsureBusinessScrollInBounds(bizCount);
                     return new PhoneActionResult(PhoneActionKind.UiClick);
 
                 case PhoneAppId.Contacts:
@@ -1411,6 +1475,101 @@ namespace EvoV.Phone
             int idx = EvoVMath.ClampInt(_propertyDetailActionIndex, 0, actions.Count - 1);
             _propertyDetailActionIndex = idx;
             return new PhoneActionResult(actions[idx], propertyId: _openPropertyId);
+        }
+
+        public PhoneActionResult OpenBrowserSite(string siteKey)
+        {
+            if (!_isOpen)
+            {
+                return PhoneActionResult.None;
+            }
+
+            if (string.Equals(siteKey, "dynasty8", StringComparison.OrdinalIgnoreCase))
+            {
+                _currentScreen = PhoneScreen.PropertyList;
+                _openPropertyId = string.Empty;
+                IReadOnlyList<InteriorSpec> managed = GetOrderedProperties();
+                _propertySelectedIndex = EvoVMath.ClampInt(_propertySelectedIndex, 0, Math.Max(0, managed.Count - 1));
+                EnsurePropertyScrollInBounds(managed.Count);
+                IReadOnlyList<ShopBusinessSpec> businesses = GetOrderedBusinesses();
+                _businessSelectedIndex = EvoVMath.ClampInt(_businessSelectedIndex, 0, Math.Max(0, businesses.Count - 1));
+                EnsureBusinessScrollInBounds(businesses.Count);
+                return new PhoneActionResult(PhoneActionKind.UiClick);
+            }
+
+            return PhoneActionResult.None;
+        }
+
+        public void OpenBrowserHome()
+        {
+            if (!_isOpen)
+            {
+                return;
+            }
+
+            _currentScreen = PhoneScreen.BrowserHome;
+            _openPropertyId = string.Empty;
+        }
+
+        public void ExitBrowserToHome()
+        {
+            if (!_isOpen)
+            {
+                return;
+            }
+
+            _currentScreen = PhoneScreen.Home;
+            _openPropertyId = string.Empty;
+        }
+
+        public void SetPropertyTab(int tabIndex)
+        {
+            if (!_isOpen)
+            {
+                return;
+            }
+
+            _propertyTabIndex = tabIndex == 1 ? 1 : 0;
+        }
+
+        public void SelectPropertyIndex(int index)
+        {
+            if (!_isOpen)
+            {
+                return;
+            }
+
+            IReadOnlyList<InteriorSpec> managed = GetOrderedProperties();
+            if (managed.Count == 0)
+            {
+                return;
+            }
+
+            _propertySelectedIndex = EvoVMath.ClampInt(index, 0, managed.Count - 1);
+            EnsurePropertyScrollInBounds(managed.Count);
+        }
+
+        public void SelectBusinessIndex(int index)
+        {
+            if (!_isOpen)
+            {
+                return;
+            }
+
+            IReadOnlyList<ShopBusinessSpec> businesses = GetOrderedBusinesses();
+            if (businesses.Count == 0)
+            {
+                return;
+            }
+
+            _businessSelectedIndex = EvoVMath.ClampInt(index, 0, businesses.Count - 1);
+            EnsureBusinessScrollInBounds(businesses.Count);
+        }
+
+        public PhoneActionResult ActivateBusinessByIndex(int index)
+        {
+            SelectBusinessIndex(index);
+            return ActivateSelectedBusiness();
         }
 
         private void EnsurePropertyScrollInBounds(int totalCount)

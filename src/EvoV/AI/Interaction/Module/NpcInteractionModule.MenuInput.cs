@@ -1092,20 +1092,93 @@ namespace EvoV.AI
                 chat: chatState,
                 trade: tradeState);
 
-            string json = payload.ToJson();
+            bool streamAnchor = promptActive || (menuState.Visible && hasMenuAnchor);
+            int pxNorm = 5000;
+            int pyNorm = 5000;
+            if (streamAnchor)
+            {
+                float anchorX = promptActive ? promptAnchorX : menuAnchorX;
+                float anchorY = promptActive ? promptAnchorY : menuAnchorY;
+                pxNorm = Math.Max(0, Math.Min(10000, (int)Math.Round((anchorX / screenW) * 10000f)));
+                pyNorm = Math.Max(0, Math.Min(10000, (int)Math.Round((anchorY / 1080f) * 10000f)));
+            }
+
+            _stagedOverlay = payload;
+            _stagedHasAnchor = streamAnchor;
+            _stagedAnchorXNorm = pxNorm;
+            _stagedAnchorYNorm = pyNorm;
+            _hasStagedOverlay = true;
+        }
+
+        /// <summary>
+        /// Flushes the per-frame <c>npc_state</c> overlay after all modules have ticked,
+        /// seamlessly merging non-NPC world prompts and context action menus from
+        /// <see cref="WorldOverlayFeed"/> when no NPC prompt or menu is active.
+        /// </summary>
+        public void FlushOverlay(bool isSandboxActive)
+        {
+            if (_overlayBridge == null || !_overlayBridge.HasConnectedClients)
+            {
+                _hasStagedOverlay = false;
+                return;
+            }
+
+            if (!isSandboxActive)
+            {
+                _hasStagedOverlay = false;
+                return;
+            }
+
+            OverlayNpcPrompt prompt = _hasStagedOverlay ? _stagedOverlay.Prompt : default;
+            OverlayNpcMenu menu = _hasStagedOverlay ? _stagedOverlay.Menu : default;
+            OverlayNpcDialogue dialogue = _hasStagedOverlay ? _stagedOverlay.Dialogue : default;
+            OverlayNpcQuest quest = _hasStagedOverlay ? _stagedOverlay.Quest : default;
+            OverlayNpcChat chat = _hasStagedOverlay ? _stagedOverlay.Chat : default;
+            OverlayNpcTrade trade = _hasStagedOverlay ? _stagedOverlay.Trade : default;
+
+            bool streamAnchor = _hasStagedOverlay && _stagedHasAnchor;
+            int pxNorm = _stagedAnchorXNorm;
+            int pyNorm = _stagedAnchorYNorm;
+
+            if (!menu.Visible && WorldOverlayFeed.TryGetMenu(out OverlayNpcMenu worldMenu, out bool wmHasAnchor, out int wmX, out int wmY))
+            {
+                menu = worldMenu;
+                prompt = default;
+                streamAnchor = wmHasAnchor;
+                if (wmHasAnchor)
+                {
+                    pxNorm = wmX;
+                    pyNorm = wmY;
+                }
+            }
+            else if (!prompt.Visible && !menu.Visible && WorldOverlayFeed.TryGetPrompt(out OverlayNpcPrompt worldPrompt, out int wpX, out int wpY))
+            {
+                prompt = worldPrompt;
+                streamAnchor = true;
+                pxNorm = wpX;
+                pyNorm = wpY;
+            }
+
+            _hasStagedOverlay = false;
+
+            var finalPayload = new OverlayNpcSnapshot(
+                isSandboxActive: true,
+                prompt: prompt,
+                menu: menu,
+                dialogue: dialogue,
+                quest: quest,
+                chat: chat,
+                trade: trade);
+
+            string json = finalPayload.ToJson();
             if (!string.Equals(json, _lastNpcOverlayJson, StringComparison.Ordinal))
             {
                 _lastNpcOverlayJson = json;
                 _overlayBridge.BroadcastJson(json);
             }
 
-            bool streamAnchor = promptActive || (menuState.Visible && hasMenuAnchor);
             if (streamAnchor)
             {
-                float anchorX = promptActive ? promptAnchorX : menuAnchorX;
-                float anchorY = promptActive ? promptAnchorY : menuAnchorY;
-                int pxNorm = Math.Max(0, Math.Min(10000, (int)Math.Round((anchorX / screenW) * 10000f)));
-                int pyNorm = Math.Max(0, Math.Min(10000, (int)Math.Round((anchorY / 1080f) * 10000f)));
                 if (_lastPromptAnchorXNorm < 0 ||
                     pxNorm != _lastPromptAnchorXNorm ||
                     pyNorm != _lastPromptAnchorYNorm)

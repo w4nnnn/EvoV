@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { PREVIEW_HUD_STATE, type OverlayHudState } from '../types/hud';
 import { PREVIEW_INVENTORY_STATE, type OverlayInventoryState } from '../types/inventory';
 import { PREVIEW_NPC_STATE, type OverlayNpcState } from '../types/npc';
+import { PREVIEW_PHONE_HOME, type OverlayPhoneState } from '../types/phone';
 
 declare global {
   interface Window {
@@ -11,6 +12,8 @@ declare global {
     __EVOV_LAST_INVENTORY__?: OverlayInventoryState | null;
     __EVOV_NPC__?: (state: OverlayNpcState | null) => void;
     __EVOV_LAST_NPC__?: OverlayNpcState | null;
+    __EVOV_PHONE__?: (state: OverlayPhoneState | null) => void;
+    __EVOV_LAST_PHONE__?: OverlayPhoneState | null;
     __EVOV_CMD_QUEUE__?: string[];
     __EVOV_DRAIN_CMDS__?: () => string;
   }
@@ -39,10 +42,11 @@ export function useEvoVBridge() {
   const isHudPreview = previewParam === '1' || previewParam === 'hud';
   const isInventoryPreview = previewParam === 'inventory';
   const isNpcPreview = previewParam === 'npc';
-  const isBrowserPreview = isHudPreview || isInventoryPreview || isNpcPreview;
+  const isPhonePreview = previewParam === 'phone';
+  const isBrowserPreview = isHudPreview || isInventoryPreview || isNpcPreview || isPhonePreview;
 
   const [hud, setHud] = useState<OverlayHudState | null>(() => {
-    if (isHudPreview || isInventoryPreview || isNpcPreview) {
+    if (isHudPreview || isInventoryPreview || isNpcPreview || isPhonePreview) {
       return PREVIEW_HUD_STATE;
     }
     if (typeof window !== 'undefined' && window.__EVOV_LAST_HUD__) {
@@ -67,6 +71,16 @@ export function useEvoVBridge() {
     }
     if (typeof window !== 'undefined' && window.__EVOV_LAST_NPC__) {
       return window.__EVOV_LAST_NPC__;
+    }
+    return null;
+  });
+
+  const [phone, setPhone] = useState<OverlayPhoneState | null>(() => {
+    if (isPhonePreview) {
+      return PREVIEW_PHONE_HOME;
+    }
+    if (typeof window !== 'undefined' && window.__EVOV_LAST_PHONE__) {
+      return window.__EVOV_LAST_PHONE__;
     }
     return null;
   });
@@ -118,9 +132,19 @@ export function useEvoVBridge() {
       }
     };
 
+    const phoneHandler = (state: OverlayPhoneState | null) => {
+      window.__EVOV_LAST_PHONE__ = state;
+      if (state && state.type === 'phone_state') {
+        setPhone(state);
+      } else {
+        setPhone(null);
+      }
+    };
+
     window.__EVOV_HUD__ = hudHandler;
     window.__EVOV_INVENTORY__ = invHandler;
     window.__EVOV_NPC__ = npcHandler;
+    window.__EVOV_PHONE__ = phoneHandler;
     return () => {
       if (window.__EVOV_HUD__ === hudHandler) {
         delete window.__EVOV_HUD__;
@@ -131,8 +155,22 @@ export function useEvoVBridge() {
       if (window.__EVOV_NPC__ === npcHandler) {
         delete window.__EVOV_NPC__;
       }
+      if (window.__EVOV_PHONE__ === phoneHandler) {
+        delete window.__EVOV_PHONE__;
+      }
     };
   }, [isBrowserPreview]);
 
-  return { hud, inventory, npc, setNpc, isNpcPreview, sendCommand, connected: hud !== null };
+  return {
+    hud,
+    inventory,
+    npc,
+    setNpc,
+    isNpcPreview,
+    phone,
+    setPhone,
+    isPhonePreview,
+    sendCommand,
+    connected: hud !== null,
+  };
 }

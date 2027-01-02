@@ -3,8 +3,11 @@ import { useEvoVBridge } from './hooks/useEvoVBridge';
 import { SurvivalHud } from './components/SurvivalHud';
 import { InventoryOverlay } from './components/InventoryOverlay';
 import { ContainerOverlay } from './components/ContainerOverlay';
+import { ShopOverlay } from './components/ShopOverlay';
+import { FishingShopOverlay } from './components/FishingShopOverlay';
 import { NpcOverlay } from './components/NpcOverlay';
 import { NpcTradeOverlay } from './components/NpcTradeOverlay';
+import { PhoneOverlay } from './components/PhoneOverlay';
 import { BottomFeedbackDock, NotificationToastStack } from './components/ToastOverlay';
 import {
   PREVIEW_NPC_CHAT_STATE,
@@ -14,8 +17,24 @@ import {
   PREVIEW_NPC_SUBMENU_STATE,
   PREVIEW_NPC_TRADE_STATE,
 } from './types/npc';
+import {
+  PREVIEW_PHONE_BANK,
+  PREVIEW_PHONE_BANNER,
+  PREVIEW_PHONE_BROWSER,
+  PREVIEW_PHONE_CALL,
+  PREVIEW_PHONE_COMPOSE,
+  PREVIEW_PHONE_CONTACTS,
+  PREVIEW_PHONE_DETAIL,
+  PREVIEW_PHONE_GANGS,
+  PREVIEW_PHONE_HOME,
+  PREVIEW_PHONE_INBOX,
+  PREVIEW_PHONE_PROPERTY,
+  PREVIEW_PHONE_SETTINGS,
+  type PhoneWallpaperKey,
+} from './types/phone';
 import './styles/inventory.css';
 import './styles/npc.css';
+import './styles/phone.css';
 
 const PRELOAD_INVENTORY_ICONS: readonly string[] = [
   'cash', 'dirty_money', 'armor', 'bandage', 'medkit', 'painkillers',
@@ -68,11 +87,43 @@ function startBackgroundIconPreload(): void {
 }
 
 type NpcPreviewPreset = 'full' | 'submenu' | 'hostile' | 'chat' | 'trade' | 'haggle';
+type PhonePreviewPreset =
+  | 'home'
+  | 'inbox'
+  | 'detail'
+  | 'compose'
+  | 'bank'
+  | 'settings'
+  | 'contacts'
+  | 'call'
+  | 'browser'
+  | 'property'
+  | 'gangs'
+  | 'banner';
+
+const PHONE_WALLPAPERS: readonly { key: PhoneWallpaperKey; label: string }[] = [
+  { key: 'matcha_noir', label: 'Matcha' },
+  { key: 'midnight_pink', label: 'Pink' },
+  { key: 'carbon_slate', label: 'Slate' },
+  { key: 'deep_moss', label: 'Moss' },
+];
 
 export const App: React.FC = () => {
-  const { hud, inventory, npc, setNpc, isNpcPreview, sendCommand } = useEvoVBridge();
+  const {
+    hud,
+    inventory,
+    npc,
+    setNpc,
+    isNpcPreview,
+    phone,
+    setPhone,
+    isPhonePreview,
+    sendCommand,
+  } = useEvoVBridge();
   const [npcPreset, setNpcPreset] = useState<NpcPreviewPreset>('full');
-  const inSandbox = Boolean(hud?.sandbox || inventory?.sandbox || npc?.sandbox);
+  const [phonePreset, setPhonePreset] = useState<PhonePreviewPreset>('home');
+  const [phoneWallpaper, setPhoneWallpaper] = useState<PhoneWallpaperKey>('matcha_noir');
+  const inSandbox = Boolean(hud?.sandbox || inventory?.sandbox || npc?.sandbox || phone?.sandbox);
 
   useEffect(() => {
     iconsPreloadPaused = Boolean(inventory?.interactiveOpen || npc?.trade);
@@ -130,10 +181,90 @@ export const App: React.FC = () => {
     else setNpc(PREVIEW_NPC_HOSTILE_STATE);
   };
 
+  const selectPhonePreset = (preset: PhonePreviewPreset, wp: PhoneWallpaperKey = phoneWallpaper) => {
+    setPhonePreset(preset);
+    const map = {
+      home: PREVIEW_PHONE_HOME,
+      inbox: PREVIEW_PHONE_INBOX,
+      detail: PREVIEW_PHONE_DETAIL,
+      compose: PREVIEW_PHONE_COMPOSE,
+      bank: PREVIEW_PHONE_BANK,
+      settings: PREVIEW_PHONE_SETTINGS,
+      contacts: PREVIEW_PHONE_CONTACTS,
+      call: PREVIEW_PHONE_CALL,
+      browser: PREVIEW_PHONE_BROWSER,
+      property: PREVIEW_PHONE_PROPERTY,
+      gangs: PREVIEW_PHONE_GANGS,
+      banner: PREVIEW_PHONE_BANNER,
+    };
+    setPhone({ ...map[preset], wallpaper: wp });
+  };
+
+  const selectPhoneWallpaper = (wp: PhoneWallpaperKey) => {
+    setPhoneWallpaper(wp);
+    setPhone((prev) => (prev ? { ...prev, wallpaper: wp } : prev));
+  };
+
+  useEffect(() => {
+    if (!isPhonePreview) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.key !== 'ArrowUp' &&
+        e.key !== 'ArrowDown' &&
+        e.key !== 'ArrowLeft' &&
+        e.key !== 'ArrowRight'
+      ) {
+        return;
+      }
+      e.preventDefault();
+      setPhone((prev) => {
+        if (!prev || !prev.visible) return prev;
+        if (prev.screen === 'home' && prev.home) {
+          const delta =
+            e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowDown' ? 3 : -3;
+          const next = (prev.home.selectedIndex + delta + 7) % 7;
+          return { ...prev, home: { ...prev.home, selectedIndex: next } };
+        }
+        if (prev.screen === 'messages_inbox' && prev.inbox && prev.inbox.threads.length > 0) {
+          const delta = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+          if (delta === 0) return prev;
+          const len = prev.inbox.threads.length;
+          return {
+            ...prev,
+            inbox: { ...prev.inbox, selectedIndex: (prev.inbox.selectedIndex + delta + len) % len },
+          };
+        }
+        if (prev.screen === 'settings' && prev.settings) {
+          const delta = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+          if (delta === 0) return prev;
+          return {
+            ...prev,
+            settings: { ...prev.settings, selectedIndex: (prev.settings.selectedIndex + delta + 4) % 4 },
+          };
+        }
+        return prev;
+      });
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isPhonePreview, setPhone]);
+
   if (inventory && inventory.sandbox && inventory.interactiveOpen) {
     return (
       <>
-        {inventory.container ? (
+        {inventory.shop ? (
+          <ShopOverlay
+            inventory={inventory}
+            shop={inventory.shop}
+            onSendCommand={sendCommand}
+          />
+        ) : inventory.fishingShop ? (
+          <FishingShopOverlay
+            inventory={inventory}
+            fishingShop={inventory.fishingShop}
+            onSendCommand={sendCommand}
+          />
+        ) : inventory.container ? (
           <ContainerOverlay
             inventory={inventory}
             container={inventory.container}
@@ -162,6 +293,16 @@ export const App: React.FC = () => {
     );
   }
 
+  if (phone && phone.sandbox && phone.visible && phone.landscape && !isPhonePreview) {
+    return (
+      <>
+        <PhoneOverlay phone={phone} onSendCommand={sendCommand} />
+        <NotificationToastStack toasts={hud?.toasts} placement="top-center" />
+        <BottomFeedbackDock actionProgress={hud?.actionProgress} />
+      </>
+    );
+  }
+
   if (!hud || !hud.sandbox) {
     return null;
   }
@@ -170,6 +311,48 @@ export const App: React.FC = () => {
     <>
       <SurvivalHud hud={hud} />
       <NpcOverlay npc={npc} />
+      <PhoneOverlay phone={phone} onSendCommand={sendCommand} />
+      {isPhonePreview && (
+        <div className="phone-preview-bar">
+          <span className="phone-preview-label">Preview Phone (↑↓←→)</span>
+          {(
+            [
+              ['home', 'Home'],
+              ['inbox', 'Inbox'],
+              ['detail', 'Chat'],
+              ['compose', 'SMS'],
+              ['bank', 'Bank'],
+              ['settings', 'Settings'],
+              ['contacts', 'Kontak'],
+              ['call', 'Call'],
+              ['browser', 'Browser'],
+              ['property', 'Dynasty8'],
+              ['gangs', 'TurfNet'],
+              ['banner', 'Banner'],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              className={`phone-preview-btn ${phonePreset === key ? 'phone-preview-btn--active' : ''}`}
+              onClick={() => selectPhonePreset(key)}
+            >
+              {label}
+            </button>
+          ))}
+          <span className="phone-preview-sep" />
+          {PHONE_WALLPAPERS.map((w) => (
+            <button
+              key={w.key}
+              type="button"
+              className={`phone-preview-btn ${phoneWallpaper === w.key ? 'phone-preview-btn--active' : ''}`}
+              onClick={() => selectPhoneWallpaper(w.key)}
+            >
+              {w.label}
+            </button>
+          ))}
+        </div>
+      )}
       {isNpcPreview && (
         <div className="npc-preview-bar">
           <span className="npc-preview-label">Preview NPC (↑/↓)</span>

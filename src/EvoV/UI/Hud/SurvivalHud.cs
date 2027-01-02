@@ -268,7 +268,8 @@ namespace EvoV.UI
                             itemToastLift: itemToastLift,
                             actionProgress: actionProgress,
                             hotbarPeekAlpha: hotbarPeekAlpha,
-                            hotbarPeekSlots: hotbarPeekSlots);
+                            hotbarPeekSlots: hotbarPeekSlots,
+                            contextPrompt: contextPrompt);
 
                         bool stateChanged = _lastOverlayVisible != snapshot.Visible;
                         BroadcastOverlaySnapshot(overlayBridge, snapshot, force: stateChanged);
@@ -287,9 +288,9 @@ namespace EvoV.UI
                                 smartAlpha.VitalsAlpha,
                                 smartAlpha.StreetAlpha);
                         }
-                    }
 
-                    DrawContextPrompt(contextPrompt);
+                        DrawContextPrompt(contextPrompt);
+                    }
                 }
                 else if (overlayBridge != null && overlayBridge.IsRunning)
                 {

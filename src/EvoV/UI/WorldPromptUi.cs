@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using EvoV.AI;
 using EvoV.GameBridge;
+using EvoV.Overlay;
 using EvoV.UI.Kit;
 using GTA.Math;
 using LemonUI.Tools;
@@ -83,6 +84,17 @@ namespace EvoV.UI
         {
             if (canvas == null || string.IsNullOrWhiteSpace(title))
             {
+                return;
+            }
+
+            if (WorldOverlayFeed.OverlayActive)
+            {
+                string toneName = tone == WorldPromptTone.Safehouse
+                    ? "safehouse"
+                    : (tone == WorldPromptTone.Warning ? "warning" : "primary");
+                float x01 = screenW > 1f ? (anchorX / screenW) : 0.5f;
+                float y01 = anchorY / 1080f;
+                WorldOverlayFeed.SubmitPrompt(keyLabel, title, subtitle, toneName, x01, y01);
                 return;
             }
 

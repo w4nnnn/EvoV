@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Windows.Forms;
 using EvoV.AI;
 using EvoV.GameBridge;
+using EvoV.Overlay;
 using EvoV.UI.Kit;
 using GTA;
 using GTA.Math;
@@ -88,6 +89,40 @@ namespace EvoV.UI
             float screenW = 1080f * Math.Max(1f, GameScreen.AspectRatio);
             int count = items.Count;
             int clampedSelected = Math.Max(0, Math.Min(count - 1, selectedIndex));
+
+            if (WorldOverlayFeed.OverlayActive)
+            {
+                var overlayItems = new List<OverlayNpcMenuItem>(count);
+                for (int i = 0; i < count; i++)
+                {
+                    ContextMenuItem it = items[i];
+                    overlayItems.Add(new OverlayNpcMenuItem(
+                        key: it.KeyText,
+                        label: it.Label,
+                        isSubmenu: false,
+                        isBack: it.IsMuted,
+                        isHostile: it.IsWarning,
+                        rightTag: it.RightTag));
+                }
+
+                string badgeTone = badgeTextColor == UiColors.Warning || badgeTextColor == UiColors.DestructiveHover
+                    ? "warning"
+                    : (badgeTextColor == UiColors.Success || badgeTextColor == UiColors.Matcha ? "success" : "muted");
+
+                float anchorX01 = hasWorldAnchor ? (worldAnchorX / screenW) : 0.5f;
+                float anchorY01 = hasWorldAnchor ? (worldAnchorY / 1080f) : 0.5f;
+
+                WorldOverlayFeed.SubmitMenu(
+                    headerTitle,
+                    badgeText,
+                    badgeTone,
+                    overlayItems,
+                    clampedSelected,
+                    hasWorldAnchor,
+                    anchorX01,
+                    anchorY01);
+                return;
+            }
 
             string safeTitle = string.IsNullOrWhiteSpace(headerTitle) ? "AKSI" : headerTitle.Trim().ToUpperInvariant();
             bool hasBadge = !string.IsNullOrWhiteSpace(badgeText);

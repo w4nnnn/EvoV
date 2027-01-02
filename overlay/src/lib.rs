@@ -492,6 +492,11 @@ unsafe extern "system" fn hooked_present(
                     st.ul.eval_js(&script);
                 }
 
+                if let Some(json) = bridge_client::take_pending_phone_json() {
+                    let script = format!("window.__EVOV_PHONE__&&window.__EVOV_PHONE__({json});");
+                    st.ul.eval_js(&script);
+                }
+
                 if interactive_open && !st.prev_interactive_open {
                     st.inv_wait_gen = st.ul.current_gen();
                     st.inv_opened_at = t0;
@@ -567,10 +572,11 @@ unsafe extern "system" fn hooked_present(
                 }
                 let npc_menu_eased = 1.0 - (1.0 - st.npc_menu_anim).powi(3);
 
+                let phone_open = !interactive_open && hud_active && bridge_client::is_phone_open();
                 let parallax_uv = if interactive_open {
                     [st.parallax_x, st.parallax_y]
                 } else {
-                    [npc_menu_eased, 0.0]
+                    [npc_menu_eased, if phone_open { 1.0 } else { 0.0 }]
                 };
 
                 let warp_minimap = !interactive_open && (hud_active || st.hud_anim > 0.001);

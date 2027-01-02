@@ -35,11 +35,15 @@ float visorInverseV(float2 uv) {
 
 float4 PSVisor(PSInput input) : SV_TARGET {
     float npcT = saturate(parallaxUv.x);
+    bool phoneOpen = (parallaxUv.y > 0.5);
+    bool inPhoneArea = (phoneOpen && input.uv.x >= 0.69 && input.uv.y >= 0.35);
 
-    float srcV = visorInverseV(input.uv);
+    float srcV = inPhoneArea ? input.uv.y : visorInverseV(input.uv);
     // Subtle edge-directional enter/exit slide: top elements glide down, bottom elements glide up
-    float dir = (input.uv.y < 0.5) ? 1.0 : -1.0;
-    srcV += dir * slideUv;
+    if (!inPhoneArea) {
+        float dir = (input.uv.y < 0.5) ? 1.0 : -1.0;
+        srcV += dir * slideUv;
+    }
 
     float4 outCol = float4(0.0, 0.0, 0.0, 0.0);
     bool inPromptStage = (npcPrompt.z > 0.5 && input.uv.x >= 0.72 && input.uv.x <= 0.995 && srcV >= 0.915 && srcV <= 0.995);

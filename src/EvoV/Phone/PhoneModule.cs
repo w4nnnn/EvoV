@@ -7,6 +7,7 @@ using EvoV.Diagnostics;
 using EvoV.Gangs;
 using EvoV.GameBridge;
 using EvoV.Interiors;
+using EvoV.Overlay;
 using EvoV.Persistence;
 using EvoV.Shops;
 using EvoV.Survival;
@@ -45,6 +46,12 @@ namespace EvoV.Phone
         private readonly PhoneState _state;
         private readonly PhoneService _service;
         private readonly PhoneUi _ui;
+        private readonly EvoVUiCanvas _browserCursorCanvas = new EvoVUiCanvas();
+        private readonly InteractiveOverlaySession _browserOverlaySession = new InteractiveOverlaySession(openTimeScale: 1.0f);
+        private bool _waitBrowserAcceptRelease;
+        private OverlayBridgeServer _overlayBridge;
+        private string _lastOverlayPhoneJson;
+        private bool _overlayPhoneSent;
 
         private string _loadedProfileId;
         private long _lastNowMs;
@@ -127,6 +134,32 @@ namespace EvoV.Phone
 
         public PhoneService Service => _service;
 
+        public void SetOverlayBridge(OverlayBridgeServer bridge)
+        {
+            _overlayBridge = bridge;
+            _lastOverlayPhoneJson = null;
+            _overlayPhoneSent = false;
+        }
+
+        private void HideOverlayPhoneIfNeeded(bool isSandboxActive)
+        {
+            _browserOverlaySession.ApplyGameState(false);
+            _browserOverlaySession.ResetCache();
+            _waitBrowserAcceptRelease = false;
+
+            if (!_overlayPhoneSent)
+            {
+                return;
+            }
+
+            _overlayPhoneSent = false;
+            _lastOverlayPhoneJson = null;
+            if (_overlayBridge != null && _overlayBridge.HasConnectedClients)
+            {
+                _overlayBridge.BroadcastJson(OverlayPhoneSnapshot.BuildHiddenJson(isSandboxActive));
+            }
+        }
+
         public Func<PhoneNpcContact, bool> NpcContactCallHandler { get; set; }
 
         public Func<PhoneNpcContact, string, Task<PhoneNpcReply>> NpcContactPhoneChatHandler { get; set; }
@@ -176,6 +209,7 @@ namespace EvoV.Phone
             _state.Close(_lastNowMs);
             _pendingCallChat = null;
             _pendingSmsReplies.Clear();
+            HideOverlayPhoneIfNeeded(isSandboxActive: false);
             CleanupVisuals();
             _loadedProfileId = null;
             _hasBalanceBaseline = false;
@@ -184,6 +218,7 @@ namespace EvoV.Phone
         public void Dispose()
         {
             SaveIfDirty(force: false);
+            HideOverlayPhoneIfNeeded(isSandboxActive: false);
             CleanupVisuals();
         }
 
@@ -279,7 +314,6 @@ namespace EvoV.Phone
                     return true;
 
                 case Keys.Enter:
-                case Keys.Space:
                     PhoneActionResult act = _state.Activate();
                     HandleActionResult(act);
                     return true;
@@ -360,23 +394,185 @@ namespace EvoV.Phone
 
             if (!hasPhone || Game.IsPaused || GTA.UI.Screen.IsFadedOut)
             {
+                HideOverlayPhoneIfNeeded(isSandboxActive: true);
                 return;
             }
 
             CharacterProfile profile = _survivalState.ActiveProfile;
             int bankBalance = profile != null ? Math.Max(0, profile.BankBalance) : 0;
             int cashBalance = profile != null ? Math.Max(0, profile.Cash) : 0;
+            string clockText = GetFormattedClock();
+            string dayText = PhoneLabels.FormatDayOfWeek(EvoVNatives.GetClockDayOfWeek());
+            PropertyService propertyService = _propertyModuleProvider?.Invoke()?.Service;
+            ShopBusinessService businessService = _shopBusinessServiceProvider?.Invoke();
+            GangService gangService = _gangModuleProvider?.Invoke()?.Service;
+
+            bool overlayConnected = _overlayBridge != null && _overlayBridge.HasConnectedClients;
+            if (overlayConnected)
+            {
+                bool overlayOpen = _state.IsOpen && OverlayPhoneSnapshot.IsOverlaySupportedScreen(_state.CurrentScreen);
+                bool hasBanner = !_state.IsOpen && _state.GetActiveBanner(nowMs) != null;
+
+                if (overlayOpen || hasBanner)
+                {
+                    bool landscapeBrowser = overlayOpen && _state.IsLandscapeBrowserScreen;
+                    int cursorXNorm = 5000;
+                    int cursorYNorm = 5000;
+                    bool cursorLeft = false;
+                    bool cursorRight = false;
+                    int cursorWheel = 0;
+
+                    if (landscapeBrowser)
+                    {
+                        _browserOverlaySession.ApplyGameState(true);
+                        DrainBrowserOverlayCommands(nowMs);
+                        if (_state.IsOpen && _state.IsLandscapeBrowserScreen)
+                        {
+                            _browserCursorCanvas.BeginFrame(_waitBrowserAcceptRelease, out _waitBrowserAcceptRelease, useVirtualCursor: true);
+                            if (EvoVNatives.IsDisabledControlJustPressed(0, (int)GTA.Control.FrontendPauseAlternate))
+                            {
+                                _state.ExitBrowserToHome();
+                                PlayUiSound("CANCEL", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                                landscapeBrowser = false;
+                                _browserOverlaySession.ApplyGameState(false);
+                                _browserOverlaySession.ResetCache();
+                            }
+                            else
+                            {
+                                float screenW = 1080f * Math.Max(1f, GTA.UI.Screen.AspectRatio);
+                                cursorXNorm = EvoVMath.ClampInt((int)Math.Round((_browserCursorCanvas.Cursor.X / screenW) * 10000f), 0, 10000);
+                                cursorYNorm = EvoVMath.ClampInt((int)Math.Round((_browserCursorCanvas.Cursor.Y / 1080f) * 10000f), 0, 10000);
+                                cursorLeft = _browserCursorCanvas.LeftPressed;
+                                cursorRight = EvoVNatives.IsDisabledControlPressed(0, (int)GTA.Control.CursorCancel);
+                                cursorWheel = _browserCursorCanvas.ScrollUp ? 120 : (_browserCursorCanvas.ScrollDown ? -120 : 0);
+                            }
+                        }
+                        else
+                        {
+                            landscapeBrowser = false;
+                            _browserOverlaySession.ApplyGameState(false);
+                            _browserOverlaySession.ResetCache();
+                        }
+                    }
+                    else
+                    {
+                        _browserOverlaySession.ApplyGameState(false);
+                        _browserOverlaySession.ResetCache();
+                        _waitBrowserAcceptRelease = false;
+                    }
+
+                    // Re-read balances in case a browser click just bought/rented a property
+                    profile = _survivalState.ActiveProfile;
+                    bankBalance = profile != null ? Math.Max(0, profile.BankBalance) : 0;
+                    cashBalance = profile != null ? Math.Max(0, profile.Cash) : 0;
+
+                    float? playerX = null;
+                    float? playerY = null;
+                    if (_state.IsOpen && _state.CurrentScreen == PhoneScreen.GangsHub && _state.GangsTabIndex == 1)
+                    {
+                        Ped player = Game.Player?.Character;
+                        if (player != null && player.Exists())
+                        {
+                            GTA.Math.Vector3 pos = player.Position;
+                            playerX = pos.X;
+                            playerY = pos.Y;
+                        }
+                    }
+
+                    string weatherName = "Clear";
+                    string streetName = "Los Santos";
+                    string zoneName = "San Andreas";
+                    try
+                    {
+                        weatherName = World.Weather.ToString();
+                    }
+                    catch
+                    {
+                        weatherName = "Clear";
+                    }
+
+                    if (_state.IsOpen)
+                    {
+                        try
+                        {
+                            Ped p = Game.Player?.Character;
+                            if (p != null && p.Exists())
+                            {
+                                GTA.Math.Vector3 pos = p.Position;
+                                string s = World.GetStreetName(pos);
+                                if (!string.IsNullOrWhiteSpace(s))
+                                {
+                                    streetName = s.Trim();
+                                }
+                                string zCode = EvoVNatives.GetNameOfZone(pos.X, pos.Y, pos.Z);
+                                string zFmt = EvoV.AI.NpcInteractionLabels.FormatZoneName(zCode);
+                                if (!string.IsNullOrWhiteSpace(zFmt))
+                                {
+                                    zoneName = zFmt.Trim();
+                                }
+                            }
+                        }
+                        catch
+                        {
+                            // Keep safe fallback names
+                        }
+                    }
+
+                    string json = OverlayPhoneSnapshot.BuildJson(
+                        isSandboxActive: true,
+                        state: _state,
+                        nowMs: nowMs,
+                        clockText: clockText,
+                        dayText: dayText,
+                        bankBalance: bankBalance,
+                        cashBalance: cashBalance,
+                        propertyService: propertyService,
+                        businessService: businessService,
+                        gangService: gangService,
+                        playerX: playerX,
+                        playerY: playerY,
+                        backupSquadSize: GangModule.DefaultBackupSquadSize,
+                        weatherName: weatherName,
+                        streetName: streetName,
+                        zoneName: zoneName);
+                    if (!string.Equals(json, _lastOverlayPhoneJson, StringComparison.Ordinal))
+                    {
+                        _lastOverlayPhoneJson = json;
+                        _overlayPhoneSent = true;
+                        _overlayBridge.BroadcastJson(json);
+                    }
+
+                    if (landscapeBrowser)
+                    {
+                        _browserOverlaySession.SyncCursor(
+                            _overlayBridge,
+                            nowMs,
+                            cursorXNorm,
+                            cursorYNorm,
+                            cursorLeft,
+                            cursorRight,
+                            cursorWheel);
+                    }
+                    return;
+                }
+
+                HideOverlayPhoneIfNeeded(isSandboxActive: true);
+                if (!_state.IsOpen)
+                {
+                    return;
+                }
+            }
 
             _ui.Draw(
                 _state,
                 nowMs,
-                GetFormattedClock(),
-                PhoneLabels.FormatDayOfWeek(EvoVNatives.GetClockDayOfWeek()),
+                clockText,
+                dayText,
                 bankBalance,
                 cashBalance,
-                _propertyModuleProvider?.Invoke()?.Service,
-                _shopBusinessServiceProvider?.Invoke(),
-                _gangModuleProvider?.Invoke()?.Service);
+                propertyService,
+                businessService,
+                gangService);
         }
 
         private void HandleActionResult(PhoneActionResult result)
@@ -679,7 +875,6 @@ namespace EvoV.Phone
             EvoVNatives.DisableControlAction(0, (int)GTA.Control.Reload, true);
             EvoVNatives.DisableControlAction(0, (int)GTA.Control.VehicleCinCam, true);
             EvoVNatives.DisableControlAction(0, (int)GTA.Control.InteractionMenu, true);
-            EvoVNatives.DisableControlAction(0, (int)GTA.Control.Jump, true);
             EvoVNatives.DisableControlAction(0, (int)GTA.Control.WeaponWheelNext, true);
             EvoVNatives.DisableControlAction(0, (int)GTA.Control.WeaponWheelPrev, true);
             EvoVNatives.DisableControlAction(0, (int)GTA.Control.SelectNextWeapon, true);
@@ -1153,6 +1348,157 @@ namespace EvoV.Phone
                     NpcContactCallHandler(item.Contact);
                 }
             }
+        }
+
+        private void DrainBrowserOverlayCommands(long nowMs)
+        {
+            if (_overlayBridge == null || !_state.IsOpen || !_state.IsLandscapeBrowserScreen)
+            {
+                return;
+            }
+
+            while (_overlayBridge.TryDequeueCommand(out string cmd))
+            {
+                if (string.IsNullOrWhiteSpace(cmd))
+                {
+                    continue;
+                }
+
+                if (!TryReadPhoneCmdString(cmd, "action", out string action))
+                {
+                    continue;
+                }
+
+                if (string.Equals(action, "browser_close", StringComparison.OrdinalIgnoreCase))
+                {
+                    _state.ExitBrowserToHome();
+                    PlayUiSound("CANCEL", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                    return;
+                }
+
+                if (string.Equals(action, "browser_back", StringComparison.OrdinalIgnoreCase))
+                {
+                    PhoneActionResult back = _state.GoBack(nowMs);
+                    HandleActionResult(back);
+                    continue;
+                }
+
+                if (string.Equals(action, "browser_home", StringComparison.OrdinalIgnoreCase))
+                {
+                    _state.OpenBrowserHome();
+                    PlayUiSound("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                    continue;
+                }
+
+                if (string.Equals(action, "browser_open", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (TryReadPhoneCmdString(cmd, "site", out string site))
+                    {
+                        PhoneActionResult openRes = _state.OpenBrowserSite(site);
+                        HandleActionResult(openRes);
+                    }
+                    continue;
+                }
+
+                if (string.Equals(action, "dynasty_tab", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (TryReadPhoneCmdInt(cmd, "tab", out int tab))
+                    {
+                        _state.SetPropertyTab(tab);
+                        PlayUiSound("NAV_LEFT_RIGHT", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                    }
+                    continue;
+                }
+
+                if (string.Equals(action, "dynasty_select", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (TryReadPhoneCmdInt(cmd, "index", out int idx))
+                    {
+                        if (_state.PropertyTabIndex == 1)
+                        {
+                            _state.SelectBusinessIndex(idx);
+                        }
+                        else
+                        {
+                            _state.SelectPropertyIndex(idx);
+                        }
+                        PlayUiSound("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                    }
+                    continue;
+                }
+
+                if (string.Equals(action, "dynasty_action", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (TryReadPhoneCmdString(cmd, "kind", out string kind) &&
+                        TryReadPhoneCmdString(cmd, "propertyId", out string propertyId) &&
+                        !string.IsNullOrWhiteSpace(propertyId))
+                    {
+                        PhoneActionKind actKind = PhoneActionKind.None;
+                        if (string.Equals(kind, "view", StringComparison.OrdinalIgnoreCase))
+                        {
+                            actKind = PhoneActionKind.PropertyViewOrWaypoint;
+                        }
+                        else if (string.Equals(kind, "rent", StringComparison.OrdinalIgnoreCase))
+                        {
+                            actKind = PhoneActionKind.PropertyRentOrExtend;
+                        }
+                        else if (string.Equals(kind, "buy", StringComparison.OrdinalIgnoreCase))
+                        {
+                            actKind = PhoneActionKind.PropertyBuy;
+                        }
+
+                        if (actKind != PhoneActionKind.None)
+                        {
+                            HandleActionResult(new PhoneActionResult(actKind, propertyId: propertyId));
+                        }
+                    }
+                    continue;
+                }
+
+                if (string.Equals(action, "dynasty_business_gps", StringComparison.OrdinalIgnoreCase))
+                {
+                    int idx = TryReadPhoneCmdInt(cmd, "index", out int parsed) ? parsed : _state.BusinessSelectedIndex;
+                    PhoneActionResult wp = _state.ActivateBusinessByIndex(idx);
+                    HandleActionResult(wp);
+                }
+            }
+        }
+
+        private static bool TryReadPhoneCmdString(string json, string key, out string value)
+        {
+            value = null;
+            string token = "\"" + key + "\"";
+            int keyIdx = json.IndexOf(token, StringComparison.Ordinal);
+            if (keyIdx < 0) return false;
+            int colonIdx = json.IndexOf(':', keyIdx + token.Length);
+            if (colonIdx < 0) return false;
+            int startQuote = json.IndexOf('"', colonIdx + 1);
+            if (startQuote < 0) return false;
+            int endQuote = json.IndexOf('"', startQuote + 1);
+            if (endQuote < 0) return false;
+            value = json.Substring(startQuote + 1, endQuote - startQuote - 1);
+            return true;
+        }
+
+        private static bool TryReadPhoneCmdInt(string json, string key, out int value)
+        {
+            value = 0;
+            string token = "\"" + key + "\"";
+            int keyIdx = json.IndexOf(token, StringComparison.Ordinal);
+            if (keyIdx < 0) return false;
+            int colonIdx = json.IndexOf(':', keyIdx + token.Length);
+            if (colonIdx < 0) return false;
+            int i = colonIdx + 1;
+            while (i < json.Length && (json[i] == ' ' || json[i] == '\t')) i++;
+            int start = i;
+            if (i < json.Length && json[i] == '-') i++;
+            while (i < json.Length && json[i] >= '0' && json[i] <= '9') i++;
+            if (i == start) return false;
+            return int.TryParse(
+                json.Substring(start, i - start),
+                System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out value);
         }
 
         private static string BuildCallGreeting(PhoneNpcContact contact, int hour)

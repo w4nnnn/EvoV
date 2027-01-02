@@ -237,9 +237,9 @@ namespace EvoV.Tests.Gangs
                 };
 
                 phone.Open(1000);
-                // Move from Messages (0) down twice to TurfNet (6) on 3-column 7-app grid: 0 -> 3 -> 6
-                phone.NavigateDown();
-                phone.NavigateDown();
+                // Move from Messages (dock col 0) up to Property (top col 0), then left to TurfNet (top col 2)
+                phone.NavigateUp();
+                phone.NavigateLeft();
                 Assert.Equal((int)PhoneAppId.Gangs, phone.HomeSelectedIndex);
 
                 phone.Activate();

@@ -1230,3 +1230,669 @@
   text-align: center;
   padding: 6px 4px;
 }
+
+/* Retail Shop (24/7 & Apotek) + Fishing Shop Overlays */
+.shop-store-title {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #f4f7fb;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shop-catalog-panel,
+.shop-checkout-panel {
+  flex: 1;
+  min-height: 0;
+  padding: 12px;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.shop-catalog-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.shop-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.shop-card {
+  background: rgba(15, 19, 28, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 11px;
+  padding: 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+  color: #f4f7fb;
+}
+
+.shop-card--clickable {
+  cursor: pointer;
+  width: 100%;
+  align-items: stretch;
+}
+
+.shop-card--clickable:hover {
+  border-color: rgba(255, 255, 255, 0.24);
+  background: rgba(24, 30, 44, 0.9);
+}
+
+.shop-card--active,
+.shop-card--clickable.shop-card--active {
+  border-color: rgba(255, 31, 109, 0.78);
+  background: rgba(255, 31, 109, 0.13);
+}
+
+.shop-card--disabled {
+  opacity: 0.45;
+}
+
+.shop-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.shop-price-pill {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #4ade80;
+  background: rgba(74, 222, 128, 0.12);
+  border: 1px solid rgba(74, 222, 128, 0.28);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.shop-stock-pill,
+.shop-weight-tag {
+  font-size: 10px;
+  font-weight: 700;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.shop-stock-pill--empty {
+  color: #fb7185;
+}
+
+.shop-card-icon {
+  position: relative;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.shop-cart-badge {
+  position: absolute;
+  top: 0;
+  right: 2px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #ffffff;
+  background: #ff1f6d;
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.shop-card-name {
+  font-size: 12px;
+  font-weight: 800;
+  color: #f4f7fb;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shop-card-sub {
+  font-size: 10px;
+  color: #94a3b8;
+  line-height: 1.3;
+  min-height: 26px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.shop-card-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.shop-add-btn {
+  height: 26px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 7px;
+  color: #f4f7fb;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.shop-add-btn:not(:disabled):hover {
+  background: rgba(255, 31, 109, 0.28);
+  border-color: rgba(255, 31, 109, 0.65);
+}
+
+.shop-add-btn:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+
+.shop-funds-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.shop-bank-pill {
+  font-size: 11px;
+  font-weight: 800;
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 7px;
+  padding: 2px 7px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.shop-dirty-pill {
+  font-size: 11px;
+  font-weight: 800;
+  color: #fb7185;
+  background: rgba(255, 31, 109, 0.14);
+  border: 1px solid rgba(255, 31, 109, 0.35);
+  border-radius: 7px;
+  padding: 2px 7px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.shop-clear-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 7px;
+  padding: 4px 8px;
+  color: #cbd5e1;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.shop-clear-btn:hover {
+  border-color: rgba(251, 113, 133, 0.6);
+  color: #fb7185;
+}
+
+.shop-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #94a3b8;
+}
+
+.shop-cart-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.shop-cart-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: 11.5px;
+  color: #94a3b8;
+  padding: 16px;
+}
+
+.shop-cart-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: rgba(15, 19, 28, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 9px;
+  padding: 7px 9px;
+}
+
+.shop-cart-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.shop-cart-name {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #f4f7fb;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shop-cart-sub {
+  font-size: 10.5px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+.shop-cart-step {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.shop-pay-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.shop-pay-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #94a3b8;
+}
+
+.shop-pay-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.shop-pay-opt {
+  height: 30px;
+  background: rgba(15, 19, 28, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  color: #94a3b8;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.shop-pay-opt--cash {
+  color: #4ade80;
+  border-color: rgba(74, 222, 128, 0.55);
+  background: rgba(74, 222, 128, 0.12);
+}
+
+.shop-pay-opt--bank {
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.shop-pay-opt--dirty {
+  color: #fb7185;
+  border-color: rgba(255, 31, 109, 0.6);
+  background: rgba(255, 31, 109, 0.15);
+}
+
+.shop-pay-readonly {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: rgba(255, 31, 109, 0.1);
+  border: 1px solid rgba(255, 31, 109, 0.32);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #cbd5e1;
+}
+
+.shop-dirty-tag {
+  color: #fb7185;
+}
+
+.shop-summary {
+  background: rgba(12, 15, 23, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.shop-summary--warn {
+  border-color: rgba(251, 191, 36, 0.55);
+}
+
+.shop-sum-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+.shop-sum-row strong {
+  color: #f4f7fb;
+}
+
+.shop-text-ok {
+  color: #4ade80 !important;
+}
+
+.shop-text-err {
+  color: #fb7185 !important;
+}
+
+.shop-weight-track {
+  position: relative;
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  margin-top: 2px;
+}
+
+.shop-weight-proj,
+.shop-weight-cur {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+}
+
+.shop-weight-proj {
+  background: #f59e0b;
+}
+
+.shop-weight-proj--err {
+  background: #f43f5e;
+}
+
+.shop-weight-cur {
+  background: #4ade80;
+}
+
+.shop-notice {
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 6px 9px;
+}
+
+.shop-notice--ok {
+  color: #86efac;
+  background: rgba(74, 222, 128, 0.12);
+  border: 1px solid rgba(74, 222, 128, 0.32);
+}
+
+.shop-notice--err {
+  color: #fde047;
+  background: rgba(250, 204, 21, 0.12);
+  border: 1px solid rgba(250, 204, 21, 0.32);
+}
+
+.shop-action-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.shop-secondary-btn,
+.shop-checkout-btn {
+  height: 38px;
+  border-radius: 9px;
+  padding: 0 14px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+}
+
+.shop-secondary-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f4f7fb;
+}
+
+.shop-secondary-btn:not(:disabled):hover {
+  border-color: rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.shop-checkout-btn {
+  background: rgba(255, 31, 109, 0.22);
+  border: 1px solid rgba(255, 31, 109, 0.65);
+  color: #f4f7fb;
+}
+
+.shop-checkout-btn:not(:disabled):hover {
+  background: #ff1f6d;
+  border-color: #ff1f6d;
+  color: #ffffff;
+}
+
+.shop-secondary-btn:disabled,
+.shop-checkout-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.shop-detail-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.shop-detail-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(15, 19, 28, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.shop-detail-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #f4f7fb;
+}
+
+.shop-detail-sub {
+  font-size: 11px;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+.shop-detail-desc {
+  font-size: 11px;
+  color: #cbd5e1;
+  line-height: 1.45;
+  background: rgba(15, 19, 28, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 9px;
+  padding: 9px 10px;
+}
+
+.shop-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  background: rgba(15, 19, 28, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 9px;
+  padding: 8px;
+  text-align: center;
+}
+
+.shop-stat-grid span {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #94a3b8;
+  letter-spacing: 0.05em;
+}
+
+.shop-stat-grid strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 800;
+  color: #f4f7fb;
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.shop-preset-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.shop-preset-btn {
+  height: 32px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  color: #f4f7fb;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.shop-preset-btn--active {
+  background: rgba(255, 31, 109, 0.24);
+  border-color: rgba(255, 31, 109, 0.68);
+}
+
+.shop-upgrade-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.shop-upgrade-card {
+  width: 100%;
+  background: rgba(15, 19, 28, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 11px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  text-align: left;
+  color: #f4f7fb;
+  cursor: pointer;
+}
+
+.shop-upgrade-card:hover {
+  border-color: rgba(255, 255, 255, 0.24);
+  background: rgba(24, 30, 44, 0.9);
+}
+
+.shop-upgrade-card.shop-card--active {
+  border-color: rgba(255, 31, 109, 0.78);
+  background: rgba(255, 31, 109, 0.13);
+}
+
+.shop-upg-kind {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #94a3b8;
+}
+
+.shop-upg-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #f4f7fb;
+}
+
+.shop-upg-lv {
+  font-size: 11px;
+  font-weight: 700;
+  color: #4ade80;
+}
+
+.shop-pips {
+  display: flex;
+  width: 100%;
+  gap: 5px;
+}
+
+.shop-pip {
+  flex: 1;
+  height: 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.shop-pip--on {
+  background: #4ade80;
+}
+
+.shop-pip--dirty {
+  background: #ff1f6d;
+}
+
+.shop-upg-box {
+  background: rgba(15, 19, 28, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 9px;
+  padding: 9px 10px;
+}
+
+.shop-upg-box--next {
+  border-color: rgba(255, 31, 109, 0.35);
+}
+
+.shop-upg-box span {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #94a3b8;
+  margin-bottom: 4px;
+}
+
+.shop-upg-box p {
+  margin: 0;
+  font-size: 11px;
+  color: #e2e8f0;
+  line-height: 1.4;
+}

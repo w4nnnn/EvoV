@@ -8,10 +8,12 @@ static START_INSTANT: OnceLock<Instant> = OnceLock::new();
 static LATEST_HUD_JSON: Mutex<Option<String>> = Mutex::new(None);
 static LATEST_INVENTORY_JSON: Mutex<Option<String>> = Mutex::new(None);
 static LATEST_NPC_JSON: Mutex<Option<String>> = Mutex::new(None);
+static LATEST_PHONE_JSON: Mutex<Option<String>> = Mutex::new(None);
 static OUTGOING_QUEUE: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static DIRTY_HUD: AtomicBool = AtomicBool::new(false);
 static DIRTY_INVENTORY: AtomicBool = AtomicBool::new(false);
 static DIRTY_NPC: AtomicBool = AtomicBool::new(false);
+static DIRTY_PHONE: AtomicBool = AtomicBool::new(false);
 static STARTED: AtomicBool = AtomicBool::new(false);
 static SANDBOX_ACTIVE: AtomicBool = AtomicBool::new(false);
 static HUD_VISIBLE: AtomicBool = AtomicBool::new(false);
@@ -20,6 +22,8 @@ static INVENTORY_OPEN: AtomicBool = AtomicBool::new(false);
 static COCKPIT_SYMMETRIC: AtomicBool = AtomicBool::new(false);
 static NPC_MENU_OPEN: AtomicBool = AtomicBool::new(false);
 static NPC_PROMPT_ACTIVE: AtomicBool = AtomicBool::new(false);
+static PHONE_OPEN: AtomicBool = AtomicBool::new(false);
+static PHONE_INTERACTIVE: AtomicBool = AtomicBool::new(false);
 static LAST_RX_MS: AtomicU64 = AtomicU64::new(0);
 static NPC_PROMPT_X: AtomicI32 = AtomicI32::new(5000);
 static NPC_PROMPT_Y: AtomicI32 = AtomicI32::new(5000);
@@ -68,6 +72,10 @@ pub fn is_cockpit_symmetric() -> bool {
 
 pub fn is_npc_menu_open() -> bool {
     NPC_MENU_OPEN.load(Ordering::Acquire)
+}
+
+pub fn is_phone_open() -> bool {
+    PHONE_OPEN.load(Ordering::Acquire)
 }
 
 pub fn get_npc_prompt_anchor() -> (f32, f32, bool) {
@@ -166,10 +174,18 @@ pub fn take_pending_npc_json() -> Option<String> {
     LATEST_NPC_JSON.lock().ok().and_then(|g| g.clone())
 }
 
+pub fn take_pending_phone_json() -> Option<String> {
+    if !DIRTY_PHONE.swap(false, Ordering::SeqCst) {
+        return None;
+    }
+    LATEST_PHONE_JSON.lock().ok().and_then(|g| g.clone())
+}
+
 pub fn mark_dirty() {
     DIRTY_HUD.store(true, Ordering::SeqCst);
     DIRTY_INVENTORY.store(true, Ordering::SeqCst);
     DIRTY_NPC.store(true, Ordering::SeqCst);
+    DIRTY_PHONE.store(true, Ordering::SeqCst);
 }
 
 fn publish_json(json: String) {
@@ -182,6 +198,8 @@ fn publish_json(json: String) {
         COCKPIT_SYMMETRIC.store(false, Ordering::Release);
         NPC_MENU_OPEN.store(false, Ordering::Release);
         NPC_PROMPT_ACTIVE.store(false, Ordering::Release);
+        PHONE_OPEN.store(false, Ordering::Release);
+        PHONE_INTERACTIVE.store(false, Ordering::Release);
         CURSOR_L.store(false, Ordering::Release);
         CURSOR_R.store(false, Ordering::Release);
         CURSOR_WHEEL.store(0, Ordering::Release);
@@ -194,13 +212,40 @@ fn publish_json(json: String) {
         if let Ok(mut g) = LATEST_NPC_JSON.lock() {
             *g = Some("null".to_string());
         }
+        if let Ok(mut g) = LATEST_PHONE_JSON.lock() {
+            *g = Some("null".to_string());
+        }
         DIRTY_HUD.store(true, Ordering::SeqCst);
         DIRTY_INVENTORY.store(true, Ordering::SeqCst);
         DIRTY_NPC.store(true, Ordering::SeqCst);
+        DIRTY_PHONE.store(true, Ordering::SeqCst);
         return;
     }
 
     LAST_RX_MS.store(now_ms().max(1), Ordering::Release);
+
+    if json.contains("\"type\":\"phone_state\"") {
+        let active = json.contains("\"sandbox\":true");
+        let visible = active && json.contains("\"visible\":true");
+        let interactive = visible && json.contains("\"interactiveOpen\":true");
+        PHONE_OPEN.store(visible, Ordering::Release);
+        if let Ok(mut g) = LATEST_PHONE_JSON.lock() {
+            *g = Some(json);
+        }
+        DIRTY_PHONE.store(true, Ordering::SeqCst);
+        let was_phone_interactive = PHONE_INTERACTIVE.swap(interactive, Ordering::AcqRel);
+        if interactive {
+            SANDBOX_ACTIVE.store(true, Ordering::Release);
+            INVENTORY_OPEN.store(false, Ordering::Release);
+            INTERACTIVE_OPEN.store(true, Ordering::Release);
+        } else if was_phone_interactive {
+            INTERACTIVE_OPEN.store(false, Ordering::Release);
+            CURSOR_L.store(false, Ordering::Release);
+            CURSOR_R.store(false, Ordering::Release);
+            CURSOR_WHEEL.store(0, Ordering::Release);
+        }
+        return;
+    }
 
     if json.contains("\"type\":\"npc_anchor\"") {
         parse_npc_anchor_from_json(&json);
@@ -226,8 +271,9 @@ fn publish_json(json: String) {
         if active {
             SANDBOX_ACTIVE.store(true, Ordering::Release);
         }
+        let is_phone_interactive = PHONE_INTERACTIVE.load(Ordering::Acquire);
         INTERACTIVE_OPEN.store(interactive_open, Ordering::Release);
-        INVENTORY_OPEN.store(interactive_open, Ordering::Release);
+        INVENTORY_OPEN.store(interactive_open && !is_phone_interactive, Ordering::Release);
         if interactive_open {
             parse_cursor_from_json(&json);
         } else {
@@ -279,6 +325,7 @@ fn publish_json(json: String) {
     if !active {
         INTERACTIVE_OPEN.store(false, Ordering::Release);
         INVENTORY_OPEN.store(false, Ordering::Release);
+        PHONE_INTERACTIVE.store(false, Ordering::Release);
     } else if pause_open {
         INVENTORY_OPEN.store(false, Ordering::Release);
         INTERACTIVE_OPEN.store(true, Ordering::Release);

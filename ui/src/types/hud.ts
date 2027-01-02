@@ -112,6 +112,7 @@ export interface OverlayHudState {
   itemToasts?: OverlayItemToastEntry[];
   actionProgress?: OverlayActionProgressState | null;
   hotbarPeek?: OverlayHotbarPeekState | null;
+  contextPrompt?: string;
 }
 
 export const PREVIEW_HUD_STATE: OverlayHudState = {

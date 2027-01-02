@@ -290,7 +290,7 @@ namespace EvoV.Tests.Interiors
             state.NavigateDown();
             Assert.Equal((int)PhoneAppId.Property, state.HomeSelectedIndex);
 
-            // Enter Dynasty 8 property list
+            // Enter Dynasty 8 property list directly
             PhoneActionResult openList = state.Activate();
             Assert.Equal(PhoneActionKind.UiClick, openList.Kind);
             Assert.Equal(PhoneScreen.PropertyList, state.CurrentScreen);

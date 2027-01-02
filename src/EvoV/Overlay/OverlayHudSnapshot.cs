@@ -188,7 +188,8 @@ namespace EvoV.Overlay
             int itemToastLift = 0,
             OverlayActionProgress actionProgress = default,
             float hotbarPeekAlpha = 0f,
-            IReadOnlyList<OverlayHotbarPeekSlot> hotbarPeekSlots = null)
+            IReadOnlyList<OverlayHotbarPeekSlot> hotbarPeekSlots = null,
+            string contextPrompt = "")
         {
             Visible = visible;
             IsSandboxActive = isSandboxActive;
@@ -222,10 +223,12 @@ namespace EvoV.Overlay
             ActionProgress = actionProgress;
             HotbarPeekAlpha = Clamp01(hotbarPeekAlpha);
             HotbarPeekSlots = hotbarPeekSlots;
+            ContextPrompt = contextPrompt ?? string.Empty;
         }
 
         public bool Visible { get; }
         public bool IsSandboxActive { get; }
+        public string ContextPrompt { get; }
         public float Health { get; }
         public float Armor { get; }
         public float Hunger { get; }
@@ -435,6 +438,12 @@ namespace EvoV.Overlay
             else
             {
                 sb.Append("null");
+            }
+
+            if (!string.IsNullOrEmpty(ContextPrompt))
+            {
+                sb.Append(",\"contextPrompt\":");
+                AppendJsonString(sb, ContextPrompt);
             }
 
             sb.Append('}');
