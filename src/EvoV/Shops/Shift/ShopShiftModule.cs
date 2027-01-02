@@ -397,11 +397,6 @@ namespace EvoV.Shops
                 tipsEarned: _session.TipsEarned,
                 customersServed: _session.CustomersServed,
                 currentStreak: _session.CurrentStreak);
-
-            if (_inventory?.OverlayBridge == null || !_inventory.OverlayBridge.HasConnectedClients)
-            {
-                _ui.DrawShiftHud(_session, isNight, statusLine);
-            }
         }
 
         public void Dispose()

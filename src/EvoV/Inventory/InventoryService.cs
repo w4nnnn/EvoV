@@ -60,12 +60,12 @@ namespace EvoV.Inventory
         private readonly Func<bool> _isBlocked;
         private readonly Func<bool> _isExternalHudBlocked;
         private readonly Func<bool> _isExternalProgressActive;
-        private readonly InventoryUi _ui;
+        private readonly EvoVUiCanvas _overlayInput = new EvoVUiCanvas();
+        private bool _waitAcceptRelease;
         private readonly EquippedWeaponTracker _equipped = new EquippedWeaponTracker();
         private readonly ItemToastQueue _toasts = new ItemToastQueue();
         private readonly ItemActionProgress _activeAction = new ItemActionProgress();
         private readonly HotbarPeekState _hotbarPeek = new HotbarPeekState();
-        private readonly InventoryFeedbackHud _feedbackHud = new InventoryFeedbackHud();
         private readonly Dictionary<string, bool> _animDictExists = new Dictionary<string, bool>(StringComparer.Ordinal);
 
         private InventoryData _inventory = new InventoryData();
@@ -122,7 +122,6 @@ namespace EvoV.Inventory
             _isBlocked = isBlocked;
             _isExternalHudBlocked = isExternalHudBlocked;
             _isExternalProgressActive = isExternalProgressActive;
-            _ui = new InventoryUi(this, catalog, logger, isBlocked);
             InventoryData.SetWeightResolver(name =>
                 catalog.TryGet(name, out ItemDef def) ? def.WeightGrams : 0f);
         }
@@ -297,8 +296,6 @@ namespace EvoV.Inventory
             SaveNow(reason);
             return true;
         }
-
-        internal InventoryUi Ui => _ui;
 
         public void ClearEquippedWeaponState()
         {
@@ -495,7 +492,7 @@ namespace EvoV.Inventory
                 if (_overlayBridge != null && _overlayBridge.HasConnectedClients)
                 {
                     DrainOverlayInventoryCommands();
-                    if (_isOpen && _ui.UpdateOverlayInputOnly(
+                    if (_isOpen && UpdateOverlayInput(
                         out int cx,
                         out int cy,
                         out bool lbtn,
@@ -509,7 +506,7 @@ namespace EvoV.Inventory
                 else
                 {
                     _overlaySession.NotifyClosedIfNeeded(_overlayBridge, OverlayInventorySnapshot.ClosedJson(true));
-                    _ui.UpdateAndDraw();
+                    Close();
                 }
 
                 if (!_isOpen)
@@ -564,7 +561,8 @@ namespace EvoV.Inventory
                 return;
             }
 
-            _ui.ResetInputState();
+            _overlayInput.ResetInputState();
+            _waitAcceptRelease = true;
             _overlaySession.ResetCache();
             _isOpen = true;
             // Hide native GTA radar on the exact same tick Inventory opens so
@@ -583,9 +581,40 @@ namespace EvoV.Inventory
 
             _isOpen = false;
             _combatSuppressUntilMs = _nowMs + CombatSuppressAfterCloseMs;
-            _ui.ResetInputState();
+            _overlayInput.ResetInputState();
+            _waitAcceptRelease = false;
             _overlaySession.NotifyClosedIfNeeded(_overlayBridge, OverlayInventorySnapshot.ClosedJson(true));
             _logger?.Debug(ComponentName, "Inventory closed.");
+        }
+
+        private bool UpdateOverlayInput(
+            out int cursorXNorm,
+            out int cursorYNorm,
+            out bool leftDown,
+            out bool rightDown,
+            out int wheelDelta)
+        {
+            _overlayInput.BeginFrame(_waitAcceptRelease, out _waitAcceptRelease, useVirtualCursor: true);
+
+            if (EvoVNatives.IsDisabledControlJustPressed(0, (int)Control.FrontendPauseAlternate) ||
+                (_isBlocked != null && _isBlocked()))
+            {
+                cursorXNorm = 5000;
+                cursorYNorm = 5000;
+                leftDown = false;
+                rightDown = false;
+                wheelDelta = 0;
+                Close();
+                return false;
+            }
+
+            float screenW = 1080f * Math.Max(1f, LemonUI.Tools.GameScreen.AspectRatio);
+            cursorXNorm = EvoVMath.ClampInt((int)Math.Round((_overlayInput.Cursor.X / screenW) * 10000f), 0, 10000);
+            cursorYNorm = EvoVMath.ClampInt((int)Math.Round((_overlayInput.Cursor.Y / 1080f) * 10000f), 0, 10000);
+            leftDown = _overlayInput.LeftPressed;
+            rightDown = EvoVNatives.IsDisabledControlPressed(0, (int)Control.CursorCancel);
+            wheelDelta = _overlayInput.ScrollUp ? 120 : (_overlayInput.ScrollDown ? -120 : 0);
+            return true;
         }
 
         private string BuildOverlayOpenStateJson()

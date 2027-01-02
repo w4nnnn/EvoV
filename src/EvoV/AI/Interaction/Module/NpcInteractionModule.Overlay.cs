@@ -168,47 +168,6 @@ namespace EvoV.AI
                 _lastPromptAnchorXNorm = -1;
                 _lastPromptAnchorYNorm = -1;
             }
-
-            _ui.Draw(
-                nowMs,
-                isMenuOpen: menuVisible,
-                isTypingChat: IsTypingChat,
-                isPickingGive: IsPickingGive,
-                isWaitingAi: _pendingAi != null,
-                chatBuffer: _chatBuffer,
-                providerBadge: badge,
-                recentHistory: history,
-                snapshot: displaySnapshot,
-                menuEntries: _activeMenuEntries,
-                activeCategory: _activeMenuCategory,
-                selectedIndex: _selectedIndex,
-                hasWorldAnchor: hasMenuAnchor,
-                worldAnchorX: menuAnchorX,
-                worldAnchorY: menuAnchorY,
-                showWorldPrompt: showWorldPrompt,
-                worldPromptKey: promptKey,
-                worldPromptTitle: promptTitle,
-                worldPromptSubtitle: promptSubtitle,
-                worldPromptTone: promptTone,
-                promptAnchorX: promptAnchorX,
-                promptAnchorY: promptAnchorY,
-                giveChoices: _giveChoices,
-                giveSelectedIndex: _giveSelectedIndex,
-                activeQuest: _activeQuest,
-                questDistanceMeters: questDist,
-                isPickingTrade: IsPickingTrade,
-                tradeChoices: _tradeChoices,
-                tradeSelectedIndex: _tradeSelectedIndex,
-                isHagglingTrade: IsHagglingTrade,
-                activeTradeChoice: _activeTradeChoice,
-                activeTradePrice: _activeTradeCurrentPrice,
-                activeTradePatience: _activeTradePatience,
-                haggleSelectedIndex: _haggleSelectedIndex,
-                isConfirmingAiTrade: IsConfirmingAiTrade,
-                pendingAiTrade: _pendingAiTrade,
-                aiTradeSnapshot: _pendingAiTradeSnapshot,
-                aiTradeConfirmSelectedIndex: _aiTradeConfirmSelectedIndex,
-                skipStage1Draw: useReactStage1);
         }
 
         private void BroadcastNpcOverlayStage1(

@@ -45,7 +45,6 @@ namespace EvoV.Phone
 
         private readonly PhoneState _state;
         private readonly PhoneService _service;
-        private readonly PhoneUi _ui;
         private readonly EvoVUiCanvas _browserCursorCanvas = new EvoVUiCanvas();
         private readonly InteractiveOverlaySession _browserOverlaySession = new InteractiveOverlaySession(openTimeScale: 1.0f);
         private bool _waitBrowserAcceptRelease;
@@ -114,7 +113,6 @@ namespace EvoV.Phone
                 BusinessStatusResolver = id => _shopBusinessServiceProvider?.Invoke()?.GetStatus(id) ?? ShopBusinessStatus.Available,
                 GangServiceProvider = () => _gangModuleProvider?.Invoke()?.Service
             };
-            _ui = new PhoneUi(storageRoot);
             _service = new PhoneService(
                 _state,
                 clockProvider: GetFormattedClock,
@@ -577,22 +575,7 @@ namespace EvoV.Phone
                 }
 
                 HideOverlayPhoneIfNeeded(isSandboxActive: true);
-                if (!_state.IsOpen)
-                {
-                    return;
-                }
             }
-
-            _ui.Draw(
-                _state,
-                nowMs,
-                clockText,
-                dayText,
-                bankBalance,
-                cashBalance,
-                propertyService,
-                businessService,
-                gangService);
         }
 
         private void HandleActionResult(PhoneActionResult result)

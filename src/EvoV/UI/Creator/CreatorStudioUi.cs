@@ -1,21 +1,12 @@
 using System;
-using System.Collections.Generic;
 using System.Drawing;
-using System.Globalization;
 using EvoV.Character;
-using EvoV.Core;
 using EvoV.GameBridge;
-using EvoV.UI.Kit;
-using GTA;
-using LemonUI.Tools;
-using Alignment = GTA.UI.Alignment;
-using Font = GTA.UI.Font;
 
 namespace EvoV.UI
 {
-
     /// <summary>
-    /// Modern RP-inspired 2D Character Creator UI rendered via shared <see cref="EvoVUiCanvas"/> primitives.
+    /// Character Creator lifecycle and camera orbit host backed by CreatorStudioOverlay (React).
     /// </summary>
     internal sealed partial class CreatorStudioUi
     {
@@ -32,24 +23,6 @@ namespace EvoV.UI
         private const float PanelY = 36f;
         private const float PanelW = 456f;
         private const float PanelH = 1004f;
-        private const float Pad = 20f;
-        private const float InnerX = PanelX + Pad;
-        private const float InnerW = PanelW - Pad * 2f;
-
-        private const int FineSliderVisibleRows = 5;
-        private const int OutfitVisibleRows = 5;
-        private const int SwatchesPerRow = 12;
-
-        private static readonly string[] TabLabels = { "Identity", "Heritage", "Face", "Hair", "Outfit" };
-
-        private static readonly string[] MorphNames =
-        {
-            "Nose Width", "Nose Peak Height", "Nose Peak Length", "Nose Bone Height",
-            "Nose Peak Lowering", "Nose Bone Twist", "Eyebrow Height", "Eyebrow Forward",
-            "Cheekbone Height", "Cheekbone Width", "Cheeks Width", "Eyes Opening",
-            "Lips Thickness", "Jaw Bone Width", "Jaw Bone Back", "Chin Lowering",
-            "Chin Length", "Chin Width", "Chin Cleft", "Neck Thickness"
-        };
 
         private static readonly (int Slot, string Name, int ColorType)[] OverlayInfos =
         {
@@ -88,11 +61,6 @@ namespace EvoV.UI
         private bool _isOpen;
         private bool _waitAcceptRelease;
         private StudioTab _activeTab = StudioTab.Identity;
-        private int _selectedZoneIndex;
-        private int _fineScroll;
-        private int _outfitScroll;
-        private int _hairSwatchOffset;
-
         private bool _isGridDragging;
         private bool _isOrbitDragging;
         private float _lastDragX;
@@ -114,10 +82,6 @@ namespace EvoV.UI
             _isOpen = true;
             _waitAcceptRelease = true;
             _activeTab = StudioTab.Identity;
-            _selectedZoneIndex = 0;
-            _fineScroll = 0;
-            _outfitScroll = 0;
-            _hairSwatchOffset = 0;
             _isGridDragging = false;
             _isOrbitDragging = false;
             _ui.ResetInputState();
@@ -151,45 +115,7 @@ namespace EvoV.UI
                 return;
             }
 
-            if (TryUpdateReactOverlay())
-            {
-                return;
-            }
-
-            _ui.BeginFrame(_waitAcceptRelease, out _waitAcceptRelease);
-
-            if (!_ui.LeftPressed)
-            {
-                _isGridDragging = false;
-                _isOrbitDragging = false;
-            }
-
-            // Support Q / E or LB / RB orbit keys while gameplay controls are disabled
-            if (EvoVNatives.IsDisabledControlPressed(0, (int)Control.FrontendLb))
-            {
-                _camera.RotateYaw(-2.0f);
-            }
-            else if (EvoVNatives.IsDisabledControlPressed(0, (int)Control.FrontendRb))
-            {
-                _camera.RotateYaw(2.0f);
-            }
-
-            float screenW = 1080f * Math.Max(1.0f, GameScreen.AspectRatio);
-            ComputeCameraBarBounds(screenW, out float camBarX, out float camBarY, out float camBarW, out float camBarH);
-
-            HandleBackgroundOrbitDrag(camBarX, camBarY, camBarW, camBarH);
-
-            DrawPanelShell();
-            DrawHeader();
-            DrawTabs();
-            DrawActiveTabContent();
-            DrawFooterButtons();
-            if (!_isOpen)
-            {
-                return;
-            }
-
-            DrawCameraBar(camBarX, camBarY, camBarW, camBarH);
+            TryUpdateReactOverlay();
         }
 
         private void RefreshColorPalettes()
@@ -232,32 +158,6 @@ namespace EvoV.UI
             }
         }
 
-        private void DrawPanelShell()
-        {
-            UiKit.Card(
-                _ui,
-                PanelX,
-                PanelY,
-                PanelW,
-                PanelH,
-                new UiCardProps(background: EvoVUiTheme.BgPanel, borderThickness: 0f));
-            UiKit.Card(
-                _ui,
-                PanelX,
-                PanelY,
-                PanelW,
-                132f,
-                new UiCardProps(
-                    background: EvoVUiTheme.BgHeader,
-                    borderThickness: 0f,
-                    topAccentColor: EvoVUiTheme.AccentTeal,
-                    topAccentHeight: 4f));
-            _ui.DrawRect(PanelX, PanelY + PanelH - 86f, PanelW, 86f, EvoVUiTheme.BgHeader);
-            UiKit.Divider(_ui, PanelX, PanelY + PanelH - 87f, PanelW, 1f, EvoVUiTheme.BorderSubtle);
-        }
-
-
-
         private void SwitchTab(StudioTab next)
         {
             _activeTab = next;
@@ -274,41 +174,13 @@ namespace EvoV.UI
             }
         }
 
-        private void DrawActiveTabContent()
+        private static void ComputeCameraBarBounds(float screenW, out float x, out float y, out float w, out float h)
         {
-            float y = PanelY + 194f;
-
-            switch (_activeTab)
-            {
-                case StudioTab.Identity:
-                    DrawIdentityTab(y);
-                    break;
-                case StudioTab.Heritage:
-                    DrawHeritageTab(y);
-                    break;
-                case StudioTab.Face:
-                    DrawFaceTab(y);
-                    break;
-                case StudioTab.Hair:
-                    DrawHairTab(y);
-                    break;
-                case StudioTab.Outfit:
-                    DrawOutfitTab(y);
-                    break;
-            }
+            float openLeft = PanelX + PanelW + 24f;
+            w = 472f;
+            h = 50f;
+            x = Math.Max(openLeft, openLeft + (screenW - openLeft - w) * 0.5f);
+            y = 986f;
         }
-
-
-
-
-
-
-
-
-
-
-
-
-
     }
 }

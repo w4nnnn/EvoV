@@ -352,56 +352,8 @@ namespace EvoV.Inventory
 
         private void DrawFeedbackHud(long nowMs)
         {
-            // When the Ultralight overlay is connected, React renders toasts, progress bar,
-            // and hotbar peek cleanly in one unified bottom-center stack.
-            if (_overlayBridge != null && _overlayBridge.HasConnectedClients)
-            {
-                _toasts.Prune(nowMs);
-                return;
-            }
-
-            bool suppressAll = (_isBlocked != null && _isBlocked()) ||
-                               (_isExternalHudBlocked != null && _isExternalHudBlocked());
-            bool suppressProgress = _isExternalProgressActive != null && _isExternalProgressActive();
-
-            bool showProgress = false;
-            string progressLabel = string.Empty;
-            ItemDef progressDef = null;
-            float progressVal = 0f;
-
-            if (_activeAction.IsActive)
-            {
-                showProgress = true;
-                progressLabel = _activeAction.Spec.ProgressLabel;
-                _catalog.TryGet(_activeAction.DefName, out progressDef);
-                progressVal = _activeAction.Progress;
-            }
-            else if (_reloadHudActive)
-            {
-                showProgress = true;
-                string wLabel = _reloadWeaponDef != null && !string.IsNullOrWhiteSpace(_reloadWeaponDef.Label)
-                    ? _reloadWeaponDef.Label
-                    : "Weapon";
-                progressLabel = $"Reloading {wLabel}...";
-                progressDef = _reloadWeaponDef;
-                long elapsed = nowMs >= _reloadStartedAtMs ? nowMs - _reloadStartedAtMs : 0L;
-                progressVal = Math.Max(0f, Math.Min(1f, (float)elapsed / Math.Max(1L, _reloadDurationMs)));
-            }
-
-            _feedbackHud.Draw(
-                nowMs,
-                _inventory,
-                _catalog,
-                _equipped.EquippedSlot,
-                _toasts,
-                _hotbarPeek,
-                showProgress,
-                progressLabel,
-                progressDef,
-                progressVal,
-                suppressAll,
-                suppressProgress,
-                suppressToasts: false);
+            // React overlay renders toasts, progress bar, and hotbar peek in one unified stack.
+            _toasts.Prune(nowMs);
         }
 
         private bool EnsureAnimDictReady(string dict)

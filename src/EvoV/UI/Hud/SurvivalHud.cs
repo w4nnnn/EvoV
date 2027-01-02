@@ -1,14 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Globalization;
-using System.IO;
 using EvoV.AI;
 using EvoV.Core;
 using EvoV.Diagnostics;
 using EvoV.GameBridge;
 using EvoV.Overlay;
-using EvoV.Persistence;
 using EvoV.UI.Kit;
 using GTA;
 using GTA.Math;
@@ -42,43 +39,15 @@ namespace EvoV.UI
         private const int MinimapStyleHideBars = 3;
         private const int MinimapReapplyIntervalFrames = 30;
         private const int LocationRefreshIntervalFrames = 15;
-        private const float IconDiameterScale = 0.48f;
 
-        private static readonly Color DividerLineColor = Color.FromArgb(95, 134, 156, 137);
-        private static readonly Color IconColor = Color.FromArgb(245, 244, 247, 251);
-        private static readonly Color IconMutedColor = Color.FromArgb(150, 148, 163, 184);
-
-        private static readonly Color HealthNormalColor = Color.FromArgb(255, 124, 232, 117);
-        private static readonly Color HealthWarningColor = Color.FromArgb(255, 245, 158, 11);
         private static readonly Color HealthCriticalColor = Color.FromArgb(255, 239, 68, 68);
         private static readonly Color ArmorFillColor = Color.FromArgb(255, 56, 189, 248);
-        private static readonly Color HungerNormalColor = Color.FromArgb(255, 245, 158, 11);
-        private static readonly Color ThirstNormalColor = Color.FromArgb(255, 45, 212, 191);
-        private static readonly Color EnergyNormalColor = Color.FromArgb(255, 74, 222, 128);
         private static readonly Color NeedWarningColor = Color.FromArgb(255, 250, 204, 21);
-        private static readonly Color NeedCriticalColor = Color.FromArgb(255, 239, 68, 68);
-        private static readonly Color EngineNormalColor = Color.FromArgb(255, 191, 214, 190);
-        private static readonly Color FuelNormalColor = UiColors.Accent;
-        private static readonly Color BoloRedTagBg = Color.FromArgb(238, 220, 48, 64);
-        private static readonly Color BoloAmberTagBg = Color.FromArgb(238, 217, 140, 20);
 
         private readonly EvoVUiCanvas _canvas = new EvoVUiCanvas();
         private readonly SmartHudVisibilityController _smartHud = new SmartHudVisibilityController();
-        private readonly ScaledText _contextPromptText;
         private readonly ScaledRectangle _overlayBackdrop;
         private readonly ScaledText[] _overlayLines;
-
-        private readonly string _ringBgPath;
-        private readonly string _ringArc180Path;
-        private readonly string _ringArc90Path;
-        private readonly string _ringArc30Path;
-        private readonly string _icoHealthPath;
-        private readonly string _icoArmorPath;
-        private readonly string _icoHungerPath;
-        private readonly string _icoThirstPath;
-        private readonly string _icoEnergyPath;
-        private readonly string _icoEnginePath;
-        private readonly string _icoFuelPath;
 
         private int _minimapScaleformHandle;
         private bool _nativeBarsHidden;
@@ -108,30 +77,6 @@ namespace EvoV.UI
 
         public SurvivalHud()
         {
-            string storageRoot = StoragePathResolver.ResolveStorageRoot(
-                AppDomain.CurrentDomain.BaseDirectory,
-                typeof(SurvivalHud).Assembly.Location);
-            string hudIconsDir = Path.Combine(storageRoot, "hud", "icons");
-            _ringBgPath = Path.Combine(hudIconsDir, "ring_bg.png");
-            _ringArc180Path = Path.Combine(hudIconsDir, "ring_arc_180.png");
-            _ringArc90Path = Path.Combine(hudIconsDir, "ring_arc_90.png");
-            _ringArc30Path = Path.Combine(hudIconsDir, "ring_arc_30.png");
-            _icoHealthPath = Path.Combine(hudIconsDir, "ico_health.png");
-            _icoArmorPath = Path.Combine(hudIconsDir, "ico_armor.png");
-            _icoHungerPath = Path.Combine(hudIconsDir, "ico_hunger.png");
-            _icoThirstPath = Path.Combine(hudIconsDir, "ico_thirst.png");
-            _icoEnergyPath = Path.Combine(hudIconsDir, "ico_energy.png");
-            _icoEnginePath = Path.Combine(hudIconsDir, "ico_engine.png");
-            _icoFuelPath = Path.Combine(hudIconsDir, "ico_fuel.png");
-
-            _contextPromptText = new ScaledText(PointF.Empty, string.Empty, 0.34f, Font.ChaletLondon)
-            {
-                Alignment = Alignment.Center,
-                Color = EvoVUiTheme.TextPrimary,
-                Outline = true,
-                Shadow = true
-            };
-
             _overlayBackdrop = new ScaledRectangle(PointF.Empty, SizeF.Empty)
             {
                 Color = Color.FromArgb(140, 10, 14, 20)
@@ -275,23 +220,6 @@ namespace EvoV.UI
 
                         bool stateChanged = _lastOverlayVisible != snapshot.Visible;
                         BroadcastOverlaySnapshot(overlayBridge, snapshot, force: stateChanged);
-                    }
-
-                    if (!overlayActive)
-                    {
-                        toastTopY = DrawSandboxTopRightHud(activeProfile, cash, crimeStatus, smartAlpha.MoneyAlpha);
-                        if (!suppressStatusBars)
-                        {
-                            DrawRadialSurvivalAndVehicleHud(
-                                vitalsSnap,
-                                heading,
-                                inVehicle,
-                                vehSnap,
-                                smartAlpha.VitalsAlpha,
-                                smartAlpha.StreetAlpha);
-                        }
-
-                        DrawContextPrompt(contextPrompt);
                     }
                 }
                 else if (overlayBridge != null && overlayBridge.IsRunning)
@@ -563,80 +491,6 @@ namespace EvoV.UI
                 energy);
         }
 
-        private void DrawRadialSurvivalAndVehicleHud(
-            SurvivalHudSnapshot snap,
-            float heading,
-            bool inVehicle,
-            VehicleHudSnapshot vehSnap,
-            float vitalsAlpha,
-            float streetAlpha)
-        {
-            PointF topLeft = SafeZone.TopLeft;
-            PointF bottomLeft = SafeZone.BottomLeft;
-            SurvivalRadialHudLayout layout = SurvivalRadialHudLayout.Compute(
-                topLeft.X,
-                topLeft.Y,
-                bottomLeft.X,
-                bottomLeft.Y,
-                GameScreen.AspectRatio);
-
-            if (vitalsAlpha > 0.01f)
-            {
-                Color healthColor = snap.HealthNorm <= 0.20f
-                    ? HealthCriticalColor
-                    : (snap.HealthNorm <= 0.35f ? HealthWarningColor : HealthNormalColor);
-                Color hungerColor = snap.HungerNorm <= 0.20f ? NeedCriticalColor : HungerNormalColor;
-                Color thirstColor = snap.ThirstNorm <= 0.20f ? NeedCriticalColor : ThirstNormalColor;
-                Color energyColor = snap.EnergyNorm <= 0.15f
-                    ? NeedCriticalColor
-                    : (snap.EnergyNorm <= 0.25f ? NeedWarningColor : EnergyNormalColor);
-
-                // Top-left: 5 circular radial gauges (Health, Armor | Hunger, Thirst, Energy)
-                DrawRadialGauge(layout.Health, snap.HealthNorm, healthColor, IconKind.Health, IconColor, snap.HealthNorm <= 0.20f, vitalsAlpha);
-                DrawRadialGauge(layout.Armor, snap.ArmorNorm, ArmorFillColor, IconKind.Armor, snap.ArmorNorm <= 0.001f ? IconMutedColor : IconColor, false, vitalsAlpha);
-                _canvas.DrawRect(layout.DividerX, layout.DividerTopY, 1.5f, layout.DividerHeight, ScaleAlpha(DividerLineColor, vitalsAlpha));
-                DrawRadialGauge(layout.Hunger, snap.HungerNorm, hungerColor, IconKind.Hunger, IconColor, snap.HungerNorm <= 0.20f, vitalsAlpha);
-                DrawRadialGauge(layout.Thirst, snap.ThirstNorm, thirstColor, IconKind.Thirst, IconColor, snap.ThirstNorm <= 0.20f, vitalsAlpha);
-                DrawRadialGauge(layout.Energy, snap.EnergyNorm, energyColor, IconKind.Energy, IconColor, snap.EnergyNorm <= 0.15f, vitalsAlpha);
-            }
-
-            if (streetAlpha > 0.01f)
-            {
-                // Bottom-left above minimap: Engine & Fuel gauges (only while driving) + Street/Speedometer strip
-                if (inVehicle)
-                {
-                    Color engineColor = vehSnap.EngineNorm <= 0.30f
-                        ? NeedCriticalColor
-                        : (vehSnap.EngineNorm <= 0.55f ? HealthWarningColor : EngineNormalColor);
-                    Color fuelColor = vehSnap.FuelNorm <= 0.18f
-                        ? NeedCriticalColor
-                        : (vehSnap.FuelNorm <= 0.35f ? HealthWarningColor : FuelNormalColor);
-
-                    DrawVehicleRadialPill(
-                        layout.EnginePill,
-                        vehSnap.EngineNorm,
-                        engineColor,
-                        IconKind.Engine,
-                        "MESIN",
-                        vehSnap.EnginePercent.ToString(CultureInfo.InvariantCulture) + "%",
-                        vehSnap.EngineNorm <= 0.30f,
-                        streetAlpha);
-
-                    DrawVehicleRadialPill(
-                        layout.FuelPill,
-                        vehSnap.FuelNorm,
-                        fuelColor,
-                        IconKind.Fuel,
-                        "BENSIN",
-                        vehSnap.FuelPercent.ToString(CultureInfo.InvariantCulture) + "%",
-                        vehSnap.FuelNorm <= 0.18f,
-                        streetAlpha);
-                }
-
-                DrawStreetCompassStrip(layout.StreetStrip, VehicleHudSnapshot.FormatCompassHeading(heading), inVehicle, vehSnap, streetAlpha);
-            }
-        }
-
         private void RefreshCachedLocation(Vector3 pos)
         {
             int frame = Game.FrameCount;
@@ -671,312 +525,6 @@ namespace EvoV.UI
             {
                 _cachedZoneName = "SAN ANDREAS";
             }
-        }
-
-        private void DrawStreetCompassStrip(HudBarRect strip, string compass, bool inVehicle, VehicleHudSnapshot vehSnap, float alpha)
-        {
-            Color bgCol = ScaleAlpha(UiColors.ShardHeaderBg, alpha);
-            Color accentCol = ScaleAlpha(UiColors.Accent, alpha);
-            Color onAccentCol = ScaleAlpha(UiColors.OnAccent, alpha);
-            Color textCol = ScaleAlpha(UiColors.Text, alpha);
-            Color mutedCol = ScaleAlpha(UiColors.TextMuted, alpha);
-
-            // Borderless Sharp Shard header strip + 2px Hot Pink bottom rule
-            _canvas.DrawRect(strip.X, strip.Y, strip.W, strip.H, bgCol);
-            _canvas.DrawRect(strip.X, strip.Y + strip.H - 2f, strip.W, 2f, accentCol);
-
-            // Compass chip on left
-            const float chipW = 24f;
-            const float chipH = 16f;
-            float chipX = strip.X + 6f;
-            float chipY = strip.Y + (strip.H - 2f - chipH) * 0.5f;
-            _canvas.DrawRect(chipX, chipY, chipW, chipH, accentCol);
-            _canvas.DrawTextCenteredY(
-                compass,
-                chipX + chipW * 0.5f,
-                chipY,
-                chipH,
-                0.20f,
-                onAccentCol,
-                Alignment.Center,
-                Font.ChaletComprimeCologne);
-
-            float rightReservedW;
-            if (inVehicle)
-            {
-                // Speedometer + Gear replaces Zone name while driving
-                const float gearW = 18f;
-                const float gearH = 16f;
-                float gearX = strip.X + strip.W - 6f - gearW;
-                float gearY = strip.Y + (strip.H - 2f - gearH) * 0.5f;
-                _canvas.DrawRect(gearX, gearY, gearW, gearH, accentCol);
-                _canvas.DrawTextCenteredY(
-                    vehSnap.GearLabel,
-                    gearX + gearW * 0.5f,
-                    gearY,
-                    gearH,
-                    0.21f,
-                    onAccentCol,
-                    Alignment.Center,
-                    Font.ChaletComprimeCologne);
-
-                string unitText = "KM/H";
-                float unitW = _canvas.MeasureTextWidth(unitText, 0.18f, Font.ChaletLondon);
-                float unitRightX = gearX - 4f;
-                _canvas.DrawTextCenteredY(
-                    unitText,
-                    unitRightX,
-                    strip.Y,
-                    strip.H - 2f,
-                    0.18f,
-                    mutedCol,
-                    Alignment.Right,
-                    Font.ChaletLondon);
-
-                string speedText = vehSnap.SpeedKmh.ToString(CultureInfo.InvariantCulture);
-                float speedW = _canvas.MeasureTextWidth(speedText, 0.28f, Font.ChaletComprimeCologne);
-                float speedRightX = unitRightX - unitW - 3f;
-                _canvas.DrawTextCenteredY(
-                    speedText,
-                    speedRightX,
-                    strip.Y,
-                    strip.H - 2f,
-                    0.28f,
-                    textCol,
-                    Alignment.Right,
-                    Font.ChaletComprimeCologne);
-
-                rightReservedW = gearW + unitW + speedW + 22f;
-            }
-            else
-            {
-                string fittedZone = _canvas.FitTextWithEllipsis(_cachedZoneName, 92f, 0.20f, Font.ChaletLondon);
-                float zoneW = _canvas.MeasureTextWidth(fittedZone, 0.20f, Font.ChaletLondon);
-                _canvas.DrawTextCenteredY(
-                    fittedZone,
-                    strip.X + strip.W - 7f,
-                    strip.Y,
-                    strip.H - 2f,
-                    0.20f,
-                    mutedCol,
-                    Alignment.Right,
-                    Font.ChaletLondon);
-
-                rightReservedW = zoneW + 16f;
-            }
-
-            // Street name on left beside compass chip
-            float streetX = chipX + chipW + 6f;
-            float maxStreetW = Math.Max(40f, strip.W - (streetX - strip.X) - rightReservedW);
-            string fittedStreet = _canvas.FitTextWithEllipsis(_cachedStreetName, maxStreetW, 0.24f, Font.ChaletComprimeCologne);
-            _canvas.DrawTextCenteredY(
-                fittedStreet,
-                streetX,
-                strip.Y,
-                strip.H - 2f,
-                0.24f,
-                textCol,
-                Alignment.Left,
-                Font.ChaletComprimeCologne);
-        }
-
-        private void DrawVehicleRadialPill(
-            HudBarRect pill,
-            float normalized,
-            Color fillColor,
-            IconKind icon,
-            string label,
-            string pctText,
-            bool isCritical,
-            float alpha)
-        {
-            float ringD = pill.H;
-            float ringCx = pill.X + ringD * 0.5f;
-            float ringCy = pill.Y + ringD * 0.5f;
-
-            // Subtle borderless dark shard behind the label to the right of the circular ring
-            float bodyX = ringCx;
-            float bodyW = pill.W - ringD * 0.5f;
-            _canvas.DrawRect(bodyX, pill.Y + 2f, bodyW, ringD - 4f, ScaleAlpha(UiColors.ShardHeaderBg, alpha));
-
-            // Circular radial gauge on left end of pill
-            DrawRadialGauge(
-                new HudCircleSlot(ringCx, ringCy, ringD),
-                normalized,
-                fillColor,
-                icon,
-                isCritical ? UiColors.Warning : IconColor,
-                isCritical,
-                alpha);
-
-            // Compact stacked label ("MESIN" / "BENSIN") + percentage
-            float textX = pill.X + ringD + 6f;
-            _canvas.DrawText(label, textX, pill.Y + 3f, 0.17f, ScaleAlpha(UiColors.TextMuted, alpha), Alignment.Left, Font.ChaletLondon);
-            _canvas.DrawText(pctText, textX, pill.Y + 14f, 0.24f, ScaleAlpha(isCritical ? UiColors.Warning : UiColors.Text, alpha), Alignment.Left, Font.ChaletComprimeCologne);
-        }
-
-        private enum IconKind
-        {
-            Health = 0,
-            Armor = 1,
-            Hunger = 2,
-            Thirst = 3,
-            Energy = 4,
-            Engine = 5,
-            Fuel = 6
-        }
-
-        private void DrawRadialGauge(
-            HudCircleSlot slot,
-            float normalized,
-            Color fillColor,
-            IconKind icon,
-            Color iconTint,
-            bool isCritical,
-            float alpha)
-        {
-            float cx = slot.CenterX;
-            float cy = slot.CenterY;
-            float d = slot.Diameter;
-
-            // Smooth anti-aliased dark disc + clean recessed track
-            _canvas.DrawTextureRotated(_ringBgPath, cx, cy, d, d, 0f, ScaleAlpha(Color.White, alpha), bypassThrottle: true);
-
-            // Smooth anti-aliased clockwise progress arc from 12 o'clock using 180/90/30-degree arc sprites
-            // (2 draws for 100%, max 4 draws for any angle — stays far below ScriptHookV's 64/texture/frame cap)
-            float clamped = EvoVMath.ClampFloat(normalized, 0f, 1f);
-            float totalDeg = clamped * 360f;
-            if (totalDeg > 0.5f)
-            {
-                DrawRadialArc(cx, cy, d, totalDeg, ScaleAlpha(fillColor, alpha));
-            }
-
-            // Crisp full-bleed anti-aliased icon centered inside the disc
-            float iconSize = d * IconDiameterScale;
-            Color effectiveIconTint = ScaleAlpha(isCritical ? HealthCriticalColor : iconTint, alpha);
-            _canvas.DrawTextureRotated(ResolveIconPath(icon), cx, cy, iconSize, iconSize, 0f, effectiveIconTint, bypassThrottle: true);
-        }
-
-        private void DrawRadialArc(float cx, float cy, float d, float totalDeg, Color fillColor)
-        {
-            if (totalDeg < 30f)
-            {
-                _canvas.DrawTextureRotated(_ringArc30Path, cx, cy, d, d, 0f, fillColor, bypassThrottle: true);
-                return;
-            }
-
-            float cursor = 0f;
-            while (totalDeg - cursor >= 180f - 0.01f)
-            {
-                _canvas.DrawTextureRotated(_ringArc180Path, cx, cy, d, d, cursor, fillColor, bypassThrottle: true);
-                cursor += 180f;
-            }
-
-            if (totalDeg - cursor >= 90f - 0.01f)
-            {
-                _canvas.DrawTextureRotated(_ringArc90Path, cx, cy, d, d, cursor, fillColor, bypassThrottle: true);
-                cursor += 90f;
-            }
-
-            while (totalDeg - cursor >= 30f - 0.01f)
-            {
-                _canvas.DrawTextureRotated(_ringArc30Path, cx, cy, d, d, cursor, fillColor, bypassThrottle: true);
-                cursor += 30f;
-            }
-
-            if (totalDeg - cursor > 0.5f)
-            {
-                _canvas.DrawTextureRotated(_ringArc30Path, cx, cy, d, d, totalDeg - 30f, fillColor, bypassThrottle: true);
-            }
-        }
-
-        private string ResolveIconPath(IconKind kind)
-        {
-            switch (kind)
-            {
-                case IconKind.Health: return _icoHealthPath;
-                case IconKind.Armor: return _icoArmorPath;
-                case IconKind.Hunger: return _icoHungerPath;
-                case IconKind.Thirst: return _icoThirstPath;
-                case IconKind.Energy: return _icoEnergyPath;
-                case IconKind.Engine: return _icoEnginePath;
-                case IconKind.Fuel: return _icoFuelPath;
-                default: return _icoHealthPath;
-            }
-        }
-
-        private float DrawSandboxTopRightHud(CharacterProfile activeProfile, int displayCash, WitnessStatusSnapshot crimeStatus, float moneyAlpha)
-        {
-            PointF topRight = SafeZone.TopRight;
-            float rightX = topRight.X - RightMarginPx;
-            float y = topRight.Y + TopMarginPx;
-
-            const float shardH = 30f;
-            const float shardGap = 3f;
-
-            if (moneyAlpha > 0.01f)
-            {
-                string cashText = HudFormatter.FormatCash(displayCash);
-                string bankText = HudFormatter.FormatCash(activeProfile != null ? activeProfile.BankBalance : 0);
-
-                // Right shard: TUNAI (Cash)
-                float tunaiLblW = _canvas.MeasureTextWidth("TUNAI", 0.19f, Font.ChaletLondon);
-                float cashValW = _canvas.MeasureTextWidth(cashText, 0.36f, Font.ChaletComprimeCologne);
-                float cashShardW = Math.Max(92f, 10f + tunaiLblW + 6f + cashValW + 10f);
-                float cashX = rightX - cashShardW;
-
-                _canvas.DrawRect(cashX, y, cashShardW, shardH, ScaleAlpha(UiColors.ShardHeaderBg, moneyAlpha));
-                _canvas.DrawRect(cashX, y + shardH - 2f, cashShardW, 2f, ScaleAlpha(UiColors.Matcha, moneyAlpha));
-                _canvas.DrawTextCenteredY("TUNAI", cashX + 10f, y, shardH - 2f, 0.19f, ScaleAlpha(UiColors.TextMuted, moneyAlpha), Alignment.Left, Font.ChaletLondon);
-                _canvas.DrawTextCenteredY(cashText, cashX + cashShardW - 10f, y - 1f, shardH - 2f, 0.36f, ScaleAlpha(UiColors.Success, moneyAlpha), Alignment.Right, Font.ChaletComprimeCologne);
-
-                // Left shard: BANK
-                float bankLblW = _canvas.MeasureTextWidth("BANK", 0.19f, Font.ChaletLondon);
-                float bankValW = _canvas.MeasureTextWidth(bankText, 0.30f, Font.ChaletComprimeCologne);
-                float bankShardW = Math.Max(86f, 10f + bankLblW + 6f + bankValW + 10f);
-                float bankX = cashX - shardGap - bankShardW;
-
-                _canvas.DrawRect(bankX, y, bankShardW, shardH, ScaleAlpha(UiColors.ShardBodyBg, moneyAlpha));
-                _canvas.DrawRect(bankX, y + shardH - 2f, bankShardW, 2f, ScaleAlpha(DividerLineColor, moneyAlpha));
-                _canvas.DrawTextCenteredY("BANK", bankX + 10f, y, shardH - 2f, 0.19f, ScaleAlpha(UiColors.TextMuted, moneyAlpha), Alignment.Left, Font.ChaletLondon);
-                _canvas.DrawTextCenteredY(bankText, bankX + bankShardW - 10f, y, shardH - 2f, 0.30f, ScaleAlpha(UiColors.Text, moneyAlpha), Alignment.Right, Font.ChaletComprimeCologne);
-            }
-
-            // Smoothly glide BOLO & EvoVToast upward to top-right when BANK | TUNAI fades out
-            float nextY = y + (shardH + 8f) * moneyAlpha;
-
-            // Contextual Dual-Shard BOLO / Witness indicator directly below money row (no SANDBOX badge)
-            string boloLine = ResolveCachedBoloHudLine(crimeStatus);
-            if (!string.IsNullOrEmpty(boloLine))
-            {
-                const float boloH = 24f;
-                float boloY = nextY;
-                bool isPursuit = crimeStatus.Phase == BoloPhase.HotPursuit;
-                bool isWitness = crimeStatus.HasActiveWitness;
-                string tagText = isPursuit ? "PURSUIT" : (isWitness ? "SAKSI" : "BOLO");
-                Color tagBg = isPursuit
-                    ? BoloRedTagBg
-                    : ((isWitness || crimeStatus.CurrentAppearanceMatchesBolo) ? BoloAmberTagBg : UiColors.Matcha);
-                Color bodyTextCol = isPursuit
-                    ? UiColors.Warning
-                    : (isWitness ? NeedWarningColor : UiColors.Text);
-
-                float bodyW = Math.Min(280f, _canvas.MeasureTextWidth(boloLine, 0.22f, Font.ChaletLondon) + 18f);
-                float tagW = _canvas.MeasureTextWidth(tagText, 0.22f, Font.ChaletComprimeCologne) + 14f;
-                float bodyX = rightX - bodyW;
-                float tagX = bodyX - shardGap - tagW;
-
-                _canvas.DrawRect(tagX, boloY, tagW, boloH, tagBg);
-                _canvas.DrawTextCenteredY(tagText, tagX + tagW * 0.5f, boloY, boloH, 0.22f, UiColors.OnAccent, Alignment.Center, Font.ChaletComprimeCologne);
-
-                _canvas.DrawRect(bodyX, boloY, bodyW, boloH, UiColors.ShardBodyBg);
-                string fittedBolo = _canvas.FitTextWithEllipsis(boloLine, bodyW - 14f, 0.22f, Font.ChaletLondon);
-                _canvas.DrawTextCenteredY(fittedBolo, bodyX + 8f, boloY, boloH, 0.22f, bodyTextCol, Alignment.Left, Font.ChaletLondon);
-
-                nextY = boloY + boloH + 8f;
-            }
-
-            return nextY;
         }
 
         private struct ToastRowLayout
@@ -1329,23 +877,6 @@ namespace EvoV.UI
             }
 
             return _cachedBoloLine;
-        }
-
-        private void DrawContextPrompt(string contextPrompt)
-        {
-            if (string.IsNullOrEmpty(contextPrompt))
-            {
-                return;
-            }
-
-            if (!string.Equals(_contextPromptText.Text, contextPrompt, StringComparison.Ordinal))
-            {
-                _contextPromptText.Text = contextPrompt;
-            }
-
-            float screenW = 1080f * Math.Max(1.0f, GameScreen.AspectRatio);
-            _contextPromptText.Position = new PointF(screenW * 0.5f, 920f);
-            _contextPromptText.Draw();
         }
 
         private void DrawDebugOverlay(
