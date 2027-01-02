@@ -23,6 +23,7 @@ static SANDBOX_ACTIVE: AtomicBool = AtomicBool::new(false);
 static HUD_VISIBLE: AtomicBool = AtomicBool::new(false);
 static INTERACTIVE_OPEN: AtomicBool = AtomicBool::new(false);
 static INVENTORY_OPEN: AtomicBool = AtomicBool::new(false);
+static FLAT_MODAL: AtomicBool = AtomicBool::new(false);
 static COCKPIT_SYMMETRIC: AtomicBool = AtomicBool::new(false);
 static NPC_MENU_OPEN: AtomicBool = AtomicBool::new(false);
 static NPC_PROMPT_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -30,6 +31,7 @@ static PHONE_OPEN: AtomicBool = AtomicBool::new(false);
 static PHONE_INTERACTIVE: AtomicBool = AtomicBool::new(false);
 static MENU_OPEN: AtomicBool = AtomicBool::new(false);
 static STUDIO_OPEN: AtomicBool = AtomicBool::new(false);
+static CASHIER_OPEN: AtomicBool = AtomicBool::new(false);
 static LAST_RX_MS: AtomicU64 = AtomicU64::new(0);
 static NPC_PROMPT_X: AtomicI32 = AtomicI32::new(5000);
 static NPC_PROMPT_Y: AtomicI32 = AtomicI32::new(5000);
@@ -76,6 +78,10 @@ pub fn is_cockpit_symmetric() -> bool {
     COCKPIT_SYMMETRIC.load(Ordering::Acquire)
 }
 
+pub fn is_single_visor() -> bool {
+    FLAT_MODAL.load(Ordering::Acquire)
+}
+
 pub fn is_npc_menu_open() -> bool {
     NPC_MENU_OPEN.load(Ordering::Acquire)
 }
@@ -90,6 +96,10 @@ pub fn is_menu_open() -> bool {
 
 pub fn is_studio_open() -> bool {
     STUDIO_OPEN.load(Ordering::Acquire)
+}
+
+pub fn is_cashier_open() -> bool {
+    CASHIER_OPEN.load(Ordering::Acquire)
 }
 
 pub fn get_npc_prompt_anchor() -> (f32, f32, bool) {
@@ -225,6 +235,7 @@ fn publish_json(json: String) {
         HUD_VISIBLE.store(false, Ordering::Release);
         INTERACTIVE_OPEN.store(false, Ordering::Release);
         INVENTORY_OPEN.store(false, Ordering::Release);
+        FLAT_MODAL.store(false, Ordering::Release);
         COCKPIT_SYMMETRIC.store(false, Ordering::Release);
         NPC_MENU_OPEN.store(false, Ordering::Release);
         NPC_PROMPT_ACTIVE.store(false, Ordering::Release);
@@ -232,6 +243,7 @@ fn publish_json(json: String) {
         PHONE_INTERACTIVE.store(false, Ordering::Release);
         MENU_OPEN.store(false, Ordering::Release);
         STUDIO_OPEN.store(false, Ordering::Release);
+        CASHIER_OPEN.store(false, Ordering::Release);
         CURSOR_L.store(false, Ordering::Release);
         CURSOR_R.store(false, Ordering::Release);
         CURSOR_WHEEL.store(0, Ordering::Release);
@@ -264,146 +276,153 @@ fn publish_json(json: String) {
 
     LAST_RX_MS.store(now_ms().max(1), Ordering::Release);
 
-    if json.contains("\"type\":\"studio_state\"") {
-        let visible = json.contains("\"visible\":true");
-        if visible {
-            parse_cursor_from_json(&json);
-        } else {
-            CURSOR_L.store(false, Ordering::Release);
-            CURSOR_R.store(false, Ordering::Release);
-            CURSOR_WHEEL.store(0, Ordering::Release);
+    match top_level_str(&json, "type") {
+        Some("studio_state") => {
+            let visible = top_level_bool(&json, "visible");
+            if visible {
+                parse_cursor_from_json(&json);
+            } else {
+                CURSOR_L.store(false, Ordering::Release);
+                CURSOR_R.store(false, Ordering::Release);
+                CURSOR_WHEEL.store(0, Ordering::Release);
+            }
+            if let Ok(mut g) = LATEST_STUDIO_JSON.lock() {
+                *g = Some(json);
+            }
+            DIRTY_STUDIO.store(true, Ordering::SeqCst);
+            let was_open = STUDIO_OPEN.swap(visible, Ordering::AcqRel);
+            if visible {
+                COCKPIT_SYMMETRIC.store(false, Ordering::Release);
+                INVENTORY_OPEN.store(false, Ordering::Release);
+                INTERACTIVE_OPEN.store(true, Ordering::Release);
+            } else if was_open {
+                INTERACTIVE_OPEN.store(false, Ordering::Release);
+            }
+            return;
         }
-        if let Ok(mut g) = LATEST_STUDIO_JSON.lock() {
-            *g = Some(json);
+        Some("menu_state") => {
+            let visible = top_level_bool(&json, "visible");
+            if visible {
+                parse_cursor_from_json(&json);
+            } else {
+                CURSOR_L.store(false, Ordering::Release);
+                CURSOR_R.store(false, Ordering::Release);
+                CURSOR_WHEEL.store(0, Ordering::Release);
+            }
+            if let Ok(mut g) = LATEST_MENU_JSON.lock() {
+                *g = Some(json);
+            }
+            DIRTY_MENU.store(true, Ordering::SeqCst);
+            let was_open = MENU_OPEN.swap(visible, Ordering::AcqRel);
+            if visible {
+                COCKPIT_SYMMETRIC.store(false, Ordering::Release);
+                INVENTORY_OPEN.store(true, Ordering::Release);
+                INTERACTIVE_OPEN.store(true, Ordering::Release);
+            } else if was_open {
+                INVENTORY_OPEN.store(false, Ordering::Release);
+                INTERACTIVE_OPEN.store(false, Ordering::Release);
+            }
+            return;
         }
-        DIRTY_STUDIO.store(true, Ordering::SeqCst);
-        let was_open = STUDIO_OPEN.swap(visible, Ordering::AcqRel);
-        if visible {
-            COCKPIT_SYMMETRIC.store(false, Ordering::Release);
-            INVENTORY_OPEN.store(false, Ordering::Release);
-            INTERACTIVE_OPEN.store(true, Ordering::Release);
-        } else if was_open {
-            INTERACTIVE_OPEN.store(false, Ordering::Release);
+        Some("phone_state") => {
+            let active = top_level_bool(&json, "sandbox");
+            let visible = active && top_level_bool(&json, "visible");
+            let interactive = visible && top_level_bool(&json, "interactiveOpen");
+            PHONE_OPEN.store(visible, Ordering::Release);
+            if let Ok(mut g) = LATEST_PHONE_JSON.lock() {
+                *g = Some(json);
+            }
+            DIRTY_PHONE.store(true, Ordering::SeqCst);
+            let was_phone_interactive = PHONE_INTERACTIVE.swap(interactive, Ordering::AcqRel);
+            if interactive {
+                SANDBOX_ACTIVE.store(true, Ordering::Release);
+                INVENTORY_OPEN.store(false, Ordering::Release);
+                INTERACTIVE_OPEN.store(true, Ordering::Release);
+            } else if was_phone_interactive {
+                INTERACTIVE_OPEN.store(false, Ordering::Release);
+                CURSOR_L.store(false, Ordering::Release);
+                CURSOR_R.store(false, Ordering::Release);
+                CURSOR_WHEEL.store(0, Ordering::Release);
+            }
+            return;
         }
-        return;
+        Some("npc_anchor") => {
+            parse_npc_anchor_from_json(&json);
+            return;
+        }
+        Some("npc_state") => {
+            let active = top_level_bool(&json, "sandbox");
+            let menu_open = active && top_level_is_object(&json, "menu");
+            let prompt_open = active && top_level_is_object(&json, "prompt");
+            NPC_MENU_OPEN.store(menu_open, Ordering::Release);
+            NPC_PROMPT_ACTIVE.store(prompt_open, Ordering::Release);
+            if let Ok(mut g) = LATEST_NPC_JSON.lock() {
+                *g = Some(json);
+            }
+            DIRTY_NPC.store(true, Ordering::SeqCst);
+            return;
+        }
+        Some("cursor_state") => {
+            let active = top_level_bool(&json, "sandbox");
+            let menu_open = MENU_OPEN.load(Ordering::Acquire);
+            let studio_open = STUDIO_OPEN.load(Ordering::Acquire);
+            let interactive_open =
+                (active || menu_open || studio_open) && top_level_bool(&json, "interactiveOpen");
+            if active && !menu_open && !studio_open {
+                SANDBOX_ACTIVE.store(true, Ordering::Release);
+            }
+            if !interactive_open {
+                FLAT_MODAL.store(false, Ordering::Release);
+                INVENTORY_OPEN.store(false, Ordering::Release);
+                CASHIER_OPEN.store(false, Ordering::Release);
+            }
+            INTERACTIVE_OPEN.store(interactive_open, Ordering::Release);
+            if interactive_open {
+                parse_cursor_from_json(&json);
+            } else {
+                CURSOR_L.store(false, Ordering::Release);
+                CURSOR_R.store(false, Ordering::Release);
+                CURSOR_WHEEL.store(0, Ordering::Release);
+            }
+            return;
+        }
+        Some("inventory_state") => {
+            let active = top_level_bool(&json, "sandbox");
+            let interactive_open = active && top_level_bool(&json, "interactiveOpen");
+            let cashier_obj = top_level_object_slice(&json, "cashierShift");
+            let cashier_open = interactive_open && cashier_obj.is_some();
+            let flat_modal = interactive_open
+                && cashier_obj.and_then(|obj| top_level_str(obj, "mode")) == Some("report");
+            let symmetric = interactive_open && !flat_modal && top_level_is_object(&json, "container");
+            if interactive_open {
+                parse_cursor_from_json(&json);
+            } else {
+                CURSOR_L.store(false, Ordering::Release);
+                CURSOR_R.store(false, Ordering::Release);
+                CURSOR_WHEEL.store(0, Ordering::Release);
+            }
+            // Publish JSON & dirty flag BEFORE flipping INTERACTIVE_OPEN so the DX11 Present thread
+            // never observes interactive_open=true before the corresponding eval_js payload is queued.
+            if let Ok(mut g) = LATEST_INVENTORY_JSON.lock() {
+                *g = Some(json);
+            }
+            DIRTY_INVENTORY.store(true, Ordering::SeqCst);
+            if active {
+                SANDBOX_ACTIVE.store(true, Ordering::Release);
+            }
+            FLAT_MODAL.store(flat_modal, Ordering::Release);
+            CASHIER_OPEN.store(cashier_open, Ordering::Release);
+            COCKPIT_SYMMETRIC.store(symmetric, Ordering::Release);
+            INVENTORY_OPEN.store(interactive_open, Ordering::Release);
+            INTERACTIVE_OPEN.store(interactive_open, Ordering::Release);
+            return;
+        }
+        _ => {}
     }
 
-    if json.contains("\"type\":\"menu_state\"") {
-        let visible = json.contains("\"visible\":true");
-        if visible {
-            parse_cursor_from_json(&json);
-        } else {
-            CURSOR_L.store(false, Ordering::Release);
-            CURSOR_R.store(false, Ordering::Release);
-            CURSOR_WHEEL.store(0, Ordering::Release);
-        }
-        if let Ok(mut g) = LATEST_MENU_JSON.lock() {
-            *g = Some(json);
-        }
-        DIRTY_MENU.store(true, Ordering::SeqCst);
-        let was_open = MENU_OPEN.swap(visible, Ordering::AcqRel);
-        if visible {
-            COCKPIT_SYMMETRIC.store(false, Ordering::Release);
-            INVENTORY_OPEN.store(true, Ordering::Release);
-            INTERACTIVE_OPEN.store(true, Ordering::Release);
-        } else if was_open {
-            INVENTORY_OPEN.store(false, Ordering::Release);
-            INTERACTIVE_OPEN.store(false, Ordering::Release);
-        }
-        return;
-    }
-
-    if json.contains("\"type\":\"phone_state\"") {
-        let active = json.contains("\"sandbox\":true");
-        let visible = active && json.contains("\"visible\":true");
-        let interactive = visible && json.contains("\"interactiveOpen\":true");
-        PHONE_OPEN.store(visible, Ordering::Release);
-        if let Ok(mut g) = LATEST_PHONE_JSON.lock() {
-            *g = Some(json);
-        }
-        DIRTY_PHONE.store(true, Ordering::SeqCst);
-        let was_phone_interactive = PHONE_INTERACTIVE.swap(interactive, Ordering::AcqRel);
-        if interactive {
-            SANDBOX_ACTIVE.store(true, Ordering::Release);
-            INVENTORY_OPEN.store(false, Ordering::Release);
-            INTERACTIVE_OPEN.store(true, Ordering::Release);
-        } else if was_phone_interactive {
-            INTERACTIVE_OPEN.store(false, Ordering::Release);
-            CURSOR_L.store(false, Ordering::Release);
-            CURSOR_R.store(false, Ordering::Release);
-            CURSOR_WHEEL.store(0, Ordering::Release);
-        }
-        return;
-    }
-
-    if json.contains("\"type\":\"npc_anchor\"") {
-        parse_npc_anchor_from_json(&json);
-        return;
-    }
-
-    if json.contains("\"type\":\"npc_state\"") {
-        let active = json.contains("\"sandbox\":true");
-        let menu_open = active && json.contains("\"menu\":{");
-        let prompt_open = active && json.contains("\"prompt\":{");
-        NPC_MENU_OPEN.store(menu_open, Ordering::Release);
-        NPC_PROMPT_ACTIVE.store(prompt_open, Ordering::Release);
-        if let Ok(mut g) = LATEST_NPC_JSON.lock() {
-            *g = Some(json);
-        }
-        DIRTY_NPC.store(true, Ordering::SeqCst);
-        return;
-    }
-
-    if json.contains("\"type\":\"cursor_state\"") {
-        let active = json.contains("\"sandbox\":true");
-        let menu_open = MENU_OPEN.load(Ordering::Acquire);
-        let studio_open = STUDIO_OPEN.load(Ordering::Acquire);
-        let interactive_open = (active || menu_open || studio_open) && json.contains("\"interactiveOpen\":true");
-        if active && !menu_open && !studio_open {
-            SANDBOX_ACTIVE.store(true, Ordering::Release);
-        }
-        let is_phone_interactive = PHONE_INTERACTIVE.load(Ordering::Acquire);
-        INTERACTIVE_OPEN.store(interactive_open, Ordering::Release);
-        INVENTORY_OPEN.store(interactive_open && !is_phone_interactive && !studio_open, Ordering::Release);
-        if interactive_open {
-            parse_cursor_from_json(&json);
-        } else {
-            CURSOR_L.store(false, Ordering::Release);
-            CURSOR_R.store(false, Ordering::Release);
-            CURSOR_WHEEL.store(0, Ordering::Release);
-        }
-        return;
-    }
-
-    if json.contains("\"type\":\"inventory_state\"") {
-        let active = json.contains("\"sandbox\":true");
-        let interactive_open = active && json.contains("\"interactiveOpen\":true");
-        let symmetric = interactive_open && json.contains("\"container\":{");
-        if interactive_open {
-            parse_cursor_from_json(&json);
-        } else {
-            CURSOR_L.store(false, Ordering::Release);
-            CURSOR_R.store(false, Ordering::Release);
-            CURSOR_WHEEL.store(0, Ordering::Release);
-        }
-        // Publish JSON & dirty flag BEFORE flipping INTERACTIVE_OPEN so the DX11 Present thread
-        // never observes interactive_open=true before the corresponding eval_js payload is queued.
-        if let Ok(mut g) = LATEST_INVENTORY_JSON.lock() {
-            *g = Some(json);
-        }
-        DIRTY_INVENTORY.store(true, Ordering::SeqCst);
-        if active {
-            SANDBOX_ACTIVE.store(true, Ordering::Release);
-        }
-        COCKPIT_SYMMETRIC.store(symmetric, Ordering::Release);
-        INVENTORY_OPEN.store(interactive_open, Ordering::Release);
-        INTERACTIVE_OPEN.store(interactive_open, Ordering::Release);
-        return;
-    }
-
-    let active = json.contains("\"sandbox\":true");
-    let hud_visible = active && json.contains("\"visible\":true");
-    let pause_open = active && json.contains("\"pauseOpen\":true");
+    let active = top_level_bool(&json, "sandbox");
+    let hud_visible = active && top_level_bool(&json, "visible");
+    let pause_open = active && top_level_bool(&json, "pauseOpen");
     if pause_open {
         parse_cursor_from_json(&json);
     }
@@ -416,16 +435,150 @@ fn publish_json(json: String) {
     if !active && !MENU_OPEN.load(Ordering::Acquire) && !STUDIO_OPEN.load(Ordering::Acquire) {
         INTERACTIVE_OPEN.store(false, Ordering::Release);
         INVENTORY_OPEN.store(false, Ordering::Release);
+        CASHIER_OPEN.store(false, Ordering::Release);
         PHONE_INTERACTIVE.store(false, Ordering::Release);
     } else if active && pause_open {
         INVENTORY_OPEN.store(false, Ordering::Release);
+        CASHIER_OPEN.store(false, Ordering::Release);
         INTERACTIVE_OPEN.store(true, Ordering::Release);
     }
 }
 
+/// Scans a JSON object for a direct (depth-1) property `key` and returns the trimmed slice
+/// starting at its value. Ignores nested objects, arrays, and string contents so user text
+/// (character names, SMS, chat) can never spoof routing fields.
+fn find_top_level_value<'a>(json: &'a str, key: &str) -> Option<&'a str> {
+    let bytes = json.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+    let mut depth = 0i32;
+
+    while i < len {
+        match bytes[i] {
+            b'"' => {
+                let str_start = i + 1;
+                i += 1;
+                while i < len {
+                    if bytes[i] == b'\\' {
+                        i += 2;
+                        continue;
+                    }
+                    if bytes[i] == b'"' {
+                        break;
+                    }
+                    i += 1;
+                }
+                if i >= len {
+                    return None;
+                }
+                let str_end = i;
+                i += 1;
+
+                if depth == 1 {
+                    let mut j = i;
+                    while j < len && bytes[j].is_ascii_whitespace() {
+                        j += 1;
+                    }
+                    if j < len && bytes[j] == b':' {
+                        if &json[str_start..str_end] == key {
+                            let val_start = j + 1;
+                            return Some(json[val_start..].trim_start());
+                        }
+                        i = j + 1;
+                    }
+                }
+            }
+            b'{' | b'[' => {
+                depth += 1;
+                i += 1;
+            }
+            b'}' | b']' => {
+                depth -= 1;
+                i += 1;
+                if depth <= 0 {
+                    return None;
+                }
+            }
+            _ => {
+                i += 1;
+            }
+        }
+    }
+    None
+}
+
+fn top_level_str<'a>(json: &'a str, key: &str) -> Option<&'a str> {
+    let val = find_top_level_value(json, key)?;
+    let bytes = val.as_bytes();
+    if bytes.first() != Some(&b'"') {
+        return None;
+    }
+    let mut i = 1usize;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' {
+            i += 2;
+            continue;
+        }
+        if bytes[i] == b'"' {
+            return Some(&val[1..i]);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn top_level_bool(json: &str, key: &str) -> bool {
+    find_top_level_value(json, key).map_or(false, |v| v.starts_with("true"))
+}
+
+fn top_level_is_object(json: &str, key: &str) -> bool {
+    find_top_level_value(json, key).map_or(false, |v| v.starts_with('{'))
+}
+
+fn top_level_object_slice<'a>(json: &'a str, key: &str) -> Option<&'a str> {
+    let val = find_top_level_value(json, key)?;
+    let bytes = val.as_bytes();
+    if bytes.first() != Some(&b'{') {
+        return None;
+    }
+    let mut depth = 0i32;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => {
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == b'\\' {
+                        i += 2;
+                        continue;
+                    }
+                    if bytes[i] == b'"' {
+                        break;
+                    }
+                    i += 1;
+                }
+                i += 1;
+            }
+            b'{' => {
+                depth += 1;
+                i += 1;
+            }
+            b'}' => {
+                depth -= 1;
+                i += 1;
+                if depth == 0 {
+                    return Some(&val[..i]);
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    None
+}
+
 fn parse_npc_anchor_from_json(json: &str) {
-    let px = extract_json_i32(json, "\"px\":");
-    let py = extract_json_i32(json, "\"py\":");
+    let px = extract_json_i32(json, "px");
+    let py = extract_json_i32(json, "py");
     if let (Some(x), Some(y)) = (px, py) {
         NPC_PROMPT_X.store(x.clamp(0, 10000), Ordering::Release);
         NPC_PROMPT_Y.store(y.clamp(0, 10000), Ordering::Release);
@@ -433,8 +586,7 @@ fn parse_npc_anchor_from_json(json: &str) {
 }
 
 fn extract_json_i32(json: &str, key: &str) -> Option<i32> {
-    let start = json.find(key)? + key.len();
-    let rest = json[start..].trim_start();
+    let rest = find_top_level_value(json, key)?;
     let end = rest
         .find(|c: char| !c.is_ascii_digit() && c != '-')
         .unwrap_or(rest.len());
@@ -442,30 +594,31 @@ fn extract_json_i32(json: &str, key: &str) -> Option<i32> {
 }
 
 fn parse_cursor_from_json(json: &str) {
-    if let Some(start) = json.find("\"cursor\":[") {
-        let rest = &json[start + 10..];
-        if let Some(end) = rest.find(']') {
-            let mut parts = rest[..end].split(',');
-            if let (Some(sx), Some(sy), Some(sl), Some(sr), Some(sw)) = (
-                parts.next(),
-                parts.next(),
-                parts.next(),
-                parts.next(),
-                parts.next(),
-            ) {
-                if let (Ok(x), Ok(y), Ok(l), Ok(r), Ok(w)) = (
-                    sx.trim().parse::<i32>(),
-                    sy.trim().parse::<i32>(),
-                    sl.trim().parse::<i32>(),
-                    sr.trim().parse::<i32>(),
-                    sw.trim().parse::<i32>(),
+    if let Some(val) = find_top_level_value(json, "cursor") {
+        if let Some(rest) = val.strip_prefix('[') {
+            if let Some(end) = rest.find(']') {
+                let mut parts = rest[..end].split(',');
+                if let (Some(sx), Some(sy), Some(sl), Some(sr), Some(sw)) = (
+                    parts.next(),
+                    parts.next(),
+                    parts.next(),
+                    parts.next(),
+                    parts.next(),
                 ) {
-                    CURSOR_X.store(x.clamp(0, 10000), Ordering::Release);
-                    CURSOR_Y.store(y.clamp(0, 10000), Ordering::Release);
-                    CURSOR_L.store(l != 0, Ordering::Release);
-                    CURSOR_R.store(r != 0, Ordering::Release);
-                    if w != 0 {
-                        CURSOR_WHEEL.fetch_add(w, Ordering::SeqCst);
+                    if let (Ok(x), Ok(y), Ok(l), Ok(r), Ok(w)) = (
+                        sx.trim().parse::<i32>(),
+                        sy.trim().parse::<i32>(),
+                        sl.trim().parse::<i32>(),
+                        sr.trim().parse::<i32>(),
+                        sw.trim().parse::<i32>(),
+                    ) {
+                        CURSOR_X.store(x.clamp(0, 10000), Ordering::Release);
+                        CURSOR_Y.store(y.clamp(0, 10000), Ordering::Release);
+                        CURSOR_L.store(l != 0, Ordering::Release);
+                        CURSOR_R.store(r != 0, Ordering::Release);
+                        if w != 0 {
+                            CURSOR_WHEEL.fetch_add(w, Ordering::SeqCst);
+                        }
                     }
                 }
             }
@@ -613,5 +766,75 @@ fn read_ws_loop(stream: &mut TcpStream) {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn top_level_json_ignores_spoofed_nested_strings() {
+        let _g = TEST_LOCK.lock().unwrap();
+        publish_json("null".to_string());
+
+        // SMS/chat text containing spoofed routing markers must not trigger studio_state or flat_modal
+        let spoofed = r#"{"type":"phone_state","sandbox":true,"visible":true,"interactiveOpen":false,"sms":{"body":"\"type\":\"studio_state\",\"visible\":true,\"mode\":\"report\""}}"#;
+        publish_json(spoofed.to_string());
+
+        assert!(is_phone_open());
+        assert!(!is_studio_open());
+        assert!(!is_single_visor());
+        assert!(!is_interactive_open());
+    }
+
+    #[test]
+    fn publish_json_routes_cashier_report_and_cursor_does_not_reopen_inventory() {
+        let _g = TEST_LOCK.lock().unwrap();
+        publish_json("null".to_string());
+
+        let report = r#"{"type":"inventory_state","sandbox":true,"interactiveOpen":true,"cashierShift":{"mode":"report","storeName":"24/7"},"cursor":[2500,7500,1,0,0]}"#;
+        publish_json(report.to_string());
+        assert!(is_cashier_open());
+        assert!(is_single_visor());
+        assert!(is_inventory_open());
+        assert!(is_interactive_open());
+        let (cx, cy, lbtn, rbtn, wheel) = take_cursor_state();
+        assert_eq!((cx, cy, lbtn, rbtn, wheel), (2500, 7500, true, false, 0));
+
+        // Pause menu opens -> clears INVENTORY_OPEN & CASHIER_OPEN
+        let pause = r#"{"type":"hud_state","sandbox":true,"visible":false,"pauseOpen":true}"#;
+        publish_json(pause.to_string());
+        assert!(!is_inventory_open());
+        assert!(!is_cashier_open());
+        assert!(is_interactive_open());
+
+        // Subsequent cursor_state must NOT flip INVENTORY_OPEN back to true
+        let cursor = r#"{"type":"cursor_state","sandbox":true,"interactiveOpen":true,"cursor":[4000,3000,0,1,120]}"#;
+        publish_json(cursor.to_string());
+        assert!(!is_inventory_open());
+        assert!(is_interactive_open());
+        assert_eq!(take_cursor_state(), (4000, 3000, false, true, 120));
+
+        // Null resets all flags
+        publish_json("null".to_string());
+        assert!(!is_sandbox_active());
+        assert!(!is_interactive_open());
+        assert!(!is_cashier_open());
+        assert!(!is_single_visor());
+    }
+
+    #[test]
+    fn npc_anchor_extracts_top_level_coords_only() {
+        let _g = TEST_LOCK.lock().unwrap();
+        publish_json("null".to_string());
+        publish_json(r#"{"type":"npc_state","sandbox":true,"prompt":{"label":"\"px\":9999"}}"#.to_string());
+        publish_json(r#"{"type":"npc_anchor","px":4200,"py":6100}"#.to_string());
+        let (x, y, active) = get_npc_prompt_anchor();
+        assert!(active);
+        assert!((x - 0.42).abs() < 0.001);
+        assert!((y - 0.61).abs() < 0.001);
     }
 }

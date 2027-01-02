@@ -117,5 +117,99 @@ namespace EvoV.Tests.Overlay
             Assert.Contains("\"kind\":\"Rod\"", json);
             Assert.DoesNotContain("\"container\":{", json);
         }
+
+        [Fact]
+        public void BuildCashierShiftStateJson_SerializesCheckoutAndReportModes()
+        {
+            var inv = new InventoryData();
+            var checkout = new OverlayCashierShiftDescriptor
+            {
+                Mode = "checkout",
+                StoreName = "24/7 Supermarket",
+                IsNightShift = true,
+                NightBonus = 15,
+                WagesEarned = 120,
+                TipsEarned = 18,
+                CustomersServed = 4,
+                CurrentStreak = 3,
+                Notice = "Barang 21+!",
+                NoticeIsPositive = false,
+                Order = new OverlayCashierOrderDescriptor
+                {
+                    Step = "id_verification",
+                    PaymentMethod = "cash",
+                    ActiveTotalPrice = 35,
+                    CashTendered = 50,
+                    ActiveExpectedChange = 15,
+                    CashDrawerDenominations = new[] { 50, 20, 10, 5, 1 },
+                    Items = new List<OverlayCashierCartItemEntry>
+                    {
+                        new OverlayCashierCartItemEntry
+                        {
+                            ItemName = "painkillers",
+                            Label = "Obat",
+                            Icon = "painkillers",
+                            Quantity = 1,
+                            Subtotal = 35,
+                            Barcode = "89910001",
+                            IsAgeRestricted = true,
+                            IsScanned = true
+                        }
+                    },
+                    CashBills = new List<OverlayCashierCashBillEntry>
+                    {
+                        new OverlayCashierCashBillEntry { Value = 50, SerialNumber = "SA-1234", IsCounterfeit = true }
+                    },
+                    IdCard = new OverlayCashierIdCardEntry
+                    {
+                        FullName = "Marcus",
+                        SerialNumber = "SA-88",
+                        DobDisplay = "14/08/2003",
+                        ExpiryDisplay = "14/08/2029",
+                        CurrentYear = 2027
+                    }
+                }
+            };
+
+            string checkoutJson = OverlayShopSnapshot.BuildCashierShiftStateJson(inv, cash: 400, bank: 1200, checkout);
+            Assert.Contains("\"type\":\"inventory_state\"", checkoutJson);
+            Assert.Contains("\"cashierShift\":{\"mode\":\"checkout\"", checkoutJson);
+            Assert.Contains("\"step\":\"id_verification\"", checkoutJson);
+            Assert.Contains("\"isAgeRestricted\":true", checkoutJson);
+            Assert.Contains("\"isCounterfeit\":true", checkoutJson);
+            Assert.Contains("\"fullName\":\"Marcus\"", checkoutJson);
+            Assert.Contains("\"report\":null", checkoutJson);
+
+            var report = new OverlayCashierShiftDescriptor
+            {
+                Mode = "report",
+                StoreName = "24/7 Supermarket",
+                Report = new OverlayCashierReportDescriptor
+                {
+                    StoreName = "24/7 Supermarket",
+                    EndReasonLabel = "Shift selesai",
+                    Grade = "S",
+                    CustomersServed = 6,
+                    AccurateCount = 6,
+                    AccuracyPercent = 100,
+                    BestStreak = 6,
+                    DurationDisplay = "04m 10d",
+                    WagesEarned = 180,
+                    WageDestination = "Maze Bank",
+                    TipsEarned = 22,
+                    TippedCustomersCount = 3,
+                    TipDestination = "Tunai",
+                    TotalEarned = 202,
+                    IdChecksCorrect = 2,
+                    CounterfeitsCaught = 1
+                }
+            };
+
+            string reportJson = OverlayShopSnapshot.BuildCashierShiftStateJson(inv, cash: 400, bank: 1200, report);
+            Assert.Contains("\"mode\":\"report\"", reportJson);
+            Assert.Contains("\"grade\":\"S\"", reportJson);
+            Assert.Contains("\"totalEarned\":202", reportJson);
+            Assert.Contains("\"order\":null", reportJson);
+        }
     }
 }

@@ -1,3 +1,5 @@
+import type { OverlayCashierShiftHudState } from './cashier';
+
 export interface HudVitals {
   health: number;
   armor: number;
@@ -113,6 +115,7 @@ export interface OverlayHudState {
   actionProgress?: OverlayActionProgressState | null;
   hotbarPeek?: OverlayHotbarPeekState | null;
   contextPrompt?: string;
+  cashierShiftHud?: OverlayCashierShiftHudState | null;
 }
 
 export const PREVIEW_HUD_STATE: OverlayHudState = {

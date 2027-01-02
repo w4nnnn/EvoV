@@ -5,6 +5,15 @@ import { InventoryOverlay } from './components/InventoryOverlay';
 import { ContainerOverlay } from './components/ContainerOverlay';
 import { ShopOverlay } from './components/ShopOverlay';
 import { FishingShopOverlay } from './components/FishingShopOverlay';
+import { CashierShiftOverlay } from './components/CashierShiftOverlay';
+import {
+  PREVIEW_CASHIER_CASH,
+  PREVIEW_CASHIER_EDC,
+  PREVIEW_CASHIER_ID,
+  PREVIEW_CASHIER_REPORT,
+  PREVIEW_CASHIER_SCAN,
+  PREVIEW_CASHIER_TIP,
+} from './types/cashier';
 import { NpcOverlay } from './components/NpcOverlay';
 import { NpcTradeOverlay } from './components/NpcTradeOverlay';
 import { PhoneOverlay } from './components/PhoneOverlay';
@@ -40,24 +49,8 @@ import './styles/phone.css';
 import './styles/mainMenu.css';
 import './styles/studio.css';
 
-const PRELOAD_INVENTORY_ICONS: readonly string[] = [
-  'cash', 'dirty_money', 'armor', 'bandage', 'medkit', 'painkillers',
-  'burger', 'water', 'coffee', 'energy_drink', 'snack',
-  'weapon_pistol', 'weapon_smg', 'weapon_microsmg', 'weapon_carbinerifle',
-  'weapon_assaultrifle', 'weapon_pumpshotgun', 'weapon_sniperrifle',
-  'weapon_stungun', 'weapon_knife', 'weapon_bat', 'weapon_crowbar', 'weapon_flashlight',
-  'ammo_pistol', 'ammo_smg', 'ammo_rifle', 'ammo_shotgun',
-  'phone', 'radio', 'id_card', 'car_key', 'apartment_key', 'business_keycard',
-  'lockpick', 'handcuffs', 'rope', 'repair_kit', 'jerrycan', 'briefcase', 'cargo_box',
-  'fishing_rod', 'fishing_bait', 'fishing_bait_chum', 'fishing_bait_dough',
-  'fishing_bait_glow', 'fishing_bait_shrimp',
-  'fish_bass', 'fish_carp', 'fish_catfish', 'fish_crab', 'fish_hammerhead',
-  'fish_lobster', 'fish_mackerel', 'fish_mahimahi', 'fish_marlin', 'fish_octopus',
-  'fish_pike', 'fish_salmon', 'fish_sea_turtle', 'fish_snapper', 'fish_stingray',
-  'fish_sturgeon', 'fish_swordfish', 'fish_tiger_shark', 'fish_trout', 'fish_tuna',
-  'fish_loot_boot', 'fish_loot_bottle', 'fish_loot_case', 'fish_loot_chest',
-  'fish_loot_coin', 'fish_loot_pearl', 'fish_loot_watch',
-];
+declare const __EVOV_INVENTORY_ICONS__: readonly string[];
+const PRELOAD_INVENTORY_ICONS: readonly string[] = __EVOV_INVENTORY_ICONS__;
 
 const preloadedImages: HTMLImageElement[] = [];
 let iconsPreloadStarted = false;
@@ -91,6 +84,7 @@ function startBackgroundIconPreload(): void {
 }
 
 type NpcPreviewPreset = 'full' | 'submenu' | 'hostile' | 'chat' | 'trade' | 'haggle';
+type CashierPreviewPreset = 'scan' | 'id' | 'cash' | 'tip' | 'edc' | 'report' | 'hud';
 type PhonePreviewPreset =
   | 'home'
   | 'inbox'
@@ -116,6 +110,8 @@ export const App: React.FC = () => {
   const {
     hud,
     inventory,
+    setInventory,
+    isCashierPreview,
     npc,
     setNpc,
     isNpcPreview,
@@ -131,6 +127,7 @@ export const App: React.FC = () => {
     sendCommand,
   } = useEvoVBridge();
   const [npcPreset, setNpcPreset] = useState<NpcPreviewPreset>('full');
+  const [cashierPreset, setCashierPreset] = useState<CashierPreviewPreset>('scan');
   const [phonePreset, setPhonePreset] = useState<PhonePreviewPreset>('home');
   const [phoneWallpaper, setPhoneWallpaper] = useState<PhoneWallpaperKey>('matcha_noir');
   const inSandbox = Boolean(hud?.sandbox || inventory?.sandbox || npc?.sandbox || phone?.sandbox);
@@ -259,6 +256,137 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isPhonePreview, setPhone]);
 
+  const selectCashierPreset = (preset: CashierPreviewPreset) => {
+    setCashierPreset(preset);
+    if (preset === 'hud') {
+      setInventory((prev) => (prev ? { ...prev, interactiveOpen: false } : prev));
+      return;
+    }
+    const map = {
+      scan: PREVIEW_CASHIER_SCAN,
+      id: PREVIEW_CASHIER_ID,
+      cash: PREVIEW_CASHIER_CASH,
+      tip: PREVIEW_CASHIER_TIP,
+      edc: PREVIEW_CASHIER_EDC,
+      report: PREVIEW_CASHIER_REPORT,
+    };
+    setInventory((prev) =>
+      prev ? { ...prev, interactiveOpen: true, cashierShift: map[preset] } : prev,
+    );
+  };
+
+  const handleCashierPreviewAction = (action: string, payload?: Record<string, unknown>) => {
+    if (action === 'scan' && typeof payload?.index === 'number') {
+      const idx = payload.index;
+      setInventory((prev) => {
+        const shift = prev?.cashierShift;
+        const order = shift?.order;
+        if (!prev || !shift || !order) return prev;
+        const nextItems = order.items.map((it, i) =>
+          i === idx ? { ...it, isScanned: true } : it,
+        );
+        const nextTotal = nextItems
+          .filter((it) => it.isScanned && !it.isRejected)
+          .reduce((sum, it) => sum + it.subtotal, 0);
+        const hitRestricted = nextItems[idx]?.isAgeRestricted;
+        return {
+          ...prev,
+          cashierShift: {
+            ...shift,
+            notice: hitRestricted
+              ? 'Barang 21+! Periksa KTP pelanggan di bawah.'
+              : 'Barang berhasil dipindai.',
+            noticeIsPositive: !hitRestricted,
+            order: {
+              ...order,
+              items: nextItems,
+              activeTotalPrice: nextTotal,
+            },
+          },
+        };
+      });
+      return;
+    }
+    if (action === 'id_approve' || action === 'id_reject') {
+      setInventory((prev) =>
+        prev?.cashierShift
+          ? {
+              ...prev,
+              cashierShift: {
+                ...prev.cashierShift,
+                notice:
+                  action === 'id_approve'
+                    ? 'ID lolos verifikasi. Lanjut ke pembayaran.'
+                    : 'Barang 21+ ditolak dari keranjang.',
+                noticeIsPositive: action === 'id_approve',
+              },
+            }
+          : prev,
+      );
+      return;
+    }
+    if (action === 'reject_fake') {
+      setInventory((prev) =>
+        prev?.cashierShift
+          ? {
+              ...prev,
+              cashierShift: {
+                ...prev.cashierShift,
+                notice: 'Uang palsu terdeteksi! Pelanggan mengganti uang asli.',
+                noticeIsPositive: true,
+              },
+            }
+          : prev,
+      );
+      return;
+    }
+    if (action === 'submit_cash' || action === 'submit_edc') {
+      const amount = typeof payload?.amount === 'number' ? payload.amount : 0;
+      setInventory((prev) =>
+        prev?.cashierShift
+          ? {
+              ...prev,
+              cashierShift: {
+                ...prev.cashierShift,
+                notice: `Preview submit (${action}): $${amount}`,
+                noticeIsPositive: true,
+              },
+            }
+          : prev,
+      );
+      return;
+    }
+    if (action === 'close' || action === 'close_report') {
+      selectCashierPreset('hud');
+    }
+  };
+
+  const cashierPreviewBar = isCashierPreview ? (
+    <div className="npc-preview-bar">
+      <span className="npc-preview-label">Preview Kasir</span>
+      {(
+        [
+          ['scan', 'Scan'],
+          ['id', 'Cek KTP'],
+          ['cash', 'Tunai + UV'],
+          ['tip', 'Tip Kembalian'],
+          ['edc', 'EDC'],
+          ['report', 'Laporan'],
+          ['hud', 'HUD Shift'],
+        ] as const
+      ).map(([key, label]) => (
+        <button
+          key={key}
+          type="button"
+          className={`npc-preview-btn ${cashierPreset === key ? 'npc-preview-btn--active' : ''}`}
+          onClick={() => selectCashierPreset(key)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  ) : null;
+
   if (studio && studio.visible) {
     return (
       <CreatorStudioOverlay
@@ -338,7 +466,14 @@ export const App: React.FC = () => {
   if (inventory && inventory.sandbox && inventory.interactiveOpen) {
     return (
       <>
-        {inventory.shop ? (
+        {inventory.cashierShift ? (
+          <CashierShiftOverlay
+            inventory={inventory}
+            shift={inventory.cashierShift}
+            onSendCommand={sendCommand}
+            onPreviewAction={isCashierPreview ? handleCashierPreviewAction : undefined}
+          />
+        ) : inventory.shop ? (
           <ShopOverlay
             inventory={inventory}
             shop={inventory.shop}
@@ -359,6 +494,7 @@ export const App: React.FC = () => {
         ) : (
           <InventoryOverlay inventory={inventory} onSendCommand={sendCommand} />
         )}
+        {cashierPreviewBar}
         <NotificationToastStack toasts={hud?.toasts} placement="top-center" />
         <BottomFeedbackDock
           actionProgress={hud?.actionProgress}
@@ -398,6 +534,7 @@ export const App: React.FC = () => {
       <SurvivalHud hud={hud} />
       <NpcOverlay npc={phone?.visible && npc ? { ...npc, prompt: null } : npc} />
       <PhoneOverlay phone={phone} onSendCommand={sendCommand} />
+      {cashierPreviewBar}
       {isPhonePreview && (
         <div className="phone-preview-bar">
           <span className="phone-preview-label">Preview Phone (↑↓←→)</span>

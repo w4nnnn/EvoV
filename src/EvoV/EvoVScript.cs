@@ -641,7 +641,9 @@ namespace EvoV
                     (_npcLootModule != null && _npcLootModule.IsOpen) ||
                     (_stashModule != null && _stashModule.IsOpen) ||
                     (_bankingModule != null && _bankingModule.IsOpen) ||
-                    (_shopModule != null && _shopModule.IsOpen) ||
+                    (_shopModule != null &&
+                     (_shopModule.IsModalOverlayOpen ||
+                      (_shopModule.IsOpen && (_overlayBridge == null || !_overlayBridge.HasConnectedClients)))) ||
                     (_npcInteractionModule != null &&
                      (_npcInteractionModule.IsLegacyModalOpen ||
                       (_npcInteractionModule.IsOpen && (_overlayBridge == null || !_overlayBridge.HasConnectedClients)))) ||
@@ -675,7 +677,8 @@ namespace EvoV
                     overlayActionProgress,
                     overlayHotbarPeekAlpha,
                     overlayHotbarPeekSlots,
-                    displayCashOverride: _isSandboxActive && _inventoryService != null ? _inventoryService.GetCashTotal() : (int?)null);
+                    displayCashOverride: _isSandboxActive && _inventoryService != null ? _inventoryService.GetCashTotal() : (int?)null,
+                    cashierShiftHud: _isSandboxActive && _shopModule != null ? _shopModule.CurrentCashierShiftHud : default);
 
                 if (_isSandboxActive)
                 {
@@ -1081,6 +1084,24 @@ namespace EvoV
             catch (Exception ex)
             {
                 _logger.Error(ComponentName, "Error cleaning up FishingModule during abort.", ex);
+            }
+
+            try
+            {
+                _gangModule?.OnSandboxExit();
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ComponentName, "Error cleaning up GangModule during abort.", ex);
+            }
+
+            try
+            {
+                _playerWeaponAnimModule?.OnSandboxExit();
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ComponentName, "Error cleaning up PlayerWeaponAnimModule during abort.", ex);
             }
 
             try

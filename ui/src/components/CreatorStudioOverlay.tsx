@@ -258,10 +258,13 @@ export const CreatorStudioOverlay: React.FC<CreatorStudioOverlayProps> = ({
     }
   }, [studio.name]);
 
+  const isBrowserPreview =
+    typeof window !== 'undefined' && window.location.search.includes('preview=');
   const cursorRef = useRef<HTMLDivElement | null>(null);
   const cursorInitializedRef = useRef(false);
 
   useEffect(() => {
+    if (!isBrowserPreview) return;
     const onMove = (e: MouseEvent) => {
       const el = cursorRef.current;
       if (!el) return;
@@ -1134,18 +1137,20 @@ export const CreatorStudioOverlay: React.FC<CreatorStudioOverlayProps> = ({
         </button>
       </div>
 
-      <div ref={cursorRef} className="inv-cursor" style={{ opacity: 0 }}>
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path
-            d="M3 2L19.5 11.2L12.1 13.1L9.2 20.5L3 2Z"
-            fill="#F4F5F7"
-            stroke="#0E1117"
-            strokeWidth="1.8"
-            strokeLinejoin="round"
-          />
-          <circle cx="4.2" cy="3.2" r="1.4" fill="#FF4B88" />
-        </svg>
-      </div>
+      {isBrowserPreview && (
+        <div ref={cursorRef} className="inv-cursor" style={{ opacity: 0 }}>
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path
+              d="M3 2L19.5 11.2L12.1 13.1L9.2 20.5L3 2Z"
+              fill="#F4F5F7"
+              stroke="#0E1117"
+              strokeWidth="1.8"
+              strokeLinejoin="round"
+            />
+            <circle cx="4.2" cy="3.2" r="1.4" fill="#FF4B88" />
+          </svg>
+        </div>
+      )}
     </div>
   );
 };

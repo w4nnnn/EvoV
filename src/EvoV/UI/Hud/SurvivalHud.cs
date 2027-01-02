@@ -165,7 +165,8 @@ namespace EvoV.UI
             OverlayActionProgress actionProgress = default,
             float hotbarPeekAlpha = 0f,
             IReadOnlyList<OverlayHotbarPeekSlot> hotbarPeekSlots = null,
-            int? displayCashOverride = null)
+            int? displayCashOverride = null,
+            OverlayCashierShiftHud cashierShiftHud = default)
         {
             bool overlayActive = overlayBridge != null && overlayBridge.HasConnectedClients;
             SyncNativeMinimapBars(hideNativeBars: isSandboxActive);
@@ -269,7 +270,8 @@ namespace EvoV.UI
                             actionProgress: actionProgress,
                             hotbarPeekAlpha: hotbarPeekAlpha,
                             hotbarPeekSlots: hotbarPeekSlots,
-                            contextPrompt: contextPrompt);
+                            contextPrompt: contextPrompt,
+                            cashierShiftHud: cashierShiftHud);
 
                         bool stateChanged = _lastOverlayVisible != snapshot.Visible;
                         BroadcastOverlaySnapshot(overlayBridge, snapshot, force: stateChanged);

@@ -12,7 +12,8 @@ cbuffer VisorParams : register(b0) {
     float hudAlpha;
     float slideUv;
     float2 parallaxUv;
-    float4 npcPrompt; // xy = live screen anchor UV (0..1), z = active (0 or 1), w = unused
+    float4 npcPrompt;   // xy = live screen anchor UV (0..1), z = active (0 or 1), w = cockpit mode
+    float4 cursorState; // xy = live screen cursor UV (0..1), z = 0 off / 1 normal / 2 pressed, w = aspect
 };
 
 Texture2D uiTex : register(t0);
@@ -102,14 +103,85 @@ float4 PSVisor(PSInput input) : SV_TARGET {
     return outCol;
 }
 
-float4 PSFlat(PSInput input) : SV_TARGET {
-    return uiTex.Sample(uiSampler, input.uv) * hudAlpha;
+// Exact signed distance to a 2D triangle (winding-invariant)
+float sdTriangle(float2 p, float2 p0, float2 p1, float2 p2) {
+    float2 e0 = p1 - p0, e1 = p2 - p1, e2 = p0 - p2;
+    float2 v0 = p - p0,  v1 = p - p1,  v2 = p - p2;
+    float2 pq0 = v0 - e0 * clamp(dot(v0, e0) / dot(e0, e0), 0.0, 1.0);
+    float2 pq1 = v1 - e1 * clamp(dot(v1, e1) / dot(e1, e1), 0.0, 1.0);
+    float2 pq2 = v2 - e2 * clamp(dot(v2, e2) / dot(e2, e2), 0.0, 1.0);
+    float s = sign(e0.x * e2.y - e0.y * e2.x);
+    float2 d = min(
+        min(
+            float2(dot(pq0, pq0), s * (v0.x * e0.y - v0.y * e0.x)),
+            float2(dot(pq1, pq1), s * (v1.x * e1.y - v1.y * e1.x))
+        ),
+        float2(dot(pq2, pq2), s * (v2.x * e2.y - v2.y * e2.x))
+    );
+    return -sqrt(d.x) * sign(d.y);
 }
 
-// GPU 3D Cockpit Perspective for Inventory, F7 Menu, and Single-Wing EvoV Studio (matches lib.rs inverse cursor math)
+// 100% GPU-rendered EvoV arrow cursor (native game FPS, 0 ms Ultralight CPU repaint)
+float4 compositeGpuCursor(float4 baseCol, float2 uv) {
+    if (cursorState.z < 0.5) {
+        return baseCol;
+    }
+    float aspect = max(0.5, cursorState.w);
+    float2 p = float2((uv.x - cursorState.x) * (1080.0 * aspect), (uv.y - cursorState.y) * 1080.0);
+    if (p.x < -4.0 || p.x > 24.0 || p.y < -4.0 || p.y > 24.0) {
+        return baseCol;
+    }
+    if (cursorState.z > 1.5) {
+        p /= 0.90;
+    }
+
+    float2 a = float2(0.0, 0.0);
+    float2 b = float2(17.2, 7.4);
+    float2 c = float2(10.1, 9.7);
+    float2 d = float2(7.6, 17.0);
+    float sdBody = min(sdTriangle(p, a, b, c), sdTriangle(p, a, c, d));
+
+    float2 ps = p - float2(0.9, 1.5);
+    float sdShadow = min(sdTriangle(ps, a, b, c), sdTriangle(ps, a, c, d));
+    float shadowA = (1.0 - smoothstep(-0.5, 3.0, sdShadow)) * 0.42;
+
+    float2 pa = float2(9.4, 9.4);
+    float2 pb = float2(14.0, 7.9);
+    float2 pc = float2(10.3, 10.3);
+    float2 pd = float2(8.0, 13.8);
+    float sdAccent = min(sdTriangle(p, pa, pb, pc), sdTriangle(p, pa, pc, pd));
+
+    float outerMask = 1.0 - smoothstep(0.65, 1.55, sdBody);
+    float fillMask = 1.0 - smoothstep(-0.55, 0.35, sdBody);
+    float accentMask = (1.0 - smoothstep(-0.55, 0.35, sdAccent)) * fillMask;
+
+    float3 strokeCol = float3(0.039, 0.051, 0.071);
+    float3 fillCol   = float3(0.957, 0.969, 0.984);
+    float3 pinkCol   = float3(1.000, 0.122, 0.427);
+
+    float3 arrowRgb = lerp(strokeCol, lerp(fillCol, pinkCol, accentMask), fillMask);
+    float4 arrowPremul = float4(arrowRgb * outerMask, outerMask);
+    float4 shadowPremul = float4(0.0, 0.0, 0.0, shadowA);
+
+    float4 withShadow = shadowPremul + baseCol * (1.0 - shadowPremul.a);
+    return arrowPremul + withShadow * (1.0 - arrowPremul.a);
+}
+
+float4 PSFlat(PSInput input) : SV_TARGET {
+    float4 baseCol = uiTex.Sample(uiSampler, input.uv) * hudAlpha;
+    return compositeGpuCursor(baseCol, input.uv);
+}
+
+// GPU 3D Cockpit Perspective for Inventory, F7 Menu, Single-Curve Modal Visor, and Studio (matches lib.rs inverse cursor math)
 float2 cockpitInverseUv(float2 uv) {
+    bool isSingleVisor = (npcPrompt.w > 0.15 && npcPrompt.w < 0.35);
+    if (isSingleVisor) {
+        float s = uv.x * 2.0 - 1.0;
+        float zDepth = 1.0 - 0.25 * (s * s);
+        return float2(0.5 + (uv.x - 0.5) * zDepth, 0.5 + (uv.y - 0.5) * zDepth);
+    }
     bool isStudio = (npcPrompt.w > 0.75);
-    bool isSym = (!isStudio && npcPrompt.w > 0.1 && npcPrompt.w < 0.54);
+    bool isSym = (!isStudio && npcPrompt.w > 0.40 && npcPrompt.w < 0.65);
     float SPLIT_U = isStudio ? 0.34 : (isSym ? 0.50 : 0.5810);
     const float CAM_D = 0.90;
     float dx = uv.x - SPLIT_U;
@@ -141,7 +213,7 @@ float4 PSInventoryCockpit(PSInput input) : SV_TARGET {
         float4 uiSettled = (srcUv.x >= 0.0 && srcUv.x <= 1.0 && srcUv.y >= 0.0 && srcUv.y <= 1.0)
             ? uiTex.Sample(uiSampler, srcUv)
             : float4(0.0, 0.0, 0.0, 0.0);
-        return (uiSettled + bg * (1.0 - uiSettled.a)) * t;
+        return compositeGpuCursor((uiSettled + bg * (1.0 - uiSettled.a)) * t, input.uv);
     }
 
     // Smooth continuous GPU scale-in + upward glide per wing + diagonal reveal sweep (0 ms CPU, zero card slicing)
@@ -149,12 +221,15 @@ float4 PSInventoryCockpit(PSInput input) : SV_TARGET {
     float invEase = 1.0 - lin;
     float ease = 1.0 - invEase * invEase * invEase;
 
-    bool isSymAnim = (!isStudio && npcPrompt.w > 0.1 && npcPrompt.w < 0.54);
-    float2 wingCenter = isStudio
-        ? float2(0.16, 0.50)
-        : (isSymAnim
-            ? ((srcUv.x < 0.50) ? float2(0.32, 0.50) : float2(0.68, 0.50))
-            : ((srcUv.x < 0.5810) ? float2(0.36, 0.50) : float2(0.70, 0.50)));
+    bool isSingleAnim = (npcPrompt.w > 0.15 && npcPrompt.w < 0.35);
+    bool isSymAnim = (!isStudio && npcPrompt.w > 0.40 && npcPrompt.w < 0.65);
+    float2 wingCenter = isSingleAnim
+        ? float2(0.50, 0.50)
+        : (isStudio
+            ? float2(0.16, 0.50)
+            : (isSymAnim
+                ? ((srcUv.x < 0.50) ? float2(0.32, 0.50) : float2(0.68, 0.50))
+                : ((srcUv.x < 0.5810) ? float2(0.36, 0.50) : float2(0.70, 0.50))));
     float invScale = 1.0 / lerp(0.93, 1.0, ease);
     float2 animUv = wingCenter + (srcUv - wingCenter) * invScale;
     animUv.y += (1.0 - ease) * 0.015;
@@ -169,7 +244,7 @@ float4 PSInventoryCockpit(PSInput input) : SV_TARGET {
     ui *= reveal;
 
     float4 outCol = ui + bg * (1.0 - ui.a);
-    return outCol * saturate(lin * 2.0);
+    return compositeGpuCursor(outCol * saturate(lin * 2.0), input.uv);
 }
 
 // Fallback minimap visor when clean world snapshot is not yet captured

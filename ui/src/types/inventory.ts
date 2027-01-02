@@ -1,3 +1,5 @@
+import type { OverlayCashierShiftState } from './cashier';
+
 export interface OverlayInventoryItem {
   slot: number;
   defName: string;
@@ -124,6 +126,7 @@ export interface OverlayInventoryState {
   container?: OverlayContainerState | null;
   shop?: OverlayRetailShopState | null;
   fishingShop?: OverlayFishingShopState | null;
+  cashierShift?: OverlayCashierShiftState | null;
 }
 
 export const PREVIEW_INVENTORY_STATE: OverlayInventoryState = {

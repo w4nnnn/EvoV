@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { PREVIEW_HUD_STATE, type OverlayHudState } from '../types/hud';
 import { PREVIEW_INVENTORY_STATE, type OverlayInventoryState } from '../types/inventory';
+import { PREVIEW_CASHIER_HUD, PREVIEW_CASHIER_SCAN } from '../types/cashier';
 import { PREVIEW_NPC_STATE, type OverlayNpcState } from '../types/npc';
 import { PREVIEW_PHONE_HOME, type OverlayPhoneState } from '../types/phone';
 import { PREVIEW_MAIN_MENU_STATE, type OverlayMainMenuState } from '../types/mainMenu';
@@ -47,14 +48,28 @@ export function useEvoVBridge() {
   const previewParam = search?.get('preview');
   const isHudPreview = previewParam === '1' || previewParam === 'hud';
   const isInventoryPreview = previewParam === 'inventory';
+  const isCashierPreview = previewParam === 'cashier';
   const isNpcPreview = previewParam === 'npc';
   const isPhonePreview = previewParam === 'phone';
   const isMenuPreview = previewParam === 'menu';
   const isStudioPreview = previewParam === 'studio';
   const isBrowserPreview =
-    isHudPreview || isInventoryPreview || isNpcPreview || isPhonePreview || isMenuPreview || isStudioPreview;
+    isHudPreview ||
+    isInventoryPreview ||
+    isCashierPreview ||
+    isNpcPreview ||
+    isPhonePreview ||
+    isMenuPreview ||
+    isStudioPreview;
 
   const [hud, setHud] = useState<OverlayHudState | null>(() => {
+    if (isCashierPreview) {
+      return {
+        ...PREVIEW_HUD_STATE,
+        vehicle: { ...PREVIEW_HUD_STATE.vehicle, inVehicle: false },
+        cashierShiftHud: PREVIEW_CASHIER_HUD,
+      };
+    }
     if (isHudPreview || isInventoryPreview || isNpcPreview || isPhonePreview) {
       return PREVIEW_HUD_STATE;
     }
@@ -65,6 +80,12 @@ export function useEvoVBridge() {
   });
 
   const [inventory, setInventory] = useState<OverlayInventoryState | null>(() => {
+    if (isCashierPreview) {
+      return {
+        ...PREVIEW_INVENTORY_STATE,
+        cashierShift: PREVIEW_CASHIER_SCAN,
+      };
+    }
     if (isInventoryPreview) {
       return PREVIEW_INVENTORY_STATE;
     }
@@ -218,7 +239,10 @@ export function useEvoVBridge() {
 
   return {
     hud,
+    setHud,
     inventory,
+    setInventory,
+    isCashierPreview,
     npc,
     setNpc,
     isNpcPreview,

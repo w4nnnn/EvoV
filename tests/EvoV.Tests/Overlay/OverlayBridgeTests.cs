@@ -63,6 +63,61 @@ namespace EvoV.Tests.Overlay
             Assert.Contains("\"severity\":\"pursuit\"", json);
             Assert.Contains("\"toasts\":[]", json);
             Assert.Contains("\"itemToasts\":[]", json);
+            Assert.Contains("\"cashierShiftHud\":null", json);
+        }
+
+        [Fact]
+        public void OverlayHudSnapshot_ToJson_SerializesCashierShiftHud()
+        {
+            var shiftHud = new OverlayCashierShiftHud(
+                active: true,
+                storeName: "24/7 SUPERMARKET - CHILIAD",
+                isNightShift: true,
+                nightBonus: 15,
+                statusLine: "Pelanggan sedang memilih barang...",
+                wagesEarned: 185,
+                tipsEarned: 24,
+                customersServed: 6,
+                currentStreak: 4);
+
+            var snap = new OverlayHudSnapshot(
+                visible: true,
+                isSandboxActive: true,
+                health: 1f,
+                armor: 0f,
+                hunger: 1f,
+                thirst: 1f,
+                energy: 1f,
+                cash: 500,
+                bank: 2000,
+                street: "SENORA FWY",
+                zone: "MOUNT CHILIAD",
+                compass: "N",
+                inVehicle: false,
+                speedKmh: 0,
+                gear: "N",
+                engine: 1f,
+                fuel: 1f,
+                enginePercent: 100,
+                fuelPercent: 100,
+                boloTag: "",
+                boloText: "",
+                boloSeverity: "none",
+                vitalsAlpha: 1f,
+                moneyAlpha: 1f,
+                streetAlpha: 1f,
+                cashierShiftHud: shiftHud);
+
+            string json = snap.ToJson();
+            Assert.Contains("\"cashierShiftHud\":{", json);
+            Assert.Contains("\"storeName\":\"24/7 SUPERMARKET - CHILIAD\"", json);
+            Assert.Contains("\"isNightShift\":true", json);
+            Assert.Contains("\"nightBonus\":15", json);
+            Assert.Contains("\"statusLine\":\"Pelanggan sedang memilih barang...\"", json);
+            Assert.Contains("\"wagesEarned\":185", json);
+            Assert.Contains("\"tipsEarned\":24", json);
+            Assert.Contains("\"customersServed\":6", json);
+            Assert.Contains("\"currentStreak\":4", json);
         }
 
         [Fact]
@@ -157,6 +212,57 @@ namespace EvoV.Tests.Overlay
 
             Assert.Equal("{\"action\":\"ping\"}", received);
             await client.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", cts.Token);
+        }
+
+        [Fact]
+        public async Task OverlayBridgeServer_CapsIncomingCommandQueueAndClients()
+        {
+            using var server = new OverlayBridgeServer();
+            Assert.True(server.Start(17786));
+
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var clients = new ClientWebSocket[4];
+            try
+            {
+                for (int i = 0; i < clients.Length; i++)
+                {
+                    clients[i] = new ClientWebSocket();
+                    await clients[i].ConnectAsync(new Uri($"ws://127.0.0.1:{server.BoundPort}/"), cts.Token);
+                }
+
+                for (int i = 0; i < 40 && server.ClientCount < 4; i++)
+                {
+                    await Task.Delay(25, cts.Token);
+                }
+                Assert.Equal(4, server.ClientCount);
+
+                // 5th client should be rejected by the server cap
+                using var extra = new ClientWebSocket();
+                await Assert.ThrowsAnyAsync<Exception>(() =>
+                    extra.ConnectAsync(new Uri($"ws://127.0.0.1:{server.BoundPort}/"), cts.Token));
+
+                // Flood > 256 commands; queue must cap at 256
+                byte[] cmdBytes = Encoding.UTF8.GetBytes("{\"action\":\"flood\"}");
+                for (int i = 0; i < 270; i++)
+                {
+                    await clients[0].SendAsync(new ArraySegment<byte>(cmdBytes), WebSocketMessageType.Text, true, cts.Token);
+                }
+
+                await Task.Delay(150, cts.Token);
+                int dequeued = 0;
+                while (server.TryDequeueCommand(out _))
+                {
+                    dequeued++;
+                }
+                Assert.Equal(256, dequeued);
+            }
+            finally
+            {
+                for (int i = 0; i < clients.Length; i++)
+                {
+                    clients[i]?.Dispose();
+                }
+            }
         }
     }
 }

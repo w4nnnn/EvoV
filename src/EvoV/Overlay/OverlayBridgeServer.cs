@@ -21,6 +21,9 @@ namespace EvoV.Overlay
         public const int DefaultPort = 7780;
         private const int MaxPortFallback = 7785;
         private const int MaxIncomingPayloadBytes = 64 * 1024;
+        private const int MaxConnectedClients = 4;
+        private const int MaxIncomingCommands = 256;
+        private const int ClientWriteTimeoutMs = 50;
 
         private readonly EvoVLogger _logger;
         private readonly object _clientsLock = new object();
@@ -159,6 +162,12 @@ namespace EvoV.Overlay
                 try
                 {
                     TcpClient tcp = _listener.AcceptTcpClient();
+                    if (ClientCount >= MaxConnectedClients)
+                    {
+                        try { tcp.Close(); } catch { }
+                        continue;
+                    }
+
                     tcp.NoDelay = true;
 
                     var clientThread = new Thread(() => HandleClient(tcp))
@@ -223,6 +232,7 @@ namespace EvoV.Overlay
                 stream.Flush();
 
                 stream.ReadTimeout = Timeout.Infinite;
+                stream.WriteTimeout = ClientWriteTimeoutMs;
                 conn = new ClientConnection(tcp, stream);
 
                 lock (_clientsLock)
@@ -343,7 +353,7 @@ namespace EvoV.Overlay
                 if (opcode == 0x01 && payload.Length > 0) // Text frame
                 {
                     string message = Encoding.UTF8.GetString(payload);
-                    if (!string.IsNullOrWhiteSpace(message))
+                    if (!string.IsNullOrWhiteSpace(message) && _incomingCommands.Count < MaxIncomingCommands)
                     {
                         _incomingCommands.Enqueue(message);
                     }

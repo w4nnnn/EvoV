@@ -4,6 +4,7 @@ using System.Windows.Forms;
 using EvoV.Diagnostics;
 using EvoV.GameBridge;
 using EvoV.Inventory;
+using EvoV.Overlay;
 using EvoV.UI;
 using GTA;
 using GTA.Math;
@@ -105,6 +106,7 @@ namespace EvoV.Shops
         private long _nextCustomerSpawnMs;
         private int _lastBrowseSpotIndex = -1;
         private bool _wasEndKeyDown;
+        private OverlayCashierShiftHud _currentHudSnapshot;
 
         public ShopShiftController(
             InventoryService inventory,
@@ -123,6 +125,8 @@ namespace EvoV.Shops
         }
 
         public bool IsShiftActive => _session != null;
+
+        public OverlayCashierShiftHud CurrentShiftHud => _currentHudSnapshot;
 
         public bool IsCheckoutUiOpen => _session != null && _isCheckoutUiOpen;
 
@@ -162,16 +166,19 @@ namespace EvoV.Shops
         {
             _isCheckoutUiOpen = false;
             _activeReport = null;
+            _ui.NotifyOverlayClosed(_inventory?.OverlayBridge);
             _ui.FlushSprites();
         }
 
         public void EndShift(string reason, bool payWages = true, long nowMs = 0L)
         {
+            _currentHudSnapshot = default;
             if (_session == null)
             {
                 if (reason == "dispose" || reason == "sandbox-enter" || reason == "sandbox-exit" || reason == "player-dead")
                 {
                     _activeReport = null;
+                    _ui.NotifyOverlayClosed(_inventory?.OverlayBridge);
                 }
 
                 return;
@@ -284,6 +291,10 @@ namespace EvoV.Shops
                 _activeReport = finished.BuildReport(endedAt, reasonLabel, wageDestLabel, tipDestLabel);
                 _ui.OpenReport(endedAt);
             }
+            else
+            {
+                _ui.NotifyOverlayClosed(_inventory?.OverlayBridge);
+            }
 
             _logger?.Info(
                 ModuleName,
@@ -298,11 +309,12 @@ namespace EvoV.Shops
                 if (playerPed == null || !playerPed.Exists() || playerPed.IsDead)
                 {
                     _activeReport = null;
+                    _ui.NotifyOverlayClosed(_inventory?.OverlayBridge);
                     _ui.FlushSprites();
                     return;
                 }
 
-                if (_ui.UpdateAndDrawShiftReportModal(_activeReport, _catalog, nowMs))
+                if (_ui.UpdateAndDrawShiftReportModal(_activeReport, _catalog, nowMs, _inventory))
                 {
                     _activeReport = null;
                 }
@@ -343,7 +355,8 @@ namespace EvoV.Shops
                     nowMs,
                     isNight,
                     out ShopShiftSubmission submission,
-                    out bool cancelled);
+                    out bool cancelled,
+                    _inventory);
                 if (cancelled)
                 {
                     _isCheckoutUiOpen = false;
@@ -371,7 +384,24 @@ namespace EvoV.Shops
 
             string statusLine = EvaluateCounterPromptAndStatus(nowMs, counterAnchor, out hasActivePrompt);
 
-            _ui.DrawShiftHud(_session, isNight, statusLine);
+            string storeTitle = !string.IsNullOrWhiteSpace(_session.Store?.Name)
+                ? _session.Store.Name.ToUpperInvariant()
+                : "24/7 SUPERMARKET";
+            _currentHudSnapshot = new OverlayCashierShiftHud(
+                active: true,
+                storeName: storeTitle,
+                isNightShift: isNight,
+                nightBonus: ShopShiftSession.NightShiftBonus,
+                statusLine: string.IsNullOrWhiteSpace(statusLine) ? "Menunggu pelanggan..." : statusLine,
+                wagesEarned: _session.WagesEarned,
+                tipsEarned: _session.TipsEarned,
+                customersServed: _session.CustomersServed,
+                currentStreak: _session.CurrentStreak);
+
+            if (_inventory?.OverlayBridge == null || !_inventory.OverlayBridge.HasConnectedClients)
+            {
+                _ui.DrawShiftHud(_session, isNight, statusLine);
+            }
         }
 
         public void Dispose()
@@ -1007,6 +1037,7 @@ namespace EvoV.Shops
         private void CompleteCustomerCheckout(ShopShiftSubmission submission, long nowMs, int hourOfDay)
         {
             _isCheckoutUiOpen = false;
+            _ui.NotifyOverlayClosed(_inventory?.OverlayBridge);
             ShiftCheckoutOutcome outcome;
             switch (submission.Kind)
             {

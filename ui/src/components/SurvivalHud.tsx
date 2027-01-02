@@ -289,6 +289,45 @@ export const SurvivalHud: React.FC<SurvivalHudProps> = ({ hud }) => {
       </div>
 
       {/* Bottom-Center: Context Prompt + Unified Item Toasts + Action Progress + Hotbar Peek */}
+      {hud.visible && hud.cashierShiftHud && (
+        <div className="cs-hud-dock">
+          <div className="cs-hud-caption">
+            <div className="cs-hud-store-group">
+              <span className="cs-hud-store">{hud.cashierShiftHud.storeName}</span>
+              {hud.cashierShiftHud.isNightShift && (
+                <span className="cs-hud-night">MALAM +${hud.cashierShiftHud.nightBonus}</span>
+              )}
+            </div>
+            <span className="cs-hud-status">
+              {hud.cashierShiftHud.statusLine || 'Menunggu pelanggan...'}
+            </span>
+          </div>
+          <div className="cs-hud-bar">
+            <div className="cs-hud-metric">
+              <span>UPAH SHIFT</span>
+              <strong className="cs-hud-ok">{formatUsd(hud.cashierShiftHud.wagesEarned)}</strong>
+            </div>
+            <div className="cs-hud-div" />
+            <div className="cs-hud-metric">
+              <span>TIP JAR</span>
+              <strong className={hud.cashierShiftHud.tipsEarned > 0 ? 'cs-hud-accent' : ''}>
+                {formatUsd(hud.cashierShiftHud.tipsEarned)}
+              </strong>
+            </div>
+            <div className="cs-hud-div" />
+            <div className="cs-hud-metric">
+              <span>PELANGGAN</span>
+              <strong>{hud.cashierShiftHud.customersServed}</strong>
+            </div>
+            <div className="cs-hud-div" />
+            <div className="cs-hud-metric">
+              <span>STREAK</span>
+              <strong>{hud.cashierShiftHud.currentStreak}x</strong>
+            </div>
+            <div className="cs-hud-exit">[X] Akhiri Shift</div>
+          </div>
+        </div>
+      )}
       {hud.contextPrompt && (
         <div className="hud-context-prompt">{hud.contextPrompt}</div>
       )}

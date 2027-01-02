@@ -24,10 +24,13 @@ export const VisorStage: React.FC<VisorStageProps> = ({
   overlayChildren,
   stageClassName,
 }) => {
+  const isBrowserPreview =
+    typeof window !== 'undefined' && window.location.search.includes('preview=');
   const cursorRef = useRef<HTMLDivElement | null>(null);
   const cursorInitializedRef = useRef(false);
 
   useEffect(() => {
+    if (!isBrowserPreview) return;
     const onMove = (e: MouseEvent) => {
       const el = cursorRef.current;
       if (!el) return;
@@ -76,29 +79,31 @@ export const VisorStage: React.FC<VisorStageProps> = ({
 
       {overlayChildren}
 
-      <div ref={cursorRef} className="inv-cursor" style={{ opacity: 0 }}>
-        <svg
-          className="inv-cursor-svg"
-          width="24"
-          height="24"
-          viewBox="0 0 24 24"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          aria-hidden="true"
-        >
-          <path
-            d="M2.2 2.2L19.4 9.6L12.3 11.9L9.8 19.2L2.2 2.2Z"
-            fill="#f4f7fb"
-            stroke="#0a0d12"
-            strokeWidth="1.6"
-            strokeLinejoin="miter"
-          />
-          <path
-            d="M11.6 11.6L16.2 10.1L12.5 12.5L10.2 16.0L11.6 11.6Z"
-            fill="#ff1f6d"
-          />
-        </svg>
-      </div>
+      {isBrowserPreview && (
+        <div ref={cursorRef} className="inv-cursor" style={{ opacity: 0 }}>
+          <svg
+            className="inv-cursor-svg"
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+            aria-hidden="true"
+          >
+            <path
+              d="M2.2 2.2L19.4 9.6L12.3 11.9L9.8 19.2L2.2 2.2Z"
+              fill="#f4f7fb"
+              stroke="#0a0d12"
+              strokeWidth="1.6"
+              strokeLinejoin="miter"
+            />
+            <path
+              d="M11.6 11.6L16.2 10.1L12.5 12.5L10.2 16.0L11.6 11.6Z"
+              fill="#ff1f6d"
+            />
+          </svg>
+        </div>
+      )}
     </div>
   );
 };

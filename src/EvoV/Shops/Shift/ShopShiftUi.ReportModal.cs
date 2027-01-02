@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Globalization;
 using EvoV.GameBridge;
 using EvoV.Inventory;
+using EvoV.Overlay;
 using EvoV.UI;
 using EvoV.UI.Kit;
 using LemonUI.Tools;
@@ -17,10 +18,13 @@ namespace EvoV.Shops
         public bool UpdateAndDrawShiftReportModal(
             ShopShiftReport report,
             ItemDefCatalog catalog,
-            long nowMs)
+            long nowMs,
+            InventoryService inventory = null)
         {
+            OverlayBridgeServer bridge = inventory?.OverlayBridge;
             if (report == null)
             {
+                NotifyOverlayClosed(bridge);
                 _canvas.FlushAllTrackedSprites();
                 return true;
             }
@@ -28,19 +32,47 @@ namespace EvoV.Shops
             _canvas.BeginFrame(_waitAcceptRelease, out _waitAcceptRelease, useVirtualCursor: true);
             SuppressExtraKeys();
 
-            float screenW = InventoryUiLayout.NormalizeScreenWidth(GameScreen.AspectRatio);
-            UiKit.Backdrop(_canvas, screenW);
-
             bool inputReady = nowMs - _reportOpenedAtMs >= 240L;
             if (inputReady &&
                 (EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.FrontendPauseAlternate) ||
                  EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.FrontendCancel) ||
-                 EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context)))
+                 EvoVNatives.IsDisabledControlJustPressed(PlayerControlGroup, (int)Control.Context) ||
+                 IsEnterJustPressed()))
             {
                 EvoVNatives.PlaySoundFrontend(-1, "SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET", true);
+                NotifyOverlayClosed(bridge);
                 _canvas.FlushAllTrackedSprites();
+                SyncKeys();
                 return true;
             }
+
+            if (bridge != null && bridge.HasConnectedClients)
+            {
+                _overlaySession.ApplyGameState(true);
+                while (bridge.TryDequeueCommand(out string cmd))
+                {
+                    if (!string.IsNullOrWhiteSpace(cmd) &&
+                        InventoryService.TryReadJsonString(cmd, "action", out string action) &&
+                        (string.Equals(action, "close_report", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(action, "close", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        EvoVNatives.PlaySoundFrontend(-1, "SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET", true);
+                        NotifyOverlayClosed(bridge);
+                        SyncKeys();
+                        return true;
+                    }
+                }
+
+                SyncKeys();
+                SyncOverlayCursor(bridge, nowMs);
+                _overlaySession.SyncState(bridge, nowMs, () => BuildReportOverlayJson(inventory, report));
+                return false;
+            }
+
+            NotifyOverlayClosed(bridge);
+
+            float screenW = InventoryUiLayout.NormalizeScreenWidth(GameScreen.AspectRatio);
+            UiKit.Backdrop(_canvas, screenW);
 
             const float cardW = 504f;
             const float cardH = 468f;
@@ -198,6 +230,44 @@ namespace EvoV.Shops
             _canvas.DrawText(label, x + w * 0.5f, y + 6f, 0.16f, UiColors.TextMuted, Alignment.Center, Font.ChaletLondon);
             _canvas.DrawText(value, x + w * 0.5f, y + 21f, 0.31f, valueColor, Alignment.Center, Font.ChaletComprimeCologne);
             _canvas.DrawText(subLabel, x + w * 0.5f, y + 48f, 0.16f, UiColors.TextMuted, Alignment.Center, Font.ChaletLondon);
+        }
+
+        private static string BuildReportOverlayJson(InventoryService inventory, ShopShiftReport report)
+        {
+            var desc = new OverlayCashierShiftDescriptor
+            {
+                Mode = "report",
+                StoreName = report.StoreName.ToUpperInvariant(),
+                WagesEarned = report.WagesEarned,
+                TipsEarned = report.TipsEarned,
+                CustomersServed = report.CustomersServed,
+                CurrentStreak = report.BestStreak,
+                Report = new OverlayCashierReportDescriptor
+                {
+                    StoreName = report.StoreName.ToUpperInvariant(),
+                    EndReasonLabel = report.EndReasonLabel,
+                    Grade = report.Grade,
+                    CustomersServed = report.CustomersServed,
+                    AccurateCount = report.AccurateCount,
+                    AccuracyPercent = report.AccuracyPercent,
+                    BestStreak = report.BestStreak,
+                    DurationDisplay = report.DurationDisplay,
+                    WagesEarned = report.WagesEarned,
+                    WageDestination = report.WageDestination,
+                    TipsEarned = report.TipsEarned,
+                    TippedCustomersCount = report.TippedCustomersCount,
+                    TipDestination = report.TipDestination,
+                    TotalEarned = report.TotalEarned,
+                    IdChecksCorrect = report.IdChecksCorrect,
+                    CounterfeitsCaught = report.CounterfeitsCaught
+                }
+            };
+
+            return OverlayShopSnapshot.BuildCashierShiftStateJson(
+                inventory?.Inventory,
+                inventory != null ? inventory.GetCashTotal() : 0,
+                inventory != null ? inventory.CurrentBankBalance : 0,
+                desc);
         }
     }
 }

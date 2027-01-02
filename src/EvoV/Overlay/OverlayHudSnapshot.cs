@@ -151,6 +151,44 @@ namespace EvoV.Overlay
     }
 
     /// <summary>
+    /// Immutable snapshot of the passive bottom-center Cashier Shift HUD dock.
+    /// </summary>
+    public readonly struct OverlayCashierShiftHud
+    {
+        public OverlayCashierShiftHud(
+            bool active,
+            string storeName,
+            bool isNightShift,
+            int nightBonus,
+            string statusLine,
+            int wagesEarned,
+            int tipsEarned,
+            int customersServed,
+            int currentStreak)
+        {
+            Active = active;
+            StoreName = storeName ?? string.Empty;
+            IsNightShift = isNightShift;
+            NightBonus = nightBonus > 0 ? nightBonus : 0;
+            StatusLine = statusLine ?? string.Empty;
+            WagesEarned = wagesEarned > 0 ? wagesEarned : 0;
+            TipsEarned = tipsEarned > 0 ? tipsEarned : 0;
+            CustomersServed = customersServed > 0 ? customersServed : 0;
+            CurrentStreak = currentStreak > 0 ? currentStreak : 0;
+        }
+
+        public bool Active { get; }
+        public string StoreName { get; }
+        public bool IsNightShift { get; }
+        public int NightBonus { get; }
+        public string StatusLine { get; }
+        public int WagesEarned { get; }
+        public int TipsEarned { get; }
+        public int CustomersServed { get; }
+        public int CurrentStreak { get; }
+    }
+
+    /// <summary>
     /// Immutable snapshot of live SurvivalHud data broadcast over the local WebSocket bridge
     /// to the Ultralight + React HUD overlay.
     /// </summary>
@@ -189,7 +227,8 @@ namespace EvoV.Overlay
             OverlayActionProgress actionProgress = default,
             float hotbarPeekAlpha = 0f,
             IReadOnlyList<OverlayHotbarPeekSlot> hotbarPeekSlots = null,
-            string contextPrompt = "")
+            string contextPrompt = "",
+            OverlayCashierShiftHud cashierShiftHud = default)
         {
             Visible = visible;
             IsSandboxActive = isSandboxActive;
@@ -224,11 +263,13 @@ namespace EvoV.Overlay
             HotbarPeekAlpha = Clamp01(hotbarPeekAlpha);
             HotbarPeekSlots = hotbarPeekSlots;
             ContextPrompt = contextPrompt ?? string.Empty;
+            CashierShiftHud = cashierShiftHud;
         }
 
         public bool Visible { get; }
         public bool IsSandboxActive { get; }
         public string ContextPrompt { get; }
+        public OverlayCashierShiftHud CashierShiftHud { get; }
         public float Health { get; }
         public float Armor { get; }
         public float Hunger { get; }
@@ -444,6 +485,26 @@ namespace EvoV.Overlay
             {
                 sb.Append(",\"contextPrompt\":");
                 AppendJsonString(sb, ContextPrompt);
+            }
+
+            sb.Append(",\"cashierShiftHud\":");
+            if (CashierShiftHud.Active)
+            {
+                sb.Append("{\"storeName\":");
+                AppendJsonString(sb, CashierShiftHud.StoreName);
+                sb.Append(",\"isNightShift\":").Append(CashierShiftHud.IsNightShift ? "true" : "false");
+                sb.Append(",\"nightBonus\":").Append(CashierShiftHud.NightBonus.ToString(CultureInfo.InvariantCulture));
+                sb.Append(",\"statusLine\":");
+                AppendJsonString(sb, CashierShiftHud.StatusLine);
+                sb.Append(",\"wagesEarned\":").Append(CashierShiftHud.WagesEarned.ToString(CultureInfo.InvariantCulture));
+                sb.Append(",\"tipsEarned\":").Append(CashierShiftHud.TipsEarned.ToString(CultureInfo.InvariantCulture));
+                sb.Append(",\"customersServed\":").Append(CashierShiftHud.CustomersServed.ToString(CultureInfo.InvariantCulture));
+                sb.Append(",\"currentStreak\":").Append(CashierShiftHud.CurrentStreak.ToString(CultureInfo.InvariantCulture));
+                sb.Append('}');
+            }
+            else
+            {
+                sb.Append("null");
             }
 
             sb.Append('}');

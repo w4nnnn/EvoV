@@ -8,6 +8,7 @@ using EvoV.GameBridge;
 using EvoV.Interiors;
 using EvoV.Inventory;
 using EvoV.Minigames;
+using EvoV.Overlay;
 using EvoV.Persistence;
 using EvoV.Phone;
 using EvoV.Survival;
@@ -211,9 +212,16 @@ namespace EvoV.Shops
             _businessStore?.Delete(profileId);
         }
 
-        public bool IsOpen => _isShopUiOpen || _isWarehouseOpen || _businessUi.IsOpen || _safeDialUi.IsActive || _registerMinigameUi.IsActive || _shiftController.IsCheckoutUiOpen || _shiftController.IsSummaryUiOpen || _registerMenuUi.IsOpen || _safeMenuUi.IsOpen;
+        public bool IsModalOverlayOpen => _isShopUiOpen || _isWarehouseOpen || _businessUi.IsOpen || _safeDialUi.IsActive || _registerMinigameUi.IsActive || _shiftController.IsCheckoutUiOpen || _shiftController.IsSummaryUiOpen;
+
+        public bool IsOpen => IsModalOverlayOpen || _registerMenuUi.IsOpen || _safeMenuUi.IsOpen;
 
         public bool IsShiftActive => _shiftController.IsShiftActive;
+
+        public OverlayCashierShiftHud CurrentCashierShiftHud =>
+            _shiftController.IsShiftActive && !_shiftController.IsCheckoutUiOpen && !_shiftController.IsSummaryUiOpen
+                ? _shiftController.CurrentShiftHud
+                : default;
 
         public bool IsRobberyActive => _activeRobbery != null;
 

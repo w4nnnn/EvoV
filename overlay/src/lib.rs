@@ -3,10 +3,9 @@ mod ultralight;
 mod visor_renderer;
 
 use std::ffi::c_void;
-use std::fs::OpenOptions;
-use std::io::Write;
+use std::fs::{File, OpenOptions};
+use std::io::{BufWriter, Write};
 use std::mem::ManuallyDrop;
-use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -37,21 +36,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 const DLL_PROCESS_ATTACH: u32 = 1;
-const DEV_HUD_URL: &str = "http://127.0.0.1:5173/";
 const OFFLINE_HUD_URL: &str = "file:///ui/index.html";
-
-fn is_vite_dev_running() -> bool {
-    let addr = SocketAddr::from(([127, 0, 0, 1], 5173));
-    TcpStream::connect_timeout(&addr, Duration::from_millis(35)).is_ok()
-}
-
-fn resolve_hud_url() -> &'static str {
-    if is_vite_dev_running() {
-        DEV_HUD_URL
-    } else {
-        OFFLINE_HUD_URL
-    }
-}
 
 fn read_external_shader() -> Option<String> {
     let path = BASE_DIR.lock().ok()?.as_ref()?.join("visor.hlsl");
@@ -119,15 +104,26 @@ unsafe impl Send for OverlayState {}
 
 static STATE: Mutex<Option<OverlayState>> = Mutex::new(None);
 static BASE_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
+static LOG_FILE: Mutex<Option<BufWriter<File>>> = Mutex::new(None);
 
 fn log_line(msg: &str) {
-    if let Ok(guard) = BASE_DIR.lock() {
-        if let Some(ref dir) = *guard {
-            let log_path = dir.join("overlay.log");
-            if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(log_path) {
-                let _ = writeln!(f, "[EvoV.Overlay] {msg}");
+    let Ok(mut log_guard) = LOG_FILE.lock() else {
+        return;
+    };
+    if log_guard.is_none() {
+        let log_path = BASE_DIR
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|d| d.join("overlay.log")));
+        if let Some(path) = log_path {
+            if let Ok(f) = OpenOptions::new().create(true).write(true).truncate(true).open(path) {
+                *log_guard = Some(BufWriter::new(f));
             }
         }
+    }
+    if let Some(ref mut writer) = *log_guard {
+        let _ = writeln!(writer, "[EvoV.Overlay] {msg}");
+        let _ = writer.flush();
     }
 }
 
@@ -198,7 +194,20 @@ fn spawn_hotkey_and_watcher_thread() {
     });
 }
 
-fn cockpit_inverse_uv(u: f32, v: f32, symmetric: bool, studio_single_wing: bool) -> (f32, f32) {
+fn cockpit_inverse_uv(
+    u: f32,
+    v: f32,
+    symmetric: bool,
+    studio_single_wing: bool,
+    single_visor: bool,
+) -> (f32, f32) {
+    if single_visor {
+        let s = u * 2.0 - 1.0;
+        let z_depth = 1.0 - 0.25 * (s * s);
+        let src_u = 0.5 + (u - 0.5) * z_depth;
+        let src_v = 0.5 + (v - 0.5) * z_depth;
+        return (src_u.clamp(0.0, 1.0), src_v.clamp(0.0, 1.0));
+    }
     let split_u: f32 = if studio_single_wing {
         0.34
     } else if symmetric {
@@ -235,22 +244,31 @@ unsafe fn pump_pause_mouse_and_commands(
     st: &mut OverlayState,
     cockpit_3d: bool,
     studio_single_wing: bool,
-) {
+    single_visor: bool,
+) -> (f32, f32, bool) {
     let (cx_norm, cy_norm, lbtn, rbtn, wheel) = bridge_client::take_cursor_state();
+    let screen_u = (cx_norm as f32 / 10000.0).clamp(0.0, 1.0);
+    let screen_v = (cy_norm as f32 / 10000.0).clamp(0.0, 1.0);
     let (u, v) = if cockpit_3d {
         cockpit_inverse_uv(
-            cx_norm as f32 / 10000.0,
-            cy_norm as f32 / 10000.0,
+            screen_u,
+            screen_v,
             bridge_client::is_cockpit_symmetric(),
             studio_single_wing,
+            single_visor,
         )
     } else {
-        (cx_norm as f32 / 10000.0, cy_norm as f32 / 10000.0)
+        (screen_u, screen_v)
     };
     let x = ((u * st.width as f32).round() as i32).clamp(0, st.width as i32);
     let y = ((v * st.height as f32).round() as i32).clamp(0, st.height as i32);
 
-    if x != st.prev_mouse_x || y != st.prev_mouse_y {
+    let btn_changed = lbtn != st.prev_lbutton || rbtn != st.prev_rbutton;
+    let dx = (x - st.prev_mouse_x).abs();
+    let dy = (y - st.prev_mouse_y).abs();
+    if (x != st.prev_mouse_x || y != st.prev_mouse_y)
+        && (btn_changed || st.prev_mouse_x < 0 || dx >= 2 || dy >= 2)
+    {
         st.ul.fire_mouse_event(0, x, y, 0);
         st.prev_mouse_x = x;
         st.prev_mouse_y = y;
@@ -275,6 +293,8 @@ unsafe fn pump_pause_mouse_and_commands(
             st.ul.fire_key_event(event_type, wparam, lparam, is_system);
         }
     }
+
+    (screen_u, screen_v, lbtn || rbtn)
 }
 
 unsafe extern "system" fn hooked_wnd_proc(
@@ -283,7 +303,7 @@ unsafe extern "system" fn hooked_wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    if bridge_client::is_studio_open()
+    if (bridge_client::is_studio_open() || bridge_client::is_cashier_open())
         && bridge_client::is_interactive_open()
         && bridge_client::is_hud_fresh(550)
     {
@@ -462,7 +482,7 @@ unsafe extern "system" fn hooked_present(
                                 .and_then(|g| g.clone())
                                 .unwrap_or_else(|| PathBuf::from("evov_overlay"));
 
-                            let initial_url = resolve_hud_url();
+                            let initial_url = OFFLINE_HUD_URL;
                             let ext_hlsl = read_external_shader();
                             let renderer_res = VisorRenderer::new(&device, width, height, ext_hlsl.as_deref())
                                 .or_else(|e| {
@@ -531,12 +551,7 @@ unsafe extern "system" fn hooked_present(
 
                 if RELOAD_REQUESTED.swap(false, Ordering::SeqCst) {
                     let rev = RELOAD_COUNTER.fetch_add(1, Ordering::Relaxed) + 1;
-                    let target = resolve_hud_url();
-                    let reload_url = if target == DEV_HUD_URL {
-                        DEV_HUD_URL.to_string()
-                    } else {
-                        format!("{OFFLINE_HUD_URL}?v={rev}")
-                    };
+                    let reload_url = format!("{OFFLINE_HUD_URL}?v={rev}");
                     st.ul.load_url(&reload_url);
                     st.frames_after_load = 0;
                     log_line(&format!("Reloaded HUD ({reload_url})"));
@@ -648,9 +663,15 @@ unsafe extern "system" fn hooked_present(
                 let inv_eased = 1.0 - (1.0 - st.inv_anim).powi(3);
                 let inv_zoom_offset = (1.0 - inv_eased) * 0.045;
 
-                if interactive_open {
-                    pump_pause_mouse_and_commands(st, cockpit_3d, studio_3d);
-                }
+                let single_visor = inventory_3d && bridge_client::is_single_visor();
+                let cursor_state = if interactive_open {
+                    let (cu, cv, pressed) =
+                        pump_pause_mouse_and_commands(st, cockpit_3d, studio_3d, single_visor);
+                    let aspect = (st.width as f32) / (st.height.max(1) as f32);
+                    [cu, cv, if pressed { 2.0 } else { 1.0 }, aspect]
+                } else {
+                    [0.5, 0.5, 0.0, 1.7777778]
+                };
 
                 // Smooth GPU enter (260ms) & exit (180ms) transition for the entire HUD overlay
                 if hud_active {
@@ -696,6 +717,8 @@ unsafe extern "system" fn hooked_present(
                     if !interactive_open && hud_active && prompt_open { 1.0 } else { 0.0 },
                     if studio_3d {
                         1.0
+                    } else if single_visor {
+                        0.25
                     } else if inventory_3d && bridge_client::is_cockpit_symmetric() {
                         0.50
                     } else {
@@ -718,6 +741,7 @@ unsafe extern "system" fn hooked_present(
                         slide_uv,
                         parallax_uv,
                         npc_prompt,
+                        cursor_state,
                     );
                     IN_OVERLAY_DRAW.store(false, Ordering::SeqCst);
 
