@@ -324,5 +324,18 @@ namespace EvoV.Tests.Overlay
             Assert.Contains("\"type\":\"cursor_state\"", cursorJson);
             Assert.DoesNotContain("\"sandbox\"", cursorJson);
         }
+
+        [Fact]
+        public void ExtractMessageType_ReadsTopLevelTypeAndIgnoresNestedTypeFields()
+        {
+            const string nestedFirst = "{\"item\":{\"type\":\"weapon\",\"label\":\"\\\"type\\\":\\\"spoof\\\"\"},\"type\":\"inventory_state\"}";
+            Assert.Equal("inventory_state", OverlayBridgeServer.ExtractMessageType(nestedFirst));
+
+            const string withSpaces = "{ \"type\" : \"hud_state\" , \"visible\" : true }";
+            Assert.Equal("hud_state", OverlayBridgeServer.ExtractMessageType(withSpaces));
+
+            const string onlyNested = "{\"nested\":{\"type\":\"fake\"}}";
+            Assert.Null(OverlayBridgeServer.ExtractMessageType(onlyNested));
+        }
     }
 }

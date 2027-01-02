@@ -16,15 +16,6 @@ namespace EvoV.UI
         Debug = 2
     }
 
-    internal enum SettingsCategory
-    {
-        General = 0,
-        WorldAi = 1,
-        Mechanics = 2,
-        DataDiagnostics = 3,
-        DevInventory = 4
-    }
-
     /// <summary>
     /// F7 Sandbox Hub lifecycle host backed by MainMenuOverlay (React).
     /// </summary>

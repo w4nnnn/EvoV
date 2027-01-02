@@ -102,6 +102,32 @@ pub fn is_cashier_open() -> bool {
     CASHIER_OPEN.load(Ordering::Acquire)
 }
 
+/// Decides whether a Windows keyboard message (`WM_KEYDOWN`/`WM_KEYUP` when `is_char == false`,
+/// or `WM_CHAR` when `is_char == true`) should be captured and forwarded to Ultralight.
+pub fn should_forward_key_event(
+    full_text_capture: bool,
+    numeric_capture: bool,
+    is_char: bool,
+    vk_or_char: u32,
+) -> bool {
+    if !full_text_capture && !numeric_capture {
+        return false;
+    }
+    if is_char {
+        if full_text_capture {
+            true
+        } else {
+            (0x30..=0x39).contains(&vk_or_char)
+        }
+    } else if full_text_capture {
+        vk_or_char != 0x1B && !(0x70..=0x7B).contains(&vk_or_char)
+    } else {
+        (0x30..=0x39).contains(&vk_or_char)
+            || (0x60..=0x69).contains(&vk_or_char)
+            || matches!(vk_or_char, 0x08 | 0x0D | 0x23 | 0x24 | 0x25 | 0x27 | 0x2E)
+    }
+}
+
 pub fn get_npc_prompt_anchor() -> (f32, f32, bool) {
     let active = NPC_PROMPT_ACTIVE.load(Ordering::Acquire);
     let x = (NPC_PROMPT_X.load(Ordering::Acquire) as f32) / 10000.0;
@@ -906,5 +932,34 @@ mod tests {
         publish_json(r#"{"type":"cursor_state","interactiveOpen":true,"cursor":[1000,2000,0,0,0]}"#.to_string());
         assert!(!is_sandbox_active());
         assert!(!is_interactive_open());
+    }
+
+    #[test]
+    fn keyboard_gate_forwards_numeric_keys_in_inventory_and_passes_through_toggles() {
+        // Inactive: nothing captured
+        assert!(!should_forward_key_event(false, false, false, b'5' as u32));
+        assert!(!should_forward_key_event(false, false, true, b'5' as u32));
+
+        // Inventory numeric-only mode: digits, numpad, and editing keys captured
+        assert!(should_forward_key_event(false, true, false, b'0' as u32));
+        assert!(should_forward_key_event(false, true, false, b'9' as u32));
+        assert!(should_forward_key_event(false, true, false, 0x65)); // Numpad 5
+        assert!(should_forward_key_event(false, true, false, 0x08)); // Backspace
+        assert!(should_forward_key_event(false, true, false, 0x2E)); // Delete
+        assert!(should_forward_key_event(false, true, true, b'7' as u32));
+
+        // Inventory numeric-only mode: toggles & game keys pass through
+        assert!(!should_forward_key_event(false, true, false, b'I' as u32));
+        assert!(!should_forward_key_event(false, true, false, 0x09)); // Tab
+        assert!(!should_forward_key_event(false, true, false, 0x1B)); // Esc
+        assert!(!should_forward_key_event(false, true, false, 0x76)); // F7
+        assert!(!should_forward_key_event(false, true, true, b'i' as u32));
+
+        // Studio/Cashier full text mode: letters captured, Esc & F1-F12 pass through
+        assert!(should_forward_key_event(true, false, false, b'A' as u32));
+        assert!(should_forward_key_event(true, false, true, b'a' as u32));
+        assert!(!should_forward_key_event(true, false, false, 0x1B));
+        assert!(!should_forward_key_event(true, false, false, 0x70));
+        assert!(!should_forward_key_event(true, false, false, 0x7B));
     }
 }

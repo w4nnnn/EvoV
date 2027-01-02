@@ -173,6 +173,20 @@ namespace EvoV.UI
         }
 
         /// <summary>
+        /// Closes the active studio UI on Escape so <see cref="Update"/> cancels the session
+        /// cleanly on the next script tick without calling <see cref="Script.Wait"/> inside KeyDown.
+        /// </summary>
+        public void HandleEscape()
+        {
+            if (!_isSessionOpen)
+            {
+                return;
+            }
+
+            _studioUi.Close();
+        }
+
+        /// <summary>
         /// Drives per-frame creator studio UI, camera lighting, and cancel-on-close cleanup.
         /// </summary>
         public void Update()

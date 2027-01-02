@@ -743,83 +743,14 @@ namespace EvoV
                 // Esc fallback: close whichever EvoV window is open before the game can
                 // consume the key for its pause menu. Checked before toggle/action keys
                 // so Esc always closes active windows first.
-                if (e.KeyCode == Keys.Escape)
+                if (e.KeyCode == Keys.Escape && TryCloseActiveOverlaysOnEscape())
                 {
-                    bool handled = false;
-                    if (_inventoryService != null && _inventoryService.IsOpen)
-                    {
-                        _inventoryService.Close();
-                        handled = true;
-                    }
-                    else if (_inventoryService != null && _inventoryService.IsUsingItem)
-                    {
-                        _inventoryService.CancelActiveItemAction();
-                        handled = true;
-                    }
-
-                    if (_npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching))
-                    {
-                        _npcLootModule.CloseFromKeybind();
-                        handled = true;
-                    }
-
-                    if (_shopModule != null && _shopModule.IsOpen)
-                    {
-                        _shopModule.CloseFromKeybind();
-                        handled = true;
-                    }
-
-                    if (_stashModule != null && _stashModule.IsOpen)
-                    {
-                        _stashModule.CloseFromKeybind();
-                        handled = true;
-                    }
-
-                    if (_bankingModule != null && _bankingModule.IsOpen)
-                    {
-                        _bankingModule.CloseUi();
-                        handled = true;
-                    }
-
-                    if (_npcInteractionModule != null && _npcInteractionModule.IsOpen)
-                    {
-                        _npcInteractionModule.CloseFromKeybind();
-                        handled = true;
-                    }
-
-                    if (_npcCarryModule != null && _npcCarryModule.IsMenuOpen)
-                    {
-                        _npcCarryModule.CloseMenuFromKeybind();
-                        handled = true;
-                    }
-
-                    if (_interiorModule != null && _interiorModule.IsUnitPickerOpen)
-                    {
-                        _interiorModule.CloseUnitPicker();
-                        handled = true;
-                    }
-
-                    if (_phoneModule != null && _phoneModule.IsOpen)
-                    {
-                        _phoneModule.HandleKeyDown(Keys.Escape);
-                        handled = true;
-                    }
-
-                    if (_mainMenu != null && _mainMenu.IsOpen)
-                    {
-                        _mainMenu.HandleEscape();
-                        handled = true;
-                    }
-
-                    if (handled)
-                    {
-                        // Keep Pause Menu controls disabled for 350ms so the Esc release edge
-                        // cannot leak into GTA V's native Pause Menu.
-                        _suppressPauseUntilMs = _sessionStopwatch.ElapsedMilliseconds + 350;
-                        EvoVNatives.DisableControlAction(0, (int)GTA.Control.FrontendPause, true);
-                        EvoVNatives.DisableControlAction(0, (int)GTA.Control.FrontendPauseAlternate, true);
-                        return;
-                    }
+                    // Keep Pause Menu controls disabled for 350ms so the Esc release edge
+                    // cannot leak into GTA V's native Pause Menu.
+                    _suppressPauseUntilMs = _sessionStopwatch.ElapsedMilliseconds + 350;
+                    EvoVNatives.DisableControlAction(0, (int)GTA.Control.FrontendPause, true);
+                    EvoVNatives.DisableControlAction(0, (int)GTA.Control.FrontendPauseAlternate, true);
+                    return;
                 }
 
                 // Always let the menu toggle key win over action/hotbar binds so the user
@@ -1284,6 +1215,46 @@ namespace EvoV
                    (!excludePhone && _phoneModule != null && _phoneModule.IsOpen) ||
                    (!excludeBanking && _bankingModule != null && _bankingModule.IsOpen) ||
                    (!excludeNpcInteraction && _npcInteractionModule != null && _npcInteractionModule.IsOpen);
+        }
+
+        private bool TryCloseActiveOverlaysOnEscape()
+        {
+            bool handled = false;
+            if (_inventoryService != null && _inventoryService.IsOpen)
+            {
+                _inventoryService.Close();
+                handled = true;
+            }
+            else if (_inventoryService != null && _inventoryService.IsUsingItem)
+            {
+                _inventoryService.CancelActiveItemAction();
+                handled = true;
+            }
+
+            (bool IsOpen, Action Close)[] closables =
+            {
+                (_npcLootModule != null && (_npcLootModule.IsOpen || _npcLootModule.IsSearching), () => _npcLootModule.CloseFromKeybind()),
+                (_shopModule != null && _shopModule.IsOpen, () => _shopModule.CloseFromKeybind()),
+                (_stashModule != null && _stashModule.IsOpen, () => _stashModule.CloseFromKeybind()),
+                (_bankingModule != null && _bankingModule.IsOpen, () => _bankingModule.CloseUi()),
+                (_npcInteractionModule != null && _npcInteractionModule.IsOpen, () => _npcInteractionModule.CloseFromKeybind()),
+                (_npcCarryModule != null && _npcCarryModule.IsMenuOpen, () => _npcCarryModule.CloseMenuFromKeybind()),
+                (_interiorModule != null && _interiorModule.IsUnitPickerOpen, () => _interiorModule.CloseUnitPicker()),
+                (_phoneModule != null && _phoneModule.IsOpen, () => _phoneModule.HandleKeyDown(Keys.Escape)),
+                (_mainMenu != null && _mainMenu.IsOpen, () => _mainMenu.HandleEscape()),
+                (_creatorMenu != null && _creatorMenu.IsOpen, () => _creatorMenu.HandleEscape()),
+            };
+
+            for (int i = 0; i < closables.Length; i++)
+            {
+                if (closables[i].IsOpen)
+                {
+                    closables[i].Close();
+                    handled = true;
+                }
+            }
+
+            return handled;
         }
 
         private string BuildDiagnosticContext()

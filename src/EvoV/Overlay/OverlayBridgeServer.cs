@@ -443,17 +443,106 @@ namespace EvoV.Overlay
             return -1;
         }
 
-        private static string ExtractMessageType(string json)
+        internal static string ExtractMessageType(string json)
         {
-            const string token = "\"type\":\"";
-            int idx = json.IndexOf(token, StringComparison.OrdinalIgnoreCase);
-            if (idx < 0)
+            if (string.IsNullOrEmpty(json))
             {
                 return null;
             }
-            int start = idx + token.Length;
-            int end = json.IndexOf('"', start);
-            return end > start ? json.Substring(start, end - start) : null;
+
+            int depth = 0;
+            bool inString = false;
+            bool escape = false;
+            int len = json.Length;
+
+            for (int i = 0; i < len; i++)
+            {
+                char c = json[i];
+                if (inString)
+                {
+                    if (escape)
+                    {
+                        escape = false;
+                    }
+                    else if (c == '\\')
+                    {
+                        escape = true;
+                    }
+                    else if (c == '"')
+                    {
+                        inString = false;
+                    }
+                    continue;
+                }
+
+                if (c == '{')
+                {
+                    depth++;
+                }
+                else if (c == '}')
+                {
+                    depth--;
+                }
+                else if (c == '"')
+                {
+                    if (depth == 1)
+                    {
+                        int keyStart = i + 1;
+                        int keyEnd = FindStringEnd(json, keyStart);
+                        if (keyEnd < 0)
+                        {
+                            return null;
+                        }
+
+                        string key = json.Substring(keyStart, keyEnd - keyStart);
+                        int p = keyEnd + 1;
+                        while (p < len && char.IsWhiteSpace(json[p])) p++;
+                        if (p < len && json[p] == ':')
+                        {
+                            p++;
+                            while (p < len && char.IsWhiteSpace(json[p])) p++;
+                            if (string.Equals(key, "type", StringComparison.OrdinalIgnoreCase) && p < len && json[p] == '"')
+                            {
+                                int valStart = p + 1;
+                                int valEnd = FindStringEnd(json, valStart);
+                                return valEnd > valStart ? json.Substring(valStart, valEnd - valStart) : null;
+                            }
+                        }
+
+                        i = keyEnd;
+                    }
+                    else
+                    {
+                        inString = true;
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        private static int FindStringEnd(string s, int startAfterQuote)
+        {
+            bool esc = false;
+            for (int i = startAfterQuote; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (esc)
+                {
+                    esc = false;
+                    continue;
+                }
+                if (c == '\\')
+                {
+                    esc = true;
+                    continue;
+                }
+                if (c == '"')
+                {
+                    return i;
+                }
+            }
+            return -1;
         }
 
         private static bool ReadExact(Stream stream, byte[] leftover, ref int leftoverPos, int leftoverCount, byte[] buffer, int offset, int count)
@@ -628,6 +717,14 @@ namespace EvoV.Overlay
                 catch
                 {
                     Close();
+                }
+                finally
+                {
+                    Close();
+                    lock (_sendLock)
+                    {
+                        try { _sendSignal.Dispose(); } catch { }
+                    }
                 }
             }
 

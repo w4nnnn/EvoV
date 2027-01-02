@@ -229,6 +229,7 @@ struct WorkerState {
     width: u32,
     height: u32,
     force_full_upload: bool,
+    was_interactive_open: bool,
     last_refresh: Instant,
     processed_gen: u64,
     last_rendered_gen: u64,
@@ -332,6 +333,7 @@ impl WorkerState {
             width: w,
             height: h,
             force_full_upload: true,
+            was_interactive_open: false,
             last_refresh: Instant::now() - Duration::from_millis(50),
             processed_gen: 0,
             last_rendered_gen: 0,
@@ -427,7 +429,8 @@ impl WorkerState {
     unsafe fn step_and_copy(&mut self, shared: &Arc<Mutex<SharedFrameBuffer>>) {
         (self.api.update)(self.renderer);
 
-        if bridge_client::is_interactive_open() {
+        let interactive_open = bridge_client::is_interactive_open();
+        if interactive_open {
             if let Some(batch) =
                 self.eval_js_string("window.__EVOV_DRAIN_CMDS__?window.__EVOV_DRAIN_CMDS__():''")
             {
@@ -438,7 +441,10 @@ impl WorkerState {
                     }
                 }
             }
+        } else if self.was_interactive_open {
+            let _ = self.eval_js_string("window.__EVOV_DRAIN_CMDS__?window.__EVOV_DRAIN_CMDS__():''");
         }
+        self.was_interactive_open = interactive_open;
 
         let now = Instant::now();
         let has_unrendered_js = self.processed_gen > self.last_rendered_gen;

@@ -301,15 +301,21 @@ unsafe extern "system" fn hooked_wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    if (bridge_client::is_studio_open() || bridge_client::is_cashier_open())
+    let full_text_capture = bridge_client::is_studio_open() || bridge_client::is_cashier_open();
+    let numeric_capture = !full_text_capture && bridge_client::is_inventory_open();
+    if (full_text_capture || numeric_capture)
         && bridge_client::is_interactive_open()
         && bridge_client::is_hud_fresh(550)
     {
         match msg {
             WM_KEYDOWN | WM_KEYUP => {
                 let vk = wparam.0 as u32;
-                let is_passthrough = vk == 0x1B || (0x70..=0x7B).contains(&vk);
-                if !is_passthrough {
+                if bridge_client::should_forward_key_event(
+                    full_text_capture,
+                    numeric_capture,
+                    false,
+                    vk,
+                ) {
                     let event_type = if msg == WM_KEYDOWN { 2 } else { 1 };
                     if let Ok(mut q) = PENDING_KEYS.try_lock() {
                         if q.len() < 128 {
@@ -320,14 +326,21 @@ unsafe extern "system" fn hooked_wnd_proc(
                 }
             }
             WM_CHAR => {
-                if wparam.0 >= 0x20 {
-                    if let Ok(mut q) = PENDING_KEYS.try_lock() {
-                        if q.len() < 128 {
-                            q.push((3, wparam.0, lparam.0, false));
+                if bridge_client::should_forward_key_event(
+                    full_text_capture,
+                    numeric_capture,
+                    true,
+                    wparam.0 as u32,
+                ) {
+                    if wparam.0 >= 0x20 {
+                        if let Ok(mut q) = PENDING_KEYS.try_lock() {
+                            if q.len() < 128 {
+                                q.push((3, wparam.0, lparam.0, false));
+                            }
                         }
                     }
+                    return LRESULT(0);
                 }
-                return LRESULT(0);
             }
             _ => {}
         }

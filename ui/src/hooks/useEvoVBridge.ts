@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ensureCommandQueue } from './commandQueue';
 import { PREVIEW_HUD_STATE, type OverlayHudState } from '../types/hud';
 import { PREVIEW_INVENTORY_STATE, type OverlayInventoryState } from '../types/inventory';
 import { PREVIEW_CASHIER_HUD, PREVIEW_CASHIER_SCAN } from '../types/cashier';
@@ -26,21 +27,8 @@ declare global {
   }
 }
 
-function ensureCommandQueue(): string[] {
-  if (typeof window === 'undefined') return [];
-  if (!window.__EVOV_CMD_QUEUE__) {
-    window.__EVOV_CMD_QUEUE__ = [];
-  }
-  if (!window.__EVOV_DRAIN_CMDS__) {
-    window.__EVOV_DRAIN_CMDS__ = () => {
-      const q = window.__EVOV_CMD_QUEUE__;
-      if (!q || q.length === 0) return '';
-      const out = q.join('\n');
-      q.length = 0;
-      return out;
-    };
-  }
-  return window.__EVOV_CMD_QUEUE__;
+function getWindowCommandQueue(): string[] {
+  return ensureCommandQueue(typeof window !== 'undefined' ? window : undefined);
 }
 
 export function useEvoVBridge() {
@@ -141,7 +129,7 @@ export function useEvoVBridge() {
         setInventory((prev) => (prev ? { ...prev, interactiveOpen: false } : null));
         return;
       }
-      const q = ensureCommandQueue();
+      const q = getWindowCommandQueue();
       if (q.length < 64) {
         q.push(JSON.stringify(cmd));
       }
@@ -150,7 +138,7 @@ export function useEvoVBridge() {
   );
 
   useEffect(() => {
-    ensureCommandQueue();
+    getWindowCommandQueue();
     if (isBrowserPreview) {
       return;
     }

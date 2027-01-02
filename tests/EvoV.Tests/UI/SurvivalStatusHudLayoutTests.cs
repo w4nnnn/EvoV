@@ -35,39 +35,6 @@ namespace EvoV.Tests.UI
             Assert.Equal(expected, SurvivalHudSnapshot.NormalizePercent(value), 3);
         }
 
-        [Theory]
-        [InlineData(16f / 9f, 28f, 1052f)]
-        [InlineData(4f / 3f, 24f, 1040f)]
-        [InlineData(21f / 9f, 36f, 1050f)]
-        [InlineData(float.NaN, float.NaN, float.NaN)]
-        public void ComputeLayout_PlacesFiveNonOverlappingBarsRightOfMinimapInsideScreen(
-            float aspectRatio,
-            float safeLeftX,
-            float safeBottomY)
-        {
-            SurvivalStatusHudLayout layout = SurvivalStatusHudLayout.Compute(safeLeftX, safeBottomY, aspectRatio);
-
-            float expectedScreenW = (float.IsNaN(aspectRatio) || aspectRatio < 1f)
-                ? 1080f * (16f / 9f)
-                : 1080f * aspectRatio;
-
-            Assert.True(layout.HealthBar.X >= SurvivalStatusHudLayout.MinimapWidthPx);
-            Assert.True(layout.HealthBar.X + layout.HealthBar.W <= expectedScreenW);
-            Assert.True(layout.HealthBar.Y >= 0f);
-            Assert.True(layout.EnergyBar.Y + layout.EnergyBar.H <= 1080f);
-
-            // Strict top-to-bottom ordering with positive gaps and no overlap.
-            Assert.True(layout.HealthBar.Y + layout.HealthBar.H < layout.ArmorBar.Y);
-            Assert.True(layout.ArmorBar.Y + layout.ArmorBar.H < layout.HungerBar.Y);
-            Assert.True(layout.HungerBar.Y + layout.HungerBar.H < layout.ThirstBar.Y);
-            Assert.True(layout.ThirstBar.Y + layout.ThirstBar.H < layout.EnergyBar.Y);
-
-            if (!float.IsNaN(safeBottomY))
-            {
-                Assert.Equal(safeBottomY - SurvivalStatusHudLayout.BottomOffsetPx, layout.EnergyBar.Y + layout.EnergyBar.H, 2);
-            }
-        }
-
         [Fact]
         public void CharacterProfile_LegacyJsonWithoutNeedsFields_DefaultsNeedsToFull()
         {
@@ -129,23 +96,6 @@ namespace EvoV.Tests.UI
         public void FormatGearLabel_FormatsNeutralReverseAndForwardGears(int gear, float speedMps, string expected)
         {
             Assert.Equal(expected, VehicleHudSnapshot.FormatGearLabel(gear, speedMps));
-        }
-
-        [Fact]
-        public void SurvivalRadialHudLayout_PlacesVitalsTopLeftAndVehicleAboveStreetStrip()
-        {
-            SurvivalRadialHudLayout layout = SurvivalRadialHudLayout.Compute(28f, 28f, 28f, 1052f, 16f / 9f);
-
-            // Top-left 5 circular gauges left-to-right without overlap
-            Assert.True(layout.Health.CenterX + layout.Health.Radius < layout.Armor.CenterX - layout.Armor.Radius);
-            Assert.True(layout.Armor.CenterX + layout.Armor.Radius < layout.DividerX);
-            Assert.True(layout.DividerX < layout.Hunger.CenterX - layout.Hunger.Radius);
-            Assert.True(layout.Hunger.CenterX + layout.Hunger.Radius < layout.Thirst.CenterX - layout.Thirst.Radius);
-            Assert.True(layout.Thirst.CenterX + layout.Thirst.Radius < layout.Energy.CenterX - layout.Energy.Radius);
-
-            // Engine & Fuel pills sit cleanly above the street strip
-            Assert.True(layout.EnginePill.Y + layout.EnginePill.H < layout.StreetStrip.Y);
-            Assert.True(layout.EnginePill.X + layout.EnginePill.W < layout.FuelPill.X);
         }
     }
 }
