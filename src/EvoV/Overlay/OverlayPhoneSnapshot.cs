@@ -28,6 +28,7 @@ namespace EvoV.Overlay
                 case PhoneScreen.Bank:
                 case PhoneScreen.Settings:
                 case PhoneScreen.ContactsList:
+                case PhoneScreen.ContactDetail:
                 case PhoneScreen.ActiveCall:
                 case PhoneScreen.PropertyList:
                 case PhoneScreen.PropertyDetail:
@@ -180,6 +181,11 @@ namespace EvoV.Overlay
                     case PhoneScreen.ContactsList:
                         sb.Append(",\"contacts\":");
                         AppendContactsJson(sb, state);
+                        break;
+
+                    case PhoneScreen.ContactDetail:
+                        sb.Append(",\"contactDetail\":");
+                        AppendContactDetailJson(sb, state);
                         break;
 
                     case PhoneScreen.ActiveCall:
@@ -534,6 +540,31 @@ namespace EvoV.Overlay
             }
 
             sb.Append("]}");
+        }
+
+        private static void AppendContactDetailJson(StringBuilder sb, PhoneState state)
+        {
+            PhoneNpcContact c = state.ContactsSelectedIndex >= 0 && state.ContactsSelectedIndex < state.Contacts.Count
+                ? state.Contacts[state.ContactsSelectedIndex]
+                : null;
+
+            sb.Append("{\"selectedActionIndex\":");
+            sb.Append(state.ContactDetailActionIndex.ToString(CultureInfo.InvariantCulture));
+            sb.Append(",\"name\":");
+            AppendJsonString(sb, c != null && !string.IsNullOrWhiteSpace(c.Name) ? c.Name : "Warga");
+            sb.Append(",\"occupation\":");
+            AppendJsonString(sb, c != null && !string.IsNullOrWhiteSpace(c.Occupation) ? c.Occupation : "Lokal");
+            sb.Append(",\"phoneNumber\":");
+            AppendJsonString(sb, c != null && !string.IsNullOrWhiteSpace(c.PhoneNumber) ? c.PhoneNumber : "555-0000");
+            sb.Append(",\"relationshipStage\":");
+            sb.Append((c != null ? c.RelationshipStage : 0).ToString(CultureInfo.InvariantCulture));
+            sb.Append(",\"trustScore\":");
+            sb.Append((c != null ? c.TrustScore : 0).ToString(CultureInfo.InvariantCulture));
+            sb.Append(",\"affectionScore\":");
+            sb.Append((c != null ? c.AffectionScore : 0).ToString(CultureInfo.InvariantCulture));
+            sb.Append(",\"memorySummary\":");
+            AppendJsonString(sb, c != null ? (c.MemorySummary ?? string.Empty) : string.Empty);
+            sb.Append('}');
         }
 
         private static void AppendActiveCallJson(StringBuilder sb, PhoneState state, long nowMs)
@@ -1703,6 +1734,7 @@ namespace EvoV.Overlay
                 case PhoneScreen.Bank: return "bank";
                 case PhoneScreen.Settings: return "settings";
                 case PhoneScreen.ContactsList: return "contacts_list";
+                case PhoneScreen.ContactDetail: return "contact_detail";
                 case PhoneScreen.ActiveCall: return "active_call";
                 case PhoneScreen.PropertyList: return "property_list";
                 case PhoneScreen.PropertyDetail: return "property_detail";

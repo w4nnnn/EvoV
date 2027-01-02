@@ -6,6 +6,7 @@ export type PhoneScreenKey =
   | 'bank'
   | 'settings'
   | 'contacts_list'
+  | 'contact_detail'
   | 'active_call'
   | 'property_list'
   | 'property_detail'
@@ -148,6 +149,17 @@ export interface PhoneContactsState {
   selectedIndex: number;
   totalCount: number;
   items: PhoneContactItem[];
+}
+
+export interface PhoneContactDetailState {
+  selectedActionIndex: number;
+  name: string;
+  occupation: string;
+  phoneNumber: string;
+  relationshipStage: number;
+  trustScore: number;
+  affectionScore: number;
+  memorySummary: string;
 }
 
 export interface PhoneCallState {
@@ -349,6 +361,7 @@ export interface OverlayPhoneState {
   bank?: PhoneBankState;
   settings?: PhoneSettingsState;
   contacts?: PhoneContactsState;
+  contactDetail?: PhoneContactDetailState;
   call?: PhoneCallState;
   browserHome?: PhoneBrowserHomeState;
   propertyList?: PhonePropertyListState;

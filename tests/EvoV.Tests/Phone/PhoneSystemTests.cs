@@ -310,6 +310,24 @@ namespace EvoV.Tests.Phone
                 state.Activate();
                 Assert.Equal(PhoneScreen.ContactsList, state.CurrentScreen);
 
+                // First Enter opens ContactDetail instead of calling immediately
+                PhoneActionResult detailResult = state.Activate();
+                Assert.Equal(PhoneActionKind.UiClick, detailResult.Kind);
+                Assert.Equal(PhoneScreen.ContactDetail, state.CurrentScreen);
+                Assert.Equal(0, state.ContactDetailActionIndex);
+
+                // Right switches to Pesan (index 1) -> Enter opens SmsCompose -> Back returns to ContactDetail
+                state.NavigateRight();
+                Assert.Equal(1, state.ContactDetailActionIndex);
+                PhoneActionResult smsResult = state.Activate();
+                Assert.Equal(PhoneActionKind.StartSmsCompose, smsResult.Kind);
+                Assert.Equal(PhoneScreen.SmsCompose, state.CurrentScreen);
+                state.GoBack(1200);
+                Assert.Equal(PhoneScreen.ContactDetail, state.CurrentScreen);
+
+                // Left returns to Telepon (index 0) -> Enter calls the contact
+                state.NavigateLeft();
+                Assert.Equal(0, state.ContactDetailActionIndex);
                 PhoneActionResult callResult = state.Activate();
                 Assert.Equal(PhoneActionKind.CallNpcContact, callResult.Kind);
                 Assert.Equal("npc_01", callResult.ContactId);

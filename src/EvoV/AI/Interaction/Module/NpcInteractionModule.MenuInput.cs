@@ -1115,7 +1115,7 @@ namespace EvoV.AI
         /// seamlessly merging non-NPC world prompts and context action menus from
         /// <see cref="WorldOverlayFeed"/> when no NPC prompt or menu is active.
         /// </summary>
-        public void FlushOverlay(bool isSandboxActive)
+        public void FlushOverlay(bool isSandboxActive, bool suppressPrompts = false)
         {
             if (_overlayBridge == null || !_overlayBridge.HasConnectedClients)
             {
@@ -1126,17 +1126,31 @@ namespace EvoV.AI
             if (!isSandboxActive)
             {
                 _hasStagedOverlay = false;
+                var hiddenPayload = new OverlayNpcSnapshot(
+                    isSandboxActive: false,
+                    prompt: default,
+                    menu: default,
+                    dialogue: default,
+                    quest: default,
+                    chat: default,
+                    trade: default);
+                string hiddenJson = hiddenPayload.ToJson();
+                if (!string.Equals(hiddenJson, _lastNpcOverlayJson, StringComparison.Ordinal))
+                {
+                    _lastNpcOverlayJson = hiddenJson;
+                    _overlayBridge.BroadcastJson(hiddenJson);
+                }
                 return;
             }
 
-            OverlayNpcPrompt prompt = _hasStagedOverlay ? _stagedOverlay.Prompt : default;
+            OverlayNpcPrompt prompt = (_hasStagedOverlay && !suppressPrompts) ? _stagedOverlay.Prompt : default;
             OverlayNpcMenu menu = _hasStagedOverlay ? _stagedOverlay.Menu : default;
             OverlayNpcDialogue dialogue = _hasStagedOverlay ? _stagedOverlay.Dialogue : default;
             OverlayNpcQuest quest = _hasStagedOverlay ? _stagedOverlay.Quest : default;
             OverlayNpcChat chat = _hasStagedOverlay ? _stagedOverlay.Chat : default;
             OverlayNpcTrade trade = _hasStagedOverlay ? _stagedOverlay.Trade : default;
 
-            bool streamAnchor = _hasStagedOverlay && _stagedHasAnchor;
+            bool streamAnchor = _hasStagedOverlay && _stagedHasAnchor && (!suppressPrompts || menu.Visible);
             int pxNorm = _stagedAnchorXNorm;
             int pyNorm = _stagedAnchorYNorm;
 
@@ -1151,7 +1165,7 @@ namespace EvoV.AI
                     pyNorm = wmY;
                 }
             }
-            else if (!prompt.Visible && !menu.Visible && WorldOverlayFeed.TryGetPrompt(out OverlayNpcPrompt worldPrompt, out int wpX, out int wpY))
+            else if (!suppressPrompts && !prompt.Visible && !menu.Visible && WorldOverlayFeed.TryGetPrompt(out OverlayNpcPrompt worldPrompt, out int wpX, out int wpY))
             {
                 prompt = worldPrompt;
                 streamAnchor = true;

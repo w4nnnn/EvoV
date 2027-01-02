@@ -132,6 +132,20 @@ namespace EvoV.Phone
 
         public bool IsTypingInput => _state.IsOpen && _state.IsTypingInput;
 
+        public bool IsPhoneVisuallyActive(long nowMs) => _state.IsOpen || (nowMs - _closedAtMs) < 380;
+
+        public void ForceHideOverlayOnPause()
+        {
+            if (_state.IsOpen)
+            {
+                CloseFromKeybind();
+            }
+
+            HideOverlayPhoneIfNeeded(isSandboxActive: true);
+        }
+
+        private long _closedAtMs = -10000;
+
         public PhoneService Service => _service;
 
         public void SetOverlayBridge(OverlayBridgeServer bridge)
@@ -263,6 +277,7 @@ namespace EvoV.Phone
             }
 
             _state.Close(_lastNowMs);
+            _closedAtMs = _lastNowMs;
             CleanupVisuals();
             SaveIfDirty(force: false);
         }
@@ -282,7 +297,7 @@ namespace EvoV.Phone
                 return HandleTypingKeyDown(key, shift);
             }
 
-            if (key == Keys.M && _state.CurrentScreen == PhoneScreen.ContactsList)
+            if (key == Keys.M && (_state.CurrentScreen == PhoneScreen.ContactsList || _state.CurrentScreen == PhoneScreen.ContactDetail))
             {
                 if (_state.TryStartSmsFromCurrentScreen())
                 {
@@ -320,7 +335,12 @@ namespace EvoV.Phone
 
                 case Keys.Back:
                 case Keys.Escape:
+                    bool wasOpenBeforeBack = _state.IsOpen;
                     PhoneActionResult back = _state.GoBack(_lastNowMs);
+                    if (wasOpenBeforeBack && !_state.IsOpen)
+                    {
+                        _closedAtMs = _lastNowMs;
+                    }
                     HandleActionResult(back);
                     return true;
 
@@ -636,6 +656,10 @@ namespace EvoV.Phone
                     {
                         PlayUiSound("ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET");
                     }
+                    break;
+
+                case PhoneActionKind.StartSmsCompose:
+                    PlayUiSound("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET");
                     break;
 
                 case PhoneActionKind.CallNpcContact:

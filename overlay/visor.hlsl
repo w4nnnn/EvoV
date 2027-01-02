@@ -36,17 +36,14 @@ float visorInverseV(float2 uv) {
 float4 PSVisor(PSInput input) : SV_TARGET {
     float npcT = saturate(parallaxUv.x);
     bool phoneOpen = (parallaxUv.y > 0.5);
-    bool inPhoneArea = (phoneOpen && input.uv.x >= 0.69 && input.uv.y >= 0.35);
 
-    float srcV = inPhoneArea ? input.uv.y : visorInverseV(input.uv);
+    float srcV = visorInverseV(input.uv);
     // Subtle edge-directional enter/exit slide: top elements glide down, bottom elements glide up
-    if (!inPhoneArea) {
-        float dir = (input.uv.y < 0.5) ? 1.0 : -1.0;
-        srcV += dir * slideUv;
-    }
+    float dir = (input.uv.y < 0.5) ? 1.0 : -1.0;
+    srcV += dir * slideUv;
 
     float4 outCol = float4(0.0, 0.0, 0.0, 0.0);
-    bool inPromptStage = (npcPrompt.z > 0.5 && input.uv.x >= 0.72 && input.uv.x <= 0.995 && srcV >= 0.915 && srcV <= 0.995);
+    bool inPromptStage = (!phoneOpen && npcPrompt.z > 0.5 && input.uv.x >= 0.72 && input.uv.x <= 0.995 && srcV >= 0.915 && srcV <= 0.995);
     bool inMenuStage = (npcT > 0.001 && input.uv.x >= 0.36 && input.uv.x <= 0.64 && srcV >= 0.14 && srcV <= 0.82);
     if (!inPromptStage && !inMenuStage && srcV >= 0.0 && srcV <= 1.0) {
         outCol = uiTex.Sample(uiSampler, float2(input.uv.x, srcV)) * hudAlpha;
@@ -81,7 +78,7 @@ float4 PSVisor(PSInput input) : SV_TARGET {
     }
 
     // 100% GPU-tracked 3D Visor World Prompt (0 ms Ultralight CPU redraw, native game FPS)
-    if (npcPrompt.z > 0.5) {
+    if (npcPrompt.z > 0.5 && !phoneOpen) {
         float2 targetCenter = float2(
             clamp(npcPrompt.x + 0.072, 0.11, 0.88),
             clamp(npcPrompt.y - 0.004, 0.07, 0.90)

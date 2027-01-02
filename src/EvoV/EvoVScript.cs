@@ -76,6 +76,7 @@ namespace EvoV
         private bool _isSandboxActive;
         private bool _isAborting;
         private bool _recoveredStartupCashBackup;
+        private long _suppressPauseUntilMs;
         private Action _pendingPostMenuAction;
         private string _cachedToggleKeyRaw;
         private Keys _cachedToggleKey = Keys.F7;
@@ -562,10 +563,21 @@ namespace EvoV
                     _walletService.RecoverPendingBackupIfPresent();
                 }
 
+                // Keep Pause Menu controls suppressed briefly after Esc closes an EvoV UI
+                // so the key-up edge never leaks into GTA V's native Pause Menu.
+                long tickNowMs = _sessionStopwatch.ElapsedMilliseconds;
+                if (tickNowMs < _suppressPauseUntilMs)
+                {
+                    EvoVNatives.DisableControlAction(0, (int)GTA.Control.FrontendPause, true);
+                    EvoVNatives.DisableControlAction(0, (int)GTA.Control.FrontendPauseAlternate, true);
+                }
+
                 // Skip all module ticks and HUD/menu rendering while GTA V Pause Menu / Map is open.
-                if (Game.IsPaused)
+                if (Game.IsPaused || EvoVNatives.IsPauseMenuActive())
                 {
                     _survivalHud.HideOverlayIfVisible(_overlayBridge, _isSandboxActive);
+                    _npcInteractionModule?.FlushOverlay(isSandboxActive: false);
+                    _phoneModule?.ForceHideOverlayOnPause();
                     return;
                 }
 
@@ -595,7 +607,10 @@ namespace EvoV
                     {
                         _scheduler.Tick(nowMs);
                     }
-                    _npcInteractionModule?.FlushOverlay(_isSandboxActive && !_creatorMenu.IsOpen && !_mainMenu.IsOpen);
+                    bool phoneVisuallyActive = _phoneModule != null && _phoneModule.IsPhoneVisuallyActive(nowMs);
+                    _npcInteractionModule?.FlushOverlay(
+                        _isSandboxActive && !_creatorMenu.IsOpen && !_mainMenu.IsOpen,
+                        suppressPrompts: phoneVisuallyActive);
                 }
 
                 string contextPrompt = null;
@@ -793,8 +808,10 @@ namespace EvoV
 
                     if (handled)
                     {
-                        // The key is still down: keep the pause-alternate control disabled
-                        // for this frame so the held Esc cannot open the game pause menu.
+                        // Keep Pause Menu controls disabled for 350ms so the Esc release edge
+                        // cannot leak into GTA V's native Pause Menu.
+                        _suppressPauseUntilMs = _sessionStopwatch.ElapsedMilliseconds + 350;
+                        EvoVNatives.DisableControlAction(0, (int)GTA.Control.FrontendPause, true);
                         EvoVNatives.DisableControlAction(0, (int)GTA.Control.FrontendPauseAlternate, true);
                         return;
                     }

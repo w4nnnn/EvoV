@@ -25,6 +25,12 @@ namespace EvoV.GameBridge
         private const ulong HashTerminateAllScriptsWithThisName = 0x9DC711BC69C548DFUL;
         private const ulong HashGetNumberOfThreadsRunningScriptWithThisHash = 0x2C83A9DA6BFFC4F9UL;
         private const ulong HashGetDisabledControlNormal = 0x11E65974A982637CUL;
+        private const ulong HashIsPauseMenuActive = 0xB0034A223497FFCBUL;
+
+        public static bool IsPauseMenuActive()
+        {
+            return Function.Call<bool>((Hash)HashIsPauseMenuActive);
+        }
 
         public static float GetDisabledControlNormal(int padIndex, int control)
         {

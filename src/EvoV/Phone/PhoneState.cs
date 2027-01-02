@@ -27,6 +27,7 @@ namespace EvoV.Phone
         public const int ContactsVisibleRows = 5;
         public const int GangsVisibleRows = 5;
         public const int PropertyDetailActionCount = 3;
+        public const int ContactDetailActionCount = 2;
         public const int ActiveCallActionCount = 3;
         public const int MaxInputLength = 120;
         public const long SlideDurationMs = 200;
@@ -50,6 +51,7 @@ namespace EvoV.Phone
         private int _messagesSelectedIndex;
         private int _messagesScrollOffset;
         private int _openMessageId = -1;
+        private int _contactDetailActionIndex;
         private int _bankScrollOffset;
         private int _settingsSelectedIndex;
         private int _propertyTabIndex;
@@ -103,6 +105,8 @@ namespace EvoV.Phone
         public int ContactsSelectedIndex => _contactsSelectedIndex;
 
         public int ContactsScrollOffset => _contactsScrollOffset;
+
+        public int ContactDetailActionIndex => _contactDetailActionIndex;
 
         public int HomeSelectedIndex => _homeSelectedIndex;
 
@@ -708,6 +712,10 @@ namespace EvoV.Phone
                     }
                     break;
 
+                case PhoneScreen.ContactDetail:
+                    _contactDetailActionIndex = (_contactDetailActionIndex + ContactDetailActionCount - 1) % ContactDetailActionCount;
+                    break;
+
                 case PhoneScreen.RetailPortal:
                     IReadOnlyList<ShopBusinessSpec> portalUp = GetManagedBusinesses();
                     if (portalUp.Count > 0)
@@ -811,6 +819,10 @@ namespace EvoV.Phone
                     }
                     break;
 
+                case PhoneScreen.ContactDetail:
+                    _contactDetailActionIndex = (_contactDetailActionIndex + 1) % ContactDetailActionCount;
+                    break;
+
                 case PhoneScreen.RetailPortal:
                     IReadOnlyList<ShopBusinessSpec> portalDown = GetManagedBusinesses();
                     if (portalDown.Count > 0)
@@ -868,6 +880,10 @@ namespace EvoV.Phone
             {
                 _gangsTabIndex = _gangsTabIndex == 0 ? 1 : 0;
             }
+            else if (_currentScreen == PhoneScreen.ContactDetail)
+            {
+                _contactDetailActionIndex = (_contactDetailActionIndex + ContactDetailActionCount - 1) % ContactDetailActionCount;
+            }
         }
 
         public void NavigateRight()
@@ -888,6 +904,10 @@ namespace EvoV.Phone
             else if (_currentScreen == PhoneScreen.GangsHub && GangServiceProvider?.Invoke()?.HasGang == true)
             {
                 _gangsTabIndex = _gangsTabIndex == 0 ? 1 : 0;
+            }
+            else if (_currentScreen == PhoneScreen.ContactDetail)
+            {
+                _contactDetailActionIndex = (_contactDetailActionIndex + 1) % ContactDetailActionCount;
             }
         }
 
@@ -1016,8 +1036,23 @@ namespace EvoV.Phone
                 case PhoneScreen.ContactsList:
                     if (_contactsSelectedIndex >= 0 && _contactsSelectedIndex < _contacts.Count)
                     {
+                        _currentScreen = PhoneScreen.ContactDetail;
+                        _contactDetailActionIndex = 0;
+                        return new PhoneActionResult(PhoneActionKind.UiClick);
+                    }
+                    return PhoneActionResult.None;
+
+                case PhoneScreen.ContactDetail:
+                    if (_contactsSelectedIndex >= 0 && _contactsSelectedIndex < _contacts.Count)
+                    {
                         PhoneNpcContact chosen = _contacts[_contactsSelectedIndex];
-                        return new PhoneActionResult(PhoneActionKind.CallNpcContact, contactId: chosen.Id);
+                        if (_contactDetailActionIndex == 0)
+                        {
+                            return new PhoneActionResult(PhoneActionKind.CallNpcContact, contactId: chosen.Id);
+                        }
+
+                        StartSmsCompose(chosen.Id, PhoneScreen.ContactDetail);
+                        return new PhoneActionResult(PhoneActionKind.StartSmsCompose, contactId: chosen.Id);
                     }
                     return PhoneActionResult.None;
 
@@ -1095,6 +1130,10 @@ namespace EvoV.Phone
                 case PhoneScreen.BrowserHome:
                     _currentScreen = PhoneScreen.Home;
                     _openPropertyId = string.Empty;
+                    return new PhoneActionResult(PhoneActionKind.UiClick);
+
+                case PhoneScreen.ContactDetail:
+                    _currentScreen = PhoneScreen.ContactsList;
                     return new PhoneActionResult(PhoneActionKind.UiClick);
 
                 case PhoneScreen.MessagesInbox:

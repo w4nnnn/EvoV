@@ -5,6 +5,7 @@ import type {
   PhoneBankState,
   PhoneCallState,
   PhoneComposeState,
+  PhoneContactDetailState,
   PhoneContactsState,
   PhoneDetailState,
   PhoneGangsHubState,
@@ -919,6 +920,79 @@ const ContactsScreenView: React.FC<{ contacts: PhoneContactsState }> = ({ contac
   </>
 );
 
+const ContactDetailScreenView: React.FC<{ detail: PhoneContactDetailState }> = ({ detail }) => {
+  const trustSign = detail.trustScore > 0 ? '+' : '';
+  const relLabel = detail.relationshipStage === 2 ? 'Pacar' : detail.relationshipStage === 1 ? 'PDKT' : 'Kenalan';
+  const relTone = detail.relationshipStage === 2 ? 'danger' : detail.relationshipStage === 1 ? 'accent' : 'muted';
+
+  return (
+    <>
+      <div className="phone-ios-header">
+        <span className="phone-cd-back">&lsaquo; Kontak</span>
+        <span className={`phone-chip phone-chip--${relTone}`}>{relLabel}</span>
+      </div>
+      <div className="phone-cd-wrap">
+        <div className="phone-cd-hero">
+          <div
+            className="phone-cd-avatar"
+            style={{ background: avatarGradient(detail.name, detail.relationshipStage === 0) }}
+          >
+            {initialsFrom(detail.name)}
+          </div>
+          <div className={`phone-cd-name ${detail.relationshipStage === 2 ? 'phone-name--partner' : ''}`}>
+            {detail.name}
+          </div>
+          <div className="phone-cd-occ">{detail.occupation}</div>
+        </div>
+
+        <div className="phone-cd-actions">
+          <div
+            className={`phone-cd-action lg-surface-dark ${detail.selectedActionIndex === 0 ? 'phone-cd-action--selected phone-cd-action--call' : ''}`}
+          >
+            <span className="phone-cd-action-ico phone-cd-action-ico--call">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92z" />
+              </svg>
+            </span>
+            <span className="phone-cd-action-label">Telepon</span>
+          </div>
+
+          <div
+            className={`phone-cd-action lg-surface-dark ${detail.selectedActionIndex === 1 ? 'phone-cd-action--selected phone-cd-action--msg' : ''}`}
+          >
+            <span className="phone-cd-action-ico phone-cd-action-ico--msg">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+              </svg>
+            </span>
+            <span className="phone-cd-action-label">Pesan</span>
+          </div>
+        </div>
+
+        <div className="phone-cd-card lg-surface-dark">
+          <div className="phone-cd-row">
+            <span className="phone-cd-row-label">Nomor Telepon</span>
+            <span className="phone-cd-row-val phone-cd-row-val--num">{detail.phoneNumber}</span>
+          </div>
+          <div className="phone-cd-row">
+            <span className="phone-cd-row-label">Kedekatan</span>
+            <span className="phone-cd-row-val">
+              Trust {trustSign}{detail.trustScore}
+              {detail.affectionScore > 0 ? ` • Afeksi ${detail.affectionScore}` : ''}
+            </span>
+          </div>
+          {detail.memorySummary && (
+            <div className="phone-cd-row phone-cd-row--note">
+              <span className="phone-cd-row-label">Catatan</span>
+              <span className="phone-cd-row-note">{detail.memorySummary}</span>
+            </div>
+          )}
+        </div>
+      </div>
+    </>
+  );
+};
+
 const ActiveCallScreenView: React.FC<{ call: PhoneCallState }> = ({ call }) => {
   const phaseTone =
     call.phase === 'connected'
@@ -1543,6 +1617,9 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({ phone }) => {
               )}
               {phone.screen === 'contacts_list' && phone.contacts && (
                 <ContactsScreenView contacts={phone.contacts} />
+              )}
+              {phone.screen === 'contact_detail' && phone.contactDetail && (
+                <ContactDetailScreenView detail={phone.contactDetail} />
               )}
               {phone.screen === 'active_call' && phone.call && (
                 <ActiveCallScreenView call={phone.call} />

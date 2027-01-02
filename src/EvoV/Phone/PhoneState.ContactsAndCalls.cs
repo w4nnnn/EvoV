@@ -193,11 +193,11 @@ namespace EvoV.Phone
                 return false;
             }
 
-            if (_currentScreen == PhoneScreen.ContactsList)
+            if (_currentScreen == PhoneScreen.ContactsList || _currentScreen == PhoneScreen.ContactDetail)
             {
                 if (_contactsSelectedIndex >= 0 && _contactsSelectedIndex < _contacts.Count)
                 {
-                    StartSmsCompose(_contacts[_contactsSelectedIndex].Id, PhoneScreen.ContactsList);
+                    StartSmsCompose(_contacts[_contactsSelectedIndex].Id, _currentScreen);
                     return true;
                 }
 

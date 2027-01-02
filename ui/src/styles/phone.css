@@ -6,7 +6,7 @@
 .phone-anchor {
   position: fixed;
   right: 28px;
-  bottom: 34px;
+  bottom: 38px;
   z-index: 42;
   pointer-events: none;
 }
@@ -1331,6 +1331,163 @@
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.34);
   transition: top 120ms ease-out;
+}
+
+/* ============================================================
+   CONTACT DETAIL (iOS PROFILE SHEET)
+   ============================================================ */
+.phone-cd-back {
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.phone-cd-wrap {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.phone-cd-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding-top: 4px;
+}
+
+.phone-cd-avatar {
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  font-weight: 700;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.32);
+}
+
+.phone-cd-name {
+  margin-top: 9px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: #ffffff;
+}
+
+.phone-cd-occ {
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.58);
+}
+
+.phone-cd-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+}
+
+.phone-cd-action {
+  padding: 11px 10px;
+  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.phone-cd-action--selected.phone-cd-action--call {
+  background: rgba(48, 209, 88, 0.24);
+  border-color: rgba(74, 222, 128, 0.65);
+  box-shadow: 0 0 0 1px rgba(74, 222, 128, 0.35), 0 8px 20px rgba(0, 0, 0, 0.28);
+}
+
+.phone-cd-action--selected.phone-cd-action--msg {
+  background: rgba(56, 189, 248, 0.24);
+  border-color: rgba(56, 189, 248, 0.65);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35), 0 8px 20px rgba(0, 0, 0, 0.28);
+}
+
+.phone-cd-action-ico {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.phone-cd-action-ico--call {
+  background: rgba(48, 209, 88, 0.22);
+  color: #4ade80;
+}
+
+.phone-cd-action-ico--msg {
+  background: rgba(56, 189, 248, 0.22);
+  color: #38bdf8;
+}
+
+.phone-cd-action-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.phone-cd-card {
+  border-radius: 18px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.phone-cd-row {
+  position: relative;
+  padding: 9px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.phone-cd-row:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 13px;
+  right: 13px;
+  bottom: 0;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.phone-cd-row-label {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.phone-cd-row-val {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.phone-cd-row-val--num {
+  font-variant-numeric: tabular-nums;
+  color: #38bdf8;
+}
+
+.phone-cd-row-note {
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.8);
 }
 
 /* ============================================================

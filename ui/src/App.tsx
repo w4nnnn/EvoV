@@ -310,7 +310,7 @@ export const App: React.FC = () => {
   return (
     <>
       <SurvivalHud hud={hud} />
-      <NpcOverlay npc={npc} />
+      <NpcOverlay npc={phone?.visible && npc ? { ...npc, prompt: null } : npc} />
       <PhoneOverlay phone={phone} onSendCommand={sendCommand} />
       {isPhonePreview && (
         <div className="phone-preview-bar">
